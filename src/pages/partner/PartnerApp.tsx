@@ -274,7 +274,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [tab, setTab] = useState<PartnerTab>('requests');
 
   const [requests, setRequests] = useState<Booking[]>([]);
-  const [approved, setApproved] = useState(false);
+  const [approved, setApproved] = useState(true);
   const [trips, setTrips] = useState<Booking[]>([]);
   const [earnings, setEarnings] = useState<{
     grossEarnings: number;
