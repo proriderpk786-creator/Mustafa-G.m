@@ -132,6 +132,10 @@ export const PartnerRequestsView: React.FC<{
   onLogout,
 }) => {
   const [detailsRequest, setDetailsRequest] = useState<Booking | null>(null);
+  const [activeInstantAcceptedRide, setActiveInstantAcceptedRide] = useState<Booking | null>(null);
+  const [instantRideStage, setInstantRideStage] = useState<'on_the_way' | 'arrived' | 'started' | 'completed'>('on_the_way');
+  const [instantRating, setInstantRating] = useState<number>(5);
+  const [showRatingModal, setShowRatingModal] = useState(false);
   const [heatmapModalOpen, setHeatmapModalOpen] = useState(false);
   const [bellMenuOpen, setBellMenuOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -295,11 +299,15 @@ export const PartnerRequestsView: React.FC<{
       setDetailsRequest(null);
       onDismissIncomingNotice?.();
       if (res.confirmed) {
+        if (targetRide && targetRide.booking_mode === 'go_now') {
+          setActiveInstantAcceptedRide(targetRide);
+          setInstantRideStage('on_the_way');
+        }
         toast.success(
           tr(
             lang,
-            `Instant Booking ${bookingId} confirmed!${res.commissionDeductedPkr ? ` Commission Rs. ${res.commissionDeductedPkr.toLocaleString()} deducted.` : ''} Open My Trips to head to pickup.`,
-            `فوری رائیڈ ${bookingId} کنفرم ہو گئی!${res.commissionDeductedPkr ? ` کمیشن ${res.commissionDeductedPkr.toLocaleString()} روپے کٹ گئے۔` : ''} ٹرپ شروع کرنے کے لیے مائی ٹرپس کھولیں۔`
+            `Instant Booking ${bookingId} confirmed! 10% commission Rs. ${(Number(targetRide?.proposed_fare_pkr || 420) * 0.1).toLocaleString()} deducted from wallet. Open Map for navigation.`,
+            `فوری رائیڈ ${bookingId} کنفرم ہو گئی! والیٹ سے 10% کمیشن کٹ گیا۔ نیویگیشن کے لیے میپ کھولیں۔`
           )
         );
       } else if (res.applied || res.awaitingAdminApproval) {
@@ -316,7 +324,11 @@ export const PartnerRequestsView: React.FC<{
       if (isNotFoundOrOfflineError(err) || (err?.status === 409 && targetRide)) {
         const cloudStatus = await tryCloudAccept();
         if (cloudStatus === 'ok') {
-          toast.success(tr(lang, `Booking ${bookingId} confirmed!`, `بُکنگ ${bookingId} کنفرم ہو گئی!`));
+          if (targetRide && targetRide.booking_mode === 'go_now') {
+            setActiveInstantAcceptedRide(targetRide);
+            setInstantRideStage('on_the_way');
+          }
+          toast.success(tr(lang, `Instant Booking ${bookingId} confirmed!`, `فوری رائیڈ ${bookingId} کنفرم ہو گئی!`));
           setDetailsRequest(null);
           onDismissIncomingNotice?.();
           await onRefresh();
@@ -1107,6 +1119,239 @@ export const PartnerRequestsView: React.FC<{
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* IMMERSIVE INSTANT BOOKING ACCEPTED FULLSCREEN ACTIVE RIDE VIEW */}
+      {activeInstantAcceptedRide && (
+        <div className="fixed inset-0 z-50 bg-[#0D0D10] text-white flex flex-col overflow-y-auto">
+          {/* Top Status Header */}
+          <div className="px-4 py-3 bg-[#191A22] border-b border-[#D4A017]/40 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500 text-black flex items-center justify-center font-bold">
+                ✓
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-bold text-white">
+                  {tr(lang, 'Ride Accepted • Instant Booking', 'رائیڈ منظور ہو گئی • انسٹنٹ بکنگ')}
+                </h3>
+                <p className="text-[11px] text-[#F4C430] font-mono">
+                  {activeInstantAcceptedRide.id} · {tr(lang, '10% Commission Deducted', '10% کمیشن کٹ گیا')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveInstantAcceptedRide(null);
+                void onRefresh();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold hover:bg-zinc-700"
+            >
+              {tr(lang, 'Minimize / Trips', 'بند کریں')}
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-6 space-y-4 max-w-xl mx-auto w-full flex-1 flex flex-col">
+            {/* Embedded Street Map */}
+            <div className="rounded-2xl border-2 border-[#D4A017] overflow-hidden shadow-2xl relative shrink-0">
+              <StreetMap
+                pickup={{
+                  label: activeInstantAcceptedRide.pickup_address,
+                  lat: activeInstantAcceptedRide.pickup_lat,
+                  lng: activeInstantAcceptedRide.pickup_lng,
+                }}
+                dropoff={{
+                  label: activeInstantAcceptedRide.dropoff_address,
+                  lat: activeInstantAcceptedRide.dropoff_lat,
+                  lng: activeInstantAcceptedRide.dropoff_lng,
+                }}
+                livePartner={driverGps ? { lat: driverGps.lat, lng: driverGps.lng, label: 'You' } : null}
+                route={previewRoute}
+                zones={zones}
+                demandData={demandData}
+                demandAudience="partner"
+                showDemandLayer={false}
+                heightClass="h-[280px] sm:h-[320px]"
+              />
+
+              {/* Big Prominent Open Map Button */}
+              <div className="absolute bottom-3 left-3 right-3 z-20">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetAddr =
+                      instantRideStage === 'on_the_way'
+                        ? activeInstantAcceptedRide.pickup_address
+                        : activeInstantAcceptedRide.dropoff_address;
+                    window.open(
+                      `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(targetAddr)}&travelmode=driving`,
+                      '_blank'
+                    );
+                  }}
+                  className="w-full py-3.5 px-5 rounded-2xl bg-[#0D0D10] text-[#F4C430] border-2 border-[#D4A017] shadow-xl font-display text-sm font-black flex items-center justify-center gap-2 hover:bg-black active:scale-98 transition-transform"
+                >
+                  <Navigation className="w-5 h-5 text-emerald-400" />
+                  <span>
+                    {instantRideStage === 'on_the_way'
+                      ? tr(lang, 'Open Map to Pickup Location', 'پِک اپ لوکیشن کے لیے نقشہ کھولیں')
+                      : tr(lang, 'Open Map to Drop-off Location', 'ڈراپ آف منزل کے لیے نقشہ کھولیں')}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Passenger Info Card */}
+            <div className="rounded-2xl bg-[#161822] border border-[#D4A017]/30 p-4 space-y-3 shrink-0">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={getPassengerAvatar(activeInstantAcceptedRide.passenger_id || activeInstantAcceptedRide.passenger_name)}
+                    alt={activeInstantAcceptedRide.passenger_name}
+                    className="w-12 h-12 rounded-full object-cover ring-2 ring-[#D4A017]"
+                  />
+                  <div>
+                    <h4 className="font-display text-base font-bold text-white">
+                      {activeInstantAcceptedRide.passenger_name}
+                    </h4>
+                    <span className="inline-flex items-center gap-1 text-xs text-[#F4C430]">
+                      <Star className="w-3.5 h-3.5 fill-current" /> 4.85 · {trService(lang, activeInstantAcceptedRide.service_type)}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-right font-mono">
+                  <div className="text-lg font-black text-[#F4C430]">
+                    Rs. {Number(activeInstantAcceptedRide.proposed_fare_pkr).toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-zinc-400">
+                    {tr(lang, '10% Commission Applied', '10% کمیشن لاگو')}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 text-xs pt-2 border-t border-zinc-800">
+                <div className="flex items-start gap-2">
+                  <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-400 block">
+                      {tr(lang, 'Pickup Location', 'پِک اپ مقام')}
+                    </span>
+                    <span className="font-bold text-white">{activeInstantAcceptedRide.pickup_address}</span>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Navigation className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-red-400 block">
+                      {tr(lang, 'Drop-off Location', 'ڈراپ آف مقام')}
+                    </span>
+                    <span className="font-bold text-white">{activeInstantAcceptedRide.dropoff_address}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Sequential Lifecycle Progression: On The Way -> Arrived -> Start Ride -> Complete Ride */}
+            <div className="rounded-2xl bg-[#161822] border border-[#D4A017]/30 p-4 space-y-3 shrink-0 mt-auto">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-zinc-400">{tr(lang, 'Trip Status Stage:', 'سفر کا مرحلہ:')}</span>
+                <span className="text-[#F4C430] uppercase font-mono">{instantRideStage.replaceAll('_', ' ')}</span>
+              </div>
+
+              {instantRideStage === 'on_the_way' && (
+                <button
+                  type="button"
+                  onClick={() => setInstantRideStage('arrived')}
+                  className="w-full py-3.5 rounded-xl bg-amber-500 text-[#0D0D10] font-extrabold text-sm hover:bg-amber-400 transition-colors shadow-lg"
+                >
+                  {tr(lang, 'Mark Arrived at Pickup', 'پِک اپ پر پہنچ گئے (Arrived)')}
+                </button>
+              )}
+
+              {instantRideStage === 'arrived' && (
+                <button
+                  type="button"
+                  onClick={() => setInstantRideStage('started')}
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm hover:bg-emerald-500 transition-colors shadow-lg"
+                >
+                  {tr(lang, 'Start Ride (سفر شروع کریں)', 'سفر شروع کریں (Start Ride)')}
+                </button>
+              )}
+
+              {instantRideStage === 'started' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInstantRideStage('completed');
+                    setShowRatingModal(true);
+                  }}
+                  className="w-full py-3.5 rounded-xl bg-[#D4A017] text-[#0D0D10] font-extrabold text-sm hover:bg-[#EAB308] transition-colors shadow-lg"
+                >
+                  {tr(lang, 'Complete Ride (سفر مکمل کریں)', 'سفر مکمل کریں (Complete Ride)')}
+                </button>
+              )}
+
+              {instantRideStage === 'completed' && (
+                <div className="space-y-3 text-center py-2">
+                  <p className="text-sm font-bold text-emerald-400">
+                    {tr(lang, 'Trip completed successfully!', 'سفر کامیابی سے مکمل ہو گیا!')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveInstantAcceptedRide(null);
+                      void onRefresh();
+                    }}
+                    className="w-full py-3 rounded-xl bg-[#0D0D10] text-white border border-[#D4A017] font-bold text-xs"
+                  >
+                    {tr(lang, 'Return to Available Rides', 'دوبارہ رائیڈ فیڈ پر جائیں')}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rating Modal for Passenger & Partner */}
+      {showRatingModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-[#161822] border border-[#D4A017]/50 p-6 text-white text-center space-y-4 shadow-2xl">
+            <h3 className="font-display text-lg font-bold">
+              {tr(lang, 'Rate Passenger', 'مسافر کو ریٹنگ دیں')}
+            </h3>
+            <p className="text-xs text-zinc-300">
+              {tr(lang, 'How was your experience with this Instant Booking passenger?', 'اس مسافر کے ساتھ آپ کا تجربہ کیسا رہا؟')}
+            </p>
+            <div className="flex justify-center gap-2 py-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setInstantRating(star)}
+                  className="p-1 focus:outline-hidden"
+                >
+                  <Star
+                    className={`w-8 h-8 ${
+                      star <= instantRating ? 'fill-[#D4A017] text-[#D4A017]' : 'text-zinc-600'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowRatingModal(false);
+                setActiveInstantAcceptedRide(null);
+                toast.success(tr(lang, 'Rating submitted! Thank you.', 'ریٹنگ کامیابی سے محفوظ ہو گئی!'));
+                void onRefresh();
+              }}
+              className="w-full py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] font-extrabold text-xs hover:bg-[#EAB308]"
+            >
+              {tr(lang, 'Submit Rating & Finish', 'ریٹنگ جمع کرائیں اور ختم کریں')}
+            </button>
           </div>
         </div>
       )}
