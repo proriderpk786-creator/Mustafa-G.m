@@ -261,11 +261,12 @@ export const PartnerRequestsView: React.FC<{
           return;
         }
         if (cloudStatus === 'permission') {
+          void onRefresh();
           toast.warning(
             tr(
               lang,
-              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs.',
-              'آپ کا کلاؤڈ اکاؤنٹ ابھی ایڈمن سے اپروو نہیں ہوا، تصدیق کے بعد دوبارہ کوشش کریں۔'
+              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs in Pro Partners & Docs.',
+              'آپ کی کلاؤڈ ڈرائیور تصدیق ابھی ایڈمن کے پاس پینڈنگ یا سنک ہو رہی ہے۔ ایڈمن سے پرو پارٹنرز اینڈ ڈاکس میں منظور کروائیں۔'
             )
           );
           return;
@@ -322,11 +323,12 @@ export const PartnerRequestsView: React.FC<{
           return;
         }
         if (cloudStatus === 'permission') {
+          void onRefresh();
           toast.warning(
             tr(
               lang,
-              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs.',
-              'آپ کا کلاؤڈ اکاؤنٹ ابھی ایڈمن سے اپروو نہیں ہوا، تصدیق کے بعد دوبارہ کوشش کریں۔'
+              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs in Pro Partners & Docs.',
+              'آپ کی کلاؤڈ ڈرائیور تصدیق ابھی ایڈمن کے پاس پینڈنگ یا سنک ہو رہی ہے۔ ایڈمن سے پرو پارٹنرز اینڈ ڈاکس میں منظور کروائیں۔'
             )
           );
           return;

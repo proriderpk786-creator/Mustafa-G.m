@@ -20,7 +20,7 @@ import { useFirebase, type GroundedPlace, type GroundedSource } from '../context
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
 import type { Language } from '../types';
-import { apiRequest } from '../utils/api';
+import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
 type CopilotPersona = 'passenger' | 'partner' | 'general';
@@ -265,8 +265,20 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       }
       nextStartTimeRef.current = playCtxRef.current.currentTime;
 
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/live?persona=${persona}&lang=${lang}`);
+      const customBase =
+        (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
+      let wsHost = window.location.host;
+      let proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      if (customBase) {
+        try {
+          const parsedUrl = new URL(customBase);
+          wsHost = parsedUrl.host;
+          proto = parsedUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+        } catch {
+          // fallback to current host
+        }
+      }
+      const ws = new WebSocket(`${proto}//${wsHost}/live?persona=${persona}&lang=${lang}`);
       liveWsRef.current = ws;
 
       ws.onmessage = (ev) => {
@@ -311,7 +323,13 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       };
 
       ws.onerror = () => {
-        setVoiceError('WebSocket connection to Live Voice failed.');
+        setVoiceError(
+          tr(
+            lang,
+            'Live Voice server is unavailable in this environment. Please use AI Chat or Voice Input.',
+            'اس وقت لائیو وائس سرور دستیاب نہیں ہے۔ براہِ کرم اے آئی چیٹ یا مائیک ٹائپنگ استعمال کریں۔'
+          )
+        );
         stopLiveVoice();
       };
 
@@ -463,7 +481,15 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         }).catch(() => {});
       }
     } catch (err: any) {
-      setChatError(err?.message || tr(lang, 'AI service temporarily unavailable.', 'اے آئی سروس عارضی طور پر دستیاب نہیں ہے، براہِ کرم دوبارہ کوشش کریں۔'));
+      setChatError(
+        isNotFoundOrOfflineError(err)
+          ? tr(
+              lang,
+              'AI Help server endpoint (/api/ai) is unreachable (404/offline). Ensure your live server or deployment has API routes and GEMINI_API_KEY active.',
+              'اے آئی ہیلپ سرور تک رسائی نہیں ہو سکی (404/آف لائن)۔ براہِ کرم انٹرنیٹ کنکشن اور لائیو سرور پر GEMINI_API_KEY کی دستیابی چیک کریں۔'
+            )
+          : err?.message || tr(lang, 'AI service temporarily unavailable.', 'اے آئی سروس عارضی طور پر دستیاب نہیں ہے، براہِ کرم دوبارہ کوشش کریں۔')
+      );
     } finally {
       setSending(false);
     }

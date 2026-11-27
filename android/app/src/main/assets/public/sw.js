@@ -87,7 +87,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "b8f37f8c811fa34dd14ba56b3fbef4fd"
   }, {
     "url": "index.html",
-    "revision": "709782799e91c21dda1a97ee41b9b378"
+    "revision": "b22a4e3442faf818c278d4246b5f2171"
   }, {
     "url": "icon.svg",
     "revision": "69b9bac55bf880d6e71b25e7935a4423"
@@ -98,10 +98,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-zjg721tv.js",
+    "url": "assets/web-FbRginxG.js",
     "revision": null
   }, {
-    "url": "assets/web-DjEWK8g1.js",
+    "url": "assets/web-CrJfp7rY.js",
     "revision": null
   }, {
     "url": "assets/sovereign_pakistan_hero_182601-CtK5j28q.jpg",
@@ -110,16 +110,16 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/purify.es-Dqk5qvad.js",
     "revision": null
   }, {
-    "url": "assets/index.es-C6YTpokU.js",
+    "url": "assets/index.es-BbSDuqNY.js",
+    "revision": null
+  }, {
+    "url": "assets/index-e0-xJ31j.js",
     "revision": null
   }, {
     "url": "assets/index-W5zw5v1E.css",
     "revision": null
   }, {
-    "url": "assets/index-BZYZVlp0.js",
-    "revision": null
-  }, {
-    "url": "assets/html2canvas-CQdZ8f0m.js",
+    "url": "assets/html2canvas-CNAX1GZY.js",
     "revision": null
   }, {
     "url": "assets/hero_mobility_pakistan_1794584048013-BLSO9Wrh.jpg",
@@ -140,6 +140,9 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/aistudio/pmg_3_88102afb.png",
     "revision": null
   }, {
+    "url": "assets/aistudio/Screenshot_2026-11-27-23-05-34-418_com.android.chrome_b9299686.jpg",
+    "revision": null
+  }, {
     "url": "assets/aistudio/Screenshot_2026-11-27-22-22-12-454_com.android.chrome_49ac1676.jpg",
     "revision": null
   }, {
@@ -150,6 +153,9 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/Meta_AI_916953855_971704292372115_7808137350925664173_n_20261122_055146.webp_4961032e.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/IMG_20261127_233219_005fa2a6.jpg",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG_20261122_060330_306_a2637dae.jpg",

@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { tr } from '../i18n/translations';
 import type { Language } from '../types';
-import { apiRequest } from '../utils/api';
+import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
 
 interface VoiceTranscribeButtonProps {
   lang?: Language;
@@ -93,7 +94,15 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
             onError?.('No speech detected. Try speaking closer to the mic.');
           }
         } catch (err: any) {
-          onError?.(err?.message || 'Audio transcription failed');
+          onError?.(
+            isNotFoundOrOfflineError(err)
+              ? tr(
+                  lang,
+                  'Voice transcription endpoint (/api/ai/transcribe) is unavailable offline/404.',
+                  'آواز ٹرانسکرائب سروس اس وقت دستیاب نہیں ہے (404/آف لائن)۔'
+                )
+              : err?.message || 'Audio transcription failed'
+          );
         } finally {
           setTranscribing(false);
         }

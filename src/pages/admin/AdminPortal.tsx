@@ -235,6 +235,8 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
         ...raw,
         user_id: uid || existingKey,
         cloud_uid: raw.cloud_uid || (sourceLabel === 'cloud' ? uid : undefined),
+        cloud_verification_status:
+          sourceLabel === 'cloud' ? raw.verification_status || 'under_review' : raw.cloud_verification_status,
         service_eligibility: normalizedServices,
         documents: normalizedDocs,
         source: raw.source || sourceLabel,
@@ -258,6 +260,10 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
         fuel_type: existing.fuel_type || raw.fuel_type,
         admin_notes: existing.admin_notes || raw.admin_notes,
         cloud_uid: existing.cloud_uid || raw.cloud_uid || (sourceLabel === 'cloud' ? uid : undefined),
+        cloud_verification_status:
+          sourceLabel === 'cloud'
+            ? raw.verification_status || existing.cloud_verification_status
+            : existing.cloud_verification_status,
         verification_status:
           existing.verification_status === 'incomplete' && raw.verification_status
             ? raw.verification_status
@@ -675,6 +681,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!token || !['partners', 'finance', 'dashboard'].includes(tab)) return;
+    const timer = window.setInterval(() => {
+      void loadAll();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [token, tab, loadAll]);
 
   useEffect(() => {
     if (token && adminUser && currentPath === '/admin/login' && onNavigate) {
@@ -1500,6 +1514,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           ? {
               ...p,
               verification_status: status,
+              cloud_verification_status: syncedCloud ? status : p.cloud_verification_status,
               admin_notes: notes,
               documents: Array.isArray(p.documents)
                 ? p.documents.map((d: any) =>
@@ -1515,11 +1530,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       )
     );
     toast.success(
-      tr(
-        lang,
-        `Partner status updated to ${status.toUpperCase()}.`,
-        `پارٹنر کا اسٹیٹس ${trVerificationStatus(lang, status)} کر دیا گیا ہے۔`
-      )
+      syncedCloud
+        ? tr(
+            lang,
+            `Partner status updated to ${status.toUpperCase()} & synced live to Cloud Driver App!`,
+            `پارٹنر کا اسٹیٹس ${trVerificationStatus(lang, status)} کر کے ڈرائیور موبائل پر لائیو سنک کر دیا گیا!`
+          )
+        : tr(
+            lang,
+            `Partner status updated to ${status.toUpperCase()}.`,
+            `پارٹنر کا اسٹیٹس ${trVerificationStatus(lang, status)} کر دیا گیا ہے۔`
+          )
     );
     if (!syncedCloud && !isVerifiedSuperAdminCloud) {
       toast.warning(
@@ -1527,6 +1548,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           lang,
           'Saved locally/server. Sign in with Google (prorider.pk786@gmail.com) via "Sync Cloud Docs" so approval syncs live to the driver phone.',
           'ایڈمن پر محفوظ ہو گیا۔ ڈرائیور کے موبائل پر لائیو اپروول بھیجنے کے لیے "کلاؤڈ دستاویزات سنک کریں" بٹن سے گوگل لاگ اِن کریں۔'
+        )
+      );
+    } else if (!syncedCloud && isVerifiedSuperAdminCloud) {
+      toast.info(
+        tr(
+          lang,
+          'Saved locally/server. Driver cloud record is not in Firestore yet — ask driver to open/refresh their app once with verified email, then tap Approve again.',
+          'مقامی سرور پر محفوظ ہو گیا۔ ڈرائیور کی کلاؤڈ فائل ابھی Firestore پر نہیں بنی — ڈرائیور ایک بار ایپ کھول کر ریفریش کریں، پھر دوبارہ منظور کریں۔'
         )
       );
     }
@@ -1885,9 +1914,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
         {/* 2. Pro Partner & Document Review */}
         {tab === 'partners' && (() => {
+          const isPartnerPending = (p: any) =>
+            ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status) ||
+            ['under_review', 'documents_pending', 'incomplete'].includes(p.cloud_verification_status);
+
           const filteredPartners = partners.filter((p) => {
             if (partnerFilter === 'pending') {
-              return ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status);
+              return isPartnerPending(p);
             }
             if (partnerFilter === 'approved') {
               return p.verification_status === 'approved';
@@ -1914,7 +1947,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {!isVerifiedSuperAdminCloud && (
+                  {isVerifiedSuperAdminCloud ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {tr(lang, 'Cloud Sync Active', 'کلاؤڈ سنک فعال ہے')}
+                    </span>
+                  ) : (
                     <button
                       type="button"
                       disabled={syncingCloud}
@@ -1944,8 +1982,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     id: 'pending' as const,
                     label: tr(
                       lang,
-                      `Pending (${partners.filter((p) => ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status)).length})`,
-                      `زیرِ غور (${partners.filter((p) => ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status)).length})`
+                      `Pending (${partners.filter(isPartnerPending).length})`,
+                      `زیرِ غور (${partners.filter(isPartnerPending).length})`
                     ),
                   },
                   {
@@ -2052,6 +2090,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             <span className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-xs font-bold">
                               {tr(lang, 'Wallet:', 'والیٹ:')} Rs. {Number(p.wallet_balance_pkr || 0).toLocaleString()}
                             </span>
+                            {p.cloud_uid &&
+                              ['under_review', 'documents_pending', 'incomplete'].includes(
+                                p.cloud_verification_status
+                              ) &&
+                              p.verification_status === 'approved' && (
+                                <span className="px-3 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-mono text-xs font-bold">
+                                  {tr(lang, 'Cloud Pending — Tap Approve', 'کلاؤڈ اپروول باقی — منظور کریں')}
+                                </span>
+                              )}
                             <span className={`px-3 py-1 rounded-lg border font-mono text-xs font-bold uppercase ${statusColor}`}>
                               {trVerificationStatus(lang, p.verification_status)}
                             </span>

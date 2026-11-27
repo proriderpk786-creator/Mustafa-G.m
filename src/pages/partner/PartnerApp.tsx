@@ -253,6 +253,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     authReady,
     signOutFirebase,
     fetchMyPartnerApplication,
+    syncPartnerApplication,
+    syncPartnerDocument,
     myPartnerAppCloud,
     myPartnerDocsCloud,
     myWalletCloud,
@@ -472,6 +474,82 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       });
     }
   }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myPartnerAppCloud, myPartnerDocsCloud]);
+
+  // Auto-ensure verified Firebase partner profile & documents exist in Firestore so Admin Panel always sees them
+  const autoCloudSyncKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser?.emailVerified) return;
+    const currentUser = userRef.current;
+    const currentProfile = profileRef.current;
+    if (!currentUser || !currentProfile) return;
+
+    const missingCloudApp = !myPartnerAppCloud;
+    const missingCloudDocs =
+      documents.length > 0 &&
+      documents.some(
+        (ld) => ld.file_data_url && !myPartnerDocsCloud.some((cd) => cd.docType === ld.doc_type)
+      );
+
+    if (!missingCloudApp && !missingCloudDocs) return;
+
+    const syncKey = `${firebaseUser.uid}:${documents.length}:${missingCloudApp ? 'app' : 'ok'}:${myPartnerDocsCloud.length}`;
+    if (autoCloudSyncKeyRef.current === syncKey) return;
+    autoCloudSyncKeyRef.current = syncKey;
+
+    void (async () => {
+      try {
+        if (missingCloudApp) {
+          await syncPartnerApplication({
+            fullName: currentUser.full_name || firebaseUser.displayName || 'Pro Partner',
+            email: currentUser.email || firebaseUser.email || '',
+            phone: currentUser.phone || '',
+            referencePhone: currentProfile.reference_phone || '',
+            cnicNumber: currentProfile.cnic_number || '',
+            cnicExpiry: currentProfile.cnic_expiry || '',
+            licenceNumber: currentProfile.licence_number || '',
+            licenceExpiry: currentProfile.licence_expiry || '',
+            vehicleCategoryId: currentProfile.vehicle_category_id || 'fleet-sedan',
+            vehicleName: currentProfile.vehicle_name || '',
+            vehicleNumber: currentProfile.vehicle_number || '',
+            seatingCapacity: currentProfile.seating_capacity || 4,
+            fuelType: currentProfile.fuel_type || 'Petrol',
+            operatingCity: currentProfile.operating_city || currentUser.city || 'Islamabad',
+            serviceEligibility: currentProfile.service_eligibility || ['pick_and_drop'],
+            docsCount: documents.length,
+            isSubmit: documents.length > 0,
+          });
+        }
+        if (missingCloudDocs) {
+          for (const d of documents) {
+            if (d.file_data_url && !myPartnerDocsCloud.some((cd) => cd.docType === d.doc_type)) {
+              await syncPartnerDocument({
+                docType: d.doc_type,
+                fileName: d.file_name,
+                fileDataUrl: d.file_data_url,
+                expiryDate: d.expiry_date || '',
+                isPublic: d.is_public === 1,
+                fallbackName: currentUser.full_name || 'Pro Partner',
+                fallbackCity: currentProfile.operating_city || currentUser.city || 'Islamabad',
+                fallbackPhone: currentUser.phone || '',
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-fatal; will retry on next session if still missing
+      }
+    })();
+  }, [
+    token,
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.emailVerified,
+    myPartnerAppCloud,
+    myPartnerDocsCloud,
+    documents,
+    syncPartnerApplication,
+    syncPartnerDocument,
+  ]);
 
   useEffect(() => {
     if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
