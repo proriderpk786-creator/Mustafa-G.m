@@ -10,6 +10,7 @@ import {
   Eye,
   FileText,
   HelpCircle,
+  ImagePlus,
   Lock,
   PhoneCall,
   Radio,
@@ -38,7 +39,8 @@ import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
-import { apiRequest, isBackendOfflineError } from '../../utils/api';
+import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import { downloadBookingPdf, downloadWalletStatementPdf, shareBookingPdf } from '../../utils/pdfGenerator';
 import {
   getSavedRideBellSound,
@@ -809,6 +811,7 @@ export const PassengerBookingsView: React.FC<{
 // Screen 13: Passenger Wallet
 export const PassengerWalletView: React.FC<{
   passengerName: string;
+  userPhone?: string;
   bookings: Booking[];
   lang?: Language;
   wallet: {
@@ -818,29 +821,110 @@ export const PassengerWalletView: React.FC<{
     transactions: WalletTransaction[];
   };
   onRefresh: () => Promise<void>;
-}> = ({ passengerName, bookings, lang = 'en', wallet, onRefresh }) => {
+}> = ({ passengerName, userPhone, bookings, lang = 'en', wallet, onRefresh }) => {
   const toast = useToast();
+  const { submitWalletTopupRequestInFirestore } = useFirebase();
   const [topupAmount, setTopupAmount] = useState('2000');
   const [topupMethod, setTopupMethod] = useState<'jazzcash' | 'easypaisa' | 'bank_transfer'>('jazzcash');
+  const [tidRef, setTidRef] = useState('');
+  const [topupNote, setTopupNote] = useState('');
+  const [proofDataUrl, setProofDataUrl] = useState('');
+  const [proofFileName, setProofFileName] = useState('');
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
 
   const unpaidBookings = bookings.filter(
     (b) => ['confirmed', 'on_the_way', 'arrived', 'started', 'completed'].includes(b.status) && b.payment_status !== 'PAID'
   );
 
+  const handleSelectProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { dataUrl, fileName } = await compressAndReadUploadFile(file);
+      setProofDataUrl(dataUrl);
+      setProofFileName(fileName);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Could not read receipt image.', 'رسید کی تصویر پڑھی نہیں جا سکی۔'));
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleTopup = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanTid = tidRef.trim();
+    if (cleanTid.length < 2) {
+      toast.warning(
+        tr(
+          lang,
+          'Please enter the payment Transaction ID (TID) for Admin verification.',
+          'ایڈمن کی تصدیق کے لیے ادائیگی کی ٹرانزیکشن آئی ڈی (TID) درج کریں۔'
+        )
+      );
+      return;
+    }
+    const amt = Number(topupAmount);
     setBusy(true);
+    let sqlTxId: string | undefined;
+    let submittedViaServer = false;
     try {
-      const res = await apiRequest<{ txRef: string }>('/api/passenger/wallet/topup', {
-        method: 'POST',
+      try {
+        const res = await apiRequest<{ id?: string; txRef: string }>('/api/passenger/wallet/topup', {
+          method: 'POST',
+          role: 'passenger',
+          body: {
+            amountPkr: amt,
+            method: topupMethod,
+            tidRef: cleanTid,
+            note: topupNote.trim(),
+            proofDataUrl,
+          },
+        });
+        sqlTxId = res?.id;
+        submittedViaServer = true;
+      } catch (apiErr: any) {
+        if (!isNotFoundOrOfflineError(apiErr)) {
+          throw apiErr;
+        }
+      }
+
+      const cloudId = await submitWalletTopupRequestInFirestore({
         role: 'passenger',
-        body: { amountPkr: Number(topupAmount), method: topupMethod },
-      });
-      toast.success(tr(lang, `Wallet credited (${res.txRef}).`, `والیٹ میں رقم شامل ہو گئی (${res.txRef})۔`));
+        userName: passengerName,
+        userPhone,
+        amountPkr: amt,
+        method: topupMethod,
+        tidRef: cleanTid,
+        note: topupNote.trim(),
+        proofDataUrl,
+        requestId: sqlTxId,
+      }).catch(() => null);
+
+      if (!submittedViaServer && !cloudId) {
+        throw new Error(
+          tr(
+            lang,
+            'Could not submit top-up request. Please verify your internet or Google sign-in.',
+            'ٹاپ اپ درخواست جمع نہیں ہو سکی، براہِ کرم انٹرنیٹ یا لاگ اِن چیک کریں۔'
+          )
+        );
+      }
+
+      toast.success(
+        tr(
+          lang,
+          `Top-up request for Rs. ${amt.toLocaleString()} (TID: ${cleanTid}) submitted for Super Admin verification.`,
+          `Rs. ${amt.toLocaleString()} کی ٹاپ اپ درخواست (TID: ${cleanTid}) تصدیق کے لیے سپر ایڈمن کو بھیج دی گئی ہے۔ منظوری کے بعد بیلنس شامل ہو جائے گا۔`
+        )
+      );
+      setTidRef('');
+      setTopupNote('');
+      setProofDataUrl('');
+      setProofFileName('');
       await onRefresh();
     } catch (err: any) {
-      toast.error(err?.message || tr(lang, 'Wallet top-up failed.', 'والیٹ ریچارج ناکام ہو گیا۔'));
+      toast.error(err?.message || tr(lang, 'Wallet top-up request failed.', 'والیٹ ریچارج درخواست ناکام ہو گئی۔'));
     } finally {
       setBusy(false);
     }
@@ -905,43 +989,121 @@ export const PassengerWalletView: React.FC<{
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form onSubmit={handleTopup} className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
-          <h3 className="font-display font-bold text-base flex items-center gap-2">
-            <WalletIcon className="w-4 h-4 text-[#D4A017]" /> {tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}
+        <form onSubmit={handleTopup} className="lg:col-span-5 rounded-2xl border-2 border-[#D4A017]/50 bg-[#FAF6EC] p-5 space-y-4">
+          <h3 className="font-display font-bold text-base flex items-center gap-2 text-[#0D0D10]">
+            <WalletIcon className="w-4 h-4 text-[#B8860B]" /> {tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}
           </h3>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'Amount (PKR)', 'رقم (پاکستانی روپے)')}
-            </label>
-            <input
-              type="number"
-              min={100}
-              required
-              value={topupAmount}
-              onChange={(e) => setTopupAmount(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 font-mono text-sm"
-            />
+          <div className="grid grid-cols-4 gap-1.5">
+            {[500, 1000, 2000, 5000].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => setTopupAmount(String(amt))}
+                className={`py-1.5 rounded-lg border text-[11px] font-mono font-bold transition-colors ${
+                  Number(topupAmount) === amt
+                    ? 'bg-[#0D0D10] border-[#0D0D10] text-[#F4C430]'
+                    : 'bg-white border-zinc-300 text-[#0D0D10] hover:border-[#0D0D10]'
+                }`}
+              >
+                +{amt}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                {tr(lang, 'Amount (PKR)', 'رقم (پاکستانی روپے)')}
+              </label>
+              <input
+                type="number"
+                min={100}
+                max={250000}
+                required
+                value={topupAmount}
+                onChange={(e) => setTopupAmount(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                {tr(lang, 'Payment Channel', 'ادائیگی کا ذریعہ')}
+              </label>
+              <select
+                value={topupMethod}
+                onChange={(e) => setTopupMethod(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-xl border border-zinc-300 text-sm bg-white"
+              >
+                <option value="jazzcash">{tr(lang, 'JazzCash', 'جاز کیش (JazzCash)')}</option>
+                <option value="easypaisa">{tr(lang, 'EasyPaisa', 'ایزی پیسہ (EasyPaisa)')}</option>
+                <option value="bank_transfer">{tr(lang, 'Bank Transfer / Raast', 'بینک ٹرانسفر / راست')}</option>
+              </select>
+            </div>
+          </div>
+          <div className="rounded-xl bg-white border border-[#D4A017]/50 px-3 py-2 text-[11px] text-zinc-700 space-y-0.5">
+            <div className="font-bold text-[#0D0D10]">
+              {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
+            </div>
+            <div className="font-mono text-[11px]">
+              JazzCash / EasyPaisa: <strong>0312-5007782</strong>
+            </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'Payment Channel', 'ادائیگی کا ذریعہ')}
+            <label className="block text-xs font-semibold text-zinc-700 mb-1">
+              {tr(lang, 'Transaction ID / TID Reference *', 'ٹرانزیکشن آئی ڈی (TID) *')}
             </label>
-            <select
-              value={topupMethod}
-              onChange={(e) => setTopupMethod(e.target.value as any)}
-              className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm bg-white"
-            >
-              <option value="jazzcash">{tr(lang, 'JazzCash', 'جاز کیش (JazzCash)')}</option>
-              <option value="easypaisa">{tr(lang, 'EasyPaisa', 'ایزی پیسہ (EasyPaisa)')}</option>
-              <option value="bank_transfer">{tr(lang, 'Bank Transfer / Raast', 'بینک ٹرانسفر / راست')}</option>
-            </select>
+            <input
+              type="text"
+              required
+              value={tidRef}
+              onChange={(e) => setTidRef(e.target.value)}
+              placeholder={tr(lang, 'e.g. 09451288321', 'مثال: 09451288321')}
+              className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                {tr(lang, 'Short Note (Optional)', 'مختصر نوٹ (اختیاری)')}
+              </label>
+              <input
+                type="text"
+                value={topupNote}
+                onChange={(e) => setTopupNote(e.target.value)}
+                placeholder={tr(lang, 'Sender name / account', 'بھیجنے والے کا نام')}
+                className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                {tr(lang, 'Receipt Screenshot (Optional)', 'رسید کا اسکرین شاٹ (اختیاری)')}
+              </label>
+              <input
+                ref={proofInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleSelectProof}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => proofInputRef.current?.click()}
+                className="w-full px-3 py-2 rounded-xl border border-dashed border-zinc-400 bg-white text-xs font-semibold text-zinc-700 hover:border-[#D4A017] flex items-center justify-center gap-1.5 truncate"
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-[#B8860B] shrink-0" />
+                <span className="truncate">
+                  {proofFileName || tr(lang, 'Upload Slip', 'رسید اپلوڈ کریں')}
+                </span>
+              </button>
+            </div>
           </div>
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308]"
+            className="w-full py-2.5 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold hover:bg-zinc-900 disabled:opacity-50"
           >
-            {tr(lang, 'Confirm Wallet Top-up', 'والیٹ ٹاپ اپ کی تصدیق کریں')}
+            {busy
+              ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
+              : tr(lang, 'Submit Top-Up for Admin Approval', 'تصدیق کے لیے ٹاپ اپ جمع کریں')}
           </button>
         </form>
 
@@ -1015,17 +1177,42 @@ export const PassengerWalletView: React.FC<{
                   </td>
                 </tr>
               ) : (
-                wallet.transactions.map((tx) => (
-                  <tr key={tx.id}>
-                    <td className="px-4 py-3 font-mono font-semibold">{tx.tx_ref}</td>
-                    <td className="px-4 py-3">{tx.description}</td>
-                    <td className="px-4 py-3 uppercase">{tx.payment_method}</td>
-                    <td className="px-4 py-3 uppercase font-semibold text-emerald-700">{tx.status}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
-                      {tx.type === 'credit' ? '+' : '-'}Rs. {Number(tx.amount_pkr).toLocaleString()}
-                    </td>
-                  </tr>
-                ))
+                wallet.transactions.map((tx) => {
+                  const statusColor =
+                    tx.status === 'confirmed'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : tx.status === 'pending'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-red-100 text-red-800';
+                  const statusLabel =
+                    tx.status === 'confirmed'
+                      ? tr(lang, 'Approved', 'منظور شدہ')
+                      : tx.status === 'pending'
+                      ? tr(lang, 'Pending Review', 'تصدیق کا منتظر')
+                      : tr(lang, 'Rejected', 'مسترد');
+                  return (
+                    <tr key={tx.id}>
+                      <td className="px-4 py-3 font-mono font-semibold">{tx.tx_ref}</td>
+                      <td className="px-4 py-3">
+                        <div>{tx.description}</div>
+                        {tx.admin_note && (
+                          <div className="text-[10px] text-zinc-500 mt-0.5">
+                            {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {tx.admin_note}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 uppercase">{tx.payment_method}</td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase whitespace-nowrap ${statusColor}`}>
+                          {statusLabel}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
+                        {tx.type === 'credit' ? '+' : '-'}Rs. {Number(tx.amount_pkr).toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

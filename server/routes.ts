@@ -1859,28 +1859,47 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.post('/api/passenger/wallet/topup', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
-    const { amountPkr, method } = req.body || {};
+    const { amountPkr, method, tidRef, note, proofDataUrl } = req.body || {};
     const amt = Math.round(Number(amountPkr));
     if (!Number.isFinite(amt) || amt < 100 || amt > 250000) {
       res.status(400).json({ error: 'Top-up amount must be between Rs. 100 and Rs. 250,000.' });
       return;
     }
+    const cleanTid = String(tidRef || '').trim().slice(0, 80);
+    if (cleanTid.length < 2) {
+      res.status(400).json({ error: 'Please enter a valid Transaction ID / Reference (TID).' });
+      return;
+    }
     const pm = ['jazzcash', 'easypaisa', 'bank_transfer'].includes(method) ? method : 'bank_transfer';
+    const cleanProof = typeof proofDataUrl === 'string' ? proofDataUrl.slice(0, 450000) : '';
+    const cleanNote = typeof note === 'string' ? note.trim().slice(0, 300) : '';
     const txId = genId('WTX');
     const txRef = `TXN-PR-${crypto.randomInt(100000, 999999)}`;
+    const desc = cleanNote
+      ? `Top-up via ${pm.toUpperCase()} (TID: ${cleanTid}) — ${cleanNote}`
+      : `Top-up via ${pm.toUpperCase()} (TID: ${cleanTid})`;
+
     db.prepare(`
-      INSERT INTO wallet_transactions (id, tx_ref, user_id, role, type, amount_pkr, payment_method, status, description)
-      VALUES (?, ?, ?, 'passenger', 'credit', ?, ?, 'confirmed', ?)
-    `).run(txId, txRef, req.auth!.sub, amt, pm, `Wallet top-up via ${pm.toUpperCase()}`);
+      INSERT INTO wallet_transactions (id, tx_ref, user_id, role, type, amount_pkr, payment_method, status, description, tid_ref, proof_data_url)
+      VALUES (?, ?, ?, 'passenger', 'credit', ?, ?, 'pending', ?, ?, ?)
+    `).run(txId, txRef, req.auth!.sub, amt, pm, desc, cleanTid, cleanProof);
+
+    const psgUser = db.prepare('SELECT full_name, phone FROM users WHERE id = ?').get(req.auth!.sub) as any;
 
     createNotification(
       req.auth!.sub,
       'passenger',
       'Payment Notifications',
-      'Wallet Credited',
-      `Rs. ${amt.toLocaleString()} added to your PRO RIDER AI wallet (${txRef}).`
+      'Top-Up Submitted for Verification',
+      `Your Rs. ${amt.toLocaleString()} top-up (${txRef}, TID: ${cleanTid}) is queued for Super Admin approval.`
     );
-    res.status(201).json({ txRef, amountPkr: amt });
+    notifyAdmins(
+      'Wallet Top-Up Request',
+      `Passenger Top-Up Pending (${txRef})`,
+      `${psgUser?.full_name || 'Passenger'} (${psgUser?.phone || ''}) requested Rs. ${amt.toLocaleString()} via ${pm.toUpperCase()} (TID: ${cleanTid}).`
+    );
+    emitToRole('admin', 'wallet:topup_requested', { id: txId, txRef, role: 'passenger', amountPkr: amt });
+    res.status(201).json({ id: txId, txRef, amountPkr: amt, status: 'pending', tidRef: cleanTid });
   });
 
   app.post('/api/passenger/bookings/:id/pay', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -2556,7 +2575,11 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
-    if (!booking || !['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found on server.', code: 'BOOKING_NOT_FOUND' });
+      return;
+    }
+    if (!['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
       res.status(409).json({ error: 'This request is no longer available or already confirmed by another driver.' });
       return;
     }
@@ -2951,30 +2974,48 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.post('/api/partner/wallet/topup', requireRole('partner'), (req: AuthedRequest, res: Response) => {
-    const { amountPkr, method } = req.body || {};
+    const { amountPkr, method, tidRef, note, proofDataUrl } = req.body || {};
     const amt = Math.round(Number(amountPkr));
     if (!Number.isFinite(amt) || amt < 100 || amt > 250000) {
       res.status(400).json({ error: 'Top-up amount must be between Rs. 100 and Rs. 250,000.' });
       return;
     }
+    const cleanTid = String(tidRef || '').trim().slice(0, 80);
+    if (cleanTid.length < 2) {
+      res.status(400).json({ error: 'Please enter a valid Transaction ID / Reference (TID).' });
+      return;
+    }
     const pm = ['jazzcash', 'easypaisa', 'bank_transfer'].includes(method) ? method : 'jazzcash';
+    const cleanProof = typeof proofDataUrl === 'string' ? proofDataUrl.slice(0, 450000) : '';
+    const cleanNote = typeof note === 'string' ? note.trim().slice(0, 300) : '';
     const txId = genId('WTX');
     const txRef = `TOP-PRT-${crypto.randomInt(100000, 999999)}`;
+    const desc = cleanNote
+      ? `Partner top-up via ${pm.toUpperCase()} (TID: ${cleanTid}) — ${cleanNote}`
+      : `Partner top-up via ${pm.toUpperCase()} (TID: ${cleanTid})`;
+
     db.prepare(`
-      INSERT INTO wallet_transactions (id, tx_ref, user_id, role, type, amount_pkr, payment_method, status, description)
-      VALUES (?, ?, ?, 'partner', 'credit', ?, ?, 'confirmed', ?)
-    `).run(txId, txRef, req.auth!.sub, amt, pm, `Pro Partner wallet top-up via ${pm.toUpperCase()}`);
+      INSERT INTO wallet_transactions (id, tx_ref, user_id, role, type, amount_pkr, payment_method, status, description, tid_ref, proof_data_url)
+      VALUES (?, ?, ?, 'partner', 'credit', ?, ?, 'pending', ?, ?, ?)
+    `).run(txId, txRef, req.auth!.sub, amt, pm, desc, cleanTid, cleanProof);
 
     const availableBalancePkr = getPartnerWalletBalance(req.auth!.sub);
+    const prtUser = db.prepare('SELECT full_name, phone FROM users WHERE id = ?').get(req.auth!.sub) as any;
 
     createNotification(
       req.auth!.sub,
       'partner',
       'Payment Updates',
-      'Partner Wallet Credited',
-      `Rs. ${amt.toLocaleString()} added to your Pro Partner wallet (${txRef}). Available balance: Rs. ${availableBalancePkr.toLocaleString()}.`
+      'Top-Up Submitted for Verification',
+      `Your Rs. ${amt.toLocaleString()} top-up (${txRef}, TID: ${cleanTid}) is queued for Super Admin approval.`
     );
-    res.status(201).json({ txRef, amountPkr: amt, availableBalancePkr });
+    notifyAdmins(
+      'Wallet Top-Up Request',
+      `Driver Top-Up Pending (${txRef})`,
+      `Driver ${prtUser?.full_name || 'Pro Partner'} (${prtUser?.phone || ''}) requested Rs. ${amt.toLocaleString()} via ${pm.toUpperCase()} (TID: ${cleanTid}).`
+    );
+    emitToRole('admin', 'wallet:topup_requested', { id: txId, txRef, role: 'partner', amountPkr: amt });
+    res.status(201).json({ id: txId, txRef, amountPkr: amt, status: 'pending', tidRef: cleanTid, availableBalancePkr });
   });
 
   app.post('/api/partner/wallet/withdraw', requireRole('partner'), (req: AuthedRequest, res: Response) => {

@@ -169,13 +169,46 @@ export const DIRTY_DOZEN_PAYLOADS: AdversarialPayloadCase[] = [
     },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Non-Admin Direct Wallet Credit Attack',
+    operation: 'create',
+    path: '/wallets/userA',
+    auth: { uid: 'userA', email: 'a@example.com', email_verified: true },
+    payload: {
+      uid: 'userA',
+      role: 'partner',
+      balancePkr: 50000,
+      totalCreditedPkr: 50000,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Self-Approved Wallet Top-Up Request Spoof',
+    operation: 'create',
+    path: '/walletTopupRequests/topup_spoof_1',
+    auth: { uid: 'userA', email: 'a@example.com', email_verified: true },
+    payload: {
+      id: 'topup_spoof_1',
+      uid: 'userA',
+      role: 'passenger',
+      userName: 'Attacker',
+      amountPkr: 5000,
+      method: 'jazzcash',
+      tidRef: 'TID-FAKE-01',
+      status: 'approved',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
 
-describe('PRO RIDER AI Dirty Dozen Security Contract', () => {
-  it('defines all 12 adversarial payloads expecting PERMISSION_DENIED', () => {
-    assert.equal(DIRTY_DOZEN_PAYLOADS.length, 12);
+describe('PRO RIDER AI Security Contract', () => {
+  it('defines all 14 adversarial payloads expecting PERMISSION_DENIED', () => {
+    assert.equal(DIRTY_DOZEN_PAYLOADS.length, 14);
     for (const tc of DIRTY_DOZEN_PAYLOADS) {
       assert.equal(tc.expected, 'PERMISSION_DENIED');
     }
   });
 });
+

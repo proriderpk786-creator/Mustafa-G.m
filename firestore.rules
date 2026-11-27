@@ -246,6 +246,51 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidWalletBalance(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'role', 'balancePkr', 'totalCreditedPkr', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'role', 'balancePkr', 'totalCreditedPkr',
+          'lastTxRef', 'lastAdminNote', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == expectedUid
+        && data.role is string && data.role in ['passenger', 'partner']
+        && data.balancePkr is number && data.balancePkr >= 0 && data.balancePkr <= 50000000
+        && data.totalCreditedPkr is number && data.totalCreditedPkr >= 0 && data.totalCreditedPkr <= 50000000
+        && (!('lastTxRef' in data) || (data.lastTxRef is string && data.lastTxRef.size() <= 80))
+        && (!('lastAdminNote' in data) || (data.lastAdminNote is string && data.lastAdminNote.size() <= 400))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 180))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTopupRequest(data, expectedReqId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'role', 'userName', 'amountPkr', 'method', 'tidRef', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'role', 'userName', 'userPhone', 'userEmail',
+          'amountPkr', 'method', 'tidRef', 'note', 'proofDataUrl',
+          'status', 'adminNote', 'reviewedBy', 'reviewedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == expectedReqId
+        && isValidId(data.uid)
+        && data.role is string && data.role in ['passenger', 'partner']
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && (!('userPhone' in data) || (data.userPhone is string && data.userPhone.size() <= 32))
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 180))
+        && data.amountPkr is number && data.amountPkr >= 100 && data.amountPkr <= 250000
+        && data.method is string && data.method in ['jazzcash', 'easypaisa', 'bank_transfer']
+        && data.tidRef is string && data.tidRef.size() >= 2 && data.tidRef.size() <= 80
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && (!('proofDataUrl' in data) || (data.proofDataUrl is string && data.proofDataUrl.size() <= 400000))
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 180))
+        && (!('reviewedAt' in data) || (data.reviewedAt is timestamp))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Server-managed Super Admin Registry (client writes strictly denied)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
@@ -308,6 +353,53 @@ service cloud.firestore {
           );
         allow delete: if isValidId(partnerId) && isValidId(docType) && isAdmin();
       }
+    }
+
+    // Real-time Cloud Wallet Balances (Only Admin can write; Owner or Admin can read)
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidWalletBalance(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidWalletBalance(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Wallet Top-Up Verification Requests (User creates 'pending'; Admin approves/rejects)
+    match /walletTopupRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('adminNote' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isValidWalletTopupRequest(incoming(), requestId);
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().amountPkr == existing().amountPkr
+        && incoming().method == existing().method
+        && incoming().tidRef == existing().tidRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidWalletTopupRequest(incoming(), requestId);
+      allow delete: if isValidId(requestId) && isAdmin();
     }
 
     // User Profiles (non-PII fields only)

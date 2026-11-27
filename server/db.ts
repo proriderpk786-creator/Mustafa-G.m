@@ -293,9 +293,14 @@ export function initDatabase() {
       booking_id TEXT REFERENCES bookings(id),
       type TEXT NOT NULL CHECK(type IN ('credit', 'debit', 'commission', 'settlement', 'withdrawal')),
       amount_pkr REAL NOT NULL,
-      payment_method TEXT NOT NULL CHECK(payment_method IN ('wallet', 'cash', 'jazzcash', 'easypaisa', 'bank_transfer')),
-      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'pending', 'failed')),
+      payment_method TEXT NOT NULL CHECK(payment_method IN ('wallet', 'cash', 'jazzcash', 'easypaisa', 'bank_transfer', 'admin_adjustment')),
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'pending', 'failed', 'rejected')),
       description TEXT NOT NULL,
+      tid_ref TEXT DEFAULT '',
+      proof_data_url TEXT DEFAULT '',
+      admin_note TEXT DEFAULT '',
+      reviewed_by TEXT DEFAULT '',
+      reviewed_at TEXT DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -391,6 +396,56 @@ export function initDatabase() {
   }
   if (!existingCols.has('admin_locked_until')) {
     db.exec(`ALTER TABLE users ADD COLUMN admin_locked_until INTEGER NOT NULL DEFAULT 0`);
+  }
+
+  // Safely upgrade wallet_transactions constraints/columns for pending top-up approvals & admin adjustments
+  const wtTableMeta = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'wallet_transactions'`)
+    .get() as { sql?: string } | undefined;
+  if (wtTableMeta?.sql && (!wtTableMeta.sql.includes('admin_adjustment') || !wtTableMeta.sql.includes("'rejected'"))) {
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE wallet_transactions_v2 (
+          id TEXT PRIMARY KEY,
+          tx_ref TEXT UNIQUE NOT NULL,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          role TEXT NOT NULL CHECK(role IN ('passenger', 'partner', 'admin')),
+          booking_id TEXT REFERENCES bookings(id),
+          type TEXT NOT NULL CHECK(type IN ('credit', 'debit', 'commission', 'settlement', 'withdrawal')),
+          amount_pkr REAL NOT NULL,
+          payment_method TEXT NOT NULL CHECK(payment_method IN ('wallet', 'cash', 'jazzcash', 'easypaisa', 'bank_transfer', 'admin_adjustment')),
+          status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'pending', 'failed', 'rejected')),
+          description TEXT NOT NULL,
+          tid_ref TEXT DEFAULT '',
+          proof_data_url TEXT DEFAULT '',
+          admin_note TEXT DEFAULT '',
+          reviewed_by TEXT DEFAULT '',
+          reviewed_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO wallet_transactions_v2 (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description, created_at)
+        SELECT id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description, created_at
+        FROM wallet_transactions;
+        DROP TABLE wallet_transactions;
+        ALTER TABLE wallet_transactions_v2 RENAME TO wallet_transactions;
+      `);
+    })();
+    db.pragma('foreign_keys = ON');
+  } else {
+    const wtCols = new Set(
+      (db.prepare(`PRAGMA table_info(wallet_transactions)`).all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    const wtMigrations: Array<[string, string]> = [
+      ['tid_ref', `ALTER TABLE wallet_transactions ADD COLUMN tid_ref TEXT DEFAULT ''`],
+      ['proof_data_url', `ALTER TABLE wallet_transactions ADD COLUMN proof_data_url TEXT DEFAULT ''`],
+      ['admin_note', `ALTER TABLE wallet_transactions ADD COLUMN admin_note TEXT DEFAULT ''`],
+      ['reviewed_by', `ALTER TABLE wallet_transactions ADD COLUMN reviewed_by TEXT DEFAULT ''`],
+      ['reviewed_at', `ALTER TABLE wallet_transactions ADD COLUMN reviewed_at TEXT DEFAULT NULL`],
+    ];
+    for (const [col, sql] of wtMigrations) {
+      if (!wtCols.has(col)) db.exec(sql);
+    }
   }
 
   seedInitialData();

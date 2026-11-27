@@ -501,6 +501,48 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "WalletBalance": {
+      "title": "WalletBalance",
+      "description": "Admin-managed cloud wallet balance synced in real time to Passenger and Pro Partner mobile apps.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["passenger", "partner"] },
+        "balancePkr": { "type": "number" },
+        "totalCreditedPkr": { "type": "number" },
+        "lastTxRef": { "type": "string", "maxLength": 80 },
+        "lastAdminNote": { "type": "string", "maxLength": 400 },
+        "updatedBy": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "balancePkr", "totalCreditedPkr", "createdAt", "updatedAt"]
+    },
+    "WalletTopupRequest": {
+      "title": "WalletTopupRequest",
+      "description": "Passenger or Pro Partner top-up request with TID and optional receipt awaiting Super Admin verification & approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["passenger", "partner"] },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userPhone": { "type": "string", "maxLength": 32 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "amountPkr": { "type": "number" },
+        "method": { "type": "string", "enum": ["jazzcash", "easypaisa", "bank_transfer"] },
+        "tidRef": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 300 },
+        "proofDataUrl": { "type": "string", "maxLength": 400000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 180 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "role", "userName", "amountPkr", "method", "tidRef", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -543,6 +585,15 @@
     "/available_rides/{rideId}": {
       "schema": { "$ref": "#/entities/AvailableRide" },
       "description": "Global shared open ride requests for real-time dispatch across all online Pro Partner devices."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/WalletBalance" },
+      "description": "Real-time cloud wallet balances managed by Super Admin."
+    },
+    "/walletTopupRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/WalletTopupRequest" },
+      "description": "Passenger & Partner wallet top-up verification queue for Super Admin approval."
     }
   }
 }
+

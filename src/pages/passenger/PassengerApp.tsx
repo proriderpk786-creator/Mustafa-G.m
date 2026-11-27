@@ -17,7 +17,11 @@ import {
 import { BrandLogo, LanguageToggle, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
-import { mapAvailableRideToBooking, useFirebase } from '../../contexts/FirebaseContext';
+import {
+  mapAvailableRideToBooking,
+  useFirebase,
+  type WalletTopupRequestCloud,
+} from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { t, tr } from '../../i18n/translations';
 import type {
@@ -156,6 +160,62 @@ function purgePassengerNonMatchingState(
   }
 }
 
+function mergePassengerWalletTransactions(
+  serverTxs: WalletTransaction[],
+  cloudTopups: WalletTopupRequestCloud[]
+): WalletTransaction[] {
+  const map = new Map<string, WalletTransaction>();
+  for (const tx of serverTxs || []) {
+    if (tx?.id) map.set(tx.id, tx);
+  }
+  for (const r of cloudTopups || []) {
+    if (!r || r.role !== 'passenger') continue;
+    const mappedStatus: WalletTransaction['status'] =
+      r.status === 'approved' ? 'confirmed' : r.status === 'rejected' ? 'rejected' : 'pending';
+    const createdIso =
+      typeof r.createdAt?.toDate === 'function'
+        ? r.createdAt.toDate().toISOString()
+        : typeof r.createdAt === 'string'
+        ? r.createdAt
+        : new Date().toISOString();
+    const existing =
+      map.get(r.id) ||
+      Array.from(map.values()).find((tItem) => tItem.tid_ref && r.tidRef && tItem.tid_ref === r.tidRef);
+    if (existing) {
+      map.set(existing.id, {
+        ...existing,
+        status: existing.status === 'confirmed' || mappedStatus === 'confirmed' ? 'confirmed' : mappedStatus,
+        admin_note: existing.admin_note || r.adminNote,
+        tid_ref: existing.tid_ref || r.tidRef,
+        proof_data_url: existing.proof_data_url || r.proofDataUrl,
+      });
+    } else {
+      map.set(r.id, {
+        id: r.id,
+        tx_ref: r.tidRef || r.id,
+        user_id: r.uid,
+        role: 'passenger',
+        booking_id: null,
+        type: 'credit',
+        amount_pkr: Number(r.amountPkr || 0),
+        payment_method: r.method,
+        status: mappedStatus,
+        description: r.note
+          ? `Top-up via ${r.method.toUpperCase()} (TID: ${r.tidRef}) — ${r.note}`
+          : `Top-up via ${r.method.toUpperCase()} (TID: ${r.tidRef})`,
+        tid_ref: r.tidRef,
+        proof_data_url: r.proofDataUrl,
+        admin_note: r.adminNote,
+        reviewed_by: r.reviewedBy,
+        created_at: createdIso,
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  );
+}
+
 interface PassengerAppProps {
   config: PublicConfig | null;
   lang: Language;
@@ -170,7 +230,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   onNavigate,
 }) => {
   const { isDark } = useTheme();
-  const { firebaseUser, authReady, myPassengerRides, signOutFirebase } = useFirebase();
+  const {
+    firebaseUser,
+    authReady,
+    myPassengerRides,
+    myWalletCloud,
+    myTopupRequestsCloud,
+    signOutFirebase,
+  } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('passenger'));
   const [user, setUser] = useState<User | null>(() => getStoredRoleUser<User>('passenger'));
   const [tab, setTab] = useState<PassengerTab>('home');
@@ -367,13 +434,25 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       return;
     }
 
+    const cloudWalletBal =
+      myWalletCloud && myWalletCloud.role === 'passenger' ? Number(myWalletCloud.balancePkr || 0) : 0;
+
     if (wlRes.status === 'fulfilled' && wlRes.value && typeof wlRes.value.balancePkr === 'number') {
       setWallet({
-        balancePkr: wlRes.value.balancePkr || 0,
+        balancePkr: Math.max(wlRes.value.balancePkr || 0, cloudWalletBal),
         totalPaymentsPkr: wlRes.value.totalPaymentsPkr || 0,
         outstandingPkr: wlRes.value.outstandingPkr || 0,
-        transactions: Array.isArray(wlRes.value.transactions) ? wlRes.value.transactions : [],
+        transactions: mergePassengerWalletTransactions(
+          Array.isArray(wlRes.value.transactions) ? wlRes.value.transactions : [],
+          myTopupRequestsCloud
+        ),
       });
+    } else if (myWalletCloud || myTopupRequestsCloud.length > 0) {
+      setWallet((prev) => ({
+        ...prev,
+        balancePkr: myWalletCloud?.role === 'passenger' ? Number(myWalletCloud.balancePkr || 0) : prev.balancePkr,
+        transactions: mergePassengerWalletTransactions(prev.transactions, myTopupRequestsCloud),
+      }));
     }
     if (ntRes.status === 'fulfilled' && Array.isArray(ntRes.value?.notifications)) {
       setNotifications(ntRes.value.notifications);
@@ -382,7 +461,17 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setTickets(tkRes.value.tickets);
     }
     void loadDemand();
-  }, [token, loadDemand, lang, user?.id, user?.firebase_uid, firebaseUser?.uid, myPassengerRides]);
+  }, [
+    token,
+    loadDemand,
+    lang,
+    user?.id,
+    user?.firebase_uid,
+    firebaseUser?.uid,
+    myPassengerRides,
+    myWalletCloud,
+    myTopupRequestsCloud,
+  ]);
 
   useEffect(() => {
     loadAll();
@@ -426,6 +515,26 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       return next;
     });
   }, [myPassengerRides, token, firebaseUser?.uid, user?.firebase_uid, user?.id, lang]);
+
+  // Real-time cloud sync for Passenger Wallet balance & top-up request statuses
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    setWallet((prev) => {
+      const cloudBal =
+        myWalletCloud && myWalletCloud.role === 'passenger' ? Number(myWalletCloud.balancePkr || 0) : null;
+      const nextBal =
+        cloudBal !== null
+          ? token.startsWith('pr_fb_')
+            ? cloudBal
+            : Math.max(prev.balancePkr, cloudBal)
+          : prev.balancePkr;
+      return {
+        ...prev,
+        balancePkr: nextBal,
+        transactions: mergePassengerWalletTransactions(prev.transactions, myTopupRequestsCloud),
+      };
+    });
+  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myWalletCloud, myTopupRequestsCloud]);
 
   useEffect(() => {
     if (!token) return;
@@ -670,7 +779,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               </button>
 
               {bellMenuOpen && (
-                <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:mt-2 sm:absolute sm:right-0 sm:w-72 rounded-2xl border-2 border-[#0D0D10] bg-white shadow-2xl p-3.5 space-y-3 z-50 text-left">
+                <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:mt-2 sm:absolute sm:right-0 rtl:sm:right-auto rtl:sm:left-0 sm:w-72 rounded-2xl border-2 border-[#0D0D10] bg-white shadow-2xl p-3.5 space-y-3 z-50 text-start">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-[#0D0D10]">
                       {tr(lang, 'In-App Bell & Permissions', 'بیل اور ایپ پرمیشنز')}
@@ -795,6 +904,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             <PassengerWalletView
               lang={lang}
               passengerName={user.full_name}
+              userPhone={user.phone}
               bookings={safeBookings}
               wallet={wallet}
               onRefresh={loadAll}

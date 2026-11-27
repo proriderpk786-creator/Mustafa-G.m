@@ -102,6 +102,13 @@ export function isBackendOfflineError(err: unknown): boolean {
   );
 }
 
+export function isNotFoundOrOfflineError(err: unknown): boolean {
+  if (isBackendOfflineError(err)) return true;
+  if (err instanceof ApiRequestError && err.status === 404) return true;
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return msg.includes('(404)') || msg.includes('not found');
+}
+
 export function getRoleToken(role: UserRole, expectedUid?: string | null): string | null {
   try {
     const targetUid = expectedUid || localStorage.getItem(ACTIVE_UID_KEYS[role]);

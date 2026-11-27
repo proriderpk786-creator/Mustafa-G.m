@@ -34,10 +34,22 @@ import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandM
 import { GoogleSheetsSyncPanel } from '../../components/GoogleSheetsSyncPanel';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePreferencesPanel, ThemeQuickToggle } from '../../components/ThemeSwitcher';
-import { useFirebase, type PartnerApplicationCloud } from '../../contexts/FirebaseContext';
+import {
+  useFirebase,
+  type PartnerApplicationCloud,
+  type WalletBalanceCloud,
+  type WalletTopupRequestCloud,
+} from '../../contexts/FirebaseContext';
 import { inferToastType, type ToastType, useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trVerificationStatus } from '../../i18n/translations';
-import { apiRequest, getRoleToken, isBackendOfflineError, setRoleToken, useRoleWebSocket } from '../../utils/api';
+import {
+  apiRequest,
+  getRoleToken,
+  isBackendOfflineError,
+  isNotFoundOrOfflineError,
+  setRoleToken,
+  useRoleWebSocket,
+} from '../../utils/api';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import type {
   AppThemeId,
@@ -275,6 +287,115 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
   return Array.from(resultMap.values()).sort((a, b) => priority(a.verification_status) - priority(b.verification_status));
 }
 
+function mergeWalletTopups(expressTopups: any[], cloudTopups: WalletTopupRequestCloud[]): any[] {
+  const byId = new Map<string, any>();
+
+  const normalizeExpressStatus = (st: string) =>
+    st === 'confirmed' ? 'approved' : st === 'failed' || st === 'rejected' ? 'rejected' : 'pending';
+
+  for (const row of expressTopups || []) {
+    if (!row?.id) continue;
+    byId.set(row.id, {
+      id: row.id,
+      tx_ref: row.tx_ref || row.id,
+      user_id: row.user_id,
+      role: row.role || 'passenger',
+      amount_pkr: Number(row.amount_pkr || 0),
+      payment_method: row.payment_method || 'jazzcash',
+      status: normalizeExpressStatus(row.status),
+      tid_ref: row.tid_ref || '',
+      description: row.description || '',
+      proof_data_url: row.proof_data_url || '',
+      admin_note: row.admin_note || '',
+      reviewed_by: row.reviewed_by || '',
+      full_name: row.full_name || 'PRO RIDER User',
+      phone: row.phone || '',
+      email: row.email || '',
+      created_at: row.created_at || new Date().toISOString(),
+      hasServer: true,
+      hasCloud: false,
+    });
+  }
+
+  for (const cr of cloudTopups || []) {
+    if (!cr?.id) continue;
+    const createdIso =
+      typeof cr.createdAt?.toDate === 'function'
+        ? cr.createdAt.toDate().toISOString()
+        : typeof cr.createdAt === 'string'
+        ? cr.createdAt
+        : new Date().toISOString();
+    const existing =
+      byId.get(cr.id) ||
+      Array.from(byId.values()).find(
+        (x) =>
+          x.tid_ref &&
+          cr.tidRef &&
+          x.tid_ref === cr.tidRef &&
+          x.role === cr.role &&
+          Number(x.amount_pkr) === Number(cr.amountPkr)
+      );
+    if (existing) {
+      byId.set(existing.id, {
+        ...existing,
+        cloud_id: cr.id,
+        cloud_uid: cr.uid,
+        hasCloud: true,
+        status: existing.status === 'pending' && cr.status !== 'pending' ? cr.status : existing.status,
+        admin_note: existing.admin_note || cr.adminNote || '',
+        proof_data_url: existing.proof_data_url || cr.proofDataUrl || '',
+        email: existing.email || cr.userEmail || '',
+        phone: existing.phone || cr.userPhone || '',
+      });
+    } else {
+      byId.set(cr.id, {
+        id: cr.id,
+        cloud_id: cr.id,
+        cloud_uid: cr.uid,
+        tx_ref: cr.tidRef || cr.id,
+        user_id: cr.uid,
+        role: cr.role,
+        amount_pkr: Number(cr.amountPkr || 0),
+        payment_method: cr.method,
+        status: cr.status,
+        tid_ref: cr.tidRef || '',
+        description: cr.note || '',
+        proof_data_url: cr.proofDataUrl || '',
+        admin_note: cr.adminNote || '',
+        reviewed_by: cr.reviewedBy || '',
+        full_name: cr.userName || 'PRO RIDER User',
+        phone: cr.userPhone || '',
+        email: cr.userEmail || '',
+        created_at: createdIso,
+        hasServer: false,
+        hasCloud: true,
+      });
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.status === 'pending' && b.status !== 'pending') return -1;
+    if (b.status === 'pending' && a.status !== 'pending') return 1;
+    return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+  });
+}
+
+function applyCloudWalletBalancesToPartners(partnerList: any[], cloudWallets: WalletBalanceCloud[]): any[] {
+  if (!Array.isArray(cloudWallets) || cloudWallets.length === 0) return partnerList;
+  const walletMap = new Map<string, WalletBalanceCloud>();
+  for (const w of cloudWallets) {
+    if (w?.uid) walletMap.set(w.uid, w);
+  }
+  return partnerList.map((p) => {
+    const w = walletMap.get(p.cloud_uid || '') || walletMap.get(p.user_id || '');
+    if (!w) return p;
+    return {
+      ...p,
+      wallet_balance_pkr: Math.max(Number(p.wallet_balance_pkr || 0), Number(w.balancePkr || 0)),
+    };
+  });
+}
+
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   currentPath = '/admin',
   lang = 'en',
@@ -287,6 +408,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     signInWithGooglePopup,
     fetchAllPartnerApplicationsForAdmin,
     reviewPartnerApplicationInFirestore,
+    fetchAllWalletTopupsForAdmin,
+    fetchAllWalletsForAdmin,
+    reviewWalletTopupRequestInFirestore,
+    creditUserWalletInFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('admin'));
   const [adminUser, setAdminUser] = useState<User | null>(null);
@@ -348,6 +473,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
   const [partnerNotes, setPartnerNotes] = useState<Record<string, string>>({});
   const [partnerFilter, setPartnerFilter] = useState<'all' | 'pending' | 'approved' | 'other'>('all');
+  const [walletTopups, setWalletTopups] = useState<any[]>([]);
+  const [topupAdminNotes, setTopupAdminNotes] = useState<Record<string, string>>({});
+  const [topupFilter, setTopupFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [topupBusyId, setTopupBusyId] = useState<string | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<{
     title: string;
@@ -395,12 +524,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         apiRequest<{ passengers: PassengerAccount[] }>('/api/admin/passengers', { role: 'admin' }),
       ]);
       setAdminUser(me.user);
-      const cloudApps = await fetchAllPartnerApplicationsForAdmin().catch(() => []);
+      const [cloudApps, topupApiRes, cloudTopups, cloudWallets] = await Promise.all([
+        fetchAllPartnerApplicationsForAdmin().catch(() => []),
+        apiRequest<{ topups: any[] }>('/api/admin/wallet-topups', { role: 'admin' }).catch(() => ({ topups: [] })),
+        fetchAllWalletTopupsForAdmin().catch(() => []),
+        fetchAllWalletsForAdmin().catch(() => []),
+      ]);
       const localShared = readSharedLocalPartners();
-      const mergedPartners = mergePartnerLists(
-        Array.isArray(prt?.partners) ? prt.partners : [],
-        cloudApps,
-        localShared
+      const mergedPartners = applyCloudWalletBalancesToPartners(
+        mergePartnerLists(
+          Array.isArray(prt?.partners) ? prt.partners : [],
+          cloudApps,
+          localShared
+        ),
+        cloudWallets
       );
       const pendingPartnersCount = mergedPartners.filter((p) =>
         ['under_review', 'documents_pending'].includes(p.verification_status)
@@ -437,6 +574,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             }
       );
       setPartners(mergedPartners);
+      setWalletTopups(mergeWalletTopups(Array.isArray(topupApiRes?.topups) ? topupApiRes.topups : [], cloudTopups));
       setBookings(Array.isArray(bks?.bookings) ? bks.bookings : []);
       setFleet(Array.isArray(flt?.fleet) ? flt.fleet : []);
       setZones(Array.isArray(zns?.zones) ? zns.zones : []);
@@ -466,10 +604,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         };
         setAdminUser((prev) => prev || superAdminUser);
 
-        const cloudApps = await fetchAllPartnerApplicationsForAdmin().catch(() => []);
+        const [cloudApps, cloudTopups, cloudWallets] = await Promise.all([
+          fetchAllPartnerApplicationsForAdmin().catch(() => []),
+          fetchAllWalletTopupsForAdmin().catch(() => []),
+          fetchAllWalletsForAdmin().catch(() => []),
+        ]);
         const localShared = readSharedLocalPartners();
-        const mergedPartners = mergePartnerLists([], cloudApps, localShared);
+        const mergedPartners = applyCloudWalletBalancesToPartners(
+          mergePartnerLists([], cloudApps, localShared),
+          cloudWallets
+        );
         setPartners(mergedPartners);
+        setWalletTopups(mergeWalletTopups([], cloudTopups));
         const pendingPartnersCount = mergedPartners.filter((p) =>
           ['under_review', 'documents_pending'].includes(p.verification_status)
         ).length;
@@ -518,7 +664,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setToken(null);
       setAdminUser(null);
     }
-  }, [token, selectedFleetId, fetchAllPartnerApplicationsForAdmin]);
+  }, [
+    token,
+    selectedFleetId,
+    fetchAllPartnerApplicationsForAdmin,
+    fetchAllWalletTopupsForAdmin,
+    fetchAllWalletsForAdmin,
+  ]);
 
   useEffect(() => {
     loadAll();
@@ -542,6 +694,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         'booking:application',
         'partner:document_uploaded',
         'partner:location',
+        'wallet:topup_requested',
         'support:new',
       ].includes(event)
     ) {
@@ -1308,7 +1461,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     partnerId: string,
     status: PartnerApplicationCloud['verificationStatus'],
     approvePendingVehicle = false,
-    cloudUid?: string
+    cloudUid?: string,
+    partnerEmail?: string
   ) => {
     const notes = partnerNotes[partnerId] || '';
     try {
@@ -1322,13 +1476,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         },
       });
     } catch (err) {
-      if (!isBackendOfflineError(err)) {
+      if (!isNotFoundOrOfflineError(err)) {
         toast.error(err instanceof Error ? err.message : tr(lang, 'Review failed.', 'تصدیق محفوظ نہ ہو سکی۔'));
         return;
       }
     }
 
-    await reviewPartnerApplicationInFirestore(cloudUid || partnerId, status, notes).catch(() => false);
+    const syncedCloud = await reviewPartnerApplicationInFirestore(
+      cloudUid || partnerId,
+      status,
+      notes,
+      partnerEmail
+    ).catch(() => false);
+
     writeSharedLocalPartnerUpdate(partnerId, {
       verification_status: status,
       admin_notes: notes,
@@ -1336,7 +1496,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
     setPartners((prev) =>
       prev.map((p) =>
-        p.user_id === partnerId ? { ...p, verification_status: status, admin_notes: notes } : p
+        p.user_id === partnerId
+          ? {
+              ...p,
+              verification_status: status,
+              admin_notes: notes,
+              documents: Array.isArray(p.documents)
+                ? p.documents.map((d: any) =>
+                    status === 'approved' && d.status !== 'approved'
+                      ? { ...d, status: 'approved', review_notes: notes || d.review_notes || 'Verified by Super Admin' }
+                      : status === 'rejected' && d.status === 'pending'
+                      ? { ...d, status: 'rejected', review_notes: notes || d.review_notes || 'Declined by Super Admin' }
+                      : d
+                  )
+                : p.documents,
+            }
+          : p
       )
     );
     toast.success(
@@ -1346,9 +1521,97 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         `پارٹنر کا اسٹیٹس ${trVerificationStatus(lang, status)} کر دیا گیا ہے۔`
       )
     );
+    if (!syncedCloud && !isVerifiedSuperAdminCloud) {
+      toast.warning(
+        tr(
+          lang,
+          'Saved locally/server. Sign in with Google (prorider.pk786@gmail.com) via "Sync Cloud Docs" so approval syncs live to the driver phone.',
+          'ایڈمن پر محفوظ ہو گیا۔ ڈرائیور کے موبائل پر لائیو اپروول بھیجنے کے لیے "کلاؤڈ دستاویزات سنک کریں" بٹن سے گوگل لاگ اِن کریں۔'
+        )
+      );
+    }
     await loadAll();
   };
 
+  const handleReviewTopup = async (req: any, action: 'approved' | 'rejected') => {
+    const note = (topupAdminNotes[req.id] || '').trim();
+    setTopupBusyId(req.id);
+    try {
+      if (req.hasServer) {
+        try {
+          await apiRequest(`/api/admin/wallet-topups/${req.id}/review`, {
+            method: 'POST',
+            role: 'admin',
+            body: { action, adminNote: note },
+          });
+        } catch (err: any) {
+          if (!isNotFoundOrOfflineError(err)) {
+            throw err;
+          }
+        }
+      }
+
+      let syncedCloud = false;
+      if (req.hasCloud && req.cloud_id) {
+        syncedCloud = await reviewWalletTopupRequestInFirestore(req.cloud_id, action, note).catch(() => false);
+      } else if (action === 'approved' && req.user_id) {
+        syncedCloud = await creditUserWalletInFirestore({
+          targetUid: req.cloud_uid || req.user_id,
+          role: req.role === 'partner' ? 'partner' : 'passenger',
+          amountPkr: Number(req.amount_pkr || 0),
+          txRef: req.tid_ref || req.tx_ref,
+          adminNote: note || `Top-up approved (${req.tid_ref || req.tx_ref})`,
+          fallbackEmail: req.email,
+        }).catch(() => false);
+      }
+
+      setWalletTopups((prev) =>
+        prev.map((item) =>
+          item.id === req.id
+            ? {
+                ...item,
+                status: action,
+                admin_note:
+                  note ||
+                  (action === 'approved' ? 'Verified & approved by Super Admin' : 'Declined by Super Admin'),
+              }
+            : item
+        )
+      );
+
+      toast.success(
+        action === 'approved'
+          ? tr(
+              lang,
+              `Approved Rs. ${Number(req.amount_pkr).toLocaleString()} for ${req.full_name} and credited wallet.`,
+              `${req.full_name} کا Rs. ${Number(req.amount_pkr).toLocaleString()} ٹاپ اپ منظور کر کے والیٹ میں جمع کر دیا گیا۔`
+            )
+          : tr(
+              lang,
+              `Top-up request ${req.tx_ref} rejected.`,
+              `ٹاپ اپ درخواست ${req.tx_ref} مسترد کر دی گئی۔`
+            )
+      );
+
+      if (action === 'approved' && !syncedCloud && !isVerifiedSuperAdminCloud) {
+        toast.warning(
+          tr(
+            lang,
+            'Approved on local server. Connect Google Cloud Sync (prorider.pk786@gmail.com) to push balance live to mobile.',
+            'سرور پر منظور ہو گیا۔ موبائل ایپ پر لائیو بیلنس بھیجنے کے لیے گوگل کلاؤڈ سنک (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+          )
+        );
+      }
+
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Could not review top-up request.', 'ٹاپ اپ کی تصدیق مکمل نہ ہو سکی۔'));
+    } finally {
+      setTopupBusyId(null);
+    }
+  };
+
+  const pendingTopupsBadge = walletTopups.filter((tItem) => tItem.status === 'pending').length;
   const pendingPartnersBadge =
     partners.filter((p) => ['under_review', 'documents_pending'].includes(p.verification_status)).length ||
     Number(overview?.kpis?.pendingPartners || 0);
@@ -1484,6 +1747,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       }`}
                     >
                       {overview.kpis.pendingMonthlyAppsCount}
+                    </span>
+                  )}
+                  {item.id === 'finance' && pendingTopupsBadge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
+                        active ? 'bg-[#0D0D10] text-[#F4C430]' : 'bg-red-600 text-white'
+                      }`}
+                    >
+                      {pendingTopupsBadge}
                     </span>
                   )}
                 </button>
@@ -1850,7 +2122,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           />
                           <button
                             type="button"
-                            onClick={() => reviewPartner(p.user_id, 'approved', Boolean(p.pending_vehicle_review), p.cloud_uid)}
+                            onClick={() => reviewPartner(p.user_id, 'approved', Boolean(p.pending_vehicle_review), p.cloud_uid, p.email)}
                             className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800"
                           >
                             {tr(lang, 'Approve Partner', 'پارٹنر منظور کریں')}
@@ -1869,7 +2141,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   },
                                 });
                               } catch (walletErr) {
-                                if (!isBackendOfflineError(walletErr)) {
+                                if (!isNotFoundOrOfflineError(walletErr)) {
                                   toast.error(
                                     walletErr instanceof Error
                                       ? walletErr.message
@@ -1878,6 +2150,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   return;
                                 }
                               }
+                              const cloudCredited = await creditUserWalletInFirestore({
+                                targetUid: p.cloud_uid || p.user_id,
+                                role: 'partner',
+                                amountPkr: 1000,
+                                adminNote: 'Super Admin Direct Top-Up (+Rs. 1,000)',
+                                fallbackEmail: p.email,
+                              }).catch(() => false);
                               writeSharedLocalPartnerUpdate(p.user_id, { wallet_delta_pkr: 1000 });
                               setPartners((prev) =>
                                 prev.map((item) =>
@@ -1893,6 +2172,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   `${p.full_name} کے والیٹ میں 1,000 روپے شامل کر دیے گئے۔`
                                 )
                               );
+                              if (!cloudCredited && !isVerifiedSuperAdminCloud) {
+                                toast.warning(
+                                  tr(
+                                    lang,
+                                    'Connect Google Cloud Sync (prorider.pk786@gmail.com) so this balance reflects immediately on the driver mobile.',
+                                    'ڈرائیور کے موبائل پر فوری بیلنس بھیجنے کے لیے اوپر "کلاؤڈ دستاویزات سنک کریں" (Google) سے لاگ اِن کریں۔'
+                                  )
+                                );
+                              }
                               await loadAll();
                             }}
                             className="px-3.5 py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308]"
@@ -1901,14 +2189,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => reviewPartner(p.user_id, 'rejected', false, p.cloud_uid)}
+                            onClick={() => reviewPartner(p.user_id, 'rejected', false, p.cloud_uid, p.email)}
                             className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700"
                           >
                             {tr(lang, 'Reject', 'مسترد کریں')}
                           </button>
                           <button
                             type="button"
-                            onClick={() => reviewPartner(p.user_id, 'suspended', false, p.cloud_uid)}
+                            onClick={() => reviewPartner(p.user_id, 'suspended', false, p.cloud_uid, p.email)}
                             className="px-4 py-2 rounded-xl border border-zinc-300 text-xs font-bold hover:bg-zinc-50"
                           >
                             {tr(lang, 'Suspend', 'معطل کریں')}
@@ -2144,10 +2432,208 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         )}
 
         {/* 9. Finance & Settlements */}
-        {tab === 'finance' && (
-          <div className="space-y-4">
-            <h1 className="font-display text-2xl font-bold">{tr(lang, 'Financial Ledger & Partner Withdrawals', 'مالیاتی کھاتہ اور پارٹنر ادائیگیاں')}</h1>
-            <div className="rounded-2xl border border-zinc-200 bg-white overflow-x-auto">
+        {tab === 'finance' && (() => {
+          const filteredTopups = walletTopups.filter((req) =>
+            topupFilter === 'all' ? true : req.status === topupFilter
+          );
+          return (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl font-bold">
+                  {tr(lang, 'Wallet Top-Up Verification & Ledger', 'والیٹ ٹاپ اپ تصدیق اور مالیاتی کھاتہ')}
+                </h1>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {tr(
+                    lang,
+                    'Verify Passenger & Driver JazzCash/EasyPaisa/Bank TID references before crediting wallets.',
+                    'مسافر اور ڈرائیور کے ٹاپ اپ TID اور رسید چیک کر کے والیٹ بیلنس منظور یا مسترد کریں۔'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-bold hover:bg-zinc-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {tr(lang, 'Refresh Queue', 'ریفریش کریں')}
+              </button>
+            </div>
+
+            {!isVerifiedSuperAdminCloud && (
+              <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-amber-950">
+                  <strong>{tr(lang, 'Cloud Sync Required for Cross-Device Balances:', 'موبائل پر لائیو بیلنس بھیجنے کے لیے کلاؤڈ سنک ضروری ہے:')}</strong>{' '}
+                  {tr(
+                    lang,
+                    'Connect Super Admin Google account (prorider.pk786@gmail.com) so approved top-ups sync live to Driver & Passenger phones.',
+                    'سپر ایڈمن گوگل اکاؤنٹ (prorider.pk786@gmail.com) کنیکٹ کریں تاکہ منظور شدہ بیلنس فوری موبائل پر نظر آئے۔'
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={syncingCloud}
+                  onClick={handleSyncCloudPartners}
+                  className="px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold hover:bg-zinc-800 shrink-0 disabled:opacity-50"
+                >
+                  {syncingCloud
+                    ? tr(lang, 'Connecting...', 'منسلک ہو رہا ہے...')
+                    : tr(lang, 'Connect Google Cloud Sync', 'گوگل کلاؤڈ سنک کنیکٹ کریں')}
+                </button>
+              </div>
+            )}
+
+            {/* Wallet Top-Up Verification Queue */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-[#0D0D10]">
+                  {tr(lang, 'Top-Up Verification Queue', 'ٹاپ اپ تصدیقی قطار')}
+                </h2>
+                <div className="inline-flex flex-wrap gap-1.5 bg-white border border-zinc-200 rounded-xl p-1 text-xs">
+                  {[
+                    { id: 'all' as const, label: tr(lang, `All (${walletTopups.length})`, `تمام (${walletTopups.length})`) },
+                    { id: 'pending' as const, label: tr(lang, `Pending (${pendingTopupsBadge})`, `زیرِ غور (${pendingTopupsBadge})`) },
+                    { id: 'approved' as const, label: tr(lang, 'Approved', 'منظور شدہ') },
+                    { id: 'rejected' as const, label: tr(lang, 'Rejected', 'مسترد') },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTopupFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg transition-colors ${
+                        topupFilter === f.id
+                          ? 'bg-[#D4A017] text-[#0D0D10] font-bold'
+                          : 'text-zinc-600 hover:bg-zinc-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredTopups.length === 0 ? (
+                <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-xs text-zinc-500">
+                  {tr(lang, 'No top-up requests in this queue.', 'اس حصے میں ابھی کوئی ٹاپ اپ درخواست موجود نہیں۔')}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {filteredTopups.map((req) => {
+                    const statusBadge =
+                      req.status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : req.status === 'rejected'
+                        ? 'bg-red-100 text-red-800 border-red-200'
+                        : 'bg-amber-100 text-amber-900 border-amber-200';
+                    const roleBadge =
+                      req.role === 'partner'
+                        ? 'bg-[#0D0D10] text-[#F4C430]'
+                        : 'bg-sky-100 text-sky-900';
+
+                    return (
+                      <div key={req.id} className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-3 shadow-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-display font-bold text-sm text-[#0D0D10]">{req.full_name}</span>
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${roleBadge}`}>
+                                {req.role}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-zinc-500 flex flex-wrap gap-x-3">
+                              {req.phone && <span>{req.phone}</span>}
+                              {req.email && <span>{req.email}</span>}
+                            </div>
+                          </div>
+                          <div className="text-end shrink-0">
+                            <div className="font-mono text-lg font-extrabold text-[#0D0D10]">
+                              Rs. {Number(req.amount_pkr || 0).toLocaleString()}
+                            </div>
+                            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase ${statusBadge}`}>
+                              {req.status}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3 text-xs space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              <strong>{tr(lang, 'Channel:', 'ذریعہ:')}</strong>{' '}
+                              <span className="uppercase font-semibold">{String(req.payment_method || '').replace('_', ' ')}</span>
+                            </span>
+                            <span className="font-mono font-bold text-[#0D0D10]">
+                              TID: {req.tid_ref || req.tx_ref}
+                            </span>
+                          </div>
+                          {req.description && (
+                            <p className="text-[11px] text-zinc-600">{req.description}</p>
+                          )}
+                          {req.proof_data_url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewDoc({
+                                  title: `TOP-UP RECEIPT (${req.tid_ref || req.tx_ref})`,
+                                  dataUrl: req.proof_data_url,
+                                  partnerName: `${req.full_name} (${req.role})`,
+                                  status: req.status,
+                                })
+                              }
+                              className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#D4A017] bg-amber-50 text-[11px] font-bold text-[#0D0D10] hover:bg-amber-100"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#9E730B]" />
+                              {tr(lang, 'Inspect Payment Receipt', 'رسید دیکھیں')}
+                            </button>
+                          )}
+                        </div>
+
+                        {req.status === 'pending' ? (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <input
+                              placeholder={tr(lang, 'Verification / justification note...', 'تصدیق یا وجہ کا نوٹ...')}
+                              value={topupAdminNotes[req.id] ?? ''}
+                              onChange={(e) =>
+                                setTopupAdminNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                              }
+                              className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={topupBusyId === req.id}
+                              onClick={() => handleReviewTopup(req, 'approved')}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              {tr(lang, 'Approve & Credit', 'منظور اور بیلنس شامل')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={topupBusyId === req.id}
+                              onClick={() => handleReviewTopup(req, 'rejected')}
+                              className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50"
+                            >
+                              {tr(lang, 'Reject', 'مسترد کریں')}
+                            </button>
+                          </div>
+                        ) : (
+                          req.admin_note && (
+                            <div className="text-[11px] text-zinc-600 border-t border-zinc-100 pt-2">
+                              <strong>{tr(lang, 'Justification:', 'ایڈمن نوٹ:')}</strong> {req.admin_note}
+                            </div>
+                          )
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <h2 className="font-display text-lg font-bold">
+                {tr(lang, 'Full Financial Ledger & Partner Withdrawals', 'مکمل مالیاتی کھاتہ اور پارٹنر ادائیگیاں')}
+              </h2>
+              <div className="rounded-2xl border border-zinc-200 bg-white overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500">
                   <tr>
@@ -2200,9 +2686,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* 10. Support Tickets */}
         {tab === 'tickets' && (

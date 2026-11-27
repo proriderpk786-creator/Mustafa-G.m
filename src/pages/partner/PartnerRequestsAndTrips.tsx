@@ -42,7 +42,7 @@ import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
-import { apiRequest, isBackendOfflineError } from '../../utils/api';
+import { apiRequest, getRoleToken, isNotFoundOrOfflineError } from '../../utils/api';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import { RIDE_BELL_OPTIONS, type RideBellSoundId } from '../../utils/rideBell';
 import type { Booking, DemandMapData, Language, PartnerProfile, RouteResult, ServiceZone } from '../../types';
@@ -89,6 +89,7 @@ type CategoryFilterKey = 'all' | 'instant' | 'pick_and_drop' | 'ride_sharing' | 
 export const PartnerRequestsView: React.FC<{
   lang?: Language;
   approved: boolean;
+  partnerName?: string;
   profile: PartnerProfile;
   requests: Booking[];
   walletBalancePkr?: number;
@@ -110,6 +111,7 @@ export const PartnerRequestsView: React.FC<{
 }> = ({
   lang = 'en',
   approved,
+  partnerName,
   profile,
   requests,
   walletBalancePkr = 0,
@@ -228,8 +230,48 @@ export const PartnerRequestsView: React.FC<{
       return;
     }
     const targetRide = requests.find((r) => r.id === bookingId);
+    const tryCloudAccept = async (): Promise<'ok' | 'permission' | 'unavailable'> => {
+      try {
+        const ok = await acceptAvailableRideInFirestore(bookingId, {
+          partnerName,
+          partnerVehicleName: profile.vehicle_name,
+          partnerVehicleNumber: profile.vehicle_number,
+          agreedFarePkr: targetRide?.proposed_fare_pkr,
+        });
+        return ok ? 'ok' : 'unavailable';
+      } catch (cloudErr: any) {
+        const msg = String(cloudErr?.message || cloudErr || '').toLowerCase();
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          return 'permission';
+        }
+        return 'unavailable';
+      }
+    };
+
     setBusyId(bookingId);
     try {
+      const partnerTk = getRoleToken('partner');
+      if (partnerTk?.startsWith('pr_fb_')) {
+        const cloudStatus = await tryCloudAccept();
+        if (cloudStatus === 'ok') {
+          toast.success(tr(lang, `Booking ${bookingId} confirmed!`, `بُکنگ ${bookingId} کنفرم ہو گئی!`));
+          setDetailsRequest(null);
+          onDismissIncomingNotice?.();
+          await onRefresh();
+          return;
+        }
+        if (cloudStatus === 'permission') {
+          toast.warning(
+            tr(
+              lang,
+              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs.',
+              'آپ کا کلاؤڈ اکاؤنٹ ابھی ایڈمن سے اپروو نہیں ہوا، تصدیق کے بعد دوبارہ کوشش کریں۔'
+            )
+          );
+          return;
+        }
+      }
+
       const res = await apiRequest<{
         confirmed?: boolean;
         applied?: boolean;
@@ -243,6 +285,7 @@ export const PartnerRequestsView: React.FC<{
       });
       if (res.confirmed) {
         await acceptAvailableRideInFirestore(bookingId, {
+          partnerName,
           partnerVehicleName: profile.vehicle_name,
           partnerVehicleNumber: profile.vehicle_number,
           agreedFarePkr: targetRide?.proposed_fare_pkr,
@@ -269,17 +312,23 @@ export const PartnerRequestsView: React.FC<{
       }
       await onRefresh();
     } catch (err: any) {
-      if (isBackendOfflineError(err)) {
-        const acceptedCloud = await acceptAvailableRideInFirestore(bookingId, {
-          partnerVehicleName: profile.vehicle_name,
-          partnerVehicleNumber: profile.vehicle_number,
-          agreedFarePkr: targetRide?.proposed_fare_pkr,
-        }).catch(() => false);
-        if (acceptedCloud) {
+      if (isNotFoundOrOfflineError(err) || (err?.status === 409 && targetRide)) {
+        const cloudStatus = await tryCloudAccept();
+        if (cloudStatus === 'ok') {
           toast.success(tr(lang, `Booking ${bookingId} confirmed!`, `بُکنگ ${bookingId} کنفرم ہو گئی!`));
           setDetailsRequest(null);
           onDismissIncomingNotice?.();
           await onRefresh();
+          return;
+        }
+        if (cloudStatus === 'permission') {
+          toast.warning(
+            tr(
+              lang,
+              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs.',
+              'آپ کا کلاؤڈ اکاؤنٹ ابھی ایڈمن سے اپروو نہیں ہوا، تصدیق کے بعد دوبارہ کوشش کریں۔'
+            )
+          );
           return;
         }
       }
@@ -315,7 +364,17 @@ export const PartnerRequestsView: React.FC<{
       toast.success(tr(lang, `Fare offer of Rs. ${amt.toLocaleString()} sent to passenger.`, `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی۔`));
       await onRefresh();
     } catch (err: any) {
-      toast.error(err.message || tr(lang, 'Could not send fare offer.', 'آفر نہیں بھیجی جا سکی۔'));
+      if (isNotFoundOrOfflineError(err)) {
+        toast.info(
+          tr(
+            lang,
+            'Counter-offer needs a live dispatch server for this ride. You can accept the listed fare directly.',
+            'اس رائیڈ پر آفر بھیجنے کے لیے سرور رابطہ درکار ہے۔ آپ موجودہ کرایہ پر براہِ راست رائیڈ قبول کر سکتے ہیں۔'
+          )
+        );
+      } else {
+        toast.error(err.message || tr(lang, 'Could not send fare offer.', 'آفر نہیں بھیجی جا سکی۔'));
+      }
       if (err?.status === 403) onGoToDocs();
     } finally {
       setBusyId(null);
@@ -425,11 +484,11 @@ export const PartnerRequestsView: React.FC<{
             <Menu className="w-4 h-4 text-[#9E730B]" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 mt-2 w-48 rounded-2xl bg-white border border-zinc-200 shadow-xl z-50 p-2 space-y-1">
+            <div className={`absolute ${lang === 'ur' ? 'left-0' : 'right-0'} mt-2 w-48 rounded-2xl bg-white border border-zinc-200 shadow-xl z-50 p-2 space-y-1`}>
               <button
                 type="button"
                 onClick={() => { setMenuOpen(false); onGoToDocs(); }}
-                className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-zinc-800 hover:bg-amber-50 flex items-center gap-2"
+                className="w-full text-start px-3 py-2 rounded-xl text-xs font-bold text-zinc-800 hover:bg-amber-50 flex items-center gap-2"
               >
                 {approved ? <ShieldCheck className="w-4 h-4 text-emerald-600" /> : <Lock className="w-4 h-4 text-amber-700" />}
                 <span>{approved ? (lang === 'ur' ? 'تصدیق شدہ' : 'Verified') : (lang === 'ur' ? 'دستاویزات' : 'Docs')}</span>
@@ -454,7 +513,7 @@ export const PartnerRequestsView: React.FC<{
                 <button
                   type="button"
                   onClick={() => { setMenuOpen(false); onLogout?.(); }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2"
+                  className="w-full text-start px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2"
                 >
                   <LogOut className="w-4 h-4 text-red-600" />
                   <span>{lang === 'ur' ? 'لاگ آؤٹ' : 'Logout'}</span>
@@ -1156,7 +1215,7 @@ export const PartnerTripsView: React.FC<{
       );
       await onRefresh();
     } catch (e: any) {
-      if (isBackendOfflineError(e)) {
+      if (isNotFoundOrOfflineError(e)) {
         const updatedCloud = await updateAvailableRideStatusInFirestore(
           id,
           nextStatus as Booking['status']

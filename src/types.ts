@@ -263,9 +263,17 @@ export interface WalletTransaction {
   booking_id: string | null;
   type: 'credit' | 'debit' | 'commission' | 'settlement' | 'withdrawal';
   amount_pkr: number;
-  payment_method: 'wallet' | 'cash' | 'jazzcash' | 'easypaisa' | 'bank_transfer';
-  status: 'confirmed' | 'pending' | 'failed';
+  payment_method: 'wallet' | 'cash' | 'jazzcash' | 'easypaisa' | 'bank_transfer' | 'admin_adjustment';
+  status: 'confirmed' | 'pending' | 'failed' | 'rejected';
   description: string;
+  tid_ref?: string;
+  proof_data_url?: string;
+  admin_note?: string;
+  reviewed_by?: string;
+  reviewed_at?: string | null;
+  full_name?: string;
+  phone?: string;
+  email?: string;
   created_at: string;
 }
 

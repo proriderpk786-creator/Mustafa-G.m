@@ -157,6 +157,38 @@ export interface AvailableRideCloud {
   updatedAt?: any;
 }
 
+export interface WalletBalanceCloud {
+  uid: string;
+  role: 'passenger' | 'partner';
+  balancePkr: number;
+  totalCreditedPkr: number;
+  lastTxRef?: string;
+  lastAdminNote?: string;
+  updatedBy?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface WalletTopupRequestCloud {
+  id: string;
+  uid: string;
+  role: 'passenger' | 'partner';
+  userName: string;
+  userPhone?: string;
+  userEmail?: string;
+  amountPkr: number;
+  method: 'jazzcash' | 'easypaisa' | 'bank_transfer';
+  tidRef: string;
+  note?: string;
+  proofDataUrl?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: any;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
   const createdIso =
     typeof cr.createdAt === 'string'
@@ -360,8 +392,39 @@ interface FirebaseContextValue {
   reviewPartnerApplicationInFirestore: (
     partnerId: string,
     verificationStatus: PartnerApplicationCloud['verificationStatus'],
-    adminNotes?: string
+    adminNotes?: string,
+    fallbackEmail?: string
   ) => Promise<boolean>;
+  myPartnerAppCloud: PartnerApplicationCloud | null;
+  myPartnerDocsCloud: PartnerApplicationDocCloud[];
+  myWalletCloud: WalletBalanceCloud | null;
+  myTopupRequestsCloud: WalletTopupRequestCloud[];
+  submitWalletTopupRequestInFirestore: (input: {
+    role: 'passenger' | 'partner';
+    userName: string;
+    userPhone?: string;
+    amountPkr: number;
+    method: 'jazzcash' | 'easypaisa' | 'bank_transfer';
+    tidRef: string;
+    note?: string;
+    proofDataUrl?: string;
+    requestId?: string;
+  }) => Promise<string | null>;
+  fetchAllWalletTopupsForAdmin: () => Promise<WalletTopupRequestCloud[]>;
+  fetchAllWalletsForAdmin: () => Promise<WalletBalanceCloud[]>;
+  reviewWalletTopupRequestInFirestore: (
+    requestId: string,
+    action: 'approved' | 'rejected',
+    adminNote?: string
+  ) => Promise<boolean>;
+  creditUserWalletInFirestore: (input: {
+    targetUid: string;
+    role: 'passenger' | 'partner';
+    amountPkr: number;
+    txRef?: string;
+    adminNote?: string;
+    fallbackEmail?: string;
+  }) => Promise<boolean>;
   availableRides: AvailableRideCloud[];
   myPartnerTrips: AvailableRideCloud[];
   myPassengerRides: AvailableRideCloud[];
@@ -442,6 +505,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [availableRides, setAvailableRides] = useState<AvailableRideCloud[]>([]);
   const [myPartnerTrips, setMyPartnerTrips] = useState<AvailableRideCloud[]>([]);
   const [myPassengerRides, setMyPassengerRides] = useState<AvailableRideCloud[]>([]);
+  const [myPartnerAppCloud, setMyPartnerAppCloud] = useState<PartnerApplicationCloud | null>(null);
+  const [myPartnerDocsCloud, setMyPartnerDocsCloud] = useState<PartnerApplicationDocCloud[]>([]);
+  const [myWalletCloud, setMyWalletCloud] = useState<WalletBalanceCloud | null>(null);
+  const [myTopupRequestsCloud, setMyTopupRequestsCloud] = useState<WalletTopupRequestCloud[]>([]);
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
@@ -715,6 +782,87 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubOpen();
       unsubPartnerTrips();
       unsubPassengerRides();
+    };
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
+
+  // Real-time listeners for user's Wallet Balance, Top-Up Requests, and Partner Verification/Docs
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+      setMyWalletCloud(null);
+      setMyTopupRequestsCloud([]);
+      setMyPartnerAppCloud(null);
+      setMyPartnerDocsCloud([]);
+      return;
+    }
+
+    const activeUid = sanitizeId(firebaseUser.uid);
+
+    const unsubWallet = onSnapshot(
+      doc(db, 'wallets', activeUid),
+      (snap) => {
+        if (snap.exists()) {
+          setMyWalletCloud(snap.data() as WalletBalanceCloud);
+        } else {
+          setMyWalletCloud(null);
+        }
+      },
+      () => {
+        // Ignore transient permission or offline errors
+      }
+    );
+
+    const topupQuery = query(
+      collection(db, 'walletTopupRequests'),
+      where('uid', '==', activeUid),
+      limit(40)
+    );
+    const unsubTopups = onSnapshot(
+      topupQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as WalletTopupRequestCloud), id: d.data().id || d.id }))
+          .sort((a, b) => {
+            const at = typeof a.createdAt?.toDate === 'function' ? a.createdAt.toDate().toISOString() : String(a.createdAt || '');
+            const bt = typeof b.createdAt?.toDate === 'function' ? b.createdAt.toDate().toISOString() : String(b.createdAt || '');
+            return bt.localeCompare(at);
+          });
+        setMyTopupRequestsCloud(list);
+      },
+      () => {
+        // Ignore offline errors
+      }
+    );
+
+    const unsubPartnerApp = onSnapshot(
+      doc(db, 'partnerApplications', activeUid),
+      (snap) => {
+        setMyPartnerAppCloud(snap.exists() ? (snap.data() as PartnerApplicationCloud) : null);
+      },
+      () => {
+        // Ignore if user is passenger or offline
+      }
+    );
+
+    const docsQuery = query(
+      collection(db, 'partnerApplications', activeUid, 'documents'),
+      where('uid', '==', activeUid),
+      limit(12)
+    );
+    const unsubPartnerDocs = onSnapshot(
+      docsQuery,
+      (snap) => {
+        setMyPartnerDocsCloud(snap.docs.map((d) => d.data() as PartnerApplicationDocCloud));
+      },
+      () => {
+        // Ignore offline errors
+      }
+    );
+
+    return () => {
+      unsubWallet();
+      unsubTopups();
+      unsubPartnerApp();
+      unsubPartnerDocs();
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
 
@@ -1288,7 +1436,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     async (
       partnerId: string,
       verificationStatus: PartnerApplicationCloud['verificationStatus'],
-      adminNotes = ''
+      adminNotes = '',
+      fallbackEmail?: string
     ): Promise<boolean> => {
       if (
         !firebaseUser ||
@@ -1297,11 +1446,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ) {
         return false;
       }
-      const cleanId = sanitizeId(partnerId);
-      const path = `partnerApplications/${cleanId}`;
+      let targetId = sanitizeId(partnerId);
+      let ref = doc(db, 'partnerApplications', targetId);
+      let path = `partnerApplications/${targetId}`;
       try {
-        const ref = doc(db, 'partnerApplications', cleanId);
-        const snap = await getDoc(ref);
+        let snap = await getDoc(ref);
+        if (!snap.exists() && fallbackEmail) {
+          const cleanMail = fallbackEmail.trim().toLowerCase();
+          const q = query(collection(db, 'partnerApplications'), limit(100));
+          const allApps = await getDocs(q);
+          const matchedDoc = allApps.docs.find(
+            (d) => String(d.data()?.email || '').trim().toLowerCase() === cleanMail
+          );
+          if (matchedDoc) {
+            targetId = matchedDoc.id;
+            ref = doc(db, 'partnerApplications', targetId);
+            path = `partnerApplications/${targetId}`;
+            snap = matchedDoc;
+          }
+        }
         if (!snap.exists()) return false;
         const current = snap.data() as PartnerApplicationCloud;
         await setDoc(ref, {
@@ -1310,12 +1473,256 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           adminNotes: adminNotes.slice(0, 500),
           updatedAt: serverTimestamp(),
         });
+
+        // Auto-sync partner verification documents status in Firestore when partner is approved/rejected
+        if (verificationStatus === 'approved' || verificationStatus === 'rejected') {
+          try {
+            const docsSnap = await getDocs(
+              query(collection(db, 'partnerApplications', targetId, 'documents'), limit(12))
+            );
+            await Promise.all(
+              docsSnap.docs.map(async (d) => {
+                const dData = d.data() as PartnerApplicationDocCloud;
+                if (verificationStatus === 'approved' && dData.status !== 'approved') {
+                  await updateDoc(d.ref, {
+                    status: 'approved',
+                    reviewNotes: (adminNotes || dData.reviewNotes || 'Verified by Super Admin').slice(0, 400),
+                    updatedAt: serverTimestamp(),
+                  });
+                } else if (verificationStatus === 'rejected' && dData.status === 'pending') {
+                  await updateDoc(d.ref, {
+                    status: 'rejected',
+                    reviewNotes: (adminNotes || dData.reviewNotes || 'Declined by Super Admin').slice(0, 400),
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              })
+            );
+          } catch {
+            // Keep partner status update succeeded even if sub-docs update fails
+          }
+        }
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
     [firebaseUser]
+  );
+
+  const submitWalletTopupRequestInFirestore = useCallback(
+    async (input: {
+      role: 'passenger' | 'partner';
+      userName: string;
+      userPhone?: string;
+      amountPkr: number;
+      method: 'jazzcash' | 'easypaisa' | 'bank_transfer';
+      tidRef: string;
+      note?: string;
+      proofDataUrl?: string;
+      requestId?: string;
+    }): Promise<string | null> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return null;
+      const uid = sanitizeId(firebaseUser.uid);
+      const reqId = sanitizeId(input.requestId || `TOP_${Date.now()}_${Math.random().toString(36).slice(2, 7).toUpperCase()}`);
+      const amt = Math.round(Number(input.amountPkr));
+      if (!Number.isFinite(amt) || amt < 100 || amt > 250000) {
+        throw new Error('Top-up amount must be between Rs. 100 and Rs. 250,000.');
+      }
+      const cleanTid = String(input.tidRef || '').trim().slice(0, 80);
+      if (cleanTid.length < 2) {
+        throw new Error('Please enter a valid Transaction ID / TID reference.');
+      }
+      const path = `walletTopupRequests/${reqId}`;
+      try {
+        const safeProof = input.proofDataUrl
+          ? await shrinkDataUrlForFirestore(input.proofDataUrl, 360_000)
+          : '';
+        const payload: Record<string, any> = {
+          id: reqId,
+          uid,
+          role: input.role,
+          userName: (input.userName || firebaseUser.displayName || 'PRO RIDER User').trim().slice(0, 120) || 'PRO RIDER User',
+          userPhone: (input.userPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32),
+          userEmail: (firebaseUser.email || '').trim().slice(0, 180),
+          amountPkr: amt,
+          method: input.method,
+          tidRef: cleanTid,
+          note: (input.note || '').trim().slice(0, 300),
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (safeProof) {
+          payload.proofDataUrl = safeProof;
+        }
+        await setDoc(doc(db, 'walletTopupRequests', reqId), payload);
+        return reqId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const fetchAllWalletTopupsForAdmin = useCallback(async (): Promise<WalletTopupRequestCloud[]> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return [];
+    }
+    const path = 'walletTopupRequests';
+    try {
+      const snap = await getDocs(query(collection(db, 'walletTopupRequests'), limit(120)));
+      return snap.docs
+        .map((d) => ({ ...(d.data() as WalletTopupRequestCloud), id: d.data().id || d.id }))
+        .sort((a, b) => {
+          if (a.status === 'pending' && b.status !== 'pending') return -1;
+          if (b.status === 'pending' && a.status !== 'pending') return 1;
+          const at = typeof a.createdAt?.toDate === 'function' ? a.createdAt.toDate().toISOString() : String(a.createdAt || '');
+          const bt = typeof b.createdAt?.toDate === 'function' ? b.createdAt.toDate().toISOString() : String(b.createdAt || '');
+          return bt.localeCompare(at);
+        });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  }, [firebaseUser]);
+
+  const fetchAllWalletsForAdmin = useCallback(async (): Promise<WalletBalanceCloud[]> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return [];
+    }
+    const path = 'wallets';
+    try {
+      const snap = await getDocs(query(collection(db, 'wallets'), limit(150)));
+      return snap.docs.map((d) => d.data() as WalletBalanceCloud);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  }, [firebaseUser]);
+
+  const creditUserWalletInFirestore = useCallback(
+    async (input: {
+      targetUid: string;
+      role: 'passenger' | 'partner';
+      amountPkr: number;
+      txRef?: string;
+      adminNote?: string;
+      fallbackEmail?: string;
+    }): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      let cleanUid = sanitizeId(input.targetUid);
+      let walletRef = doc(db, 'wallets', cleanUid);
+      let walletSnap = await getDoc(walletRef);
+
+      if (!walletSnap.exists() && input.fallbackEmail) {
+        const cleanMail = input.fallbackEmail.trim().toLowerCase();
+        try {
+          const appsSnap = await getDocs(query(collection(db, 'partnerApplications'), limit(100)));
+          const matchedApp = appsSnap.docs.find(
+            (d) => String(d.data()?.email || '').trim().toLowerCase() === cleanMail
+          );
+          if (matchedApp) {
+            cleanUid = matchedApp.id;
+            walletRef = doc(db, 'wallets', cleanUid);
+            walletSnap = await getDoc(walletRef);
+          }
+        } catch {
+          // ignore fallback lookup errors
+        }
+      }
+
+      const amt = Math.round(Number(input.amountPkr));
+      if (!Number.isFinite(amt) || amt <= 0) return false;
+      const path = `wallets/${cleanUid}`;
+      try {
+        const current = walletSnap.exists() ? (walletSnap.data() as WalletBalanceCloud) : null;
+        const nextBalance = Math.max(0, Number(current?.balancePkr || 0) + amt);
+        const nextTotalCredited = Math.max(0, Number(current?.totalCreditedPkr || 0) + amt);
+        await setDoc(walletRef, {
+          uid: cleanUid,
+          role: input.role,
+          balancePkr: nextBalance,
+          totalCreditedPkr: nextTotalCredited,
+          lastTxRef: (input.txRef || `ADM-${Date.now().toString().slice(-6)}`).slice(0, 80),
+          lastAdminNote: (input.adminNote || 'Super Admin Wallet Credit').slice(0, 400),
+          updatedBy: (firebaseUser.email || 'prorider.pk786@gmail.com').slice(0, 180),
+          createdAt: current?.createdAt || serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const reviewWalletTopupRequestInFirestore = useCallback(
+    async (
+      requestId: string,
+      action: 'approved' | 'rejected',
+      adminNote = ''
+    ): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      const cleanId = sanitizeId(requestId);
+      const path = `walletTopupRequests/${cleanId}`;
+      try {
+        const ref = doc(db, 'walletTopupRequests', cleanId);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return false;
+        const current = snap.data() as WalletTopupRequestCloud;
+        if (current.status !== 'pending') return false;
+
+        const cleanAdminNote = (
+          adminNote ||
+          (action === 'approved' ? 'Verified & approved by Super Admin' : 'Declined by Super Admin')
+        )
+          .trim()
+          .slice(0, 500);
+
+        await updateDoc(ref, {
+          status: action,
+          adminNote: cleanAdminNote,
+          reviewedBy: (firebaseUser.email || 'prorider.pk786@gmail.com').slice(0, 180),
+          reviewedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (action === 'approved') {
+          await creditUserWalletInFirestore({
+            targetUid: current.uid,
+            role: current.role,
+            amountPkr: current.amountPkr,
+            txRef: current.tidRef || cleanId,
+            adminNote: cleanAdminNote,
+            fallbackEmail: current.userEmail,
+          });
+        }
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser, creditUserWalletInFirestore]
   );
 
   const publishAvailableRide = useCallback(
@@ -1507,6 +1914,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         fetchMyPartnerApplication,
         fetchAllPartnerApplicationsForAdmin,
         reviewPartnerApplicationInFirestore,
+        myPartnerAppCloud,
+        myPartnerDocsCloud,
+        myWalletCloud,
+        myTopupRequestsCloud,
+        submitWalletTopupRequestInFirestore,
+        fetchAllWalletTopupsForAdmin,
+        fetchAllWalletsForAdmin,
+        reviewWalletTopupRequestInFirestore,
+        creditUserWalletInFirestore,
         availableRides,
         myPartnerTrips,
         myPassengerRides,

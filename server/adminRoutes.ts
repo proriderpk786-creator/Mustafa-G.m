@@ -152,6 +152,13 @@ export function registerAdminRoutes(app: Express) {
             );
           }
         }
+      } else if (verificationStatus === 'approved') {
+        db.prepare(`
+          UPDATE partner_documents
+          SET status = 'approved',
+              review_notes = CASE WHEN COALESCE(review_notes, '') = '' THEN COALESCE(?, 'Verified by Super Admin') ELSE review_notes END
+          WHERE partner_id = ? AND status = 'pending'
+        `).run(adminNotes || null, partnerId);
       }
     })();
 
@@ -847,13 +854,77 @@ function logAdminAudit(
   app.get('/api/admin/finance', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
     const transactions = db
       .prepare(`
-        SELECT wt.*, u.full_name, u.phone
+        SELECT wt.*, u.full_name, u.phone, u.email
         FROM wallet_transactions wt
         JOIN users u ON u.id = wt.user_id
         ORDER BY wt.created_at DESC LIMIT 100
       `)
       .all();
     res.json({ transactions });
+  });
+
+  app.get('/api/admin/wallet-topups', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    const topups = db
+      .prepare(`
+        SELECT wt.*, u.full_name, u.phone, u.email
+        FROM wallet_transactions wt
+        JOIN users u ON u.id = wt.user_id
+        WHERE wt.type = 'credit' AND wt.role IN ('passenger', 'partner')
+        ORDER BY CASE WHEN wt.status = 'pending' THEN 0 ELSE 1 END, wt.created_at DESC
+        LIMIT 120
+      `)
+      .all();
+    res.json({ topups });
+  });
+
+  app.post('/api/admin/wallet-topups/:id/review', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const { action, adminNote } = req.body || {};
+    if (!['approved', 'rejected'].includes(action)) {
+      res.status(400).json({ error: 'Review action must be approved or rejected.' });
+      return;
+    }
+    const tx = db
+      .prepare(`SELECT * FROM wallet_transactions WHERE id = ? AND type = 'credit'`)
+      .get(req.params.id) as any;
+    if (!tx) {
+      res.status(404).json({ error: 'Top-up request not found.' });
+      return;
+    }
+    if (tx.status !== 'pending') {
+      res.status(409).json({ error: `Top-up request already marked as ${tx.status}.` });
+      return;
+    }
+
+    const nextStatus = action === 'approved' ? 'confirmed' : 'rejected';
+    const cleanNote = String(adminNote || '').trim().slice(0, 500);
+    const reviewer = String(req.auth?.email || 'Super Admin');
+
+    db.prepare(`
+      UPDATE wallet_transactions
+      SET status = ?,
+          admin_note = ?,
+          reviewed_by = ?,
+          reviewed_at = datetime('now')
+      WHERE id = ? AND status = 'pending'
+    `).run(nextStatus, cleanNote, reviewer, tx.id);
+
+    const ntfTitle =
+      action === 'approved'
+        ? `Top-Up Approved (+Rs. ${Number(tx.amount_pkr).toLocaleString()})`
+        : `Top-Up Rejected (Rs. ${Number(tx.amount_pkr).toLocaleString()})`;
+    const ntfBody =
+      action === 'approved'
+        ? `Super Admin verified your ${tx.tx_ref} (TID: ${tx.tid_ref || 'N/A'}) and credited Rs. ${Number(tx.amount_pkr).toLocaleString()}.${cleanNote ? ` Note: ${cleanNote}` : ''}`
+        : `Your top-up request ${tx.tx_ref} was declined.${cleanNote ? ` Reason: ${cleanNote}` : ' Please contact support.'}`;
+
+    db.prepare(`
+      INSERT INTO notifications (id, user_id, role, category, title, body)
+      VALUES (?, ?, ?, 'Payment Updates', ?, ?)
+    `).run(genId('NTF'), tx.user_id, tx.role, ntfTitle, ntfBody);
+
+    emitToUser(tx.user_id, tx.role, 'notification:new', { title: ntfTitle });
+    logAdminAudit(req, 'REVIEW_WALLET_TOPUP', 'success', `${action.toUpperCase()} ${tx.tx_ref} (${tx.role} ${tx.user_id}) Rs. ${tx.amount_pkr}`);
+    res.json({ ok: true, status: nextStatus });
   });
 
   app.post('/api/admin/settlements/:id/pay', requireRole('admin'), (req: AuthedRequest, res: Response) => {

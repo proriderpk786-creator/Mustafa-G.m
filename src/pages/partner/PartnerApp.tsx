@@ -18,7 +18,11 @@ import {
 import { BrandLogo, LanguageToggle, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
-import { mapAvailableRideToBooking, useFirebase } from '../../contexts/FirebaseContext';
+import {
+  mapAvailableRideToBooking,
+  useFirebase,
+  type WalletTopupRequestCloud,
+} from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { t, tr, trVerificationStatus } from '../../i18n/translations';
 import type {
@@ -162,6 +166,63 @@ function writeStoredPartnerProfile(uid: string | undefined | null, p: PartnerPro
   }
 }
 
+function mergeWalletTransactions(
+  serverTxs: WalletTransaction[],
+  cloudTopups: WalletTopupRequestCloud[],
+  role: 'partner' | 'passenger'
+): WalletTransaction[] {
+  const map = new Map<string, WalletTransaction>();
+  for (const tx of serverTxs || []) {
+    if (tx?.id) map.set(tx.id, tx);
+  }
+  for (const r of cloudTopups || []) {
+    if (!r || r.role !== role) continue;
+    const mappedStatus: WalletTransaction['status'] =
+      r.status === 'approved' ? 'confirmed' : r.status === 'rejected' ? 'rejected' : 'pending';
+    const createdIso =
+      typeof r.createdAt?.toDate === 'function'
+        ? r.createdAt.toDate().toISOString()
+        : typeof r.createdAt === 'string'
+        ? r.createdAt
+        : new Date().toISOString();
+    const existing =
+      map.get(r.id) ||
+      Array.from(map.values()).find((tItem) => tItem.tid_ref && r.tidRef && tItem.tid_ref === r.tidRef);
+    if (existing) {
+      map.set(existing.id, {
+        ...existing,
+        status: existing.status === 'confirmed' || mappedStatus === 'confirmed' ? 'confirmed' : mappedStatus,
+        admin_note: existing.admin_note || r.adminNote,
+        tid_ref: existing.tid_ref || r.tidRef,
+        proof_data_url: existing.proof_data_url || r.proofDataUrl,
+      });
+    } else {
+      map.set(r.id, {
+        id: r.id,
+        tx_ref: r.tidRef || r.id,
+        user_id: r.uid,
+        role,
+        booking_id: null,
+        type: 'credit',
+        amount_pkr: Number(r.amountPkr || 0),
+        payment_method: r.method,
+        status: mappedStatus,
+        description: r.note
+          ? `Top-up via ${r.method.toUpperCase()} (TID: ${r.tidRef}) — ${r.note}`
+          : `Top-up via ${r.method.toUpperCase()} (TID: ${r.tidRef})`,
+        tid_ref: r.tidRef,
+        proof_data_url: r.proofDataUrl,
+        admin_note: r.adminNote,
+        reviewed_by: r.reviewedBy,
+        created_at: createdIso,
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  );
+}
+
 type PartnerTab =
   | 'requests'
   | 'trips'
@@ -192,6 +253,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     authReady,
     signOutFirebase,
     fetchMyPartnerApplication,
+    myPartnerAppCloud,
+    myPartnerDocsCloud,
+    myWalletCloud,
+    myTopupRequestsCloud,
     availableRides,
     myPartnerTrips,
   } = useFirebase();
@@ -356,6 +421,78 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
   }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, availableRides, myPartnerTrips]);
 
+  // Real-time Firestore listener sync for Partner Verification Status, Documents, Wallet Balance & Top-Up Requests
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    const storageUid = resolveStorageUid(firebaseUser.uid, userRef.current?.id || profileRef.current?.user_id);
+
+    if (myPartnerAppCloud) {
+      const nextStatus = myPartnerAppCloud.verificationStatus;
+      const nextNotes = myPartnerAppCloud.adminNotes ?? '';
+      setApproved(nextStatus === 'approved');
+      setProfile((prev) => {
+        if (!prev) return prev;
+        if (prev.verification_status === nextStatus && (prev.admin_notes || '') === nextNotes) {
+          return prev;
+        }
+        const updated: PartnerProfile = {
+          ...prev,
+          verification_status: nextStatus,
+          admin_notes: nextNotes || prev.admin_notes || '',
+        };
+        writeStoredPartnerProfile(storageUid || prev.user_id, updated);
+        return updated;
+      });
+    }
+
+    if (Array.isArray(myPartnerDocsCloud) && myPartnerDocsCloud.length > 0) {
+      setDocuments((prev) => {
+        const byType = new Map<string, PartnerDocument>();
+        for (const d of prev) {
+          byType.set(d.doc_type, d);
+        }
+        for (const cd of myPartnerDocsCloud) {
+          const existing = byType.get(cd.docType);
+          byType.set(cd.docType, {
+            id: existing?.id || `FB-${cd.docType}`,
+            partner_id: existing?.partner_id || cd.uid,
+            doc_type: cd.docType,
+            file_name: cd.fileName || existing?.file_name || cd.docType,
+            file_data_url: cd.fileDataUrl || existing?.file_data_url || '',
+            status: cd.status || existing?.status || 'pending',
+            expiry_date: cd.expiryDate || existing?.expiry_date || '',
+            review_notes: cd.reviewNotes || existing?.review_notes || '',
+            is_public: typeof cd.isPublic === 'boolean' ? (cd.isPublic ? 1 : 0) : existing?.is_public,
+            uploaded_at: existing?.uploaded_at || new Date().toISOString(),
+          });
+        }
+        const nextDocs = Array.from(byType.values());
+        writeStoredPartnerDocs(storageUid || profileRef.current?.user_id, nextDocs);
+        return nextDocs;
+      });
+    }
+  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myPartnerAppCloud, myPartnerDocsCloud]);
+
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    setEarnings((prev) => {
+      const cloudBal =
+        myWalletCloud && myWalletCloud.role === 'partner' ? Number(myWalletCloud.balancePkr || 0) : null;
+      const nextBal =
+        cloudBal !== null
+          ? token.startsWith('pr_fb_')
+            ? cloudBal
+            : Math.max(prev.availableBalancePkr, cloudBal)
+          : prev.availableBalancePkr;
+      const nextTxs = mergeWalletTransactions(prev.transactions, myTopupRequestsCloud, 'partner');
+      return {
+        ...prev,
+        availableBalancePkr: nextBal,
+        transactions: nextTxs,
+      };
+    });
+  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myWalletCloud, myTopupRequestsCloud]);
+
   const loadDemand = useCallback(async () => {
     try {
       const data = await apiRequest<DemandMapData>('/api/map/demand');
@@ -469,18 +606,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
       setTrips(Array.from(mergedTripsMap.values()));
       if (earnRes && typeof earnRes.netEarnings === 'number') {
+        const baseBal = earnRes.availableBalancePkr ?? reqRes?.walletBalancePkr ?? 0;
+        const cloudBal =
+          myWalletCloud && myWalletCloud.role === 'partner' ? Number(myWalletCloud.balancePkr || 0) : 0;
         setEarnings({
           grossEarnings: earnRes.grossEarnings || 0,
           totalCommission: earnRes.totalCommission || 0,
           netEarnings: earnRes.netEarnings || 0,
-          availableBalancePkr: earnRes.availableBalancePkr ?? reqRes?.walletBalancePkr ?? 0,
+          availableBalancePkr: Math.max(baseBal, cloudBal),
           minRequiredWalletPkr: earnRes.minRequiredWalletPkr ?? reqRes?.minRequiredWalletPkr ?? config?.minPartnerWalletPkr ?? 500,
           instantCommissionPct: earnRes.instantCommissionPct ?? reqRes?.instantCommissionPct ?? config?.instantCommissionPct ?? 15,
           commissionDeductionMode: earnRes.commissionDeductionMode ?? reqRes?.commissionDeductionMode ?? 'on_accept',
           pendingSettlementsPkr: earnRes.pendingSettlementsPkr || 0,
           paidWithdrawalsPkr: earnRes.paidWithdrawalsPkr || 0,
           completedTrips: Array.isArray(earnRes.completedTrips) ? earnRes.completedTrips : [],
-          transactions: Array.isArray(earnRes.transactions) ? earnRes.transactions : [],
+          transactions: mergeWalletTransactions(
+            Array.isArray(earnRes.transactions) ? earnRes.transactions : [],
+            myTopupRequestsCloud,
+            'partner'
+          ),
         });
       }
       setNotifications(Array.isArray(ntRes?.notifications) ? ntRes.notifications : []);
@@ -615,6 +759,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             .filter((b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id)
         );
         setTrips(myPartnerTrips.map(mapAvailableRideToBooking));
+        setEarnings((prev) => ({
+          ...prev,
+          availableBalancePkr:
+            myWalletCloud && myWalletCloud.role === 'partner'
+              ? Number(myWalletCloud.balancePkr || 0)
+              : prev.availableBalancePkr,
+          minRequiredWalletPkr: config?.minPartnerWalletPkr ?? prev.minRequiredWalletPkr,
+          instantCommissionPct: config?.instantCommissionPct ?? prev.instantCommissionPct,
+          transactions: mergeWalletTransactions(prev.transactions, myTopupRequestsCloud, 'partner'),
+        }));
         return;
       }
       if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
@@ -635,6 +789,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     firebaseUser,
     availableRides,
     myPartnerTrips,
+    myWalletCloud,
+    myTopupRequestsCloud,
     loadDemand,
     fetchMyPartnerApplication,
     config?.minPartnerWalletPkr,
@@ -1072,6 +1228,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <PartnerRequestsView
               lang={lang}
               approved={approved}
+              partnerName={user.full_name}
               profile={profile}
               requests={Array.isArray(requests) ? requests : []}
               walletBalancePkr={earnings.availableBalancePkr}
@@ -1110,6 +1267,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               lang={lang}
               mode={tab}
               partnerName={user.full_name}
+              userPhone={user.phone}
               earnings={earnings}
               onRefresh={loadAll}
             />

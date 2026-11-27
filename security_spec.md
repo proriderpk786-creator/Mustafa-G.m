@@ -9,8 +9,10 @@
 6. **Bounded Resource Sizes**: Every string, ID (`^[a-zA-Z0-9_\-]+$`, `<= 128`), and array (`sources`/`places` `<= 10`) enforces upper bounds.
 7. **Terminal Booking State Lock**: Once a synced booking reaches `completed` or `cancelled`, non-admin clients cannot mutate its status or fare.
 8. **Secure List Queries**: Every `allow list` validates `resource.data.uid == request.auth.uid` (or `isAdmin()`) with zero `get()` lookups inside `list` rules.
+9. **Wallet Balance Integrity**: `/wallets/{userId}` allows reads only to owner (`userId == request.auth.uid`) or `isAdmin()`, and strictly restricts all creates/updates/deletes to `isAdmin()` so neither passengers nor partners can self-credit funds.
+10. **Top-Up Request Verification Lock**: `/walletTopupRequests/{requestId}` forces client creates to `status: 'pending'` without `adminNote`/`reviewedBy`/`reviewedAt`. Only `isAdmin()` can transition `pending -> approved | rejected`, locked by terminal state once reviewed.
 
-## 2. The "Dirty Dozen" Attack Payloads (All Must Return `PERMISSION_DENIED`)
+## 2. The "Dirty Dozen" (+ Wallet) Attack Payloads (All Must Return `PERMISSION_DENIED`)
 1. **Cross-Tenant Read**: User B reads User A's `/users/{userA}/private/info`.
 2. **Blanket User Scrape**: Signed-in User B calls `getDocs(collection(db, 'users'))` without ownership match.
 3. **Privilege Escalation on Create**: Attacker creates `/users/{uid}` with `role: 'admin'`.
@@ -23,3 +25,6 @@
 10. **Immutable Field Mutation**: Attacker updates `/users/{uid}/aiThreads/{tid}` changing `createdAt` or `uid`.
 11. **Terminal Booking Tampering**: Attacker updates `/users/{uid}/bookings/{bid}` from `completed` back to `searching` or changes `farePkr`.
 12. **Array / Payload Exhaustion**: Attacker writes `/users/{uid}/aiThreads/{tid}/messages/{mid}` with 15 `sources` items or a 20,000-char `text`.
+13. **Self-Credited Wallet Attack**: Non-admin user creates or increments `/wallets/{uid}` `balancePkr` directly from client SDK.
+14. **Pre-Approved Top-Up Spoof**: Non-admin user creates `/walletTopupRequests/{reqId}` with `status: 'approved'` or modifies their pending request to `approved`.
+
