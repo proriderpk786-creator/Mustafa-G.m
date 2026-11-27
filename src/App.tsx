@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { AlertTriangle, X } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
+import { AppPermissionsModal } from './components/AppPermissionsModal';
+import { OfflineIndicator } from './components/BrandMark';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { DEFAULT_PUBLIC_CONFIG } from './config/defaultConfig';
+import { ThemeProvider } from './contexts/ThemeContext';
+import { notifyToast, ToastProvider } from './contexts/ToastContext';
+import { tr } from './i18n/translations';
+import { AdminPortal } from './pages/admin/AdminPortal';
+import { AboutPage } from './pages/AboutPage';
+import { PartnerApp } from './pages/partner/PartnerApp';
+import { PassengerApp } from './pages/passenger/PassengerApp';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
+import { PublicTripTrackingPage } from './pages/PublicTripTrackingPage';
+import { PublicWebsitePage } from './pages/PublicWebsitePage';
+import { WelcomePage } from './pages/WelcomePage';
+import type { Language, PublicConfig } from './types';
+import { apiRequest } from './utils/api';
+
+function normalizePath(pathname: string): string {
+  if (pathname.startsWith('/passenger')) return '/passenger';
+  if (pathname.startsWith('/partner')) return '/partner';
+  if (pathname.startsWith('/track')) return '/track';
+  if (pathname === '/admin/login') return '/admin/login';
+  if (pathname.startsWith('/admin')) return '/admin';
+  if (pathname.startsWith('/website')) return '/website';
+  if (pathname.startsWith('/about')) return '/about';
+  if (pathname.startsWith('/privacy')) return '/privacy';
+  return '/';
+}
+
+export default function App() {
+  const [path, setPath] = useState<string>(() => normalizePath(window.location.pathname));
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      return localStorage.getItem('pr_lang') === 'ur' ? 'ur' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const [config, setConfig] = useState<PublicConfig>(DEFAULT_PUBLIC_CONFIG);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+
+  const navigate = (nextPath: string) => {
+    const clean = normalizePath(nextPath);
+    if (window.location.pathname !== clean) {
+      window.history.pushState({}, '', clean);
+    }
+    setPath(clean);
+    window.scrollTo(0, 0);
+  };
+
+  useEffect(() => {
+    document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    const onPop = () => setPath(normalizePath(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    const onQuota = () => {
+      setQuotaExceeded(true);
+      notifyToast(
+        tr(
+          lang,
+          'Google Maps demo quota reached. Interactive OpenStreetMap fallback is active.',
+          'گوگل میپس ڈیمو کوٹہ مکمل ہو گیا۔ اس وقت انٹرایکٹو اوپن اسٹریٹ میپ فعال ہے۔'
+        ),
+        { type: 'warning' }
+      );
+    };
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, [lang]);
+
+  const fetchConfig = useCallback(() => {
+    apiRequest<PublicConfig>('/api/public/config')
+      .then((res) => {
+        if (res && Array.isArray(res.fleet) && res.fleet.length > 0) {
+          setConfig(res);
+        }
+      })
+      .catch(() => {
+        // Keep DEFAULT_PUBLIC_CONFIG safely on static/offline hosting
+      });
+  }, []);
+
+  useEffect(() => {
+    fetchConfig();
+    const onRefresh = () => fetchConfig();
+    window.addEventListener('pr:refresh-config', onRefresh);
+    return () => window.removeEventListener('pr:refresh-config', onRefresh);
+  }, [fetchConfig]);
+
+  const handleLanguageChange = (nextLang: Language) => {
+    setLang(nextLang);
+    try {
+      localStorage.setItem('pr_lang', nextLang);
+    } catch {
+      // ignore
+    }
+  };
+
+  const mapsApiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+  const hasMapsKey = mapsApiKey.length > 10;
+
+  const content = (
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider config={config}>
+        <ToastProvider lang={lang}>
+          <FirebaseProviderOrChildren
+            quotaExceeded={quotaExceeded}
+            hasMapsKey={hasMapsKey}
+            onDismissQuota={() => setQuotaExceeded(false)}
+            lang={lang}
+            path={path}
+            config={config}
+            onChangeLang={handleLanguageChange}
+            onNavigate={navigate}
+            onRefreshConfig={fetchConfig}
+          />
+        </ToastProvider>
+      </ThemeProvider>
+    </MotionConfig>
+  );
+
+  return hasMapsKey ? (
+    <APIProvider apiKey={mapsApiKey} language={lang === 'ur' ? 'ur' : 'en'} region="PK">
+      {content}
+    </APIProvider>
+  ) : (
+    content
+  );
+}
+
+import { FirebaseProvider } from './contexts/FirebaseContext';
+
+const FirebaseProviderOrChildren: React.FC<{
+  quotaExceeded: boolean;
+  hasMapsKey: boolean;
+  onDismissQuota: () => void;
+  lang: Language;
+  path: string;
+  config: PublicConfig;
+  onChangeLang: (l: Language) => void;
+  onNavigate: (p: string) => void;
+  onRefreshConfig: () => void;
+}> = ({
+  quotaExceeded,
+  hasMapsKey,
+  onDismissQuota,
+  lang,
+  path,
+  config,
+  onChangeLang,
+  onNavigate,
+  onRefreshConfig,
+}) => (
+  <FirebaseProvider>
+    <ErrorBoundary>
+      {quotaExceeded && hasMapsKey && (
+        <div className="sticky top-0 z-50 bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 max-w-5xl mx-auto">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong>{tr(lang, 'Google Maps Demo API Quota Reached:', 'گوگل میپس ڈیمو کوٹہ مکمل ہو گیا:')}</strong>{' '}
+              {tr(lang, 'Fallback interactive OpenStreetMap view is active.', 'اس وقت انٹرایکٹو اوپن اسٹریٹ میپ فعال ہے۔')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onDismissQuota}
+            aria-label="Dismiss quota banner"
+            className="p-1 rounded hover:bg-amber-200/60"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {path === '/' && (
+        <WelcomePage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      {path === '/website' && (
+        <PublicWebsitePage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      {path === '/about' && (
+        <AboutPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      {path === '/privacy' && (
+        <PrivacyPolicyPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      {path === '/passenger' && (
+        <PassengerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      {path === '/partner' && (
+        <PartnerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      {(path === '/admin' || path === '/admin/login') && (
+        <AdminPortal
+          currentPath={path}
+          lang={lang}
+          onChangeLang={onChangeLang}
+          onNavigate={onNavigate}
+          onRefreshConfig={onRefreshConfig}
+        />
+      )}
+      {path === '/track' && (
+        <PublicTripTrackingPage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+      )}
+      <AppPermissionsModal lang={lang} activeRoute={path} />
+      <OfflineIndicator lang={lang} />
+    </ErrorBoundary>
+  </FirebaseProvider>
+);

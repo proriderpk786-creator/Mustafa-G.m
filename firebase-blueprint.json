@@ -1,0 +1,548 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publicly minimal PRO RIDER AI user profile without PII fields.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["passenger", "partner"]
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": ["en", "ur"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "city", "preferredLang", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly owner-only PII contact record isolated from public user documents.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "SavedPlace": {
+      "title": "SavedPlace",
+      "description": "User favorite pickup/drop-off destination saved in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "address": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["home", "work", "university", "favorite"]
+        },
+        "placeId": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "label", "address", "lat", "lng", "category", "createdAt"]
+    },
+    "AiThread": {
+      "title": "AiThread",
+      "description": "Persistent PRO RIDER AI Copilot conversation thread.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "persona": {
+          "type": "string",
+          "enum": ["passenger", "partner", "general"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["fast", "general", "deep"]
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "title", "persona", "mode", "createdAt", "updatedAt"]
+    },
+    "AiMessage": {
+      "title": "AiMessage",
+      "description": "Individual message inside an AI Copilot conversation thread.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "threadId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["fast", "general", "deep", "maps", "search", "voice"]
+        },
+        "sources": {
+          "type": "array"
+        },
+        "places": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "threadId", "sender", "text", "mode", "createdAt"]
+    },
+    "SyncedBooking": {
+      "title": "SyncedBooking",
+      "description": "Cloud-synced ride booking summary for cross-device trip history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "bookingCode": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64
+        },
+        "bookingMode": {
+          "type": "string",
+          "enum": ["go_now", "schedule"]
+        },
+        "serviceType": {
+          "type": "string",
+          "enum": ["pick_and_drop", "ride_sharing", "fuel_sharing"]
+        },
+        "pickupAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "dropoffAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "farePkr": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["searching", "negotiating", "confirmed", "on_the_way", "arrived", "started", "completed", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "bookingCode", "bookingMode", "serviceType", "pickupAddress", "dropoffAddress", "distanceKm", "farePkr", "status", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Verified Super Admin marker document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "PartnerApplication": {
+      "title": "PartnerApplication",
+      "description": "Pro Partner registration profile and verification status submitted for Admin review.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "referencePhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "cnicNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cnicExpiry": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "licenceNumber": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "licenceExpiry": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "vehicleCategoryId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "vehicleName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "vehicleNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "seatingCapacity": {
+          "type": "number"
+        },
+        "fuelType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "operatingCity": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "serviceEligibility": {
+          "type": "array"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["incomplete", "documents_pending", "under_review", "approved", "rejected", "suspended"]
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "docsCount": {
+          "type": "number"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "operatingCity", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "PartnerApplicationDoc": {
+      "title": "PartnerApplicationDoc",
+      "description": "Uploaded verification document image or PDF for a Pro Partner application.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "docType": {
+          "type": "string",
+          "enum": ["profile_photo", "cnic_front", "cnic_back", "driving_licence", "vehicle_registration", "vehicle_photo"]
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "fileDataUrl": {
+          "type": "string",
+          "maxLength": 800000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "expiryDate": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "reviewNotes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "uploadedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "docType", "fileName", "fileDataUrl", "status", "uploadedAt", "updatedAt"]
+    },
+    "AvailableRide": {
+      "title": "AvailableRide",
+      "description": "Global shared ride request for real-time dispatch across all online Pro Partners and cross-device passenger sync.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64
+        },
+        "passengerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "passengerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "partnerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "partnerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "partnerVehicleName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "partnerVehicleNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bookingMode": { "type": "string", "enum": ["go_now", "schedule"] },
+        "serviceType": { "type": "string", "enum": ["pick_and_drop", "ride_sharing", "fuel_sharing"] },
+        "pickupAddress": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "dropoffAddress": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "dropoffLat": { "type": "number" },
+        "dropoffLng": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "vehicleCategoryId": { "type": "string", "maxLength": 64 },
+        "vehicleCategoryName": { "type": "string", "maxLength": 100 },
+        "seatsRequested": { "type": "number" },
+        "pickupDate": { "type": "string", "maxLength": 32 },
+        "pickupTime": { "type": "string", "maxLength": 40 },
+        "expectedDropoffDate": { "type": "string", "maxLength": 32 },
+        "expectedDropoffTime": { "type": "string", "maxLength": 40 },
+        "returnJourney": { "type": "number" },
+        "packageId": { "type": "string", "maxLength": 64 },
+        "scheduleDays": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "proposedFarePkr": { "type": "number" },
+        "agreedFarePkr": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["searching", "negotiating", "confirmed", "on_the_way", "arrived", "started", "completed", "cancelled"]
+        },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "passengerId",
+        "passengerName",
+        "bookingMode",
+        "serviceType",
+        "pickupAddress",
+        "pickupLat",
+        "pickupLng",
+        "dropoffAddress",
+        "dropoffLat",
+        "dropoffLng",
+        "distanceKm",
+        "durationMin",
+        "vehicleCategoryId",
+        "vehicleCategoryName",
+        "seatsRequested",
+        "proposedFarePkr",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User non-PII profile settings."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only PII record storing email, phone, and WhatsApp."
+    },
+    "/users/{userId}/savedPlaces/{placeId}": {
+      "schema": { "$ref": "#/entities/SavedPlace" },
+      "description": "Passenger favorite locations synced across sessions."
+    },
+    "/users/{userId}/aiThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/AiThread" },
+      "description": "AI Copilot conversation threads."
+    },
+    "/users/{userId}/aiThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiMessage" },
+      "description": "Messages inside a user's AI Copilot thread."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/SyncedBooking" },
+      "description": "Synced trip summaries for Passenger cross-device visibility."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Server-provisioned Super Admin role registry."
+    },
+    "/partnerApplications/{partnerId}": {
+      "schema": { "$ref": "#/entities/PartnerApplication" },
+      "description": "Pro Partner registration applications synced to Admin panel."
+    },
+    "/partnerApplications/{partnerId}/documents/{docType}": {
+      "schema": { "$ref": "#/entities/PartnerApplicationDoc" },
+      "description": "Pro Partner uploaded verification documents."
+    },
+    "/available_rides/{rideId}": {
+      "schema": { "$ref": "#/entities/AvailableRide" },
+      "description": "Global shared open ride requests for real-time dispatch across all online Pro Partner devices."
+    }
+  }
+}

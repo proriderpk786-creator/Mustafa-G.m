@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PRO RIDER AI — Travel with Trust
+    Android Application Manifest
+    Package: pk.prorider.app
+    
+    AUDIT & COMPLIANCE SPECIFICATION:
+    - Android Version Target: minSdk 24 (Android 7.0), targetSdk 35 (Android 15)
+    - Ride-Hailing Industry Standards: Aligned with Uber, Lyft, Careem, InDrive, Yango
+    - Google Play Policy Compliance:
+      * Zero Upfront Permission Begging: Runtime permissions are strictly requested
+        in-context at the exact point of feature activation.
+      * Android 12 (API 31): Both ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION
+        are declared so users can choose Approximate or Precise location.
+      * Android 10/11 (API 29/30): ACCESS_BACKGROUND_LOCATION is declared with
+        strict isolation and is NEVER requested simultaneously with foreground location.
+      * Android 13 (API 33): POST_NOTIFICATIONS is requested on ride confirmation / online dispatch.
+      * Android 14 (API 34): FOREGROUND_SERVICE_LOCATION is declared for continuous trip tracking.
+      * Hardware Features: All hardware requirements are set to required="false" to support
+        low-cost budget smartphones, tablets, and devices without GPS or rear camera.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    package="pk.prorider.app">
+
+    <!-- =================================================================== -->
+    <!-- 1. LOCATION PERMISSIONS (Ride-Hailing Core)                          -->
+    <!-- =================================================================== -->
+    
+    <!-- Coarse Location (Network/Cell-tower based, ~100m-2km accuracy)      -->
+    <!-- MANDATORY for Android 12+ (API 31): Must be paired with FINE_LOCATION -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Fine Location (GPS satellite based, ~3m-15m accuracy)               -->
+    <!-- Requested at Point of Activation: User taps GPS pin / Use Current Location -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Background Location (Android 10+ / API 29+)                         -->
+    <!-- Strictly for Pro Partner / Driver active dispatch and passenger safety  -->
+    <!-- GOOGLE PLAY AUDIT RULE: Never prompt alongside foreground location. -->
+    <!-- Requested ONLY when partner goes Online to receive rides in background. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- =================================================================== -->
+    <!-- 2. NOTIFICATION PERMISSIONS (Android 13+ / API 33+)                 -->
+    <!-- =================================================================== -->
+    
+    <!-- Required on Android 13+ for arrival alerts, counter-offers, and OTP -->
+    <!-- Requested at Point of Activation: Ride confirmed or Partner Online  -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- =================================================================== -->
+    <!-- 3. CAMERA & MEDIA PERMISSIONS                                       -->
+    <!-- =================================================================== -->
+    
+    <!-- Camera: Document verification (CNIC, Driving License, Vehicle inspection) -->
+    <!-- Requested at Point of Activation: User taps 'Take Photo with Camera' -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Audio Recording: Gemini AI Voice search & Pro Rider Copilot         -->
+    <!-- Requested at Point of Activation: User taps Microphone / Copilot button -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Media / Storage Permissions across Android versions:                -->
+    <!-- Android 12 and below (API <= 32) legacy gallery access              -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    
+    <!-- Android 13+ (API 33+) granular photo access (Photo picker fallback) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
+    <!-- =================================================================== -->
+    <!-- 4. FOREGROUND SERVICE PERMISSIONS (Android 14+ / API 34+)           -->
+    <!-- =================================================================== -->
+    
+    <!-- Base foreground service permission (Android 9+ / API 28+)          -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <!-- Type-specific foreground service (Android 14+ / API 34+ requirement) -->
+    <!-- Required to track driver route and passenger trip in real time     -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+    <!-- Prevent CPU sleep during active turn-by-turn navigation / SOS       -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- =================================================================== -->
+    <!-- 5. CONNECTIVITY & UTILITY PERMISSIONS                               -->
+    <!-- =================================================================== -->
+    
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Optional direct call trigger for SOS & driver-passenger communication -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
+    <!-- =================================================================== -->
+    <!-- 6. HARDWARE FEATURE DECLARATIONS (Device Compatibility)             -->
+    <!-- Setting android:required="false" allows budget Android devices,     -->
+    <!-- tablets, and devices without GPS or rear camera to install the app. -->
+    <!-- =================================================================== -->
+    
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.network"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <!-- =================================================================== -->
+    <!-- 7. APPLICATION CONFIGURATION & SECURITY HARDENING                   -->
+    <!-- =================================================================== -->
+    <application
+        android:name=".ProRiderApplication"
+        android:label="PRO RIDER AI"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.ProRider"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:hardwareAccelerated="true"
+        android:extractNativeLibs="true"
+        tools:targetApi="35">
+
+        <!-- =============================================================== -->
+        <!-- Main Application Activity                                       -->
+        <!-- =============================================================== -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="PRO RIDER AI"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.ProRider.Splash"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:windowSoftInputMode="adjustResize">
+
+            <!-- Launcher Intent Filter -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- App Links & Universal Deep Linking (HTTPS) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="prorider.pk"
+                    android:pathPrefix="/passenger" />
+                <data
+                    android:scheme="https"
+                    android:host="prorider.pk"
+                    android:pathPrefix="/partner" />
+                <data
+                    android:scheme="https"
+                    android:host="prorider.pk"
+                    android:pathPrefix="/track" />
+            </intent-filter>
+
+            <!-- Custom URI Scheme Linking -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="prorider"
+                    android:host="app" />
+            </intent-filter>
+
+            <!-- Geo Navigation Intent Handler -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
+        </activity>
+
+        <!-- =============================================================== -->
+        <!-- Foreground Location Service for Continuous Trip Tracking        -->
+        <!-- Compliant with Android 14+ (API 34) type enforcement            -->
+        <!-- =============================================================== -->
+        <service
+            android:name=".service.LiveTripTrackingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- Firebase Cloud Messaging Receiver for Background Push Alerts   -->
+        <service
+            android:name=".service.ProRiderFcmService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Default Notification Channel Configuration                      -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="prorider_ride_updates" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/pro_gold" />
+
+    </application>
+
+</manifest>
