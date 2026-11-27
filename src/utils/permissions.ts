@@ -1,3 +1,7 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Camera } from '@capacitor/camera';
+import { Geolocation } from '@capacitor/geolocation';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { getSavedRideBellSound, playRideBell, saveRideBellSound, type RideBellSoundId } from './rideBell';
 
 export type AppPermissionKey =
@@ -8,9 +12,28 @@ export type AppPermissionKey =
   | 'microphone'
   | 'phone_call';
 
+export type NativeExtraPermissionKey = 'background_location' | 'gallery' | 'nearby_devices';
+
 export type PermissionGrantState = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
 export type PermissionsSnapshot = Record<AppPermissionKey, PermissionGrantState>;
+
+export interface NativePermissionsExtrasSnapshot {
+  background_location: PermissionGrantState;
+  gallery: PermissionGrantState;
+  nearby_devices: PermissionGrantState;
+}
+
+interface ProRiderPermissionsNativePlugin {
+  getPermissionStatuses(): Promise<Record<string, PermissionGrantState>>;
+  requestPermissionKey(options: {
+    key: string;
+  }): Promise<{ state: PermissionGrantState; statuses?: Record<string, PermissionGrantState> }>;
+  openAppSettings(): Promise<void>;
+  openNotificationSettings(): Promise<void>;
+}
+
+const ProRiderPermissions = registerPlugin<ProRiderPermissionsNativePlugin>('ProRiderPermissions');
 
 const CALL_PERMISSION_STORAGE_KEY = 'pr_perm_phone_call_ready';
 const INAPP_NOTIF_STORAGE_KEY = 'pr_perm_inapp_notif_ready';
@@ -20,7 +43,76 @@ const PERMS_PROMPTED_STORAGE_KEY = 'pr_permissions_prompted_v1';
 const USER_DISABLED_PREFIX = 'pr_perm_user_disabled_';
 const LAST_ACTIVE_BELL_PREFIX = 'pr_last_active_bell_';
 
+export function isNativeAndroidApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
+export async function openNativeAppSettings(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await ProRiderPermissions.openAppSettings();
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+export async function openNativeNotificationSettings(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await ProRiderPermissions.openNotificationSettings();
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+export async function queryNativeExtraPermissions(): Promise<NativePermissionsExtrasSnapshot> {
+  if (!isNativeAndroidApp()) {
+    return {
+      background_location: 'unsupported',
+      gallery: 'unsupported',
+      nearby_devices: 'unsupported',
+    };
+  }
+  try {
+    const statuses = await ProRiderPermissions.getPermissionStatuses();
+    return {
+      background_location: statuses.background_location || 'prompt',
+      gallery: statuses.gallery || 'prompt',
+      nearby_devices: statuses.nearby_devices || 'prompt',
+    };
+  } catch {
+    return {
+      background_location: 'prompt',
+      gallery: 'prompt',
+      nearby_devices: 'prompt',
+    };
+  }
+}
+
+export async function requestNativeExtraPermission(
+  key: NativeExtraPermissionKey
+): Promise<PermissionGrantState> {
+  if (!isNativeAndroidApp()) return 'unsupported';
+  try {
+    const res = await ProRiderPermissions.requestPermissionKey({ key });
+    return res?.state || 'prompt';
+  } catch {
+    return 'prompt';
+  }
+}
+
+function mapCapacitorPermState(raw?: string): PermissionGrantState {
+  if (raw === 'granted') return 'granted';
+  if (raw === 'denied') return 'denied';
+  return 'prompt';
+}
+
 export function isEmbeddedIframe(): boolean {
+  if (isNativeAndroidApp()) return false;
   try {
     return typeof window !== 'undefined' && window.self !== window.top;
   } catch {
@@ -105,6 +197,34 @@ export async function checkPermissionState(key: AppPermissionKey): Promise<Permi
     return tone !== 'muted' ? 'granted' : 'prompt';
   }
 
+  if (isNativeAndroidApp()) {
+    try {
+      const statuses = await ProRiderPermissions.getPermissionStatuses();
+      if (key in statuses && statuses[key]) {
+        return statuses[key];
+      }
+    } catch {
+      // fallback to individual Capacitor plugins below
+    }
+
+    try {
+      if (key === 'location') {
+        const res = await Geolocation.checkPermissions();
+        return mapCapacitorPermState(res.location === 'granted' ? 'granted' : res.coarseLocation);
+      }
+      if (key === 'notifications') {
+        const res = await LocalNotifications.checkPermissions();
+        return mapCapacitorPermState(res.display);
+      }
+      if (key === 'camera') {
+        const res = await Camera.checkPermissions();
+        return mapCapacitorPermState(res.camera);
+      }
+    } catch {
+      // continue to web fallback
+    }
+  }
+
   if (key === 'phone_call') {
     return getCallPermissionReady();
   }
@@ -167,6 +287,9 @@ export async function isLocationPermissionGranted(): Promise<boolean> {
  * Silent non-prompting check: Are notifications granted?
  */
 export function isNotificationPermissionGranted(): boolean {
+  if (isNativeAndroidApp()) {
+    return isInAppNotificationsEnabled();
+  }
   if (typeof window !== 'undefined' && 'Notification' in window && typeof Notification !== 'undefined') {
     return Notification.permission === 'granted';
   }
@@ -184,6 +307,28 @@ export async function isCameraPermissionGranted(): Promise<boolean> {
 export async function queryAllAppPermissions(
   role: 'passenger' | 'partner' = 'passenger'
 ): Promise<PermissionsSnapshot> {
+  const bellSound = getSavedRideBellSound(role);
+  const bellState: PermissionGrantState =
+    bellSound !== 'muted' && !isPermissionUserDisabled('ride_bell') ? 'granted' : 'prompt';
+
+  if (isNativeAndroidApp()) {
+    try {
+      const nativeStatuses = await ProRiderPermissions.getPermissionStatuses();
+      return {
+        location: isPermissionUserDisabled('location') ? 'prompt' : nativeStatuses.location || 'prompt',
+        notifications: isPermissionUserDisabled('notifications')
+          ? 'prompt'
+          : nativeStatuses.notifications || 'prompt',
+        ride_bell: bellState,
+        camera: isPermissionUserDisabled('camera') ? 'prompt' : nativeStatuses.camera || 'prompt',
+        microphone: isPermissionUserDisabled('microphone') ? 'prompt' : nativeStatuses.microphone || 'prompt',
+        phone_call: isPermissionUserDisabled('phone_call') ? 'prompt' : nativeStatuses.phone_call || 'prompt',
+      };
+    } catch {
+      // fall back to individual plugin checks below
+    }
+  }
+
   const hasNotificationApi =
     typeof window !== 'undefined' && 'Notification' in window && typeof Notification !== 'undefined';
 
@@ -211,16 +356,10 @@ export async function queryAllAppPermissions(
     // ignore
   }
 
-  const bellSound = getSavedRideBellSound(role);
-  const bellState: PermissionGrantState =
-    bellSound !== 'muted' && !isPermissionUserDisabled('ride_bell') ? 'granted' : 'prompt';
-
   const snapshot: PermissionsSnapshot = {
     location:
       typeof navigator !== 'undefined' && 'geolocation' in navigator
-        ? isPermissionUserDisabled('location')
-          ? 'prompt'
-          : 'prompt'
+        ? 'prompt'
         : 'unsupported',
     notifications: notifState,
     ride_bell: bellState,
@@ -267,7 +406,7 @@ export async function queryAllAppPermissions(
 
 /**
  * Requests a specific permission at the POINT OF FEATURE ACTIVATION.
- * Android 12+ (API 31) handles both Fine (precise) and Coarse (approximate) location gracefully.
+ * On Android APK, invokes native Android runtime permission dialogs via Capacitor plugins.
  */
 export async function requestAppPermission(
   key: AppPermissionKey,
@@ -293,17 +432,75 @@ export async function requestAppPermission(
     return 'granted';
   }
 
+  if (isNativeAndroidApp()) {
+    if (key === 'notifications') {
+      enableInAppNotifications();
+      try {
+        const res = await LocalNotifications.requestPermissions();
+        if (res.display === 'granted') return 'granted';
+      } catch {
+        // fallback to native bridge
+      }
+    }
+
+    if (key === 'location') {
+      try {
+        const res = await Geolocation.requestPermissions();
+        if (res.location === 'granted' || res.coarseLocation === 'granted') {
+          return 'granted';
+        }
+      } catch {
+        // fallback to native bridge
+      }
+    }
+
+    if (key === 'camera') {
+      try {
+        const res = await Camera.requestPermissions({ permissions: ['camera', 'photos'] });
+        if (res.camera === 'granted') {
+          try {
+            localStorage.setItem(CAMERA_GRANTED_HINT_KEY, '1');
+          } catch {}
+          return 'granted';
+        }
+      } catch {
+        // fallback to native bridge
+      }
+    }
+
+    try {
+      const nativeRes = await ProRiderPermissions.requestPermissionKey({ key });
+      const state = nativeRes?.state || 'prompt';
+      if (state === 'granted') {
+        if (key === 'camera') {
+          try {
+            localStorage.setItem(CAMERA_GRANTED_HINT_KEY, '1');
+          } catch {}
+        } else if (key === 'microphone') {
+          try {
+            localStorage.setItem(MIC_GRANTED_HINT_KEY, '1');
+          } catch {}
+        } else if (key === 'phone_call') {
+          try {
+            localStorage.setItem(CALL_PERMISSION_STORAGE_KEY, '1');
+          } catch {}
+        }
+      }
+      return state;
+    } catch {
+      // fall through to web fallback
+    }
+  }
+
   if (key === 'location') {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return 'unsupported';
     return new Promise((resolve) => {
-      // First try with high accuracy; if timeout occurs (e.g. indoor or budget chip), fall back to coarse
       navigator.geolocation.getCurrentPosition(
         () => resolve('granted'),
         (err) => {
           if (err.code === err.PERMISSION_DENIED) {
             resolve('denied');
           } else {
-            // Android 12+ coarse location or temporary timeout fallback
             navigator.geolocation.getCurrentPosition(
               () => resolve('granted'),
               () => resolve('prompt'),

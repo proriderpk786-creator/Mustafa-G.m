@@ -16,11 +16,18 @@ import {
 import type { Language } from '../types';
 import {
   type AppPermissionKey,
+  type NativeExtraPermissionKey,
+  type NativePermissionsExtrasSnapshot,
   type PermissionsSnapshot,
   isEmbeddedIframe,
+  isNativeAndroidApp,
   markPermissionsPrompted,
+  openNativeAppSettings,
+  openNativeNotificationSettings,
   queryAllAppPermissions,
+  queryNativeExtraPermissions,
   requestAppPermission,
+  requestNativeExtraPermission,
   toggleAppPermission,
 } from '../utils/permissions';
 import {
@@ -120,12 +127,23 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     phone_call: 'prompt',
   });
   const [bellTone, setBellTone] = useState<RideBellSoundId>(() => getSavedRideBellSound(role));
-  const [busyKey, setBusyKey] = useState<AppPermissionKey | 'all' | null>(null);
+  const [nativeExtras, setNativeExtras] = useState<NativePermissionsExtrasSnapshot>({
+    background_location: 'prompt',
+    gallery: 'prompt',
+    nearby_devices: 'prompt',
+  });
+  const [busyKey, setBusyKey] = useState<AppPermissionKey | NativeExtraPermissionKey | 'all' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const isAndroidApk = isNativeAndroidApp();
+
   const refresh = useCallback(async () => {
-    const next = await queryAllAppPermissions(role);
+    const [next, extras] = await Promise.all([
+      queryAllAppPermissions(role),
+      queryNativeExtraPermissions(),
+    ]);
     setSnapshot(next);
+    setNativeExtras(extras);
     setBellTone(getSavedRideBellSound(role));
     return next;
   }, [role]);
@@ -161,7 +179,11 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     setBellTone(getSavedRideBellSound(role));
     if (!currentlyOn && (nextState === 'denied' || nextState === 'unsupported')) {
       setNotice(
-        inIframe
+        isAndroidApk
+          ? lang === 'ur'
+            ? 'اینڈرائیڈ سسٹم میں یہ پرمیشن بند ہے — نیچے "Android App Settings" کھول کر Allow کریں۔'
+            : 'This permission is blocked in Android Settings — tap "Android App Settings" below to allow it.'
+          : inIframe
           ? lang === 'ur'
             ? 'پریویو فریم میں براؤزر یہ پرمیشن روکتا ہے — آپ ایپ کو نئے ٹیب میں کھول کر تمام پرمیشنز آن کر سکتے ہیں، یا نقشے پر پن اور گیلری اپ لوڈ یہیں استعمال کریں۔'
             : 'Preview frame restricts this popup. Open the app in a full browser tab to grant live device access, or use map pin & file upload directly here.'
@@ -170,6 +192,13 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
           : 'This permission is blocked in browser settings. Allow it from the browser site settings icon.'
       );
     }
+    setBusyKey(null);
+  };
+
+  const handleRequestNativeExtra = async (extraKey: NativeExtraPermissionKey) => {
+    setBusyKey(extraKey);
+    const nextState = await requestNativeExtraPermission(extraKey);
+    setNativeExtras((prev) => ({ ...prev, [extraKey]: nextState }));
     setBusyKey(null);
   };
 
@@ -391,6 +420,75 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
               </div>
             );
           })}
+
+          {isAndroidApk && (
+            <div className="rounded-2xl border border-[#D4A017]/40 bg-amber-50/70 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#0D0D10]">
+                  {lang === 'ur' ? 'اینڈرائیڈ سسٹم پرمیشنز اور کیٹیگریز' : 'Android System Permissions & Categories'}
+                </span>
+                <span className="text-[10px] font-semibold text-amber-800">APK Native</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => void handleRequestNativeExtra('background_location')}
+                  className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold text-left transition-colors ${
+                    nativeExtras.background_location === 'granted'
+                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-zinc-200 text-[#0D0D10] hover:bg-zinc-100'
+                  }`}
+                >
+                  {lang === 'ur' ? 'لوکیشن (All the time)' : 'Location (All the time)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => void handleRequestNativeExtra('gallery')}
+                  className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold text-left transition-colors ${
+                    nativeExtras.gallery === 'granted'
+                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-zinc-200 text-[#0D0D10] hover:bg-zinc-100'
+                  }`}
+                >
+                  {lang === 'ur' ? 'گیلری / تصاویر' : 'Photos & Gallery'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => void handleRequestNativeExtra('nearby_devices')}
+                  className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold text-left transition-colors ${
+                    nativeExtras.nearby_devices === 'granted'
+                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-zinc-200 text-[#0D0D10] hover:bg-zinc-100'
+                  }`}
+                >
+                  {lang === 'ur' ? 'قریبی ڈیوائسز (Bluetooth)' : 'Nearby Devices'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void openNativeAppSettings()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D0D10] text-white text-[11px] font-semibold hover:bg-zinc-800"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#F4C430]" />
+                  {lang === 'ur' ? 'اینڈرائیڈ App Permissions کھولیں' : 'Open Android App Settings'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openNativeNotificationSettings()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-300 bg-white text-[#0D0D10] text-[11px] font-semibold hover:bg-zinc-100"
+                >
+                  <Bell className="w-3.5 h-3.5 text-[#D4A017]" />
+                  {lang === 'ur' ? 'نوٹیفیکیشن کیٹیگریز' : 'Notification Categories'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}

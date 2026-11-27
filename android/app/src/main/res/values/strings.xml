@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PRO RIDER AI</string>
+    <string name="title_activity_main">PRO RIDER AI</string>
+    <string name="package_name">pk.prorider.app</string>
+    <string name="custom_url_scheme">pk.prorider.app</string>
+</resources>

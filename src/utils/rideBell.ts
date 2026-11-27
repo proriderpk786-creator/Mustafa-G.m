@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+
 export type RideBellSoundId = 'classic_bell' | 'urgent_dispatch' | 'soft_gold' | 'muted';
 
 export interface RideBellOption {
@@ -133,8 +136,47 @@ export function playRideBell(overrideSound?: RideBellSoundId): boolean {
   }
 }
 
-export function sendRideBrowserNotification(title: string, body: string): void {
-  if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
+export type RideNotificationChannel =
+  | 'ride_requests'
+  | 'new_ride_requests'
+  | 'chat_messages'
+  | 'incoming_calls'
+  | 'location_sharing'
+  | 'navigation'
+  | 'general_updates';
+
+export function sendRideBrowserNotification(
+  title: string,
+  body: string,
+  channelId: RideNotificationChannel = 'new_ride_requests'
+): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+      void LocalNotifications.checkPermissions()
+        .then((perm) => {
+          if (perm.display !== 'granted') return;
+          return LocalNotifications.schedule({
+            notifications: [
+              {
+                id: Math.floor(Date.now() % 2147483000),
+                title,
+                body,
+                channelId,
+                smallIcon: 'ic_launcher',
+              },
+            ],
+          });
+        })
+        .catch(() => {});
+      return;
+    }
+  } catch {
+    // fallback to browser Notification API
+  }
+
+  if (typeof Notification === 'undefined') return;
   if (Notification.permission !== 'granted') return;
 
   try {
