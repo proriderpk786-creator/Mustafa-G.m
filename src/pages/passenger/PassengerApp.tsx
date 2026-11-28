@@ -1,20 +1,26 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CarFront,
+  ChevronRight,
+  Globe,
   HelpCircle,
   Home,
   LogOut,
   MapPin,
+  Moon,
+  MoreVertical,
+  Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   User as UserIcon,
   Volume2,
   VolumeX,
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
-import { BrandLogo, LanguageToggle, PWAInstallButton } from '../../components/BrandMark';
+import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
 import {
@@ -229,13 +235,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { isDark } = useTheme();
+  const { isDark, setThemeId } = useTheme();
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const {
     firebaseUser,
     authReady,
     myPassengerRides,
+    ridesSyncReady,
     myWalletCloud,
     myTopupRequestsCloud,
+    publishAvailableRide,
     signOutFirebase,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('passenger'));
@@ -263,6 +272,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   bellSoundRef.current = bellSound;
   const bellMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
+  const republishedIdsRef = useRef<Set<string>>(new Set());
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
@@ -516,6 +526,46 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     });
   }, [myPassengerRides, token, firebaseUser?.uid, user?.firebase_uid, user?.id, lang]);
 
+  // Auto-republish queued local open bookings to Firestore once verified Firebase auth & listener are ready
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser?.emailVerified || !ridesSyncReady) return;
+    const storageUid = resolveStorageUid(firebaseUser.uid, user?.id);
+    const localList = readLocalPassengerBookings(storageUid, [user?.id]);
+    const cloudIds = new Set((myPassengerRides || []).map((r) => r.id));
+
+    const queued = localList.filter(
+      (b) =>
+        b?.id &&
+        b.id.startsWith('BK-') &&
+        ['searching', 'negotiating'].includes(b.status) &&
+        !cloudIds.has(b.id) &&
+        !republishedIdsRef.current.has(b.id)
+    );
+    if (queued.length === 0) return;
+
+    queued.forEach((b) => republishedIdsRef.current.add(b.id));
+    void Promise.allSettled(
+      queued.map((b) =>
+        publishAvailableRide({
+          ...b,
+          passenger_name: b.passenger_name || user?.full_name,
+          passenger_phone: b.passenger_phone || user?.phone,
+        })
+      )
+    );
+  }, [
+    token,
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.emailVerified,
+    ridesSyncReady,
+    myPassengerRides,
+    user?.id,
+    user?.full_name,
+    user?.phone,
+    publishAvailableRide,
+  ]);
+
   // Real-time cloud sync for Passenger Wallet balance & top-up request statuses
   useEffect(() => {
     if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
@@ -660,7 +710,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   ];
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F8F8FA] flex flex-col md:flex-row">
+    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className={`min-h-screen flex flex-col md:flex-row transition-colors ${isDark ? 'bg-[#09090C] text-[#F8FAFC]' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}>
       {/* Desktop Obsidian Black Sidebar — Strictly Passenger Navigation Only */}
       <aside className="hidden md:flex md:w-64 bg-[#0D0D10] text-white flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
         <div className="space-y-6">
@@ -727,49 +777,70 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
       {/* Main Content Area */}
       <div className={`flex-1 flex flex-col min-w-0 ${tab === 'home' ? 'pb-14 md:pb-0' : 'pb-20 md:pb-6'}`}>
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-zinc-200 px-3 sm:px-6 h-11 sm:h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 shrink">
-            <div className="md:hidden flex items-center gap-1.5 min-w-0">
-              <img
-                src="/assets/aistudio/pmg_3_88102afb.png"
-                alt="PRO RIDER"
-                className="w-6 h-6 rounded-full object-contain bg-black border border-[#D4A017]/50 shrink-0"
-              />
-              <span className="font-display font-bold text-xs tracking-tight text-[#0D0D10] truncate">
-                PRO RIDER <span className="text-[#D4A017]">AI</span>
-              </span>
+        <header className={`sticky top-0 z-20 px-3.5 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 border-b transition-colors ${
+          isDark
+            ? 'bg-[#09090C]/95 backdrop-blur border-[#D4A017]/20 text-white'
+            : 'bg-[#FDFBF7]/95 backdrop-blur border-[#D4A017]/30 text-[#0D0D10]'
+        }`}>
+          <div className="flex items-center gap-2.5 min-w-0 shrink">
+            {/* Luxury Monogram on Mobile (Matching Screenshots) */}
+            <div className="md:hidden flex items-center gap-2 min-w-0">
+              <LuxuryMonogram size="sm" dark={isDark} />
+              {tab !== 'home' && (
+                <span className="font-serif font-bold text-sm tracking-wide truncate">
+                  {tab === 'bookings'
+                    ? tr(lang, 'My Rides', 'میری رائیڈز')
+                    : tab === 'wallet'
+                    ? tr(lang, 'Wallet', 'والیٹ')
+                    : tab === 'profile'
+                    ? tr(lang, 'Profile', 'پروفائل')
+                    : tab === 'notifications'
+                    ? tr(lang, 'Notifications', 'نوٹیفکیشنز')
+                    : tr(lang, 'Support', 'مدد')}
+                </span>
+              )}
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-zinc-600">
+
+            <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
               <MapPin className="w-3.5 h-3.5 text-[#D4A017]" />
               <span>{user.city}, {tr(lang, 'Pakistan', 'پاکستان')}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* AI Copilot trigger */}
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
               aria-label={tr(lang, 'Open AI Voice & Concierge', 'اے آئی وائس اور مددگار کھولیں')}
-              className="pr-preserve-light md:hidden inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-xl bg-gradient-to-r from-[#15151A] via-[#0D0D10] to-[#231B07] text-white text-[11px] font-bold border border-[#D4A017]/80 shadow-sm hover:border-[#F4C430] active:scale-95 transition-all whitespace-nowrap shrink-0"
+              className={`inline-flex items-center gap-1 pl-1 pr-2 py-1 rounded-xl text-[11px] font-bold border transition-all active:scale-95 whitespace-nowrap shrink-0 ${
+                isDark
+                  ? 'bg-gradient-to-r from-[#15151A] to-[#231B07] text-white border-[#D4A017]/80 hover:border-[#F4C430]'
+                  : 'bg-[#FFFDF9] text-[#0D0D10] border-[#D4A017] hover:shadow-xs'
+              }`}
             >
-              <span className="w-5 h-5 rounded-lg bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
-                <Sparkles className="w-3 h-3" />
+              <span className="w-4 h-4 rounded-md bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
+                <Sparkles className="w-2.5 h-2.5" />
               </span>
-              <span className="tracking-wide">{tr(lang, 'AI', 'اے آئی')}</span>
+              <span className="tracking-wide text-[10px]">{tr(lang, 'AI', 'اے آئی')}</span>
             </button>
 
-            {/* In-App Notification Bell & Permissions Quick Controller */}
+            {/* In-App Notification Bell */}
             <div ref={bellMenuWrapRef} className="relative">
               <button
                 type="button"
                 onClick={() => setBellMenuOpen((v) => !v)}
-                aria-label={tr(lang, 'Notification Bell & Permissions', 'نوٹیفکیشن بیل اور پرمیشنز')}
-                className="relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-zinc-200 bg-white text-[#0D0D10] hover:border-[#D4A017] transition-colors inline-flex items-center gap-1"
+                aria-label={tr(lang, 'Notification Bell', 'نوٹیفکیشن بیل')}
+                className={`relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border transition-colors inline-flex items-center gap-1 ${
+                  isDark
+                    ? 'border-zinc-800 bg-[#121217] text-zinc-300 hover:border-[#D4A017]'
+                    : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
+                }`}
               >
                 {bellSound === 'muted' ? (
                   <VolumeX className="w-4 h-4 text-zinc-500" />
                 ) : (
-                  <Bell className="w-4 h-4 text-[#B8860B]" />
+                  <Bell className="w-4 h-4 text-[#D4A017]" />
                 )}
                 {unreadCount > 0 && (
                   <span className="w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
@@ -779,15 +850,15 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               </button>
 
               {bellMenuOpen && (
-                <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:mt-2 sm:absolute sm:right-0 rtl:sm:right-auto rtl:sm:left-0 sm:w-72 rounded-2xl border-2 border-[#0D0D10] bg-white shadow-2xl p-3.5 space-y-3 z-50 text-start">
+                <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:mt-2 sm:absolute sm:right-0 rtl:sm:right-auto rtl:sm:left-0 sm:w-72 rounded-2xl border-2 border-[#D4A017] bg-[#121217] text-white shadow-2xl p-3.5 space-y-3 z-50 text-start">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-[#0D0D10]">
+                    <span className="text-xs font-extrabold text-[#F4C430]">
                       {tr(lang, 'In-App Bell & Permissions', 'بیل اور ایپ پرمیشنز')}
                     </span>
                     <button
                       type="button"
                       onClick={() => setBellMenuOpen(false)}
-                      className="text-zinc-500 hover:text-[#0D0D10]"
+                      className="text-zinc-400 hover:text-white"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -803,12 +874,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                           onClick={() => handleChangeBellSound(opt.id)}
                           className={`w-full px-2.5 py-2 rounded-xl border text-left transition-colors ${
                             active
-                              ? 'bg-[#0D0D10] border-[#0D0D10] text-[#F4C430]'
-                              : 'bg-zinc-50 border-zinc-200 text-[#0D0D10] hover:bg-zinc-100'
+                              ? 'bg-[#2A2312] border-[#D4A017] text-[#F4C430]'
+                              : 'bg-[#181820] border-zinc-800 text-zinc-300 hover:bg-[#202028]'
                           }`}
                         >
                           <div className="text-[11px] font-bold">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
-                          <div className={`text-[10px] ${active ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                          <div className={`text-[10px] ${active ? 'text-zinc-300' : 'text-zinc-500'}`}>
                             {opt.descriptionEn}
                           </div>
                         </button>
@@ -831,7 +902,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                         setBellMenuOpen(false);
                         window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
                       }}
-                      className="py-2 rounded-xl border border-zinc-200 bg-zinc-50 text-[#0D0D10] text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-zinc-100"
+                      className="py-2 rounded-xl border border-zinc-700 bg-[#181820] text-zinc-200 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-zinc-800"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-[#D4A017]" />
                       {tr(lang, 'Permissions', 'پرمیشنز')}
@@ -844,7 +915,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setBellMenuOpen(false);
                       setTab('notifications');
                     }}
-                    className="w-full py-2 rounded-xl bg-zinc-900 text-white text-[11px] font-semibold hover:bg-zinc-800"
+                    className="w-full py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-[11px] font-bold hover:bg-[#E5B83B]"
                   >
                     {tr(lang, `Open Notifications (${unreadCount} unread)`, `نوٹیفکیشنز کھولیں (${unreadCount})`)}
                   </button>
@@ -852,22 +923,173 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               )}
             </div>
 
-            <div className="scale-90 sm:scale-100 origin-right shrink-0 flex items-center gap-1.5">
+            {/* Desktop-only theme and language controls */}
+            <div className="hidden sm:flex items-center gap-1.5">
               <ProfileThemeRowButton lang={lang} dark={isDark} headerCompact />
               <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
             </div>
-            <PWAInstallButton />
+
+            {/* 3-Dots Menu Button (Matching MODEL 1 & MODEL 2 Top Right ⋮) */}
+            <button
+              type="button"
+              onClick={() => setQuickMenuOpen(true)}
+              aria-label={tr(lang, 'Quick Menu', 'کوئیک مینو')}
+              className={`p-1.5 rounded-xl border transition-colors inline-flex items-center justify-center ${
+                isDark
+                  ? 'border-zinc-800 bg-[#121217] text-zinc-300 hover:border-[#D4A017] hover:text-[#F4C430]'
+                  : 'border-[#E5DECD] bg-white text-zinc-700 hover:border-[#D4A017] hover:text-[#B8860B]'
+              }`}
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {/* Desktop User profile badge */}
             <button
               type="button"
               onClick={() => setTab('profile')}
               aria-label={t(lang, 'profile')}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0D0D10] text-white text-xs font-semibold border border-zinc-800 hover:border-[#D4A017] transition-colors shrink-0"
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shrink-0 ${
+                isDark
+                  ? 'bg-[#121217] text-white border-zinc-800 hover:border-[#D4A017]'
+                  : 'bg-white text-[#0D0D10] border-[#E5DECD] hover:border-[#D4A017]'
+              }`}
             >
               <UserIcon className="w-3.5 h-3.5 text-[#D4A017]" />
-              <span className="hidden sm:inline max-w-[110px] truncate">{user.full_name}</span>
+              <span className="max-w-[110px] truncate">{user.full_name}</span>
             </button>
           </div>
         </header>
+
+        {/* Quick Menu Slide-Over Drawer (Matching Screenshots 4 & 5) */}
+        {quickMenuOpen && (
+          <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
+            <div
+              onClick={() => setQuickMenuOpen(false)}
+              className="absolute inset-0 bg-black/70 backdrop-blur-xs"
+            />
+            <div
+              className={`relative w-72 sm:w-80 h-full p-5 flex flex-col justify-between shadow-2xl border-l z-10 transition-transform ${
+                isDark ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/40 text-[#0D0D10]'
+              }`}
+            >
+              <div className="space-y-5">
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
+                  <div className="flex items-center gap-2.5">
+                    <LuxuryMonogram size="sm" dark={isDark} />
+                    <div>
+                      <div className="font-serif font-bold text-sm tracking-wide text-[#F4C430]">PRO RIDER</div>
+                      <p className="text-[10px] text-zinc-400 truncate max-w-[160px]">{user.email || user.phone}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickMenuOpen(false)}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('notifications');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Bell className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'Notifications', 'نوٹیفکیشنز')}</span>
+                    </div>
+                    {unreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeLang(lang === 'ur' ? 'en' : 'ur');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Globe className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'Language', 'زبان')}</span>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#D4A017]">
+                      {lang === 'ur' ? 'اردو' : 'English (EN)'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeId(isDark ? 'classic-ivory' : 'obsidian-gold');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      {isDark ? <Sun className="w-4 h-4 text-[#F4C430]" /> : <Moon className="w-4 h-4 text-[#0D0D10]" />}
+                      <span>{tr(lang, 'Appearance / Themes', 'تھیم اور اسٹائل')}</span>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#D4A017]">
+                      {isDark ? tr(lang, 'Dark · Gold', 'ڈارک گولڈ') : tr(lang, 'Cream · Gold', 'کریم گولڈ')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                      <span>{tr(lang, 'App Permissions', 'ایپ پرمیشنز')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('support');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <HelpCircle className="w-4 h-4 text-sky-400" />
+                      <span>{tr(lang, 'Help Center & Support', 'مدد اور سپورٹ')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-zinc-800/80">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickMenuOpen(false);
+                    handleLogout();
+                  }}
+                  className="w-full py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/20 text-rose-400 hover:bg-rose-900/30 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{t(lang, 'logout')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main className={tab === 'home' ? 'flex-1 w-full flex flex-col' : 'flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6'}>
           {tab === 'home' && (
@@ -878,6 +1100,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               demandData={demandData}
               passengerId={user.id}
               passengerName={user.full_name}
+              passengerPhone={user.phone}
               livePartnerLocations={livePartnerLocations}
               onRefreshBookings={loadAll}
               onBookingCreated={handleBookingCreated}
@@ -943,7 +1166,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               unreadNotifications={unreadCount}
               bellSound={bellSound}
               onChangeBellSound={handleChangeBellSound}
+              onChangeLang={onChangeLang}
               onOpenNotifications={() => setTab('notifications')}
+              onOpenRides={() => setTab('bookings')}
               onUpdated={(updated) => {
                 setUser(updated);
                 setStoredRoleUser('passenger', updated);
@@ -954,13 +1179,19 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         </main>
       </div>
 
-      {/* Mobile Thumb-Zone Bottom Tab Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-zinc-200 grid grid-cols-4 h-14 pb-safe">
+      {/* Mobile Thumb-Zone Bottom Tab Bar - Matches Mockup Solid Luxury Style */}
+      <nav
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 h-16 pb-safe border-t transition-colors ${
+          isDark
+            ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white shadow-[0_-4px_24px_rgba(0,0,0,0.7)]'
+            : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]'
+        }`}
+      >
         {[
-          { id: 'home' as PassengerTab, label: t(lang, 'home'), icon: Home },
-          { id: 'bookings' as PassengerTab, label: t(lang, 'rides'), icon: CarFront, badge: openBookingsCount || undefined },
-          { id: 'wallet' as PassengerTab, label: t(lang, 'wallet'), icon: WalletIcon },
-          { id: 'profile' as PassengerTab, label: t(lang, 'profile'), icon: UserIcon },
+          { id: 'home' as PassengerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home },
+          { id: 'bookings' as PassengerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: CarFront, badge: openBookingsCount || undefined },
+          { id: 'wallet' as PassengerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
+          { id: 'profile' as PassengerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -969,19 +1200,26 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-                active ? 'text-[#B8860B]' : 'text-zinc-500'
+              className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-all ${
+                active
+                  ? 'text-[#F4C430] font-bold'
+                  : isDark
+                  ? 'text-zinc-500 hover:text-zinc-300'
+                  : 'text-zinc-500 hover:text-zinc-800'
               }`}
             >
               <div className="relative">
-                <Icon className="w-5 h-5" />
+                <Icon className={`w-5 h-5 transition-transform ${active ? 'scale-110 text-[#F4C430]' : ''}`} />
                 {item.badge ? (
                   <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
                     {item.badge}
                   </span>
                 ) : null}
               </div>
-              <span>{item.label}</span>
+              <span className="tracking-tight">{item.label}</span>
+              {active && (
+                <span className="absolute top-0 w-8 h-[2px] rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+              )}
             </button>
           );
         })}

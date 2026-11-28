@@ -49,7 +49,7 @@ export const PartnerAuth: React.FC<{
   onAuthenticated: (token: string, user: User, profile: PartnerProfile) => void;
   onBackWelcome: () => void;
 }> = ({ lang, onChangeLang, onAuthenticated, onBackWelcome }) => {
-  const { authLayout } = useTheme();
+  const { authLayout, isDark } = useTheme();
   const {
     firebaseUser,
     signOutFirebase,
@@ -412,9 +412,16 @@ export const PartnerAuth: React.FC<{
     }
   };
 
+  const inputCls = isDark
+    ? 'border-zinc-700 bg-[#181820] text-white placeholder:text-zinc-500 focus:border-[#D4A017] focus:outline-none'
+    : 'border-[#E5DECD] bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
+  const labelCls = isDark ? 'text-zinc-300' : 'text-zinc-700';
+
   const AuthCardBody = (
     <div
-      className={`w-full border border-[#D4A017]/40 bg-white p-6 sm:p-8 shadow-xl space-y-5 ${
+      className={`w-full border p-6 sm:p-8 shadow-xl space-y-5 ${
+        isDark ? 'border-[#D4A017]/35 bg-[#121217] text-white' : 'border-[#D4A017]/40 bg-white text-[#0D0D10]'
+      } ${
         authLayout === 'hero-sheet' ? 'rounded-t-[32px] sm:rounded-3xl' : 'rounded-3xl'
       }`}
     >
@@ -423,17 +430,17 @@ export const PartnerAuth: React.FC<{
       )}
 
       <div className="text-center sm:text-start">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#B8860B]">
+        <p className="text-xs font-bold uppercase tracking-widest text-[#D4A017]">
           {tr(lang, 'Pro Partner Portal', 'پرو پارٹنر پورٹل')}
         </p>
-        <h1 className="font-display text-2xl font-bold mt-1 text-[#0D0D10]">
+        <h1 className={`font-serif text-2xl font-bold mt-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
           {mode === 'login'
             ? tr(lang, 'Pro Partner Sign In', 'پرو پارٹنر سائن ان')
             : mode === 'register'
             ? tr(lang, 'Become a Pro Partner', 'پرو پارٹنر بنیں')
             : tr(lang, 'Reset Password', 'پاس ورڈ ری سیٹ کریں')}
         </h1>
-        <p className="text-xs text-zinc-500 mt-1">
+        <p className={`text-xs mt-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
           {tr(
             lang,
             'Sign in with Google or your Email & Password.',
@@ -444,7 +451,9 @@ export const PartnerAuth: React.FC<{
 
       {!emailVerificationPending && (
         <>
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 border border-[#D4A017]/30 text-xs font-semibold">
+          <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-semibold ${
+            isDark ? 'bg-[#181820] border-[#D4A017]/25' : 'bg-[#FAF7F0] border-[#D4A017]/30'
+          }`}>
             <button
               type="button"
               onClick={() => {
@@ -453,7 +462,11 @@ export const PartnerAuth: React.FC<{
                 setInfo(null);
               }}
               className={`py-2.5 rounded-lg transition-colors ${
-                mode === 'login' ? 'pr-gold-cta font-bold' : 'text-zinc-600 hover:text-[#0D0D10]'
+                mode === 'login'
+                  ? 'pr-gold-cta font-bold'
+                  : isDark
+                  ? 'text-zinc-400 hover:text-white'
+                  : 'text-zinc-600 hover:text-[#0D0D10]'
               }`}
             >
               {tr(lang, 'Login', 'لاگ اِن')}
@@ -466,7 +479,11 @@ export const PartnerAuth: React.FC<{
                 setInfo(null);
               }}
               className={`py-2.5 rounded-lg transition-colors ${
-                mode === 'register' ? 'pr-gold-cta font-bold' : 'text-zinc-600 hover:text-[#0D0D10]'
+                mode === 'register'
+                  ? 'pr-gold-cta font-bold'
+                  : isDark
+                  ? 'text-zinc-400 hover:text-white'
+                  : 'text-zinc-600 hover:text-[#0D0D10]'
               }`}
             >
               {tr(lang, 'Register', 'رجسٹر')}
@@ -489,9 +506,11 @@ export const PartnerAuth: React.FC<{
 
               <div className="relative flex items-center justify-center">
                 <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-zinc-200" />
+                  <div className={`w-full border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`} />
                 </div>
-                <span className="relative bg-[var(--pr-surface)] px-3 text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
+                <span className={`relative px-3 text-[11px] font-bold uppercase tracking-wider ${
+                  isDark ? 'bg-[#121217] text-zinc-400' : 'bg-white text-zinc-500'
+                }`}>
                   {tr(lang, 'Or continue with Email', 'یا ای میل کے ساتھ')}
                 </span>
               </div>
@@ -505,11 +524,13 @@ export const PartnerAuth: React.FC<{
 
       {emailVerificationPending ? (
         <div className="space-y-4 text-xs text-center">
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
-            <p className="font-bold text-sm text-[#0D0D10]">
+          <div className={`p-4 rounded-xl border space-y-2 ${
+            isDark ? 'bg-[#18150D] border-[#D4A017]/40' : 'bg-amber-50 border-amber-200'
+          }`}>
+            <p className={`font-bold text-sm ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
               {tr(lang, 'Verify Partner Email', 'ڈرائیور ای میل کی تصدیق کریں')}
             </p>
-            <p className="text-zinc-600">
+            <p className={isDark ? 'text-zinc-300' : 'text-zinc-600'}>
               {tr(lang, `Open the verification link sent to ${email}.`, `ای میل (${email}) میں بھیجے گئے لنک پر کلک کریں۔`)}
             </p>
           </div>
@@ -542,7 +563,7 @@ export const PartnerAuth: React.FC<{
                 setInfo(tr(lang, 'Verification email resent!', 'تصدیقی ای میل دوبارہ بھیج دی گئی۔'))
               )
             }
-            className="text-[#B8860B] hover:underline font-semibold"
+            className="text-[#D4A017] hover:underline font-semibold"
           >
             {tr(lang, 'Resend Verification Email', 'تصدیقی ای میل دوبارہ بھیجیں')}
           </button>
@@ -551,7 +572,7 @@ export const PartnerAuth: React.FC<{
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {mode === 'register' && (
             <div>
-              <label className="block font-semibold text-zinc-700 mb-1">
+              <label className={`block font-semibold mb-1 ${labelCls}`}>
                 {tr(lang, 'Full Name (as per CNIC)', 'مکمل نام (شناختی کارڈ کے مطابق)')}
               </label>
               <div className="relative">
@@ -561,14 +582,14 @@ export const PartnerAuth: React.FC<{
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder={tr(lang, 'e.g. Asif Ali', 'مثال: آصف علی')}
-                  className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-zinc-200 text-sm"
+                  className={`w-full ps-9 pe-3 py-2.5 rounded-xl border text-sm ${inputCls}`}
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label className="block font-semibold text-zinc-700 mb-1">
+            <label className={`block font-semibold mb-1 ${labelCls}`}>
               {tr(lang, 'Email Address', 'ای میل ایڈریس')}
             </label>
             <div className="relative">
@@ -579,7 +600,7 @@ export const PartnerAuth: React.FC<{
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="driver@email.com"
-                className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-zinc-200 text-sm"
+                className={`w-full ps-9 pe-3 py-2.5 rounded-xl border text-sm ${inputCls}`}
               />
             </div>
           </div>
@@ -588,24 +609,24 @@ export const PartnerAuth: React.FC<{
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">
+                  <label className={`block font-semibold mb-1 ${labelCls}`}>
                     {tr(lang, 'Mobile (Optional)', 'موبائل (اختیاری)')}
                   </label>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="03XXXXXXXXX"
-                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm font-mono"
+                    className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono ${inputCls}`}
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">
+                  <label className={`block font-semibold mb-1 ${labelCls}`}>
                     {tr(lang, 'City', 'شہر')}
                   </label>
                   <select
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm"
+                    className={`w-full px-3 py-2.5 rounded-xl border text-sm ${inputCls}`}
                   >
                     <option value="Islamabad">{tr(lang, 'Islamabad', 'اسلام آباد')}</option>
                     <option value="Rawalpindi">{tr(lang, 'Rawalpindi', 'راولپنڈی')}</option>
@@ -616,36 +637,36 @@ export const PartnerAuth: React.FC<{
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">
+                  <label className={`block font-semibold mb-1 ${labelCls}`}>
                     {tr(lang, 'WhatsApp', 'واٹس ایپ')}
                   </label>
                   <input
                     value={whatsapp}
                     onChange={(e) => setWhatsapp(e.target.value)}
                     placeholder="03XXXXXXXXX"
-                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm font-mono"
+                    className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono ${inputCls}`}
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">
+                  <label className={`block font-semibold mb-1 ${labelCls}`}>
                     {tr(lang, 'Operating Area', 'علاقہ / سیکٹر')}
                   </label>
                   <input
                     value={operatingArea}
                     onChange={(e) => setOperatingArea(e.target.value)}
                     placeholder={tr(lang, 'e.g. F-10 / Blue Area', 'مثال: ایف-10 / بلیو ایریا')}
-                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm"
+                    className={`w-full px-3 py-2.5 rounded-xl border text-sm ${inputCls}`}
                   />
                 </div>
               </div>
               <div>
-                <label className="block font-semibold text-zinc-700 mb-1">
+                <label className={`block font-semibold mb-1 ${labelCls}`}>
                   {tr(lang, 'Vehicle Category (incl. 7-Seater Van)', 'گاڑی کی کیٹگری (سیون سیٹر سمیت)')}
                 </label>
                 <select
                   value={vehicleCategoryId}
                   onChange={(e) => setVehicleCategoryId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm"
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${inputCls}`}
                 >
                   {DEFAULT_PUBLIC_CONFIG.fleet.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -660,11 +681,11 @@ export const PartnerAuth: React.FC<{
           {mode !== 'forgot' && (
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="font-semibold text-zinc-700">{tr(lang, 'Password', 'پاس ورڈ')}</label>
+                <label className={`font-semibold ${labelCls}`}>{tr(lang, 'Password', 'پاس ورڈ')}</label>
                 <button
                   type="button"
                   onClick={() => setMode('forgot')}
-                  className="text-[11px] font-semibold text-[#B8860B] hover:underline"
+                  className="text-[11px] font-semibold text-[#D4A017] hover:underline"
                 >
                   {tr(lang, 'Forgot Password?', 'پاس ورڈ بھول گئے؟')}
                 </button>
@@ -678,7 +699,7 @@ export const PartnerAuth: React.FC<{
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={tr(lang, 'Minimum 6 characters', 'کم از کم 6 حروف')}
-                  className="w-full ps-9 pe-10 py-2.5 rounded-xl border border-zinc-200 text-sm"
+                  className={`w-full ps-9 pe-10 py-2.5 rounded-xl border text-sm ${inputCls}`}
                 />
                 <button
                   type="button"
@@ -711,7 +732,7 @@ export const PartnerAuth: React.FC<{
               <button
                 type="button"
                 onClick={() => setMode('login')}
-                className="text-xs font-semibold text-zinc-500 hover:text-[#0D0D10]"
+                className={`text-xs font-semibold ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-[#0D0D10]'}`}
               >
                 {tr(lang, '← Back to Login', '← واپس لاگ ان پر جائیں')}
               </button>
@@ -722,7 +743,7 @@ export const PartnerAuth: React.FC<{
 
       {/* DIMMED, DISABLED CIRCULAR "COMING SOON" BUTTONS AT BOTTOM (Facebook & Phone OTP) */}
       {!emailVerificationPending && (
-        <div className="pt-3 border-t border-zinc-100 flex flex-col items-center gap-2">
+        <div className={`pt-3 border-t flex flex-col items-center gap-2 ${isDark ? 'border-zinc-800' : 'border-zinc-100'}`}>
           <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
             {tr(lang, 'Facebook & Phone SMS OTP · Coming Soon', 'فیس بک اور فون او ٹی پی · کمنگ سون')}
           </span>
@@ -733,7 +754,9 @@ export const PartnerAuth: React.FC<{
                 disabled
                 aria-disabled="true"
                 title={tr(lang, 'Facebook Login — Coming Soon (Under Meta Review)', 'فیس بک لاگ ان — جلد آ رہا ہے')}
-                className="w-10 h-10 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-[#1877F2] cursor-not-allowed"
+                className={`w-10 h-10 rounded-full border flex items-center justify-center text-[#1877F2] cursor-not-allowed ${
+                  isDark ? 'bg-zinc-900 border-zinc-700' : 'bg-zinc-100 border-zinc-200'
+                }`}
               >
                 <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
@@ -750,7 +773,9 @@ export const PartnerAuth: React.FC<{
                 disabled
                 aria-disabled="true"
                 title={tr(lang, 'Phone SMS OTP — Coming Soon', 'فون ایس ایم ایس او ٹی پی — جلد آ رہا ہے')}
-                className="w-10 h-10 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-600 cursor-not-allowed"
+                className={`w-10 h-10 rounded-full border flex items-center justify-center cursor-not-allowed ${
+                  isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-600'
+                }`}
               >
                 <Phone className="w-4 h-4" />
               </button>
@@ -765,10 +790,25 @@ export const PartnerAuth: React.FC<{
   );
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8F8FA] flex flex-col">
-      <header className="border-b border-zinc-200 bg-white px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 w-full sticky top-0 z-30">
+    <div
+      dir={lang === 'ur' ? 'rtl' : 'ltr'}
+      className={`min-h-screen w-full max-w-full overflow-x-clip flex flex-col transition-colors ${
+        isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'
+      }`}
+    >
+      <header
+        className={`border-b px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 w-full sticky top-0 z-30 backdrop-blur-md ${
+          isDark ? 'border-[#D4A017]/20 bg-[#09090C]/90' : 'border-[#E5DECD] bg-[#FBF9F5]/95'
+        }`}
+      >
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button type="button" onClick={onBackWelcome} className="p-2 rounded-lg hover:bg-zinc-100 text-zinc-500 shrink-0">
+          <button
+            type="button"
+            onClick={onBackWelcome}
+            className={`p-2 rounded-lg shrink-0 ${
+              isDark ? 'hover:bg-zinc-800 text-zinc-300' : 'hover:bg-zinc-100 text-zinc-500'
+            }`}
+          >
             <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
           </button>
           <BrandLogo compact lang={lang} />
@@ -980,7 +1020,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   onLocalDocumentSaved,
 }) => {
   const { isDark } = useTheme();
-  const { firebaseUser, syncPartnerApplication, syncPartnerDocument } = useFirebase();
+  const { firebaseUser, syncPartnerApplication, syncPartnerDocument, myPartnerAppCloud } = useFirebase();
   const partnerId = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id) || 'guest';
 
   const fleetCategories = (
@@ -1305,8 +1345,11 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
       const nextDocs = [localDoc, ...documents.filter((d) => d.doc_type !== docType)];
       onLocalDocumentSaved?.(localDoc);
-      const nextStatus: PartnerProfile['verification_status'] =
-        profile.verification_status === 'approved' ? 'approved' : 'under_review';
+      const isAlreadyApproved =
+        profile.verification_status === 'approved' || myPartnerAppCloud?.verificationStatus === 'approved';
+      const nextStatus: PartnerProfile['verification_status'] = isAlreadyApproved
+        ? 'approved'
+        : 'under_review';
       persistSnapshotLocally(nextStatus, nextDocs);
 
       let syncedToServer = false;
@@ -1382,12 +1425,13 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   const handleSaveDraft = async () => {
     setSavingDraft(true);
     try {
-      const nextStatus: PartnerProfile['verification_status'] =
-        profile.verification_status === 'approved'
-          ? 'approved'
-          : documents.length >= 1
-          ? 'documents_pending'
-          : 'incomplete';
+      const isAlreadyApproved =
+        profile.verification_status === 'approved' || myPartnerAppCloud?.verificationStatus === 'approved';
+      const nextStatus: PartnerProfile['verification_status'] = isAlreadyApproved
+        ? 'approved'
+        : documents.length >= 1
+        ? 'documents_pending'
+        : 'incomplete';
       persistSnapshotLocally(nextStatus, documents);
 
       try {
@@ -1486,12 +1530,13 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
     setSaving(true);
     try {
-      const targetStatus: PartnerProfile['verification_status'] =
-        profile.verification_status === 'approved'
-          ? 'approved'
-          : documents.length >= 1
-          ? 'under_review'
-          : 'documents_pending';
+      const isAlreadyApproved =
+        profile.verification_status === 'approved' || myPartnerAppCloud?.verificationStatus === 'approved';
+      const targetStatus: PartnerProfile['verification_status'] = isAlreadyApproved
+        ? 'approved'
+        : documents.length >= 1
+        ? 'under_review'
+        : 'documents_pending';
 
       let expressOk = false;
       let expressRes: { user?: User; partnerProfile?: PartnerProfile; queuedForReview?: boolean; message?: string } | null = null;
@@ -1528,7 +1573,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         onUserUpdated?.(expressRes.user);
       }
       if (expressRes?.partnerProfile) {
-        onProfileUpdated?.(expressRes.partnerProfile);
+        const mergedProfile: PartnerProfile =
+          isAlreadyApproved &&
+          ['incomplete', 'documents_pending', 'under_review'].includes(
+            expressRes.partnerProfile.verification_status
+          )
+            ? { ...expressRes.partnerProfile, verification_status: 'approved' }
+            : expressRes.partnerProfile;
+        onProfileUpdated?.(mergedProfile);
       } else {
         persistSnapshotLocally(targetStatus, documents);
       }
@@ -1630,25 +1682,37 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
   const statusTone =
     profile.verification_status === 'approved'
-      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+      ? isDark
+        ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+        : 'bg-emerald-50 border-emerald-300 text-emerald-900'
       : profile.verification_status === 'under_review'
-      ? 'bg-amber-50 border-amber-300 text-amber-950'
+      ? isDark
+        ? 'bg-amber-950/35 border-[#D4A017]/50 text-amber-200'
+        : 'bg-amber-50 border-amber-300 text-amber-950'
       : profile.verification_status === 'rejected' || profile.verification_status === 'suspended'
-      ? 'bg-red-50 border-red-300 text-red-900'
-      : 'bg-zinc-100 border-zinc-300 text-zinc-800';
+      ? isDark
+        ? 'bg-rose-950/35 border-rose-500/40 text-rose-200'
+        : 'bg-red-50 border-red-300 text-red-900'
+      : isDark
+      ? 'bg-[#121217] border-[#D4A017]/35 text-zinc-200'
+      : 'bg-[#FAF7F0] border-[#E5DECD] text-zinc-800';
 
   return (
     <div className="space-y-5 w-full max-w-3xl mx-auto pb-12">
       {/* Verification Status & Persistent ID Strip */}
       <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${statusTone}`}>
         <div className="flex items-start gap-3 min-w-0">
-          <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-[#B8860B]" />
+          <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-[#D4A017]" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider">
                 {tr(lang, 'Account Status:', 'اکاؤنٹ اسٹیٹس:')} {trVerificationStatus(lang, profile.verification_status)}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10 font-mono text-[10px] font-bold text-zinc-700">
+              <span
+                className={`px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold ${
+                  isDark ? 'bg-[#181820] border-zinc-700 text-[#F4C430]' : 'bg-white/80 border-black/10 text-zinc-700'
+                }`}
+              >
                 ID: {user?.email || partnerId.slice(0, 14)}
               </span>
             </div>
@@ -1660,13 +1724,19 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 : tr(lang, 'All details & photos you add stay permanently saved to your Partner ID across sessions.', 'آپ جو بھی نمبر یا تصویر ایک بار محفوظ کریں گے وہ آپ کی آئی ڈی میں مستقل محفوظ رہے گی۔')}
             </p>
             {profile.admin_notes && (
-              <p className="text-[11px] font-bold mt-1.5 px-2.5 py-1 rounded-lg bg-white/70 border border-black/10">
+              <p className={`text-[11px] font-bold mt-1.5 px-2.5 py-1 rounded-lg border ${
+                isDark ? 'bg-black/30 border-white/10' : 'bg-white/70 border-black/10'
+              }`}>
                 {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {profile.admin_notes}
               </p>
             )}
           </div>
         </div>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white/80 border border-black/10 text-emerald-800 shrink-0">
+        <span
+          className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border shrink-0 ${
+            isDark ? 'bg-[#181820] border-emerald-500/40 text-emerald-400' : 'bg-white/80 border-black/10 text-emerald-800'
+          }`}
+        >
           {tr(lang, 'Auto-Saved', 'خودکار محفوظ')} ✓
         </span>
       </div>
@@ -1682,12 +1752,16 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               {lang === 'ur' ? stepTitles[step - 1].titleUr : stepTitles[step - 1].titleEn}
             </h2>
           </div>
-          <span className="px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-mono text-xs font-bold">
+          <span
+            className={`px-3 py-1 rounded-full border font-mono text-xs font-bold ${
+              isDark ? 'bg-[#1D1708] border-[#D4A017]/50 text-[#F4C430]' : 'bg-amber-50 border-amber-200 text-amber-800'
+            }`}
+          >
             {realCompletionPct}% {tr(lang, 'Ready', 'مکمل')}
           </span>
         </div>
 
-        <div className="w-full bg-zinc-200/70 h-2 rounded-full overflow-hidden">
+        <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200/70'}`}>
           <div
             className="bg-[#D4A017] h-full transition-all duration-300"
             style={{ width: `${Math.max(8, realCompletionPct)}%` }}
@@ -1706,7 +1780,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   step === st.num
                     ? 'border-[#D4A017] bg-[#D4A017]/20 ring-1 ring-[#D4A017]'
                     : done
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    ? isDark
+                      ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-800'
                     : isDark
                     ? 'border-zinc-800 text-zinc-400 hover:border-zinc-700'
                     : 'border-zinc-200 text-zinc-500 hover:border-zinc-300'
@@ -1901,28 +1977,32 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div className="p-4 rounded-xl border border-amber-300/70 bg-amber-50/70 space-y-3">
-            <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+          <div
+            className={`p-4 rounded-xl border space-y-3 ${
+              isDark ? 'border-[#D4A017]/40 bg-[#18150D]' : 'border-amber-300/70 bg-amber-50/70'
+            }`}
+          >
+            <div className={`text-xs font-bold flex items-center gap-1.5 ${isDark ? 'text-[#F4C430]' : 'text-amber-950'}`}>
               <Sparkles className="w-4 h-4 text-[#D4A017]" />
               {tr(lang, 'CNIC Details (Saved Automatically to Your ID):', 'شناختی کارڈ کی تفصیلات (آپ کی آئی ڈی میں محفوظ):')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-zinc-800 mb-1">{tr(lang, 'CNIC Number', 'شناختی کارڈ نمبر')}</label>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'CNIC Number', 'شناختی کارڈ نمبر')}</label>
                 <input
                   value={cnicNumber}
                   onChange={(e) => setCnicNumber(e.target.value)}
                   placeholder="37405-XXXXXXX-X"
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-300 font-mono text-xs bg-white text-[#0D0D10]"
+                  className={`w-full px-3 py-2 rounded-lg border font-mono text-xs ${inputSurface}`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-zinc-800 mb-1">{tr(lang, 'CNIC Expiry Date', 'میعاد تاریخ')}</label>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'CNIC Expiry Date', 'میعاد تاریخ')}</label>
                 <input
                   type="date"
                   value={cnicExpiry}
                   onChange={(e) => setCnicExpiry(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-xs bg-white text-[#0D0D10]"
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
                 />
               </div>
             </div>
@@ -2021,23 +2101,27 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border border-amber-300/70 bg-amber-50/70 text-xs">
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border text-xs ${
+              isDark ? 'border-[#D4A017]/40 bg-[#18150D]' : 'border-amber-300/70 bg-amber-50/70'
+            }`}
+          >
             <div>
-              <label className="block font-semibold text-zinc-800 mb-1">{tr(lang, 'Licence Number', 'لائسنس نمبر')}</label>
+              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Number', 'لائسنس نمبر')}</label>
               <input
                 value={licenceNumber}
                 onChange={(e) => setLicenceNumber(e.target.value)}
                 placeholder="ISB-123456"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 font-mono text-xs bg-white text-[#0D0D10]"
+                className={`w-full px-3 py-2 rounded-lg border font-mono text-xs ${inputSurface}`}
               />
             </div>
             <div>
-              <label className="block font-semibold text-zinc-800 mb-1">{tr(lang, 'Licence Expiry', 'لائسنس کی میعاد')}</label>
+              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Expiry', 'لائسنس کی میعاد')}</label>
               <input
                 type="date"
                 value={licenceExpiry}
                 onChange={(e) => setLicenceExpiry(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-xs bg-white text-[#0D0D10]"
+                className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
               />
             </div>
           </div>
@@ -2442,7 +2526,11 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   onClick={() => setStep(item.step)}
                   className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left text-[11px] font-semibold transition-colors ${
                     item.done
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      ? isDark
+                        ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : isDark
+                      ? 'border-[#D4A017]/40 bg-[#1D1708] text-[#F4C430] hover:bg-[#27200C]'
                       : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
                   }`}
                 >

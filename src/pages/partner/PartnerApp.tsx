@@ -2,22 +2,27 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Car,
+  ChevronRight,
   ClipboardList,
   FileCheck,
+  Globe,
   HelpCircle,
   Home,
   LogOut,
+  Moon,
+  MoreVertical,
   Navigation,
   Power,
   ShieldCheck,
   Sparkles,
+  Sun,
   TrendingUp,
   User as UserIcon,
   Wallet as WalletIcon,
+  X,
 } from 'lucide-react';
-import { BrandLogo, LanguageToggle, PWAInstallButton } from '../../components/BrandMark';
+import { BrandLogo, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
-import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
 import {
   mapAvailableRideToBooking,
   useFirebase,
@@ -247,7 +252,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { isDark } = useTheme();
+  const { isDark, setThemeId } = useTheme();
   const {
     firebaseUser,
     authReady,
@@ -256,6 +261,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     syncPartnerApplication,
     syncPartnerDocument,
     myPartnerAppCloud,
+    partnerCloudReady,
     myPartnerDocsCloud,
     myWalletCloud,
     myTopupRequestsCloud,
@@ -272,9 +278,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     readStoredPartnerDocs(initialStorageUid)
   );
   const [tab, setTab] = useState<PartnerTab>('requests');
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
 
   const [requests, setRequests] = useState<Booking[]>([]);
-  const [approved, setApproved] = useState(true);
+  const [approved, setApproved] = useState<boolean>(
+    () => readStoredPartnerProfile(initialStorageUid)?.verification_status === 'approved'
+  );
   const [trips, setTrips] = useState<Booking[]>([]);
   const [earnings, setEarnings] = useState<{
     grossEarnings: number;
@@ -403,8 +412,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
     });
 
-    if (myPartnerTrips.length > 0) {
-      const cloudTrips = myPartnerTrips.map(mapAvailableRideToBooking);
+    const cloudTrips = myPartnerTrips.map(mapAvailableRideToBooking);
+    if (token.startsWith('pr_fb_')) {
+      setTrips(
+        cloudTrips.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      );
+    } else if (cloudTrips.length > 0) {
       setTrips((prev) => {
         const map = new Map<string, Booking>();
         for (const tItem of prev) {
@@ -429,18 +442,26 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     const storageUid = resolveStorageUid(firebaseUser.uid, userRef.current?.id || profileRef.current?.user_id);
 
     if (myPartnerAppCloud) {
-      const nextStatus = myPartnerAppCloud.verificationStatus;
-      const nextNotes = myPartnerAppCloud.adminNotes ?? '';
-      setApproved(nextStatus === 'approved');
+      const cloudStatus = myPartnerAppCloud.verificationStatus;
+      const cloudNotes = myPartnerAppCloud.adminNotes ?? '';
+      const isCloudPreReview = ['incomplete', 'documents_pending', 'under_review'].includes(cloudStatus);
       setProfile((prev) => {
-        if (!prev) return prev;
-        if (prev.verification_status === nextStatus && (prev.admin_notes || '') === nextNotes) {
+        if (!prev) {
+          setApproved(cloudStatus === 'approved');
+          return prev;
+        }
+        // Never allow an un-synced Firestore pre-review snapshot to bounce an already Express/local-approved partner back to pending
+        const resolvedStatus =
+          prev.verification_status === 'approved' && isCloudPreReview ? 'approved' : cloudStatus;
+        setApproved(resolvedStatus === 'approved');
+        const resolvedNotes = cloudNotes || prev.admin_notes || '';
+        if (prev.verification_status === resolvedStatus && (prev.admin_notes || '') === resolvedNotes) {
           return prev;
         }
         const updated: PartnerProfile = {
           ...prev,
-          verification_status: nextStatus,
-          admin_notes: nextNotes || prev.admin_notes || '',
+          verification_status: resolvedStatus,
+          admin_notes: resolvedNotes,
         };
         writeStoredPartnerProfile(storageUid || prev.user_id, updated);
         return updated;
@@ -478,7 +499,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   // Auto-ensure verified Firebase partner profile & documents exist in Firestore so Admin Panel always sees them
   const autoCloudSyncKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!token || !authReady || !firebaseUser?.emailVerified) return;
+    if (!token || !authReady || !partnerCloudReady || !firebaseUser?.emailVerified) return;
     const currentUser = userRef.current;
     const currentProfile = profileRef.current;
     if (!currentUser || !currentProfile) return;
@@ -542,6 +563,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   }, [
     token,
     authReady,
+    partnerCloudReady,
     firebaseUser?.uid,
     firebaseUser?.emailVerified,
     myPartnerAppCloud,
@@ -605,8 +627,20 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             setStoredRoleUser('partner', enrichedExchUser, exchStorageUid);
           }
           if (exch.partnerProfile) {
-            setProfile(exch.partnerProfile);
-            writeStoredPartnerProfile(exchStorageUid, exch.partnerProfile);
+            const cloudApproved = myPartnerAppCloud?.verificationStatus === 'approved';
+            const serverStatus = exch.partnerProfile.verification_status;
+            const keepApproved =
+              cloudApproved && ['incomplete', 'documents_pending', 'under_review'].includes(serverStatus);
+            const mergedExchProfile: PartnerProfile = keepApproved
+              ? {
+                  ...exch.partnerProfile,
+                  verification_status: 'approved',
+                  admin_notes: myPartnerAppCloud?.adminNotes || exch.partnerProfile.admin_notes || '',
+                }
+              : exch.partnerProfile;
+            setProfile(mergedExchProfile);
+            setApproved(mergedExchProfile.verification_status === 'approved');
+            writeStoredPartnerProfile(exchStorageUid, mergedExchProfile);
           }
           return;
         }
@@ -645,14 +679,33 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         setUser(enrichedProfUser);
         setStoredRoleUser('partner', enrichedProfUser, storageUid);
       }
+      const cloudStatus = myPartnerAppCloud?.verificationStatus;
+      const keepCloudApproved =
+        cloudStatus === 'approved' &&
+        ['incomplete', 'documents_pending', 'under_review'].includes(
+          profRes?.partnerProfile?.verification_status || ''
+        );
       if (profRes?.partnerProfile) {
-        setProfile(profRes.partnerProfile);
-        writeStoredPartnerProfile(storageUid, profRes.partnerProfile);
+        const mergedProf: PartnerProfile = keepCloudApproved
+          ? {
+              ...profRes.partnerProfile,
+              verification_status: 'approved',
+              admin_notes: myPartnerAppCloud?.adminNotes || profRes.partnerProfile.admin_notes || '',
+            }
+          : profRes.partnerProfile;
+        setProfile(mergedProf);
+        writeStoredPartnerProfile(storageUid, mergedProf);
       }
       const serverDocs = Array.isArray(profRes?.documents) ? profRes.documents : [];
       setDocuments(serverDocs);
       writeStoredPartnerDocs(storageUid, serverDocs);
-      setApproved(Boolean(reqRes?.approved));
+      setApproved(
+        Boolean(reqRes?.approved) ||
+          keepCloudApproved ||
+          (profRes?.partnerProfile?.verification_status === 'approved' &&
+            cloudStatus !== 'rejected' &&
+            cloudStatus !== 'suspended')
+      );
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
         .map(mapAvailableRideToBooking)
@@ -784,7 +837,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               service_eligibility: (app.serviceEligibility?.length
                 ? app.serviceEligibility
                 : localProfile?.service_eligibility || ['pick_and_drop']) as any,
-              verification_status: app.verificationStatus || localProfile?.verification_status || 'incomplete',
+              verification_status:
+                localProfile?.verification_status === 'approved' &&
+                ['incomplete', 'documents_pending', 'under_review'].includes(app.verificationStatus)
+                  ? 'approved'
+                  : app.verificationStatus || localProfile?.verification_status || 'incomplete',
               admin_notes: app.adminNotes ?? localProfile?.admin_notes ?? '',
             };
             writeStoredPartnerProfile(storageUid || localProfile.user_id, localProfile);
@@ -849,7 +906,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         }));
         return;
       }
-      if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
+      if (
+        !token.startsWith('pr_fb_') &&
+        err instanceof ApiRequestError &&
+        (err.status === 401 || err.status === 403)
+      ) {
         const staleUid = resolveStorageUid(firebaseUser?.uid || userRef.current?.firebase_uid, userRef.current?.id);
         setRoleToken('partner', null, staleUid);
         setStoredRoleUser('partner', null, staleUid);
@@ -1152,12 +1213,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   ];
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8F8FA] flex flex-col md:flex-row">
-      {/* Strictly Pro Partner Obsidian Black Sidebar — Zero Passenger Booking Forms */}
-      <aside className="hidden md:flex md:w-64 bg-[#0D0D10] text-white flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
+    <div
+      dir={lang === 'ur' ? 'rtl' : 'ltr'}
+      className={`min-h-screen w-full max-w-full overflow-x-clip flex flex-col md:flex-row transition-colors ${
+        isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'
+      }`}
+    >
+      {/* Desktop Luxury Pro Partner Sidebar */}
+      <aside className="hidden md:flex md:w-64 bg-[#0D0D10] text-white border-r border-[#D4A017]/25 flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
         <div className="space-y-5 overflow-y-auto">
           <button type="button" onClick={() => setTab('requests')} className="text-left">
-            <BrandLogo dark />
+            <BrandLogo dark lang={lang} />
           </button>
 
           <button
@@ -1165,8 +1231,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             onClick={handleToggleOnline}
             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors ${
               profile.is_online
-                ? 'bg-emerald-950/80 border-emerald-700 text-emerald-300'
-                : 'bg-zinc-900 border-zinc-700 text-zinc-300'
+                ? 'bg-emerald-950/80 border-emerald-600/60 text-emerald-300'
+                : 'bg-[#16161C] border-zinc-800 text-zinc-300 hover:border-[#D4A017]/50'
             }`}
           >
             <span className="flex items-center gap-2">
@@ -1175,7 +1241,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 ? tr(lang, 'Online · Receiving', 'آن لائن · رائیڈز فعال')
                 : tr(lang, 'Offline Mode', 'آف لائن موڈ')}
             </span>
-            <span className="font-mono text-[10px] uppercase">
+            <span className="font-mono text-[10px] uppercase text-[#F4C430]">
               {trVerificationStatus(lang, profile.verification_status)}
             </span>
           </button>
@@ -1189,10 +1255,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                     active
-                      ? 'bg-[#D4A017] text-[#0D0D10] font-bold'
-                      : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                      ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-bold shadow-sm'
+                      : 'text-zinc-300 hover:bg-zinc-900/90 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -1210,13 +1276,26 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </nav>
         </div>
 
-        <div className="space-y-2 pt-3 border-t border-zinc-800">
-          <div className="p-2.5 rounded-xl bg-zinc-900 text-xs">
-            <p className="font-bold text-[#D4A017] truncate">{user.full_name}</p>
+        <div className="space-y-2 pt-3 border-t border-zinc-800/80">
+          <div className="p-3 rounded-xl bg-[#14141A] border border-[#D4A017]/25 text-xs">
+            <p className="font-bold text-[#F4C430] truncate">{user.full_name}</p>
             <p className="text-[11px] text-zinc-400">
               {tr(lang, 'Pro Partner', 'پرو پارٹنر')} · {user.city}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setThemeId(isDark ? 'classic-ivory' : 'obsidian-gold')}
+            className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-900"
+          >
+            <span className="flex items-center gap-2">
+              {isDark ? <Sun className="w-4 h-4 text-[#F4C430]" /> : <Moon className="w-4 h-4 text-[#D4A017]" />}
+              {tr(lang, 'Theme', 'تھیم')}
+            </span>
+            <span className="text-[10px] font-bold text-[#F4C430]">
+              {isDark ? tr(lang, 'Dark Gold', 'ڈارک گولڈ') : tr(lang, 'Cream Gold', 'کریم گولڈ')}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
@@ -1228,7 +1307,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900"
+            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-950/30"
           >
             <LogOut className="w-4 h-4" />
             {t(lang, 'logout')}
@@ -1239,65 +1318,317 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 w-full pb-20 md:pb-6">
         <header
-          className={`sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-zinc-200 px-2.5 sm:px-6 h-12 sm:h-16 ${
+          className={`sticky top-0 z-20 px-3 sm:px-6 h-14 sm:h-16 border-b backdrop-blur-md transition-colors ${
             tab === 'requests' ? 'hidden md:flex' : 'flex'
-          } items-center justify-between gap-2 w-full`}
+          } items-center justify-between gap-2 w-full ${
+            isDark
+              ? 'bg-[#09090C]/90 border-[#D4A017]/20 text-white'
+              : 'bg-[#FBF9F5]/95 border-[#E5DECD] text-[#0D0D10]'
+          }`}
         >
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink">
-            <div className="md:hidden flex items-center gap-1.5 min-w-0">
-              <img
-                src="/assets/aistudio/pmg_3_88102afb.png"
-                alt="PRO RIDER"
-                className="w-6 h-6 rounded-full object-contain bg-black border border-[#D4A017]/50 shrink-0"
-              />
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0 shrink">
+            <button
+              type="button"
+              onClick={() => setTab('requests')}
+              className="md:hidden shrink-0"
+              aria-label="PRO RIDER Home"
+            >
+              <LuxuryMonogram size="md" dark={isDark} />
+            </button>
             <button
               type="button"
               onClick={handleToggleOnline}
-              className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                profile.is_online ? 'bg-emerald-700 text-white' : 'bg-zinc-200 text-zinc-800'
+              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
+                profile.is_online
+                  ? 'bg-emerald-950/90 border-emerald-500/60 text-emerald-300'
+                  : isDark
+                  ? 'bg-[#121217] border-zinc-800 text-zinc-300'
+                  : 'bg-white border-[#E5DECD] text-zinc-700'
               }`}
             >
               <Power className="w-3 h-3" />
               {profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
             </button>
-            <span className="hidden sm:inline text-xs font-semibold text-zinc-600 truncate">
+            <span className={`hidden sm:inline text-xs font-semibold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Pro Partner', 'پرو پارٹنر')} · {profile.vehicle_name || tr(lang, 'Complete Vehicle Setup', 'گاڑی کی تفصیلات مکمل کریں')}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
               aria-label={tr(lang, 'Open AI Voice & Concierge', 'اے آئی وائس کھولیں')}
-              className="pr-preserve-light md:hidden inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-xl bg-gradient-to-r from-[#15151A] via-[#0D0D10] to-[#231B07] text-white text-[11px] font-bold border border-[#D4A017]/80 shadow-sm hover:border-[#F4C430] active:scale-95 transition-all whitespace-nowrap shrink-0"
+              className={`pr-no-recolor inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl text-[11px] font-bold border shadow-sm active:scale-95 transition-all whitespace-nowrap shrink-0 ${
+                isDark
+                  ? 'bg-[#16161C] text-white border-[#D4A017]/70 hover:border-[#F4C430]'
+                  : 'bg-[#0D0D10] text-white border-[#D4A017]/80 hover:border-[#F4C430]'
+              }`}
             >
               <span className="w-5 h-5 rounded-lg bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
                 <Sparkles className="w-3 h-3" />
               </span>
               <span className="tracking-wide">{tr(lang, 'AI', 'اے آئی')}</span>
             </button>
-            <div className="scale-90 sm:scale-100 origin-right shrink-0 flex items-center gap-1.5">
-              <ProfileThemeRowButton lang={lang} dark={isDark} headerCompact />
-              <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
-            </div>
+
+            <button
+              type="button"
+              onClick={() => setTab('notifications')}
+              aria-label={t(lang, 'notifications')}
+              className={`relative p-1.5 rounded-xl border transition-colors ${
+                isDark
+                  ? 'border-zinc-800 bg-[#121217] text-zinc-300 hover:border-[#D4A017]'
+                  : 'border-[#E5DECD] bg-white text-zinc-700 hover:border-[#D4A017]'
+              }`}
+            >
+              <Bell className="w-4 h-4 text-[#D4A017]" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
             <PWAInstallButton />
+
+            {/* 3-Dots Quick Menu Icon matching Passenger Luxury Mode */}
+            <button
+              type="button"
+              onClick={() => setQuickMenuOpen(true)}
+              aria-label={tr(lang, 'Quick Menu', 'کوئیک مینو')}
+              className={`p-1.5 rounded-xl border transition-colors inline-flex items-center justify-center ${
+                isDark
+                  ? 'border-zinc-800 bg-[#121217] text-zinc-300 hover:border-[#D4A017] hover:text-[#F4C430]'
+                  : 'border-[#E5DECD] bg-white text-zinc-700 hover:border-[#D4A017] hover:text-[#B8860B]'
+              }`}
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {/* Desktop Partner profile badge */}
             <button
               type="button"
               onClick={() => setTab('profile')}
               aria-label={t(lang, 'profile')}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0D0D10] text-white text-xs font-semibold border border-zinc-800 hover:border-[#D4A017] transition-colors shrink-0"
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shrink-0 ${
+                isDark
+                  ? 'bg-[#121217] text-white border-zinc-800 hover:border-[#D4A017]'
+                  : 'bg-white text-[#0D0D10] border-[#E5DECD] hover:border-[#D4A017]'
+              }`}
             >
               <UserIcon className="w-3.5 h-3.5 text-[#D4A017]" />
-              <span className="hidden sm:inline max-w-[110px] truncate">{user.full_name}</span>
+              <span className="max-w-[110px] truncate">{user.full_name}</span>
             </button>
           </div>
         </header>
 
+        {/* Quick Menu Slide-Over Drawer for Pro Partner */}
+        {quickMenuOpen && (
+          <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
+            <div
+              onClick={() => setQuickMenuOpen(false)}
+              className="absolute inset-0 bg-black/70 backdrop-blur-xs"
+            />
+            <div
+              className={`relative w-72 sm:w-80 h-full p-5 flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto ${
+                isDark ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/40 text-[#0D0D10]'
+              }`}
+            >
+              <div className="space-y-4">
+                <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-zinc-800/80' : 'border-[#E5DECD]'}`}>
+                  <div className="flex items-center gap-2.5">
+                    <LuxuryMonogram size="sm" dark={isDark} />
+                    <div>
+                      <div className="font-serif font-bold text-sm tracking-wide text-[#D4A017]">PRO PARTNER</div>
+                      <p className="text-[10px] text-zinc-400 truncate max-w-[160px]">{user.email || user.phone}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickMenuOpen(false)}
+                    className={`p-1.5 rounded-lg ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-[#0D0D10]'}`}
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleToggleOnline();
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border transition-colors text-xs font-bold mb-2 ${
+                      profile.is_online
+                        ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-500'
+                        : isDark
+                        ? 'bg-[#16161C] border-zinc-800 text-zinc-300'
+                        : 'bg-[#FAF7F0] border-[#E5DECD] text-zinc-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Power className="w-4 h-4" />
+                      <span>{profile.is_online ? tr(lang, 'Online · Accepting', 'آن لائن · فعال') : tr(lang, 'Offline Mode', 'آف لائن موڈ')}</span>
+                    </div>
+                    <span className="text-[10px] font-mono uppercase">
+                      {profile.is_online ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('wallet');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <WalletIcon className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'Driver Wallet', 'ڈرائیور والیٹ')}</span>
+                    </div>
+                    <span className="text-[11px] font-mono font-bold text-[#D4A017]">
+                      Rs. {earnings.availableBalancePkr.toLocaleString()}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('vehicle');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Car className="w-4 h-4 text-[#D4A017]" />
+                      <span>{t(lang, 'vehicle')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('documents');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <FileCheck className="w-4 h-4 text-[#D4A017]" />
+                      <span>{t(lang, 'documents')}</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-[#D4A017]">
+                      {trVerificationStatus(lang, profile.verification_status)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('notifications');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Bell className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'Notifications', 'نوٹیفکیشنز')}</span>
+                    </div>
+                    {unreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeLang(lang === 'ur' ? 'en' : 'ur');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Globe className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'Language', 'زبان')}</span>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#D4A017]">
+                      {lang === 'ur' ? 'اردو' : 'English (EN)'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeId(isDark ? 'classic-ivory' : 'obsidian-gold');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      {isDark ? <Sun className="w-4 h-4 text-[#F4C430]" /> : <Moon className="w-4 h-4 text-[#0D0D10]" />}
+                      <span>{tr(lang, 'Appearance / Themes', 'تھیم اور اسٹائل')}</span>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#D4A017]">
+                      {isDark ? tr(lang, 'Dark · Gold', 'ڈارک گولڈ') : tr(lang, 'Cream · Gold', 'کریم گولڈ')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                      <span>{tr(lang, 'App Permissions', 'ایپ پرمیشنز')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setTab('support');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <HelpCircle className="w-4 h-4 text-sky-400" />
+                      <span>{tr(lang, 'Help Center & Support', 'مدد اور سپورٹ')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div className={`pt-4 border-t ${isDark ? 'border-zinc-800/80' : 'border-[#E5DECD]'}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickMenuOpen(false);
+                    handleLogout();
+                  }}
+                  className="w-full py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/20 text-rose-400 hover:bg-rose-900/30 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{t(lang, 'logout')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <main className="flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 space-y-4">
           {availabilityError && (
-            <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-semibold text-amber-900">
+            <div className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+              isDark ? 'bg-amber-950/30 border-[#D4A017]/40 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}>
               {availabilityError}
             </div>
           )}
@@ -1307,6 +1638,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               lang={lang}
               approved={approved}
               partnerName={user.full_name}
+              partnerPhone={user.phone}
+              partnerWhatsapp={user.whatsapp}
+              partnerEmail={user.email}
               profile={profile}
               requests={Array.isArray(requests) ? requests : []}
               walletBalancePkr={earnings.availableBalancePkr}
@@ -1405,6 +1739,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               lang={lang}
               unreadNotifications={unreadCount}
               onOpenNotifications={() => setTab('notifications')}
+              onOpenSupport={() => setTab('support')}
+              onOpenDocsTab={() => setTab('documents')}
+              onOpenVehicleTab={() => setTab('vehicle')}
+              onChangeLang={onChangeLang}
               onUpdated={(updated) => {
                 const uid = resolveStorageUid(firebaseUser?.uid || updated.firebase_uid, updated.id);
                 setUser(updated);
@@ -1424,27 +1762,47 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0D0D10] text-white border-t border-zinc-800 grid grid-cols-5 h-16 pb-safe">
+      {/* Mobile Luxury Bottom Navigation Dock */}
+      <nav
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors ${
+          isDark
+            ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white shadow-[0_-4px_24px_rgba(0,0,0,0.7)]'
+            : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]'
+        }`}
+      >
         {[
-          { id: 'requests' as PartnerTab, label: t(lang, 'home'), icon: Home },
+          { id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: requests.length || undefined },
           { id: 'trips' as PartnerTab, label: tr(lang, 'Trips', 'ٹرپس'), icon: Navigation },
-          { id: 'earnings' as PartnerTab, label: t(lang, 'earnings'), icon: TrendingUp },
+          { id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
           { id: 'documents' as PartnerTab, label: tr(lang, 'Docs', 'دستاویزات'), icon: FileCheck },
-          { id: 'profile' as PartnerTab, label: t(lang, 'profile'), icon: UserIcon },
+          { id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
         ].map((item) => {
           const Icon = item.icon;
-          const active = tab === item.id;
+          const active = tab === item.id || (item.id === 'wallet' && tab === 'earnings');
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-                active ? 'text-[#D4A017]' : 'text-zinc-400'
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
+                active
+                  ? 'text-[#D4A017] font-extrabold'
+                  : isDark
+                  ? 'text-zinc-500 font-semibold hover:text-zinc-300'
+                  : 'text-zinc-500 font-semibold hover:text-[#0D0D10]'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              {active && (
+                <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+              )}
+              <div className="relative">
+                <Icon className="w-[18px] h-[18px]" />
+                {item.badge ? (
+                  <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#D4A017] text-[#0D0D10] text-[8px] font-black flex items-center justify-center">
+                    {item.badge}
+                  </span>
+                ) : null}
+              </div>
               <span>{item.label}</span>
             </button>
           );

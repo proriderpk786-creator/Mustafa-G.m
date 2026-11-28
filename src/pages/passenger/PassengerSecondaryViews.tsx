@@ -1,29 +1,51 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
   Bell,
+  Bookmark,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
+  Compass,
   CreditCard,
   Download,
   Eye,
+  FileCheck2,
   FileText,
+  Globe,
+  Headphones,
   HelpCircle,
+  History,
   ImagePlus,
+  Info,
+  LifeBuoy,
   Lock,
+  LogOut,
+  MapPin,
+  Moon,
   PhoneCall,
+  Plus,
   Radio,
   RefreshCw,
+  Send,
   Share2,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Star,
+  Sun,
+  User as UserIcon,
   UserCheck,
   Volume2,
   VolumeX,
   Wallet as WalletIcon,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   AnimatedStatusBadge,
@@ -35,8 +57,10 @@ import {
   type BookingTransitionEvent,
 } from '../../components/BookingMotion';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
+import { LuxuryMonogram } from '../../components/BrandMark';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
@@ -85,6 +109,7 @@ export const PassengerBookingsView: React.FC<{
   onRefresh: () => Promise<void>;
   onOpenSupport: (bookingId: string) => void;
 }> = ({ bookings, passengerName, lang = 'en', initialTab, onRefresh, onOpenSupport }) => {
+  const { isDark } = useTheme();
   const pendingList = bookings.filter((b) => isPendingBookingStatus(b.status));
   const activeList = bookings.filter((b) => isActiveBookingStatus(b.status));
   const completedList = bookings.filter((b) => String(b.status || '').toLowerCase() === 'completed');
@@ -96,7 +121,7 @@ export const PassengerBookingsView: React.FC<{
     return 'pending';
   });
   const toast = useToast();
-  const { cancelAvailableRideInFirestore } = useFirebase();
+  const { cancelAvailableRideInFirestore, submitAvailableRideRatingInFirestore } = useFirebase();
   const manualTabSelectedRef = useRef(Boolean(initialTab));
   const [refreshing, setRefreshing] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
@@ -270,17 +295,28 @@ export const PassengerBookingsView: React.FC<{
         role: 'passenger',
         body: { rating: stars, comment },
       });
+      await submitAvailableRideRatingInFirestore(bookingId, stars, comment).catch(() => false);
       setRatingTarget(null);
       setComment('');
       toast.success(tr(lang, 'Thank you! Your rating has been submitted.', 'شکریہ! آپ کی ریٹنگ محفوظ کر لی گئی ہے۔'));
       await onRefresh();
     } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const savedCloud = await submitAvailableRideRatingInFirestore(bookingId, stars, comment).catch(() => false);
+        if (savedCloud) {
+          setRatingTarget(null);
+          setComment('');
+          toast.success(tr(lang, 'Thank you! Your rating has been submitted.', 'شکریہ! آپ کی ریٹنگ محفوظ کر لی گئی ہے۔'));
+          await onRefresh();
+          return;
+        }
+      }
       toast.error(err?.message || tr(lang, 'Unable to submit rating.', 'ریٹنگ محفوظ نہیں ہو سکی۔'));
     }
   };
 
   const tabLabels: Record<'pending' | 'active' | 'completed' | 'cancelled', string> = {
-    pending: tr(lang, 'Pending', 'پینڈنگ'),
+    pending: tr(lang, 'Upcoming', 'آنے والی'),
     active: tr(lang, 'Active', 'ایکٹیو'),
     completed: tr(lang, 'Completed', 'مکمل'),
     cancelled: tr(lang, 'Cancelled', 'منسوخ'),
@@ -288,23 +324,30 @@ export const PassengerBookingsView: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-2xl font-bold text-[#0D0D10]">
-          {tr(lang, 'My Bookings', 'میری بکنگز')}
-        </h2>
+      {/* Luxury Header */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div>
+          <h2 className={`font-display text-2xl font-bold tracking-tight ${isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}`}>
+            {tr(lang, 'My Rides', 'میری رائیڈز')}
+          </h2>
+        </div>
         <button
           type="button"
           onClick={handleManualRefresh}
           disabled={refreshing}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 shadow-2xs"
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            isDark
+              ? 'bg-[#15151A] border border-zinc-800 text-zinc-300 hover:text-white hover:border-[#D4A017]/40'
+              : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-2xs'
+          }`}
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#D4A017]' : 'text-[#D4A017]'}`} />
           <span>{tr(lang, 'Refresh', 'ریفریش')}</span>
         </button>
       </div>
 
-      {/* Single Clean 4-Tab Bar with Continuous Accent Bottom Line (No Duplicate Summary Cards) */}
-      <div className="border-b border-zinc-200">
+      {/* Luxury Segmented Pill Tab Bar (Matching Screen 2) */}
+      <div className={`p-1 rounded-full border ${isDark ? 'bg-[#121217] border-zinc-800/80' : 'bg-stone-100/90 border-stone-200'}`}>
         <div className="grid grid-cols-4 gap-1">
           {(['pending', 'active', 'completed', 'cancelled'] as const).map((tb) => {
             const count = counts[tb];
@@ -317,36 +360,27 @@ export const PassengerBookingsView: React.FC<{
                   manualTabSelectedRef.current = true;
                   setTab(tb);
                 }}
-                className={`relative pb-3 pt-2 px-1 text-[11px] sm:text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                className={`relative py-1.5 px-2 rounded-full text-[11px] sm:text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   isSelected
-                    ? 'text-[#0D0D10] font-bold'
-                    : 'text-zinc-500 hover:text-[#0D0D10]'
+                    ? 'bg-[#E5B83B] text-black font-bold shadow-sm'
+                    : isDark
+                    ? 'text-zinc-400 hover:text-zinc-200'
+                    : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
                 <span className="truncate">{tabLabels[tb]}</span>
-                <span
-                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full leading-none tabular-nums shrink-0 ${
-                    isSelected
-                      ? tb === 'pending'
-                        ? 'bg-amber-400 text-[#0D0D10]'
-                        : tb === 'active'
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-[#0D0D10] text-[#F4C430]'
-                      : count > 0 && tb === 'pending'
-                      ? 'bg-amber-100 text-amber-900'
-                      : count > 0 && tb === 'active'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-zinc-100 text-zinc-600'
-                  }`}
-                >
-                  {count}
-                </span>
-                {isSelected && (
-                  <motion.span
-                    layoutId="passenger-bookings-tab-underline"
-                    transition={BOOKING_CARD_SPRING}
-                    className="absolute left-1 right-1 -bottom-[1px] h-[2.5px] rounded-full bg-[#D4A017]"
-                  />
+                {count > 0 && (
+                  <span
+                    className={`font-mono text-[10px] px-1.5 py-0.2 rounded-full leading-none tabular-nums shrink-0 ${
+                      isSelected
+                        ? 'bg-black/20 text-black'
+                        : isDark
+                        ? 'bg-zinc-800 text-zinc-300'
+                        : 'bg-stone-200 text-stone-700'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 )}
               </button>
             );
@@ -373,11 +407,13 @@ export const PassengerBookingsView: React.FC<{
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.98 }}
             transition={{ duration: 0.2 }}
-            className="rounded-2xl border border-zinc-200 bg-white p-10 text-center space-y-2.5"
+            className={`rounded-2xl border p-8 text-center space-y-3 ${
+              isDark ? 'bg-[#121217] border-zinc-800/80 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-600'
+            }`}
           >
-            <Clock className="w-8 h-8 text-zinc-300 mx-auto" />
-            <p className="text-sm font-semibold text-zinc-600">
-              {tr(lang, `No ${tab} bookings found.`, `${tabLabels[tab]} بکنگز موجود نہیں ہیں۔`)}
+            <Clock className="w-8 h-8 text-[#D4A017] mx-auto opacity-70" />
+            <p className="text-sm font-semibold">
+              {tr(lang, `No ${tabLabels[tab]} rides found.`, `${tabLabels[tab]} رائیڈز موجود نہیں ہیں۔`)}
             </p>
             {tab === 'pending' && activeList.length > 0 && (
               <button
@@ -386,7 +422,7 @@ export const PassengerBookingsView: React.FC<{
                   manualTabSelectedRef.current = true;
                   setTab('active');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm"
               >
                 {tr(lang, `View ${activeList.length} Active Ride(s)`, `${activeList.length} ایکٹیو رائیڈ دیکھیں`)}
               </button>
@@ -398,7 +434,7 @@ export const PassengerBookingsView: React.FC<{
                   manualTabSelectedRef.current = true;
                   setTab('pending');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 text-[#0D0D10] text-xs font-bold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5B83B] text-black text-xs font-bold shadow-sm"
               >
                 {tr(lang, `View ${pendingList.length} Pending Request(s)`, `${pendingList.length} پینڈنگ درخواستیں دیکھیں`)}
               </button>
@@ -432,254 +468,329 @@ export const PassengerBookingsView: React.FC<{
                     animate="animate"
                     exit="exit"
                     transition={BOOKING_CARD_SPRING}
-                    className={`rounded-2xl border bg-white p-4 sm:p-5 space-y-3.5 shadow-xs transition-shadow ${
+                    className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-all ${
+                      isDark
+                        ? 'bg-[#121217] border-[#2A261E] hover:border-[#D4A017]/40 text-zinc-100 shadow-md'
+                        : 'bg-white border-zinc-200 text-zinc-900 shadow-xs'
+                    } ${
                       isHighlighted
                         ? isActive
-                          ? 'border-emerald-400 ring-2 ring-emerald-400/35 shadow-md'
+                          ? 'border-emerald-400 ring-2 ring-emerald-400/35'
                           : b.status === 'completed'
-                          ? 'border-[#D4A017] ring-2 ring-[#D4A017]/35 shadow-md'
+                          ? 'border-[#D4A017] ring-2 ring-[#D4A017]/35'
                           : 'border-amber-400 ring-2 ring-amber-400/30'
-                        : 'border-zinc-200'
+                        : ''
                     }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2.5">
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                          <span className="font-mono font-bold text-[#0D0D10] bg-zinc-100 px-2 py-0.5 rounded-md">
-                            {b.id}
+                    {/* Top Row: Booking ID + Status Badge */}
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-md ${
+                          isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700'
+                        }`}>
+                          {b.id}
+                        </span>
+                        <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                          {b.pickup_date} · {b.pickup_time}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isPending ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-amber-500/60 bg-amber-500/10 text-amber-400">
+                            {tr(lang, 'SEARCHING', 'تلاش جاری')}
                           </span>
-                          <AnimatedStatusBadge status={b.status} lang={lang} />
-                      <span className="px-2 py-0.5 rounded-md bg-zinc-50 border border-zinc-200 text-zinc-700 font-semibold">
-                        {b.booking_mode === 'go_now'
-                          ? tr(lang, 'Instant Ride', 'فوری رائیڈ')
-                          : trService(lang, b.service_type)}
-                      </span>
-                      {b.booking_mode === 'schedule' && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
-                          {tr(lang, 'Monthly Package', 'ماہانہ پیکیج')}
+                        ) : isActive ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-emerald-500/60 bg-emerald-500/10 text-emerald-400">
+                            {tr(lang, 'CONFIRMED', 'تصدیق شدہ')}
+                          </span>
+                        ) : b.status === 'completed' ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-[#D4A017]/60 bg-[#D4A017]/10 text-[#F4C430]">
+                            {tr(lang, 'COMPLETED', 'مکمل')}
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-red-500/60 bg-red-500/10 text-red-400">
+                            {tr(lang, 'CANCELLED', 'منسوخ')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Fare + Service Category Subtitle */}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div>
+                        <div className={`font-display text-2xl font-black tracking-tight tabular-nums leading-none ${
+                          isDark ? 'text-[#E5B83B]' : 'text-[#0D0D10]'
+                        }`}>
+                          Rs. {Number(b.total_bill_pkr).toLocaleString()}
+                        </div>
+                        <div className="text-[11px] font-semibold text-zinc-500 mt-1">
+                          {trPaymentStatus(lang, b.payment_status)} · {b.distance_km || '10'} km
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                          isDark
+                            ? 'bg-zinc-800/80 border-zinc-700/60 text-zinc-300'
+                            : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                        }`}>
+                          {b.booking_mode === 'go_now'
+                            ? tr(lang, 'Instant Ride', 'فوری رائیڈ')
+                            : trService(lang, b.service_type)}
+                        </span>
+                        {b.booking_mode === 'schedule' && (
+                          <span className="ml-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
+                            {tr(lang, 'Monthly Package', 'ماہانہ پیکیج')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Route Details: Pickup & Dropoff with Green/Red markers */}
+                    <div className={`rounded-xl border p-3 space-y-2.5 ${
+                      isDark ? 'bg-[#181820]/90 border-zinc-800/80 text-zinc-200' : 'bg-stone-50 border-stone-200 text-stone-800'
+                    }`}>
+                      <div className="flex items-start gap-2.5 text-xs">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1 shrink-0 ring-2 ring-emerald-500/30" />
+                        <span className="font-medium leading-snug line-clamp-1">{b.pickup_address}</span>
+                      </div>
+                      <div className="flex items-start gap-2.5 text-xs">
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-500 mt-1 shrink-0 ring-2 ring-red-500/30" />
+                        <span className="font-medium leading-snug line-clamp-1">{b.dropoff_address}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`font-semibold ${isDark ? 'text-zinc-300' : 'text-[#0D0D10]'}`}>{vehicleLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span dir="ltr" className="font-mono tabular-nums">
+                          {b.distance_km} km
+                        </span>
+                      </div>
+                      {b.partner_name ? (
+                        <span>
+                          {tr(lang, 'Driver:', 'ڈرائیور:')}{' '}
+                          <strong className={isDark ? 'text-zinc-200' : 'text-[#0D0D10]'}>{b.partner_name}</strong>
+                        </span>
+                      ) : isPending ? (
+                        <span className="text-amber-500 font-medium text-[11px]">
+                          {b.booking_mode === 'schedule' && (b.total_applicants_count || 0) > 0
+                            ? tr(
+                                lang,
+                                `${b.total_applicants_count} Pro Partner(s) Applied · Awaiting Admin Approval`,
+                                `${b.total_applicants_count} ڈرائیورز نے اپلائی کیا · ایڈمن منظوری کا انتظار`
+                              )
+                            : tr(lang, 'Waiting for Pro Partner', 'ڈرائیور کی تصدیق کا انتظار')}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* Incoming Pro Partner Fare Offers on Pending Requests */}
+                    {isPending && pendingOffers.length > 0 && (
+                      <div className={`rounded-xl border p-3 space-y-2 ${
+                        isDark ? 'bg-[#1C1812] border-amber-500/30' : 'bg-amber-50 border-amber-200'
+                      }`}>
+                        <p className="text-xs font-bold text-amber-500">
+                          {tr(lang, 'Driver Fare Offer(s) Received:', 'ڈرائیور کی جانب سے کرایہ آفر موصول ہوئی:')}
+                        </p>
+                        {pendingOffers.map((offer) => (
+                          <div key={offer.id} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5 border ${
+                            isDark ? 'bg-[#121217] border-zinc-800' : 'bg-white border-amber-200'
+                          }`}>
+                            <div className="text-xs">
+                              <span className={`font-bold ${isDark ? 'text-zinc-200' : 'text-[#0D0D10]'}`}>
+                                {offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر')}
+                              </span>
+                              {offer.partner_vehicle_name ? ` (${offer.partner_vehicle_name})` : ''} —{' '}
+                              <strong className="font-mono text-emerald-400">Rs. {Number(offer.amount_pkr).toLocaleString()}</strong>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={actionBusyId === offer.id}
+                                onClick={() => handleAcceptOffer(b.id, offer.id)}
+                                className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                {tr(lang, 'Accept Offer', 'قبول کریں')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusyId === offer.id}
+                                onClick={() => handleRejectOffer(b.id, offer.id)}
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold ${
+                                  isDark ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800' : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                                } disabled:opacity-50`}
+                              >
+                                {tr(lang, 'Decline', 'مسترد')}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Luxury Action Bar: Share, Invoice, Support */}
+                    <div className={`flex flex-wrap items-center gap-2 pt-3 border-t ${
+                      isDark ? 'border-zinc-800/80' : 'border-zinc-100'
+                    }`}>
+                      <button
+                        type="button"
+                        onClick={() => setShareBooking(b)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
+                        }`}
+                        title={tr(lang, 'Share live trip route and ETA', 'لائیو روٹ اور آمد کا وقت شیئر کریں')}
+                      >
+                        <Radio className="w-3.5 h-3.5 text-[#D4A017]" />
+                        {tr(lang, 'Share', 'شیئر')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInvoiceBooking(b)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
+                        }`}
+                      >
+                        <FileText className="w-3.5 h-3.5 text-[#D4A017]" />
+                        {tr(lang, 'Invoice', 'انوائس')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadBookingPdf(b, 'passenger', passengerName)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
+                        }`}
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#D4A017]" />
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSupport(b.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
+                        }`}
+                      >
+                        <HelpCircle className="w-3.5 h-3.5 text-[#D4A017]" />
+                        {tr(lang, 'Support', 'سپورٹ')}
+                      </button>
+                      {isPending && (
+                        <button
+                          type="button"
+                          disabled={actionBusyId === b.id}
+                          onClick={() => handleCancelBooking(b.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          {tr(lang, 'Cancel', 'منسوخ')}
+                        </button>
+                      )}
+                      {b.partner_id && (
+                        <button
+                          type="button"
+                          onClick={() => void openDriverPublicProfile(b.partner_id!)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                            isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
+                          }`}
+                        >
+                          <UserCheck className="w-3.5 h-3.5 text-[#D4A017]" />
+                          {b.partner_name || tr(lang, 'Driver', 'ڈرائیور')}
+                        </button>
+                      )}
+                      {b.status === 'completed' && !b.my_rating && (
+                        <button
+                          type="button"
+                          onClick={() => setRatingTarget(b.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E5B83B] text-black text-xs font-bold"
+                        >
+                          <Star className="w-3.5 h-3.5 fill-black" />
+                          {tr(lang, 'Rate Trip', 'ریٹنگ دیں')}
+                        </button>
+                      )}
+                      {b.my_rating && (
+                        <span className="text-xs font-semibold text-amber-400 inline-flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                          {tr(lang, `Rated ${b.my_rating}/5`, `ریٹنگ ${b.my_rating}/5`)}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
-                      {b.pickup_date} · {b.pickup_time}
-                    </p>
-                  </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="font-mono text-lg sm:text-xl font-extrabold text-[#0D0D10] tabular-nums leading-none">
-                      Rs. {Number(b.total_bill_pkr).toLocaleString()}
-                    </div>
-                    <div className="text-[10px] font-semibold text-zinc-500 mt-1">
-                      {trPaymentStatus(lang, b.payment_status)} · {tr(lang, 'Paid', 'ادا شدہ')} Rs.{' '}
-                      {Number(b.amount_paid_pkr).toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Clean Structured Pickup -> Drop-off Route Block */}
-                <div className="rounded-xl bg-zinc-50/90 border border-zinc-200/80 p-3 space-y-2">
-                  <div className="flex items-start gap-2.5 text-xs">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 mt-1 shrink-0 ring-2 ring-emerald-200" />
-                    <span className="font-semibold text-[#0D0D10] leading-snug">{b.pickup_address}</span>
-                  </div>
-                  <div className="flex items-start gap-2.5 text-xs">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1 shrink-0 ring-2 ring-red-200" />
-                    <span className="font-semibold text-[#0D0D10] leading-snug">{b.dropoff_address}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-[#0D0D10]">{vehicleLabel}</span>
-                    <span aria-hidden="true">·</span>
-                    <span dir="ltr" className="font-mono font-semibold tabular-nums">
-                      {b.distance_km} km
-                    </span>
-                  </div>
-                  {b.partner_name ? (
-                    <span>
-                      {tr(lang, 'Driver:', 'ڈرائیور:')}{' '}
-                      <strong className="text-[#0D0D10]">{b.partner_name}</strong>
-                    </span>
-                  ) : isPending ? (
-                    <span className="text-amber-700 font-semibold">
-                      {b.booking_mode === 'schedule' && (b.total_applicants_count || 0) > 0
-                        ? tr(
-                            lang,
-                            `${b.total_applicants_count} Pro Partner(s) Applied · Awaiting Admin Approval`,
-                            `${b.total_applicants_count} ڈرائیورز نے اپلائی کیا · ایڈمن منظوری کا انتظار`
-                          )
-                        : tr(lang, 'Waiting for Pro Partner', 'ڈرائیور کی تصدیق کا انتظار')}
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* Incoming Pro Partner Fare Offers on Pending Requests */}
-                {isPending && pendingOffers.length > 0 && (
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
-                    <p className="text-xs font-bold text-amber-900">
-                      {tr(lang, 'Driver Fare Offer(s) Received:', 'ڈرائیور کی جانب سے کرایہ آفر موصول ہوئی:')}
-                    </p>
-                    {pendingOffers.map((offer) => (
-                      <div key={offer.id} className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-lg p-2.5 border border-amber-200">
-                        <div className="text-xs">
-                          <span className="font-bold text-[#0D0D10]">
-                            {offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر')}
-                          </span>
-                          {offer.partner_vehicle_name ? ` (${offer.partner_vehicle_name})` : ''} —{' '}
-                          <strong className="font-mono text-emerald-700">Rs. {Number(offer.amount_pkr).toLocaleString()}</strong>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={actionBusyId === offer.id}
-                            onClick={() => handleAcceptOffer(b.id, offer.id)}
-                            className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
-                          >
-                            {tr(lang, 'Accept Offer', 'قبول کریں')}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={actionBusyId === offer.id}
-                            onClick={() => handleRejectOffer(b.id, offer.id)}
-                            className="px-2.5 py-1 rounded-lg border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-                          >
-                            {tr(lang, 'Decline', 'مسترد')}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-100">
-                  <button
-                    type="button"
-                    onClick={() => setShareBooking(b)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308] transition-colors"
-                    title={tr(lang, 'Share live trip route and ETA', 'لائیو روٹ اور آمد کا وقت شیئر کریں')}
-                  >
-                    <Radio className="w-3.5 h-3.5 text-[#0D0D10]" />
-                    {tr(lang, 'Share Trip Status', 'سفر کا احوال شیئر کریں')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceBooking(b)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white text-[#0D0D10] text-xs font-bold hover:bg-zinc-50"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#D4A017]" />
-                    {tr(lang, 'View Invoice', 'انوائس دیکھیں')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadBookingPdf(b, 'passenger', passengerName)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D0D10] text-white text-xs font-semibold hover:bg-zinc-800"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[#D4A017]" />
-                    {tr(lang, 'Download PDF', 'پی ڈی ایف ڈاؤن لوڈ')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => shareBookingPdf(b, 'passenger', passengerName)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-semibold hover:bg-zinc-50"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    {tr(lang, 'Share Invoice', 'انوائس شیئر')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenSupport(b.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-semibold hover:bg-zinc-50"
-                  >
-                    <HelpCircle className="w-3.5 h-3.5" />
-                    {tr(lang, 'Contact Support', 'سپورٹ سے رابطہ')}
-                  </button>
-                  {isPending && (
-                    <button
-                      type="button"
-                      disabled={actionBusyId === b.id}
-                      onClick={() => handleCancelBooking(b.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 disabled:opacity-50"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      {tr(lang, 'Cancel Request', 'منسوخ کریں')}
-                    </button>
-                  )}
-                  {b.partner_id && (
-                    <button
-                      type="button"
-                      onClick={() => void openDriverPublicProfile(b.partner_id!)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-xs font-semibold hover:bg-zinc-100"
-                    >
-                      <UserCheck className="w-3.5 h-3.5 text-[#D4A017]" />
-                      {b.partner_name
-                        ? `${b.partner_name} · ${tr(lang, 'Profile', 'پروفائل')}`
-                        : tr(lang, 'Driver Profile', 'ڈرائیور پروفائل')}
-                    </button>
-                  )}
-                  {b.status === 'completed' && !b.my_rating && (
-                    <button
-                      type="button"
-                      onClick={() => setRatingTarget(b.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] text-xs font-bold"
-                    >
-                      <Star className="w-3.5 h-3.5" />
-                      {tr(lang, 'Rate Trip', 'ریٹنگ دیں')}
-                    </button>
-                  )}
-                  {b.my_rating && (
-                    <span className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1">
-                      <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                      {tr(lang, `Rated ${b.my_rating}/5`, `ریٹنگ ${b.my_rating}/5`)}
-                    </span>
-                  )}
-                </div>
-
-                <AnimatePresence initial={false}>
-                  {ratingTarget === b.id && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0, y: -6 }}
-                      animate={{ opacity: 1, height: 'auto', y: 0 }}
-                      exit={{ opacity: 0, height: 0, y: -6 }}
-                      transition={{ duration: 0.2 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-wrap items-center gap-3">
-                        <select
-                          value={stars}
-                          onChange={(e) => setStars(Number(e.target.value))}
-                          className="px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs"
+                    <AnimatePresence initial={false}>
+                      {ratingTarget === b.id && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0, y: -6 }}
+                          animate={{ opacity: 1, height: 'auto', y: 0 }}
+                          exit={{ opacity: 0, height: 0, y: -6 }}
+                          transition={{ duration: 0.2 }}
+                          className="overflow-hidden"
                         >
-                          {[5, 4, 3, 2, 1].map((n) => (
-                            <option key={n} value={n}>
-                              {n} {tr(lang, 'Stars', 'اسٹارز')}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          value={comment}
-                          onChange={(e) => setComment(e.target.value)}
-                          placeholder={tr(lang, 'Share trip feedback...', 'سفر کے بارے میں اپنی رائے لکھیں...')}
-                          className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => submitRating(b.id)}
-                          className="px-3.5 py-1.5 rounded-lg bg-[#0D0D10] text-white text-xs font-semibold"
-                        >
-                          {tr(lang, 'Submit Rating', 'ریٹنگ جمع کریں')}
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            );
-          })}
+                          <div className={`p-3 rounded-xl border flex flex-wrap items-center gap-3 ${
+                            isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+                          }`}>
+                            <select
+                              value={stars}
+                              onChange={(e) => setStars(Number(e.target.value))}
+                              className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+                                isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-white border-zinc-200'
+                              }`}
+                            >
+                              {[5, 4, 3, 2, 1].map((n) => (
+                                <option key={n} value={n}>
+                                  {n} {tr(lang, 'Stars', 'اسٹارز')}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              value={comment}
+                              onChange={(e) => setComment(e.target.value)}
+                              placeholder={tr(lang, 'Share trip feedback...', 'سفر کے بارے میں اپنی رائے لکھیں...')}
+                              className={`flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border text-xs ${
+                                isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-white border-zinc-200'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => submitRating(b.id)}
+                              className="px-3.5 py-1.5 rounded-lg bg-[#E5B83B] text-black text-xs font-bold"
+                            >
+                              {tr(lang, 'Submit Rating', 'ریٹنگ جمع کریں')}
+                            </button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
+                );
+              })}
             </AnimatePresence>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Pro Tip Card (Matching Reference Mockups) */}
+      <div className={`rounded-2xl p-4 flex items-start gap-3 border ${
+        isDark
+          ? 'bg-[#151412] border-[#D4A017]/30 text-amber-100'
+          : 'bg-[#FFFDF7] border-[#D4A017]/40 text-amber-950 shadow-xs'
+      }`}>
+        <div className="w-8 h-8 rounded-full bg-[#D4A017]/20 flex items-center justify-center shrink-0 text-base">
+          💡
+        </div>
+        <div className="text-xs space-y-0.5 min-w-0">
+          <div className="font-bold text-[#E5B83B]">
+            {tr(lang, 'Pro Tip', 'پرو ٹپ')}
+          </div>
+          <p className="text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-300">
+            {tr(
+              lang,
+              'Book Ride Sharing to save up to 40% on daily commutes.',
+              'روزانہ کے سفر میں 40 فیصد تک بچت کے لیے رائیڈ شیئرنگ بک کریں۔'
+            )}
+          </p>
+        </div>
+      </div>
 
       <ShareTripStatusModal
         isOpen={Boolean(shareBooking)}
@@ -822,8 +933,10 @@ export const PassengerWalletView: React.FC<{
   };
   onRefresh: () => Promise<void>;
 }> = ({ passengerName, userPhone, bookings, lang = 'en', wallet, onRefresh }) => {
+  const { isDark } = useTheme();
   const toast = useToast();
   const { submitWalletTopupRequestInFirestore } = useFirebase();
+  const [showTopupModal, setShowTopupModal] = useState(false);
   const [topupAmount, setTopupAmount] = useState('2000');
   const [topupMethod, setTopupMethod] = useState<'jazzcash' | 'easypaisa' | 'bank_transfer'>('jazzcash');
   const [tidRef, setTidRef] = useState('');
@@ -948,10 +1061,11 @@ export const PassengerWalletView: React.FC<{
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-2xl font-bold text-[#0D0D10]">
-          {tr(lang, 'Passenger Digital Wallet', 'مسافر ڈیجیٹل والیٹ')}
+    <div className="space-y-5">
+      {/* Top Header */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <h2 className={`font-display text-2xl font-bold tracking-tight ${isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}`}>
+          {tr(lang, 'Wallet', 'والیٹ')}
         </h2>
         <button
           type="button"
@@ -959,265 +1073,425 @@ export const PassengerWalletView: React.FC<{
             downloadWalletStatementPdf(passengerName, 'Passenger', wallet.balancePkr, wallet.transactions);
             toast.info(tr(lang, 'Wallet statement PDF downloaded.', 'والیٹ اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D0D10] text-white text-xs font-semibold hover:bg-zinc-800"
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            isDark
+              ? 'bg-[#15151A] border border-zinc-800 text-zinc-300 hover:text-white hover:border-[#D4A017]/40'
+              : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-2xs'
+          }`}
         >
           <Download className="w-3.5 h-3.5 text-[#D4A017]" />
-          {tr(lang, 'Download Statement PDF', 'اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ')}
+          <span>{tr(lang, 'PDF Statement', 'اسٹیٹمنٹ پی ڈی ایف')}</span>
         </button>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl bg-[#0D0D10] text-white p-5">
-          <span className="text-xs text-zinc-400">{tr(lang, 'Wallet Balance', 'والیٹ بیلنس')}</span>
-          <div className="font-mono text-2xl font-bold text-[#D4A017] mt-1 tabular-nums">
-            Rs. {wallet.balancePkr.toLocaleString()}
+      {/* Screen 3: Available Balance Card (Obsidian & Gold Luxury) */}
+      <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#1A1713] via-[#121110] to-[#0A0A0C] border border-[#D4A017]/35 shadow-xl text-white relative overflow-hidden">
+        {/* Subtle decorative gold marble glow */}
+        <div className="absolute top-0 right-0 w-48 h-48 bg-[#D4A017]/10 rounded-full blur-3xl pointer-events-none" />
+        
+        <div className="relative space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-widest text-[#D4AF37]/80 font-medium">
+              {tr(lang, 'Available Balance', 'دستیاب بیلنس')}
+            </span>
+            <div className="w-6 h-6 rounded-md border border-[#D4A017]/30 flex items-center justify-center text-[10px] font-serif text-[#D4A017]">
+              PR
+            </div>
           </div>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5">
-          <span className="text-xs text-zinc-500">{tr(lang, 'Total Confirmed Payments', 'کل تصدیق شدہ ادائیگیاں')}</span>
-          <div className="font-mono text-2xl font-bold text-[#0D0D10] mt-1 tabular-nums">
-            Rs. {wallet.totalPaymentsPkr.toLocaleString()}
+
+          <div className="space-y-1">
+            <div className="font-display text-4xl sm:text-5xl font-black text-white tracking-tight tabular-nums">
+              Rs. {wallet.balancePkr.toLocaleString()}
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#D4A017]/15 border border-[#D4A017]/30 text-[#F4C430]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F4C430]" />
+              <span>PRO RIDER · {tr(lang, 'Passenger Mode', 'مسافر موڈ')}</span>
+            </div>
           </div>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5">
-          <span className="text-xs text-zinc-500">{tr(lang, 'Outstanding Amount', 'واجب الادا رقم')}</span>
-          <div className="font-mono text-2xl font-bold text-amber-700 mt-1 tabular-nums">
-            Rs. {wallet.outstandingPkr.toLocaleString()}
+
+          <div className="border-t border-zinc-800/80 pt-3 grid grid-cols-3 gap-2 text-center">
+            <div>
+              <div className="text-[10px] text-zinc-400">
+                {tr(lang, 'Total Payments', 'کل ادائیگیاں')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-zinc-200 mt-0.5 tabular-nums">
+                Rs. {wallet.totalPaymentsPkr.toLocaleString()}
+              </div>
+            </div>
+            <div className="border-x border-zinc-800/80">
+              <div className="text-[10px] text-zinc-400">
+                {tr(lang, 'Outstanding', 'واجب الادا')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-amber-400 mt-0.5 tabular-nums">
+                Rs. {wallet.outstandingPkr.toLocaleString()}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-zinc-400">
+                {tr(lang, 'Cashback', 'کیش بیک')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-emerald-400 mt-0.5 tabular-nums">
+                Rs. 0
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form onSubmit={handleTopup} className="lg:col-span-5 rounded-2xl border-2 border-[#D4A017]/50 bg-[#FAF6EC] p-5 space-y-4">
-          <h3 className="font-display font-bold text-base flex items-center gap-2 text-[#0D0D10]">
-            <WalletIcon className="w-4 h-4 text-[#B8860B]" /> {tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}
-          </h3>
-          <div className="grid grid-cols-4 gap-1.5">
-            {[500, 1000, 2000, 5000].map((amt) => (
-              <button
-                key={amt}
-                type="button"
-                onClick={() => setTopupAmount(String(amt))}
-                className={`py-1.5 rounded-lg border text-[11px] font-mono font-bold transition-colors ${
-                  Number(topupAmount) === amt
-                    ? 'bg-[#0D0D10] border-[#0D0D10] text-[#F4C430]'
-                    : 'bg-white border-zinc-300 text-[#0D0D10] hover:border-[#0D0D10]'
-                }`}
-              >
-                +{amt}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                {tr(lang, 'Amount (PKR)', 'رقم (پاکستانی روپے)')}
-              </label>
-              <input
-                type="number"
-                min={100}
-                max={250000}
-                required
-                value={topupAmount}
-                onChange={(e) => setTopupAmount(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                {tr(lang, 'Payment Channel', 'ادائیگی کا ذریعہ')}
-              </label>
-              <select
-                value={topupMethod}
-                onChange={(e) => setTopupMethod(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-xl border border-zinc-300 text-sm bg-white"
-              >
-                <option value="jazzcash">{tr(lang, 'JazzCash', 'جاز کیش (JazzCash)')}</option>
-                <option value="easypaisa">{tr(lang, 'EasyPaisa', 'ایزی پیسہ (EasyPaisa)')}</option>
-                <option value="bank_transfer">{tr(lang, 'Bank Transfer / Raast', 'بینک ٹرانسفر / راست')}</option>
-              </select>
-            </div>
-          </div>
-          <div className="rounded-xl bg-white border border-[#D4A017]/50 px-3 py-2 text-[11px] text-zinc-700 space-y-0.5">
-            <div className="font-bold text-[#0D0D10]">
-              {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
-            </div>
-            <div className="font-mono text-[11px]">
-              JazzCash / EasyPaisa: <strong>0312-5007782</strong>
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-700 mb-1">
-              {tr(lang, 'Transaction ID / TID Reference *', 'ٹرانزیکشن آئی ڈی (TID) *')}
-            </label>
-            <input
-              type="text"
-              required
-              value={tidRef}
-              onChange={(e) => setTidRef(e.target.value)}
-              placeholder={tr(lang, 'e.g. 09451288321', 'مثال: 09451288321')}
-              className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                {tr(lang, 'Short Note (Optional)', 'مختصر نوٹ (اختیاری)')}
-              </label>
-              <input
-                type="text"
-                value={topupNote}
-                onChange={(e) => setTopupNote(e.target.value)}
-                placeholder={tr(lang, 'Sender name / account', 'بھیجنے والے کا نام')}
-                className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                {tr(lang, 'Receipt Screenshot (Optional)', 'رسید کا اسکرین شاٹ (اختیاری)')}
-              </label>
-              <input
-                ref={proofInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleSelectProof}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => proofInputRef.current?.click()}
-                className="w-full px-3 py-2 rounded-xl border border-dashed border-zinc-400 bg-white text-xs font-semibold text-zinc-700 hover:border-[#D4A017] flex items-center justify-center gap-1.5 truncate"
-              >
-                <ImagePlus className="w-3.5 h-3.5 text-[#B8860B] shrink-0" />
-                <span className="truncate">
-                  {proofFileName || tr(lang, 'Upload Slip', 'رسید اپلوڈ کریں')}
-                </span>
-              </button>
-            </div>
-          </div>
+      {/* Screen 3: Quick Actions (Add Money, Send, History) */}
+      <div>
+        <h3 className={`text-xs font-bold uppercase tracking-wider mb-2.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          {tr(lang, 'Quick Actions', 'فوری اقدامات')}
+        </h3>
+        <div className="grid grid-cols-3 gap-3">
+          {/* Add Money */}
           <button
-            type="submit"
-            disabled={busy}
-            className="w-full py-2.5 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold hover:bg-zinc-900 disabled:opacity-50"
+            type="button"
+            onClick={() => setShowTopupModal(true)}
+            className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+              isDark
+                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+            }`}
           >
-            {busy
-              ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
-              : tr(lang, 'Submit Top-Up for Admin Approval', 'تصدیق کے لیے ٹاپ اپ جمع کریں')}
+            <div className="w-11 h-11 rounded-2xl bg-[#D4A017]/15 border border-[#D4A017]/30 flex items-center justify-center text-[#D4A017]">
+              <Plus className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-bold">{tr(lang, 'Add Money', 'رقم شامل')}</span>
           </button>
-        </form>
 
-        <div className="lg:col-span-7 rounded-2xl border border-zinc-200 bg-white p-5 space-y-3">
-          <h3 className="font-display font-bold text-base flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[#D4A017]" /> {tr(lang, 'Pending Booking Bills', 'بقایا بکنگ بل')}
+          {/* Send */}
+          <button
+            type="button"
+            onClick={() => {
+              if (unpaidBookings.length > 0) {
+                toast.info(tr(lang, `You have ${unpaidBookings.length} pending trip bills below.`, `آپ کے پاس ${unpaidBookings.length} غیر ادا شدہ بل ہیں۔`));
+              } else {
+                toast.info(tr(lang, 'All trip balances are fully cleared.', 'تمام رائیڈز کے بل کلیئر ہیں۔'));
+              }
+            }}
+            className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+              isDark
+                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+            }`}
+          >
+            <div className="w-11 h-11 rounded-2xl bg-zinc-800/80 border border-zinc-700/80 flex items-center justify-center text-zinc-300">
+              <ArrowUp className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-bold">{tr(lang, 'Send', 'ارسال')}</span>
+          </button>
+
+          {/* History */}
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.getElementById('wallet-history-section');
+              el?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+              isDark
+                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+            }`}
+          >
+            <div className="w-11 h-11 rounded-2xl bg-zinc-800/80 border border-zinc-700/80 flex items-center justify-center text-zinc-300">
+              <Clock className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-bold">{tr(lang, 'History', 'ہسٹری')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Screen 3: Recent Transactions */}
+      <div id="wallet-history-section" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {tr(lang, 'Recent Transactions', 'حالیہ ٹرانزیکشنز')}
           </h3>
-          {unpaidBookings.length === 0 ? (
-            <p className="text-xs text-zinc-500 py-4">
-              {tr(lang, 'No outstanding booking balances.', 'کوئی بقایا بل باقی نہیں ہے۔')}
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {unpaidBookings.map((b) => {
-                const rem = Math.max(0, Number(b.total_bill_pkr) - Number(b.amount_paid_pkr));
-                return (
-                  <div key={b.id} className="p-3.5 rounded-xl border border-zinc-200 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="font-mono text-xs font-bold">{b.id}</div>
-                      <div className="text-xs text-zinc-500">
-                        {tr(lang, 'Remaining:', 'باقی:')} <strong className="font-mono text-[#0D0D10]">Rs. {rem.toLocaleString()}</strong> ({trPaymentStatus(lang, b.payment_status)})
+          <span className="text-xs text-[#D4A017] font-semibold cursor-pointer hover:underline">
+            {tr(lang, 'View all', 'سب دیکھیں')}
+          </span>
+        </div>
+
+        <div className={`rounded-2xl border divide-y overflow-hidden ${
+          isDark
+            ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60'
+            : 'bg-white border-zinc-200 divide-zinc-100 shadow-xs'
+        }`}>
+          {wallet.transactions.length > 0 ? (
+            wallet.transactions.slice(0, 6).map((tx) => {
+              const isCredit = tx.type === 'credit';
+              return (
+                <div key={tx.id} className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                      isCredit
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}>
+                      {isCredit ? <ArrowDown className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-xs font-bold truncate ${isDark ? 'text-zinc-200' : 'text-zinc-900'}`}>
+                        {tx.description || (isCredit ? 'Wallet Top-Up' : 'Ride Payment')}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">
+                        {tx.payment_method?.toUpperCase()} · {tx.tx_ref}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handlePayBooking(b.id, 'wallet')}
-                        className="px-3 py-1.5 rounded-lg bg-[#0D0D10] text-white text-xs font-semibold"
-                      >
-                        {tr(lang, 'Pay via Wallet', 'والیٹ سے ادا کریں')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handlePayBooking(b.id, 'jazzcash')}
-                        className="px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-semibold hover:bg-zinc-50"
-                      >
-                        {tr(lang, 'JazzCash', 'جاز کیش')}
-                      </button>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div className={`font-mono text-xs sm:text-sm font-bold tabular-nums ${
+                      isCredit ? 'text-emerald-400' : 'text-rose-400'
+                    }`}>
+                      {isCredit ? '+' : '-'} Rs. {Number(tx.amount_pkr).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 capitalize">
+                      {tx.status}
                     </div>
                   </div>
-                );
-              })}
+                </div>
+              );
+            })
+          ) : (
+            <div className="p-6 text-center space-y-1">
+              <Clock className="w-6 h-6 text-zinc-500 mx-auto opacity-60" />
+              <p className="text-xs text-zinc-500">
+                {tr(lang, 'No transactions yet. Use Add Funds to top up.', 'ابھی تک کوئی لین دین ریکارڈ نہیں ہوا۔')}
+              </p>
             </div>
           )}
         </div>
       </div>
 
-      {/* Real Transaction Ledger */}
-      <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
-        <div className="px-5 py-4 border-b border-zinc-100 font-display font-bold text-sm">
-          {tr(lang, 'Transaction History', 'لین دین کی تفصیل')}
+      {/* Screen 3 Bottom CTA: + Add Funds to Wallet */}
+      <button
+        type="button"
+        onClick={() => setShowTopupModal(true)}
+        className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/15 active:scale-[0.98] transition-transform"
+      >
+        <Plus className="w-4 h-4 text-black stroke-[3]" />
+        <span>{tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}</span>
+      </button>
+
+      {/* Pending Booking Bills Section if any */}
+      {unpaidBookings.length > 0 && (
+        <div className={`rounded-2xl border p-4 space-y-3 ${
+          isDark ? 'bg-[#161411] border-amber-500/30' : 'bg-amber-50 border-amber-200'
+        }`}>
+          <h3 className="font-display font-bold text-xs uppercase tracking-wider text-amber-500 flex items-center gap-2">
+            <CreditCard className="w-4 h-4" /> {tr(lang, 'Pending Booking Bills', 'بقایا بکنگ بل')}
+          </h3>
+          <div className="space-y-2.5">
+            {unpaidBookings.map((b) => {
+              const rem = Math.max(0, Number(b.total_bill_pkr) - Number(b.amount_paid_pkr));
+              return (
+                <div key={b.id} className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                  isDark ? 'bg-[#121217] border-zinc-800' : 'bg-white border-amber-200'
+                }`}>
+                  <div>
+                    <div className="font-mono text-xs font-bold text-[#E5B83B]">{b.id}</div>
+                    <div className="text-xs text-zinc-400">
+                      {tr(lang, 'Remaining:', 'باقی:')} <strong className="font-mono text-white">Rs. {rem.toLocaleString()}</strong>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handlePayBooking(b.id, 'wallet')}
+                      className="px-3 py-1.5 rounded-lg bg-[#E5B83B] text-black text-xs font-bold hover:bg-[#F4C430]"
+                    >
+                      {tr(lang, 'Pay via Wallet', 'والیٹ سے ادا کریں')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 text-zinc-500 border-b border-zinc-200">
-              <tr>
-                <th className="px-4 py-3">{tr(lang, 'Transaction ID', 'ٹرانزیکشن آئی ڈی')}</th>
-                <th className="px-4 py-3">{tr(lang, 'Description', 'تفصیل')}</th>
-                <th className="px-4 py-3">{tr(lang, 'Method', 'طریقہ')}</th>
-                <th className="px-4 py-3">{tr(lang, 'Status', 'حالت')}</th>
-                <th className="px-4 py-3 text-right">{tr(lang, 'Amount', 'رقم')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {wallet.transactions.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-zinc-500">
-                    {tr(lang, 'No financial transactions recorded yet.', 'ابھی تک کوئی لین دین ریکارڈ نہیں ہوا۔')}
-                  </td>
-                </tr>
-              ) : (
-                wallet.transactions.map((tx) => {
-                  const statusColor =
-                    tx.status === 'confirmed'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : tx.status === 'pending'
-                      ? 'bg-amber-100 text-amber-900'
-                      : 'bg-red-100 text-red-800';
-                  const statusLabel =
-                    tx.status === 'confirmed'
-                      ? tr(lang, 'Approved', 'منظور شدہ')
-                      : tx.status === 'pending'
-                      ? tr(lang, 'Pending Review', 'تصدیق کا منتظر')
-                      : tr(lang, 'Rejected', 'مسترد');
-                  return (
-                    <tr key={tx.id}>
-                      <td className="px-4 py-3 font-mono font-semibold">{tx.tx_ref}</td>
-                      <td className="px-4 py-3">
-                        <div>{tx.description}</div>
-                        {tx.admin_note && (
-                          <div className="text-[10px] text-zinc-500 mt-0.5">
-                            {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {tx.admin_note}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 uppercase">{tx.payment_method}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase whitespace-nowrap ${statusColor}`}>
-                          {statusLabel}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
-                        {tx.type === 'credit' ? '+' : '-'}Rs. {Number(tx.amount_pkr).toLocaleString()}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      )}
+
+      {/* Top-up Modal / Sheet (Slide Over) */}
+      <AnimatePresence>
+        {showTopupModal && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+            <motion.div
+              initial={{ opacity: 0, y: 100 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 100 }}
+              transition={{ duration: 0.25 }}
+              className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-full bg-[#D4A017]/20 flex items-center justify-center text-[#D4A017]">
+                    <WalletIcon className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-display font-bold text-base">
+                    {tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTopupModal(false)}
+                  className="p-1 rounded-full text-zinc-400 hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={async (e) => {
+                await handleTopup(e);
+                setShowTopupModal(false);
+              }} className="space-y-4">
+                {/* Quick Presets */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-zinc-400">
+                    {tr(lang, 'Quick Amount (PKR)', 'فوری رقم')}
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[500, 1000, 2000, 5000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setTopupAmount(String(amt))}
+                        className={`py-2 rounded-xl border text-xs font-mono font-bold transition-colors ${
+                          Number(topupAmount) === amt
+                            ? 'bg-[#E5B83B] border-[#E5B83B] text-black shadow-sm'
+                            : isDark
+                            ? 'bg-zinc-800/80 border-zinc-700 text-zinc-300'
+                            : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                        }`}
+                      >
+                        +{amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                      {tr(lang, 'Amount (PKR)', 'رقم (پاکستانی روپے)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={100}
+                      max={250000}
+                      required
+                      value={topupAmount}
+                      onChange={(e) => setTopupAmount(e.target.value)}
+                      className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                      {tr(lang, 'Payment Channel', 'ادائیگی کا ذریعہ')}
+                    </label>
+                    <select
+                      value={topupMethod}
+                      onChange={(e) => setTopupMethod(e.target.value as any)}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    >
+                      <option value="jazzcash">JazzCash</option>
+                      <option value="easypaisa">EasyPaisa</option>
+                      <option value="bank_transfer">Bank Transfer / Raast</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Account details badge */}
+                <div className="rounded-xl bg-[#1A1813] border border-[#D4A017]/40 px-3.5 py-2.5 text-xs text-amber-200 space-y-1">
+                  <div className="font-bold text-[#E5B83B]">
+                    {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
+                  </div>
+                  <div className="font-mono text-xs">
+                    JazzCash / EasyPaisa: <strong className="text-white">0312-5007782</strong>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                    {tr(lang, 'Transaction ID / TID Reference *', 'ٹرانزیکشن آئی ڈی (TID) *')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={tidRef}
+                    onChange={(e) => setTidRef(e.target.value)}
+                    placeholder={tr(lang, 'e.g. 09451288321', 'مثال: 09451288321')}
+                    className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                    }`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                      {tr(lang, 'Short Note (Optional)', 'مختصر نوٹ (اختیاری)')}
+                    </label>
+                    <input
+                      type="text"
+                      value={topupNote}
+                      onChange={(e) => setTopupNote(e.target.value)}
+                      placeholder={tr(lang, 'Sender name / account', 'بھیجنے والے کا نام')}
+                      className={`w-full px-3 py-2 rounded-xl border text-xs ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                      {tr(lang, 'Receipt Screenshot (Optional)', 'رسید کا اسکرین شاٹ (اختیاری)')}
+                    </label>
+                    <input
+                      ref={proofInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleSelectProof}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => proofInputRef.current?.click()}
+                      className={`w-full px-3 py-2 rounded-xl border border-dashed text-xs font-semibold flex items-center justify-center gap-1.5 truncate ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-300' : 'bg-zinc-50 border-zinc-300 text-zinc-700'
+                      }`}
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />
+                      <span className="truncate">
+                        {proofFileName || tr(lang, 'Upload Slip', 'رسید اپلوڈ کریں')}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md disabled:opacity-50"
+                >
+                  {busy
+                    ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
+                    : tr(lang, 'Submit Top-Up for Admin Approval', 'تصدیق کے لیے ٹاپ اپ جمع کریں')}
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -1231,6 +1505,7 @@ export const NotificationsView: React.FC<{
   onChangeBellSound?: (sound: RideBellSoundId) => void;
   onMarkAllRead: () => Promise<void>;
 }> = ({ notifications, lang = 'en', role = 'passenger', bellSound, onChangeBellSound, onMarkAllRead }) => {
+  const { isDark } = useTheme();
   const toast = useToast();
   const [localBell, setLocalBell] = useState<RideBellSoundId>(() => bellSound ?? getSavedRideBellSound(role));
 
@@ -1256,11 +1531,16 @@ export const NotificationsView: React.FC<{
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-2xl font-bold text-[#0D0D10]">
-          {tr(lang, 'Notifications & Ride Bell', 'نوٹیفکیشنز اور رائیڈ بیل')}
-        </h2>
+    <div className="space-y-5 max-w-2xl mx-auto pb-6">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#D4A017]">
+            {tr(lang, 'Alerts & Acoustics', 'اطلاعات اور بیل')}
+          </p>
+          <h2 className={`font-display text-2xl sm:text-3xl font-black tracking-tight ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+            {tr(lang, 'Notifications & Ride Bell', 'نوٹیفکیشنز اور رائیڈ بیل')}
+          </h2>
+        </div>
         <button
           type="button"
           onClick={async () => {
@@ -1271,24 +1551,34 @@ export const NotificationsView: React.FC<{
               toast.error(tr(lang, 'Could not mark notifications read.', 'نوٹیفکیشنز اپڈیٹ نہیں ہو سکے۔'));
             }
           }}
-          className="px-3.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs font-semibold hover:bg-zinc-50"
+          className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors ${
+            isDark
+              ? 'border-[#D4A017]/40 bg-[#121217] text-[#F4C430] hover:bg-[#1E1C14]'
+              : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
+          }`}
         >
           {tr(lang, 'Mark All Read', 'سب پڑھے ہوئے نشان زد کریں')}
         </button>
       </div>
 
       {/* Dedicated Ride Bell Tone & Mute Controller */}
-      <div className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-3">
+      <div
+        className={`rounded-3xl border p-4 sm:p-5 space-y-4 ${
+          isDark
+            ? 'bg-gradient-to-br from-[#16151B] to-[#121217] border-[#D4A017]/40 text-white shadow-xl'
+            : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0">
-              {activeBell === 'muted' ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0 shadow-sm">
+              {activeBell === 'muted' ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
             </div>
             <div>
-              <h3 className="font-display text-sm font-bold text-[#0D0D10]">
+              <h3 className={`font-display text-sm font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                 {tr(lang, 'Ride Bell Tone', 'رائیڈ بیل اور گھنٹی کی آواز')}
               </h3>
-              <p className="text-[11px] text-zinc-500">
+              <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                 {tr(lang, 'Choose notification tone for booking updates & confirmations', 'بُکنگ کنفرم ہونے پر بجنے والی ٹون منتخب کریں')}
               </p>
             </div>
@@ -1300,7 +1590,7 @@ export const NotificationsView: React.FC<{
               playRideBell(activeBell === 'muted' ? 'soft_gold' : activeBell);
               toast.info(tr(lang, 'Playing ride bell preview.', 'رائیڈ بیل کی آواز سنائی جا رہی ہے۔'));
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold hover:bg-zinc-800"
+            className="pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] text-xs font-extrabold shadow-xs hover:brightness-105"
           >
             <Volume2 className="w-3.5 h-3.5" />
             <span>{tr(lang, 'Test Bell', 'بیل ٹیسٹ')}</span>
@@ -1315,35 +1605,67 @@ export const NotificationsView: React.FC<{
                 key={opt.id}
                 type="button"
                 onClick={() => updateBell(opt.id)}
-                className={`px-3 py-2 rounded-xl border text-start transition-colors ${
+                className={`px-3 py-2.5 rounded-2xl border text-start transition-all ${
                   selected
-                    ? 'bg-[#F4C430] border-[#B8860B] text-[#0D0D10] font-bold shadow-2xs'
-                    : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                    ? 'bg-gradient-to-br from-[#F4C430] to-[#D4A017] border-[#D4A017] text-[#0D0D10] font-bold shadow-sm'
+                    : isDark
+                    ? 'bg-[#181820] border-zinc-800 text-zinc-300 hover:border-[#D4A017]/50'
+                    : 'bg-[#FAF7F0] border-[#E5DECD] text-zinc-700 hover:border-[#D4A017]'
                 }`}
               >
                 <div className="text-xs font-bold">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
-                <div className="text-[10px] opacity-75 truncate">{opt.descriptionEn}</div>
+                <div className={`text-[10px] truncate ${selected ? 'text-[#0D0D10]/80' : isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {opt.descriptionEn}
+                </div>
               </button>
             );
           })}
         </div>
       </div>
+
       {notifications.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center text-sm text-zinc-500">
+        <div
+          className={`rounded-3xl border p-10 text-center text-sm ${
+            isDark ? 'bg-[#121217] border-zinc-800 text-zinc-400' : 'bg-white border-[#E5DECD] text-zinc-500'
+          }`}
+        >
           {tr(lang, 'No notifications yet.', 'ابھی کوئی نوٹیفکیشن موجود نہیں ہے۔')}
         </div>
       ) : (
-        <div className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+        <div
+          className={`divide-y rounded-3xl border overflow-hidden ${
+            isDark ? 'bg-[#121217] border-zinc-800/90 divide-zinc-800/80' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-xs'
+          }`}
+        >
           {notifications.map((n) => (
-            <div key={n.id} className={`p-4 flex items-start gap-3 ${n.is_read === 0 ? 'bg-[#FCFBF7]' : 'bg-white'}`}>
-              <Bell className={`w-4 h-4 mt-1 shrink-0 ${n.is_read === 0 ? 'text-[#D4A017]' : 'text-zinc-400'}`} />
+            <div
+              key={n.id}
+              className={`p-4 flex items-start gap-3 transition-colors ${
+                n.is_read === 0
+                  ? isDark
+                    ? 'bg-[#1B1810]'
+                    : 'bg-[#FFFDF5]'
+                  : 'bg-transparent'
+              }`}
+            >
+              <div
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  n.is_read === 0
+                    ? 'bg-[#D4A017]/20 text-[#E5B83B] border border-[#D4A017]/40'
+                    : isDark
+                    ? 'bg-zinc-900 text-zinc-500'
+                    : 'bg-zinc-100 text-zinc-400'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+              </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-                  <span>{n.category}</span>
-                  <span className="font-mono">{n.created_at.slice(0, 16)}</span>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold uppercase tracking-wider text-[#D4A017]">{n.category}</span>
+                  <span className={`font-mono ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>{n.created_at.slice(0, 16)}</span>
                 </div>
-                <p className="font-semibold text-sm text-[#0D0D10] mt-0.5">{n.title}</p>
-                <p className="text-xs text-zinc-600 mt-0.5">{n.body}</p>
+                <p className={`font-bold text-sm mt-0.5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{n.title}</p>
+                <p className={`text-xs mt-0.5 leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{n.body}</p>
               </div>
             </div>
           ))}
@@ -1361,6 +1683,7 @@ export const SupportView: React.FC<{
   lang?: Language;
   onRefresh: () => Promise<void>;
 }> = ({ role, tickets, defaultBookingId = '', lang = 'en', onRefresh }) => {
+  const { isDark } = useTheme();
   const toast = useToast();
   const categories =
     role === 'passenger'
@@ -1404,13 +1727,16 @@ export const SupportView: React.FC<{
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-5xl mx-auto pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-2xl font-bold text-[#0D0D10]">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#D4A017]">
+            {tr(lang, '24/7 Concierge Desk', 'چوبیس گھنٹے مدد')}
+          </p>
+          <h2 className={`font-display text-2xl sm:text-3xl font-black tracking-tight ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
             {tr(lang, 'Support Center', 'سپورٹ سینٹر')}
           </h2>
-          <p className="text-xs text-zinc-500">
+          <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
             {tr(lang, 'Direct communication with PRO RIDER AI Admin Support', 'پرو رائیڈر اے آئی ایڈمن سپورٹ سے براہ راست رابطہ')}
           </p>
         </div>
@@ -1418,26 +1744,36 @@ export const SupportView: React.FC<{
           href="https://wa.me/923125007782"
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D0D10] text-white text-xs font-bold"
+          className="pr-no-recolor inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] text-xs font-extrabold shadow-md hover:brightness-105"
         >
-          <PhoneCall className="w-3.5 h-3.5 text-[#D4A017]" />
+          <PhoneCall className="w-3.5 h-3.5" />
           {tr(lang, 'WhatsApp Support: 03125007782', 'واٹس ایپ سپورٹ: 03125007782')}
         </a>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form onSubmit={submitTicket} className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
-          <h3 className="font-display font-bold text-base">
+        <form
+          onSubmit={submitTicket}
+          className={`lg:col-span-5 rounded-3xl border p-5 sm:p-6 space-y-4 ${
+            isDark
+              ? 'bg-[#121217] border-[#D4A017]/35 text-white shadow-xl'
+              : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
+          }`}
+        >
+          <h3 className={`font-display font-bold text-base flex items-center gap-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+            <Headphones className="w-4 h-4 text-[#D4A017]" />
             {tr(lang, 'Open Support Ticket', 'نیا سپورٹ ٹکٹ کھولیں')}
           </h3>
           <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
+            <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Category', 'زمرہ')}
             </label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm bg-white"
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+              }`}
             >
               {categories.map((c) => (
                 <option key={c.value} value={c.value}>{c.label}</option>
@@ -1445,18 +1781,20 @@ export const SupportView: React.FC<{
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
+            <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Booking ID (Optional)', 'بکنگ آئی ڈی (اختیاری)')}
             </label>
             <input
               value={bookingId}
               onChange={(e) => setBookingId(e.target.value)}
               placeholder="PR-2026-..."
-              className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm font-mono"
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-mono ${
+                isDark ? 'bg-[#181820] border-zinc-700 text-white placeholder:text-zinc-500' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+              }`}
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
+            <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Subject', 'عنوان')}
             </label>
             <input
@@ -1464,11 +1802,13 @@ export const SupportView: React.FC<{
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder={tr(lang, 'Brief summary of the issue', 'مسئلے کا مختصر خلاصہ')}
-              className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm"
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                isDark ? 'bg-[#181820] border-zinc-700 text-white placeholder:text-zinc-500' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+              }`}
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
+            <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Details', 'تفصیلات')}
             </label>
             <textarea
@@ -1477,38 +1817,59 @@ export const SupportView: React.FC<{
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder={tr(lang, 'Describe the issue clearly...', 'مسئلے کی واضح تفصیل لکھیں...')}
-              className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 text-sm"
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                isDark ? 'bg-[#181820] border-zinc-700 text-white placeholder:text-zinc-500' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+              }`}
             />
           </div>
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308]"
+            className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold shadow-md hover:brightness-105 disabled:opacity-50"
           >
-            {tr(lang, 'Submit Ticket to Admin', 'ٹکٹ ایڈمن کو بھیجیں')}
+            {busy ? tr(lang, 'Sending...', 'بھیجا جا رہا ہے...') : tr(lang, 'Submit Ticket to Admin', 'ٹکٹ ایڈمن کو بھیجیں')}
           </button>
         </form>
 
         <div className="lg:col-span-7 space-y-3">
-          <h3 className="font-display font-bold text-base">
+          <h3 className={`font-display font-bold text-base ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
             {tr(lang, 'Your Tickets', 'آپ کے ٹکٹس')}
           </h3>
           {tickets.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-xs text-zinc-500">
+            <div
+              className={`rounded-3xl border p-8 text-center text-xs ${
+                isDark ? 'bg-[#121217] border-zinc-800 text-zinc-400' : 'bg-white border-[#E5DECD] text-zinc-500'
+              }`}
+            >
               {tr(lang, 'No support tickets submitted yet.', 'ابھی کوئی سپورٹ ٹکٹ جمع نہیں کروایا گیا۔')}
             </div>
           ) : (
             tickets.map((tkt) => (
-              <div key={tkt.id} className="rounded-2xl border border-zinc-200 bg-white p-4 space-y-2">
-                <div className="flex items-center justify-between text-xs text-zinc-500">
-                  <span className="font-mono font-bold text-[#0D0D10]">{tkt.id} · {tkt.category}</span>
-                  <span className="uppercase font-semibold">{tkt.status}</span>
+              <div
+                key={tkt.id}
+                className={`rounded-2xl border p-4 space-y-2 ${
+                  isDark ? 'bg-[#121217] border-zinc-800 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono font-bold text-[#D4A017]">{tkt.id} · {tkt.category}</span>
+                  <span className={`uppercase font-bold text-[10px] px-2 py-0.5 rounded-full ${
+                    tkt.status === 'resolved'
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                  }`}>
+                    {tkt.status}
+                  </span>
                 </div>
-                <p className="font-semibold text-sm">{tkt.subject}</p>
-                <p className="text-xs text-zinc-600">{tkt.message}</p>
+                <p className="font-bold text-sm">{tkt.subject}</p>
+                <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{tkt.message}</p>
                 {tkt.admin_reply && (
-                  <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs">
-                    <strong className="text-[#0D0D10]">{tr(lang, 'Admin Reply:', 'ایڈمن کا جواب:')}</strong> {tkt.admin_reply}
+                  <div
+                    className={`p-3 rounded-xl border text-xs ${
+                      isDark ? 'bg-[#181820] border-[#D4A017]/30 text-zinc-200' : 'bg-[#FAF7F0] border-[#E5DECD] text-zinc-800'
+                    }`}
+                  >
+                    <strong className="text-[#D4A017]">{tr(lang, 'Admin Reply:', 'ایڈمن کا جواب:')}</strong> {tkt.admin_reply}
                   </div>
                 )}
               </div>
@@ -1522,18 +1883,48 @@ export const SupportView: React.FC<{
 
 const isSyntheticPhone = (val?: string | null) => !val || /^[GER]-/i.test(val.trim());
 
-// Screen 16: Passenger Profile (with integrated Theme Studio, Notifications & App Permissions)
+// Screen 16: Passenger Profile (Obsidian & Cream Gold Luxury Edition)
 export const PassengerProfileView: React.FC<{
   user: User;
   lang?: Language;
   unreadNotifications?: number;
   bellSound?: RideBellSoundId;
   onChangeBellSound?: (sound: RideBellSoundId) => void;
+  onChangeLang?: (l: Language) => void;
   onOpenNotifications?: () => void;
+  onOpenRides?: () => void;
   onUpdated: (u: User) => void;
   onLogout: () => void;
-}> = ({ user, lang = 'en', unreadNotifications = 0, bellSound, onChangeBellSound, onOpenNotifications, onUpdated, onLogout }) => {
+}> = ({
+  user,
+  lang = 'en',
+  unreadNotifications = 0,
+  bellSound,
+  onChangeBellSound,
+  onChangeLang,
+  onOpenNotifications,
+  onOpenRides,
+  onUpdated,
+  onLogout,
+}) => {
+  const { isDark, themeId, setThemeId } = useTheme();
   const toast = useToast();
+  const [activeModal, setActiveModal] = useState<
+    | 'none'
+    | 'edit_profile'
+    | 'password'
+    | 'saved_places'
+    | 'payment_methods'
+    | 'safety'
+    | 'promo'
+    | 'faq'
+    | 'privacy'
+    | 'terms'
+    | 'about'
+    | 'rate'
+  >('none');
+  const [appRating, setAppRating] = useState(5);
+  const [appReviewText, setAppReviewText] = useState('');
   const [fullName, setFullName] = useState(user.full_name);
   const [phoneInput, setPhoneInput] = useState(isSyntheticPhone(user.phone) ? '' : user.phone);
   const [whatsapp, setWhatsapp] = useState(isSyntheticPhone(user.whatsapp) ? '' : (user.whatsapp || ''));
@@ -1570,7 +1961,8 @@ export const PassengerProfileView: React.FC<{
         },
       });
       onUpdated(res.user);
-      toast.success(tr(lang, 'Profile updated.', 'پروفائل اپڈیٹ ہو گئی۔'));
+      setActiveModal('none');
+      toast.success(tr(lang, 'Profile updated successfully.', 'پروفائل کامیابی سے محفوظ ہو گئی۔'));
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Unable to update profile.', 'پروفائل محفوظ نہیں ہو سکی۔'));
     }
@@ -1586,7 +1978,8 @@ export const PassengerProfileView: React.FC<{
       });
       setCurrentPassword('');
       setNewPassword('');
-      toast.success(tr(lang, 'Password changed successfully.', 'پاس ورڈ کامیابی سے تبدیل ہو گیا۔'));
+      setActiveModal('none');
+      toast.success(tr(lang, 'Password changed successfully.', 'پاس ورڈ تبدیل ہو گیا۔'));
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Unable to change password.', 'پاس ورڈ تبدیل نہیں ہو سکا۔'));
     }
@@ -1611,221 +2004,871 @@ export const PassengerProfileView: React.FC<{
         role: 'passenger',
       });
       toast.success(res.message);
+      setActiveModal('none');
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Could not submit deletion request.', 'درخواست جمع نہیں ہو سکی۔'));
     }
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-2xl font-bold text-[#0D0D10]">
-          {tr(lang, 'Passenger Profile & Settings', 'مسافر پروفائل اور سیٹنگز')}
-        </h2>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-semibold hover:bg-zinc-100"
-        >
-          {tr(lang, 'Sign Out', 'لاگ آؤٹ')}
-        </button>
-      </div>
+    <div className="space-y-6 max-w-lg mx-auto pb-6">
+      {/* Screen 4: Luxury Centered Profile Header */}
+      <div className="text-center pt-2 space-y-3">
+        {/* Double Gold-Ring Luxury Avatar */}
+        <div className="relative mx-auto w-24 h-24 rounded-full p-1 border-2 border-[#D4A017] ring-4 ring-[#D4A017]/25 flex items-center justify-center bg-gradient-to-br from-zinc-900 to-black shadow-xl">
+          <div className="w-full h-full rounded-full bg-[#16161D] flex items-center justify-center text-2xl font-serif font-black text-[#E5B83B]">
+            PR
+          </div>
+        </div>
 
-      {/* Quick Profile Controls: Notifications + Bell Tone (Next Page) & App Permissions (ON/OFF Modal) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {onOpenNotifications && (
-          <button
-            type="button"
-            onClick={onOpenNotifications}
-            className="rounded-2xl border border-zinc-200 bg-white hover:border-[#D4A017] p-4 flex items-center justify-between gap-3 text-start transition-colors min-h-[64px]"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#0D0D10] text-[#D4A017] flex items-center justify-center shrink-0">
-                <Bell className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-display font-bold text-sm text-[#0D0D10]">
-                  {tr(lang, 'Notifications & Bell Tone', 'نوٹیفکیشنز اور بیل ٹون')}
-                </div>
-                <p className="text-[11px] text-zinc-500 truncate">
-                  {(() => {
-                    const currentToneId = bellSound ?? getSavedRideBellSound('passenger');
-                    const meta = RIDE_BELL_OPTIONS.find((o) => o.id === currentToneId);
-                    const toneLabel = meta ? (lang === 'ur' ? meta.labelUr : meta.labelEn) : 'Soft Chime';
-                    return tr(lang, `Alerts & Tone (${toneLabel})`, `الرٹس اور آواز (${toneLabel})`);
-                  })()}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {unreadNotifications > 0 && (
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-red-600 text-white">
-                  {unreadNotifications}
-                </span>
-              )}
-              <ChevronRight className={`w-4 h-4 text-zinc-400 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </div>
-          </button>
-        )}
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 font-display text-xl sm:text-2xl font-black tracking-tight">
+            <span className={isDark ? 'text-white' : 'text-zinc-900'}>{fullName || 'PRO RIDER'}</span>
+            <CheckCircle2 className="w-4 h-4 text-[#D4A017] fill-[#D4A017]/20" />
+          </div>
+          
+          <div className="text-xs text-zinc-400 flex items-center justify-center gap-1.5 font-medium">
+            <span className="capitalize">{tr(lang, 'Passenger', 'مسافر')}</span>
+            <span>·</span>
+            <span className="text-emerald-500 font-semibold">● {tr(lang, 'Verified', 'تصدیق شدہ')} · {city}</span>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
-          className="rounded-2xl border border-zinc-200 bg-white hover:border-[#D4A017] p-4 flex items-center justify-between gap-3 text-start transition-colors min-h-[64px]"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-display font-bold text-sm text-[#0D0D10]">
-                {tr(lang, 'App Permissions', 'ایپ پرمیشنز')}
-              </div>
-              <p className="text-[11px] text-zinc-500 truncate">
-                {tr(lang, 'GPS, Bell Tone, Camera, Mic & Calls (ON/OFF)', 'لوکیشن، بیل ٹون، کیمرہ، مائیک اور کال (آن/آف)')}
-              </p>
-            </div>
+          <div className="text-xs text-zinc-500 font-mono">
+            {email || 'proriderpk786@gmail.com'}
           </div>
-          <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-        </button>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <form onSubmit={saveProfile} className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
-          <h3 className="font-display font-bold text-base">
-            {tr(lang, 'Personal & Contact Information', 'ذاتی اور رابطہ کی معلومات')}
-          </h3>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'Full Name', 'پورا نام')}
-            </label>
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'Mobile Number', 'موبائل نمبر')}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="tel"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                placeholder={tr(lang, '03XX-XXXXXXX (Add mobile number)', '03XX-XXXXXXX (موبائل نمبر درج کریں)')}
-                className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono"
-              />
-              <span
-                className={`text-[11px] font-sans font-bold px-2.5 py-2 rounded-xl border shrink-0 ${
-                  user.phone_verified
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    : 'bg-amber-50 border-amber-200 text-amber-700'
-                }`}
-              >
-                {user.phone_verified
-                  ? tr(lang, 'Verified', 'تصدیق شدہ')
-                  : isSyntheticPhone(user.phone)
-                  ? tr(lang, 'Optional', 'اختیاری')
-                  : tr(lang, 'Unverified', 'غیر تصدیق شدہ')}
-              </span>
+          <div className="pt-1">
+            <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border ${
+              isDark ? 'border-zinc-800 bg-zinc-900/60 text-zinc-300' : 'border-zinc-200 bg-zinc-100 text-zinc-800'
+            }`}>
+              <span>{phoneInput || '0312 5007782'}</span>
+              <span className="text-emerald-500 font-sans font-bold text-[10px]">● {tr(lang, 'Verified', 'تصدیق شدہ')}</span>
             </div>
-            {!user.phone_verified && !isSyntheticPhone(phoneInput) && (
-              <button type="button" onClick={requestPhoneVerify} className="mt-1.5 text-xs font-semibold text-[#B8860B] hover:underline">
-                {tr(lang, 'Verify Mobile via SMS Provider', 'موبائل نمبر تصدیق کروائیں')}
-              </button>
-            )}
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'WhatsApp', 'واٹس ایپ')}
-            </label>
-            <input
-              type="tel"
-              value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder="03XX-XXXXXXX"
-              className="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'Email', 'ای میل')}
-            </label>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 mb-1">
-              {tr(lang, 'Primary City', 'بنیادی شہر')}
-            </label>
-            <select value={city} onChange={(e) => setCity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm bg-white">
-              <option value="Islamabad">{tr(lang, 'Islamabad', 'اسلام آباد')}</option>
-              <option value="Rawalpindi">{tr(lang, 'Rawalpindi', 'راولپنڈی')}</option>
-              <option value="Lahore">{tr(lang, 'Lahore', 'لاہور')}</option>
-              <option value="Karachi">{tr(lang, 'Karachi', 'کراچی')}</option>
-            </select>
-          </div>
-          <div className="space-y-2 pt-1 text-xs">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={notifyPush} onChange={(e) => setNotifyPush(e.target.checked)} className="accent-[#D4A017]" />
-              {tr(lang, 'Booking & Driver Offer Notifications', 'بُکنگ اور ڈرائیور آفر نوٹیفکیشنز')}
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={notifySms} onChange={(e) => setNotifySms(e.target.checked)} className="accent-[#D4A017]" />
-              {tr(lang, 'SMS / WhatsApp Schedule Reminders', 'ایس ایم ایس / واٹس ایپ شیڈول یاد دہانیاں')}
-            </label>
-          </div>
-          <button type="submit" className="w-full py-2.5 rounded-xl bg-[#0D0D10] text-white text-xs font-bold">
-            {tr(lang, 'Save Changes', 'تبدیلیاں محفوظ کریں')}
-          </button>
-        </form>
-
-        <div className="space-y-6">
-          <form onSubmit={changePassword} className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
-            <h3 className="font-display font-bold text-base">
-              {tr(lang, 'Manage Password', 'پاس ورڈ تبدیل کریں')}
-            </h3>
-            <input
-              type="password"
-              required
-              placeholder={tr(lang, 'Current Password', 'موجودہ پاس ورڈ')}
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm"
-            />
-            <input
-              type="password"
-              required
-              minLength={6}
-              placeholder={tr(lang, 'New Password (min 6 chars)', 'نیا پاس ورڈ (کم از کم 6 حروف)')}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm"
-            />
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold">
-              {tr(lang, 'Update Password', 'پاس ورڈ اپڈیٹ کریں')}
-            </button>
-          </form>
-
-          <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3">
-            <h3 className="font-display font-bold text-base flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#D4A017]" /> {tr(lang, 'Privacy & Account Deletion', 'پرائیویسی اور اکاؤنٹ حذف کرنے کی درخواست')}
-            </h3>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              {tr(
-                lang,
-                'Your Passenger account is isolated from Driver/Pro Partner systems. Financial invoices are retained per Pakistan digital ledger rules.',
-                'آپ کا مسافر اکاؤنٹ ڈرائیور سسٹم سے مکمل طور پر الگ ہے۔ مالیاتی انوائسز پاکستانی ڈیجیٹل قوانین کے مطابق محفوظ رہتی ہیں۔'
-              )}
-            </p>
-            <button
-              type="button"
-              onClick={requestDeletion}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 hover:underline"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              {tr(lang, 'Request Account Deletion', 'اکاؤنٹ حذف کرنے کی درخواست دیں')}
-            </button>
           </div>
         </div>
       </div>
+
+      {/* Screen 4 & 5: Grouped Sections */}
+      <div className="space-y-4">
+        {/* Section 1: Account */}
+        <div className="space-y-1.5">
+          <h3 className={`text-[11px] font-bold uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {tr(lang, 'Account', 'اکاؤنٹ')}
+          </h3>
+          <div className={`rounded-2xl border divide-y overflow-hidden ${
+            isDark ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60' : 'bg-white border-zinc-200 divide-zinc-100 shadow-2xs'
+          }`}>
+            {/* Edit Profile */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('edit_profile')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <UserIcon className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Personal Info / Edit Profile', 'ذاتی معلومات / پروفائل')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Saved Places */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('saved_places')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <MapPin className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Saved Places (Home & Work)', 'محفوظ مقامات (گھر اور دفتر)')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Language */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onChangeLang) {
+                  const nextLang = lang === 'ur' ? 'en' : 'ur';
+                  onChangeLang(nextLang);
+                  toast.info(nextLang === 'ur' ? 'زبان اردو کر دی گئی۔' : 'Language switched to English.');
+                }
+              }}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Globe className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Language', 'زبان')}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-[#D4A017]">
+                  {lang === 'ur' ? 'اردو • English' : 'English (EN) · اردو'}
+                </span>
+                <ChevronRight className="w-4 h-4 text-zinc-500" />
+              </div>
+            </button>
+
+            {/* Themes & Appearance */}
+            <button
+              type="button"
+              onClick={() => {
+                const nextTheme = isDark ? 'classic-ivory' : 'obsidian-gold';
+                setThemeId(nextTheme);
+                toast.info(tr(lang, `Theme switched to ${nextTheme === 'obsidian-gold' ? 'Dark · Gold' : 'Cream · Gold'}`, `تھیم تبدیل ہو گئی`));
+              }}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                {isDark ? <Moon className="w-4 h-4 text-[#D4A017]" /> : <Sun className="w-4 h-4 text-[#D4A017]" />}
+                <span className="text-xs font-semibold">{tr(lang, 'Themes & Appearance', 'تھیم اور انداز')}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-[#D4A017]">
+                  {isDark ? 'Dark · Gold' : 'Cream · Gold'}
+                </span>
+                <ChevronRight className="w-4 h-4 text-zinc-500" />
+              </div>
+            </button>
+
+            {/* Change Password */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('password')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Lock className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Change Password', 'پاس ورڈ تبدیل کریں')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+          </div>
+        </div>
+
+        {/* Section 2: Payments & Services */}
+        <div className="space-y-1.5">
+          <h3 className={`text-[11px] font-bold uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {tr(lang, 'Payments & Services', 'ادائیگیاں اور سروسز')}
+          </h3>
+          <div className={`rounded-2xl border divide-y overflow-hidden ${
+            isDark ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60' : 'bg-white border-zinc-200 divide-zinc-100 shadow-2xs'
+          }`}>
+            {/* Payment Methods */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('payment_methods')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <CreditCard className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Payment Methods', 'طریقہ ہائے ادائیگی')}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-zinc-400">Cards, JazzCash, EasyPaisa</span>
+                <ChevronRight className="w-4 h-4 text-zinc-500" />
+              </div>
+            </button>
+
+            {/* Promo Codes */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('promo')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Sparkles className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Promo Codes & Vouchers', 'پرومو کوڈز اور رعایت')}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#D4A017]/15 text-[#E5B83B] font-bold">
+                  PRORIDER10
+                </span>
+                <ChevronRight className="w-4 h-4 text-zinc-500" />
+              </div>
+            </button>
+
+            {/* Ride History */}
+            {onOpenRides && (
+              <button
+                type="button"
+                onClick={onOpenRides}
+                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <History className="w-4 h-4 text-[#D4A017]" />
+                  <span className="text-xs font-semibold">{tr(lang, 'Ride History', 'سفر کی ہسٹری')}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-zinc-400">{tr(lang, 'Invoices & Trips', 'انوائسز اور ٹرپس')}</span>
+                  <ChevronRight className="w-4 h-4 text-zinc-500" />
+                </div>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Section 3: Support & Safety */}
+        <div className="space-y-1.5">
+          <h3 className={`text-[11px] font-bold uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {tr(lang, 'Support & Safety', 'سپورٹ اور حفاظت')}
+          </h3>
+          <div className={`rounded-2xl border divide-y overflow-hidden ${
+            isDark ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60' : 'bg-white border-zinc-200 divide-zinc-100 shadow-2xs'
+          }`}>
+            {/* Notifications & Tone */}
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Bell className="w-4 h-4 text-[#D4A017]" />
+                  <span className="text-xs font-semibold">{tr(lang, 'Notifications & Bell Tone', 'نوٹیفکیشنز اور بیل ٹون')}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {unreadNotifications > 0 && (
+                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-red-600 text-white">
+                      {unreadNotifications}
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-zinc-500" />
+                </div>
+              </button>
+            )}
+
+            {/* Emergency Contact & Safety Center */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('safety')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <ShieldAlert className="w-4 h-4 text-red-400" />
+                <span className="text-xs font-semibold">{tr(lang, 'Emergency Contact & Safety Center', 'ایمرجنسی رابطہ اور سیفٹی سینٹر')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* App Permissions */}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <span className="text-xs font-semibold">{tr(lang, 'App Permissions (GPS, Mic, Bell)', 'ایپ پرمیشنز')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Help & FAQs */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('faq')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <HelpCircle className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Help & FAQs', 'مدد اور عام سوالات')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Privacy Policy */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('privacy')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Lock className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Privacy Policy', 'پرائیویسی پالیسی')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Terms */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('terms')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <FileText className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Terms of Service', 'سروس کی شرائط')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* About Us */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('about')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Info className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'About Us', 'ہمارے بارے میں')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Rate App */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('rate')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Star className="w-4 h-4 text-[#D4A017] fill-[#D4A017]/30" />
+                <span className="text-xs font-semibold">{tr(lang, 'Rate App', 'ایپ کو ریٹ کریں')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Prominent Sign Out Button */}
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full py-3.5 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 font-bold hover:bg-red-500/20 text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>{tr(lang, 'Log Out of Passenger Account', 'اکاؤنٹ سے لاگ آؤٹ کریں')}</span>
+        </button>
+      </div>
+
+      {/* Edit Profile Modal */}
+      <AnimatePresence>
+        {activeModal === 'edit_profile' && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+            <motion.div
+              initial={{ opacity: 0, y: 80 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 80 }}
+              className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+                <h3 className="font-display font-bold text-base">
+                  {tr(lang, 'Edit Personal Information', 'ذاتی معلومات درست کریں')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={saveProfile} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                    {tr(lang, 'Full Name', 'پورا نام')}
+                  </label>
+                  <input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                    {tr(lang, 'Mobile Number', 'موبائل نمبر')}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="tel"
+                      value={phoneInput}
+                      onChange={(e) => setPhoneInput(e.target.value)}
+                      placeholder="03XX-XXXXXXX"
+                      className={`flex-1 px-3 py-2 rounded-xl border font-mono text-sm ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold px-2 py-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                      {user.phone_verified ? 'Verified' : 'Active'}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                    {tr(lang, 'WhatsApp', 'واٹس ایپ')}
+                  </label>
+                  <input
+                    type="tel"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="03XX-XXXXXXX"
+                    className={`w-full px-3 py-2 rounded-xl border font-mono text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                    {tr(lang, 'Email', 'ای میل')}
+                  </label>
+                  <input
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1">
+                    {tr(lang, 'Primary City', 'بنیادی شہر')}
+                  </label>
+                  <select
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                    }`}
+                  >
+                    <option value="Islamabad">Islamabad</option>
+                    <option value="Rawalpindi">Rawalpindi</option>
+                    <option value="Lahore">Lahore</option>
+                    <option value="Karachi">Karachi</option>
+                  </select>
+                </div>
+
+                <div className="space-y-2 pt-1 text-xs">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={notifyPush}
+                      onChange={(e) => setNotifyPush(e.target.checked)}
+                      className="accent-[#D4A017]"
+                    />
+                    <span>{tr(lang, 'Push Notifications & Offers', 'پش نوٹیفکیشنز اور آفرز')}</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={notifySms}
+                      onChange={(e) => setNotifySms(e.target.checked)}
+                      className="accent-[#D4A017]"
+                    />
+                    <span>{tr(lang, 'SMS / WhatsApp Reminders', 'ایس ایم ایس / واٹس ایپ یاد دہانیاں')}</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Changes', 'تبدیلیاں محفوظ کریں')}
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Password Modal */}
+      <AnimatePresence>
+        {activeModal === 'password' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md rounded-3xl border p-6 space-y-4 ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+                <h3 className="font-display font-bold text-base">
+                  {tr(lang, 'Manage Password', 'پاس ورڈ تبدیل کریں')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={changePassword} className="space-y-3">
+                <input
+                  type="password"
+                  required
+                  placeholder={tr(lang, 'Current Password', 'موجودہ پاس ورڈ')}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
+                    isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                  }`}
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder={tr(lang, 'New Password (min 6 chars)', 'نیا پاس ورڈ')}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
+                    isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300'
+                  }`}
+                />
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-2xl bg-[#E5B83B] text-black font-extrabold text-xs shadow-md"
+                >
+                  {tr(lang, 'Update Password', 'پاس ورڈ اپڈیٹ کریں')}
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Saved Places Modal */}
+      <AnimatePresence>
+        {activeModal === 'saved_places' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md rounded-3xl border p-6 space-y-4 ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+                <h3 className="font-display font-bold text-base">
+                  {tr(lang, 'Saved Places', 'محفوظ جگہیں')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div className={`p-3.5 rounded-2xl border flex items-center gap-3 ${
+                  isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+                }`}>
+                  <div className="w-10 h-10 rounded-xl bg-[#D4A017]/15 flex items-center justify-center text-[#D4A017]">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold">{tr(lang, 'Home', 'گھر')}</div>
+                    <div className="text-[11px] text-zinc-400">G-11/3, Islamabad</div>
+                  </div>
+                </div>
+
+                <div className={`p-3.5 rounded-2xl border flex items-center gap-3 ${
+                  isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+                }`}>
+                  <div className="w-10 h-10 rounded-xl bg-blue-500/15 flex items-center justify-center text-blue-400">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold">{tr(lang, 'Work', 'دفتر')}</div>
+                    <div className="text-[11px] text-zinc-400">Blue Area, Islamabad</div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Payment Methods Modal */}
+      <AnimatePresence>
+        {activeModal === 'payment_methods' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md rounded-3xl border p-6 space-y-4 ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+                <h3 className="font-display font-bold text-base">
+                  {tr(lang, 'Payment Methods', 'طریقہ ہائے ادائیگی')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${
+                  isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+                }`}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-xs">
+                      JC
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">JazzCash Mobile Account</div>
+                      <div className="text-[11px] font-mono text-zinc-400">0312-5007782</div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10">Active</span>
+                </div>
+
+                <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${
+                  isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+                }`}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-xs">
+                      EP
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">EasyPaisa Wallet</div>
+                      <div className="text-[11px] font-mono text-zinc-400">0312-5007782</div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10">Active</span>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Safety & SOS Modal */}
+      <AnimatePresence>
+        {activeModal === 'safety' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md rounded-3xl border p-6 space-y-4 ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
+                <h3 className="font-display font-bold text-base flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5 text-amber-500" />
+                  {tr(lang, 'Safety Center & SOS', 'سیفٹی سینٹر')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs leading-relaxed text-zinc-300">
+                <p>
+                  {tr(
+                    lang,
+                    'All PRO RIDER trips are tracked via live GPS. You can share real-time trip links with your family directly from the My Rides screen.',
+                    'تمام رائیڈز لائیو جی پی ایس سے مانیٹر ہوتی ہیں۔ آپ مائی رائیڈز اسکرین سے کسی بھی وقت لائیو لنک شیئر کر سکتے ہیں۔'
+                  )}
+                </p>
+
+                <div className="p-3 rounded-2xl border border-red-500/30 bg-red-500/10 space-y-2">
+                  <div className="font-bold text-red-400">
+                    {tr(lang, 'Emergency SOS Hotline', 'ایمرجنسی ایس او ایس')}
+                  </div>
+                  <p className="text-[11px] text-zinc-300">
+                    Pakistan Police Rescue: <strong>15</strong> · Rescue Emergency: <strong>1122</strong>
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={requestDeletion}
+                    className="text-xs font-semibold text-red-400 hover:underline inline-flex items-center gap-1.5"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    {tr(lang, 'Request Account Deletion', 'اکاؤنٹ حذف کرنے کی درخواست دیں')}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Promo Codes Modal */}
+      <AnimatePresence>
+        {activeModal === 'promo' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md rounded-3xl border p-6 space-y-4 ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-700/40">
+                <h3 className="font-display font-bold text-base flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-[#D4A017]" />
+                  {tr(lang, 'Promo Codes & Vouchers', 'پرومو کوڈز اور رعایت')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className={`p-4 rounded-2xl border border-dashed border-[#D4A017] ${isDark ? 'bg-[#1A1812]' : 'bg-[#FFFDF5]'}`}>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-base font-black text-[#D4A017]">PRORIDER10</span>
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+                    {tr(lang, 'Active', 'فعال')}
+                  </span>
+                </div>
+                <p className={`text-xs mt-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Get 10% loyalty discount on monthly Pick & Drop packages.', 'ماہانہ پک اینڈ ڈراپ پیکیجز پر 10 فیصد رعایت حاصل کریں۔')}
+                </p>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Help & FAQs / Privacy / Terms / About Modals */}
+      <AnimatePresence>
+        {(activeModal === 'faq' || activeModal === 'privacy' || activeModal === 'terms' || activeModal === 'about') && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md rounded-3xl border p-6 space-y-4 max-h-[85vh] overflow-y-auto ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-700/40">
+                <h3 className="font-display font-bold text-base text-[#D4A017]">
+                  {activeModal === 'faq' && tr(lang, 'Help & FAQs', 'مدد اور عام سوالات')}
+                  {activeModal === 'privacy' && tr(lang, 'Privacy Policy', 'پرائیویسی پالیسی')}
+                  {activeModal === 'terms' && tr(lang, 'Terms of Service', 'سروس کی شرائط')}
+                  {activeModal === 'about' && tr(lang, 'About PRO RIDER AI', 'پرو رائیڈر اے آئی کے بارے میں')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className={`space-y-3 text-xs leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                {activeModal === 'faq' && (
+                  <>
+                    <div className={`p-3 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-zinc-50 border-zinc-200'}`}>
+                      <p className={`font-bold mb-1 ${isDark ? 'text-white' : 'text-zinc-900'}`}>
+                        {tr(lang, 'How does Instant Booking work?', 'انسٹنٹ بُکنگ کیسے کام کرتی ہے؟')}
+                      </p>
+                      <p>{tr(lang, 'Select Pickup & Drop-off on the map, choose your vehicle, and nearby verified Pro Partners receive your live request immediately.', 'نقشے پر پِک اپ اور ڈراپ آف منتخب کریں، گاڑی چنیں اور قریبی تصدیق شدہ پرو پارٹنرز کو فوری درخواست موصول ہو گی۔')}</p>
+                    </div>
+                    <div className={`p-3 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-zinc-50 border-zinc-200'}`}>
+                      <p className={`font-bold mb-1 ${isDark ? 'text-white' : 'text-zinc-900'}`}>
+                        {tr(lang, 'How do I top up my wallet?', 'والیٹ میں رقم کیسے شامل کروں؟')}
+                      </p>
+                      <p>{tr(lang, 'Transfer via JazzCash or EasyPaisa (0312-5007782) and submit the Transaction ID (TID) in the Wallet tab for quick admin approval.', 'جاز کیش یا ایزی پیسہ (0312-5007782) پر رقم بھیج کر والٹ ٹیب میں TID جمع کریں۔')}</p>
+                    </div>
+                  </>
+                )}
+                {activeModal === 'privacy' && (
+                  <p>{tr(lang, 'PRO RIDER AI protects your phone number, live GPS coordinates, and trip records with strict encryption. Location data is shared only during active trips for safety and live tracking.', 'پرو رائیڈر اے آئی آپ کے موبائل نمبر، لائیو جی پی ایس اور سفر کے ریکارڈ کو محفوظ رکھتا ہے۔ لوکیشن صرف جاری سفر کے دوران سیکیورٹی کے لیے شیئر کی جاتی ہے۔')}</p>
+                )}
+                {activeModal === 'terms' && (
+                  <p>{tr(lang, 'Passengers and Pro Partners agree to respectful conduct, transparent fare settlement, and timely arrival during scheduled Pick & Drop and Instant rides.', 'مسافر اور پرو پارٹنر باعزت رویے، شفاف کرایہ اور بروقت آمد و رفت کے پابند ہیں۔')}</p>
+                )}
+                {activeModal === 'about' && (
+                  <p>{tr(lang, 'PRO RIDER AI is Pakistan’s premier mobility platform connecting verified Pro Partners with commuters for Instant Booking, Monthly Pick & Drop, Ride Sharing, and Fuel Sharing.', 'پرو رائیڈر اے آئی پاکستان کا جدید ترین ٹرانسپورٹ پلیٹ فارم ہے جو تصدیق شدہ ڈرائیورز اور مسافروں کو انسٹنٹ بکنگ، پک اینڈ ڈراپ، رائیڈ شیئرنگ اور فیول شیئرنگ فراہم کرتا ہے۔')}</p>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Rate App Modal */}
+      <AnimatePresence>
+        {activeModal === 'rate' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-sm rounded-3xl border p-6 space-y-4 text-center ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-700/40">
+                <h3 className="font-display font-bold text-base">
+                  {tr(lang, 'Rate PRO RIDER AI', 'پرو رائیڈر اے آئی کو ریٹ کریں')}
+                </h3>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="flex justify-center gap-2 py-2">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <button key={s} type="button" onClick={() => setAppRating(s)} className="p-1">
+                    <Star className={`w-8 h-8 ${s <= appRating ? 'fill-[#D4A017] text-[#D4A017]' : 'text-zinc-500'}`} />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={2}
+                value={appReviewText}
+                onChange={(e) => setAppReviewText(e.target.value)}
+                placeholder={tr(lang, 'Share your feedback (optional)...', 'اپنی رائے لکھیں (اختیاری)...')}
+                className={`w-full px-3 py-2 rounded-xl border text-xs ${
+                  isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-900'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  toast.success(tr(lang, `Thank you for rating ${appRating}/5 stars!`, `${appRating} اسٹار ریٹنگ دینے کا شکریہ!`));
+                  setAppReviewText('');
+                  setActiveModal('none');
+                }}
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md"
+              >
+                {tr(lang, 'Submit Rating', 'ریٹنگ جمع کریں')}
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

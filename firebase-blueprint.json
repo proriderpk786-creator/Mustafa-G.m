@@ -433,6 +433,10 @@
           "minLength": 1,
           "maxLength": 120
         },
+        "passengerPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
         "partnerId": {
           "type": "string",
           "maxLength": 128
@@ -440,6 +444,10 @@
         "partnerName": {
           "type": "string",
           "maxLength": 120
+        },
+        "partnerPhone": {
+          "type": "string",
+          "maxLength": 32
         },
         "partnerVehicleName": {
           "type": "string",
@@ -472,6 +480,9 @@
         "notes": { "type": "string", "maxLength": 500 },
         "proposedFarePkr": { "type": "number" },
         "agreedFarePkr": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PARTIALLY_PAID", "PAID"] },
+        "passengerRating": { "type": "number" },
+        "ratingComment": { "type": "string", "maxLength": 400 },
         "status": {
           "type": "string",
           "enum": ["searching", "negotiating", "confirmed", "on_the_way", "arrived", "started", "completed", "cancelled"]
@@ -496,6 +507,43 @@
         "vehicleCategoryId",
         "vehicleCategoryName",
         "seatsRequested",
+        "proposedFarePkr",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RideApplication": {
+      "title": "RideApplication",
+      "description": "Pro Partner application for a scheduled Monthly booking awaiting Super Admin approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "rideId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "passengerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "partnerPhone": { "type": "string", "maxLength": 32 },
+        "partnerWhatsapp": { "type": "string", "maxLength": 32 },
+        "partnerEmail": { "type": "string", "maxLength": 180 },
+        "partnerCity": { "type": "string", "maxLength": 80 },
+        "partnerVehicleName": { "type": "string", "maxLength": 120 },
+        "partnerVehicleNumber": { "type": "string", "maxLength": 40 },
+        "partnerSeatingCapacity": { "type": "number" },
+        "proposedFarePkr": { "type": "number" },
+        "walletBalanceSnapshotPkr": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "rideId",
+        "passengerId",
+        "partnerId",
+        "partnerName",
         "proposedFarePkr",
         "status",
         "createdAt",
@@ -585,6 +633,10 @@
     "/available_rides/{rideId}": {
       "schema": { "$ref": "#/entities/AvailableRide" },
       "description": "Global shared open ride requests for real-time dispatch across all online Pro Partner devices."
+    },
+    "/available_rides/{rideId}/applications/{partnerId}": {
+      "schema": { "$ref": "#/entities/RideApplication" },
+      "description": "Pro Partner driver applications on scheduled Monthly bookings awaiting Admin assignment."
     },
     "/wallets/{userId}": {
       "schema": { "$ref": "#/entities/WalletBalance" },

@@ -35,6 +35,7 @@ import { GoogleSheetsSyncPanel } from '../../components/GoogleSheetsSyncPanel';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePreferencesPanel, ThemeQuickToggle } from '../../components/ThemeSwitcher';
 import {
+  mapAvailableRideToBooking,
   useFirebase,
   type PartnerApplicationCloud,
   type WalletBalanceCloud,
@@ -116,12 +117,31 @@ function writeSharedLocalPartnerUpdate(
     verification_status?: string;
     admin_notes?: string;
     wallet_delta_pkr?: number;
-  }
+  },
+  extraIds: string[] = []
 ) {
   try {
+    const idSet = new Set(
+      [partnerId, ...extraIds].map((v) => String(v || '').trim()).filter(Boolean)
+    );
+    const emailSet = new Set(
+      [partnerId, ...extraIds]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter((v) => v.includes('@'))
+    );
+    const matchesItem = (item: any) => {
+      if (!item) return false;
+      const candidates = [item.user_id, item.id, item.cloud_uid]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      if (candidates.some((c) => idSet.has(c))) return true;
+      const itemEmail = String(item.email || '').trim().toLowerCase();
+      return Boolean(itemEmail && emailSet.has(itemEmail));
+    };
+
     const list = readSharedLocalPartners();
     const updated = list.map((item) => {
-      if (item?.user_id !== partnerId && item?.id !== partnerId && item?.cloud_uid !== partnerId) {
+      if (!matchesItem(item)) {
         return item;
       }
       return {
@@ -137,11 +157,13 @@ function writeSharedLocalPartnerUpdate(
     localStorage.setItem(SHARED_PARTNER_SUBMISSIONS_KEY, JSON.stringify(updated));
 
     // Also update active per-ID cached partner profile if present in same browser
-    for (const key of [`pr_profile_partner_${partnerId}`]) {
+    for (const id of idSet) {
+      if (id.includes('@')) continue;
+      const key = `pr_profile_partner_${id}`;
       const rawProf = localStorage.getItem(key);
       if (!rawProf) continue;
       const prof = JSON.parse(rawProf);
-      if (prof && (prof.user_id === partnerId || key === `pr_profile_partner_${partnerId}`)) {
+      if (prof && (idSet.has(String(prof.user_id || '').trim()) || key === `pr_profile_partner_${id}`)) {
         const nextProf = {
           ...prof,
           ...(patch.verification_status ? { verification_status: patch.verification_status } : {}),
@@ -217,6 +239,47 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
   const resultMap = new Map<string, any>();
   const emailToKey = new Map<string, string>();
 
+  const PRE_REVIEW = new Set(['incomplete', 'documents_pending', 'under_review']);
+  const DECISIVE = new Set(['approved', 'rejected', 'suspended']);
+  const preReviewRank = (s: string) => (s === 'under_review' ? 2 : s === 'documents_pending' ? 1 : 0);
+
+  const resolveMergedStatus = (existingStatus: string, incomingStatus: string, sourceLabel: string) => {
+    const cur = String(existingStatus || '').trim();
+    const inc = String(incomingStatus || '').trim();
+    if (!inc) return cur || 'incomplete';
+    if (!cur) return inc;
+
+    // Never allow stale browser-local cache to downgrade an already decisive server/cloud status
+    if (sourceLabel === 'local' && DECISIVE.has(cur) && PRE_REVIEW.has(inc)) {
+      return cur;
+    }
+
+    // If cloud holds a decisive review decision (approved/rejected/suspended), prefer it over pre-review server/local states
+    if (sourceLabel === 'cloud' && DECISIVE.has(inc) && PRE_REVIEW.has(cur)) {
+      return inc;
+    }
+
+    // If server/local is already approved and neither decisive status overrides it, stay approved
+    if (cur === 'approved' && PRE_REVIEW.has(inc)) {
+      return 'approved';
+    }
+    if (inc === 'approved' && PRE_REVIEW.has(cur)) {
+      return 'approved';
+    }
+
+    // Between two pre-review statuses, keep the most progressed submission state
+    if (PRE_REVIEW.has(cur) && PRE_REVIEW.has(inc)) {
+      return preReviewRank(inc) > preReviewRank(cur) ? inc : cur;
+    }
+
+    // Cloud authoritative decision overrides server if both are decisive and differ
+    if (sourceLabel === 'cloud' && DECISIVE.has(inc)) {
+      return inc;
+    }
+
+    return cur;
+  };
+
   const upsert = (raw: any, sourceLabel: string) => {
     if (!raw) return;
     const uid = String(raw.user_id || raw.id || '').trim();
@@ -264,10 +327,11 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
           sourceLabel === 'cloud'
             ? raw.verification_status || existing.cloud_verification_status
             : existing.cloud_verification_status,
-        verification_status:
-          existing.verification_status === 'incomplete' && raw.verification_status
-            ? raw.verification_status
-            : existing.verification_status || raw.verification_status,
+        verification_status: resolveMergedStatus(
+          existing.verification_status,
+          raw.verification_status,
+          sourceLabel
+        ),
         service_eligibility:
           existing.service_eligibility?.length ? existing.service_eligibility : normalizedServices,
         documents: mergeDocs(existing.documents, normalizedDocs),
@@ -402,6 +466,151 @@ function applyCloudWalletBalancesToPartners(partnerList: any[], cloudWallets: Wa
   });
 }
 
+function readAllLocalPassengerBookings(): Booking[] {
+  const all: Booking[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('pr_local_bookings_passenger_')) {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            all.push(...parsed);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  return all;
+}
+
+const BOOKING_STAGE_RANK: Record<string, number> = {
+  searching: 1,
+  negotiating: 2,
+  confirmed: 3,
+  on_the_way: 4,
+  arrived: 5,
+  started: 6,
+  completed: 7,
+  cancelled: 8,
+};
+
+function mergeAdminApplications(
+  aList?: Booking['applications'],
+  bList?: Booking['applications']
+) {
+  const byKey = new Map<string, NonNullable<Booking['applications']>[number]>();
+  for (const app of [...(aList || []), ...(bList || [])]) {
+    if (!app) continue;
+    const key = app.partner_id || app.id;
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, app);
+    } else {
+      byKey.set(key, {
+        ...existing,
+        ...app,
+        status:
+          existing.status === 'approved' || app.status === 'approved'
+            ? 'approved'
+            : existing.status === 'rejected' || app.status === 'rejected'
+            ? 'rejected'
+            : app.status || existing.status,
+      });
+    }
+  }
+  return Array.from(byKey.values());
+}
+
+function mergeAdminBookingLists(
+  expressList: Booking[],
+  cloudList: Booking[],
+  localList: Booking[]
+): Booking[] {
+  const byId = new Map<string, Booking>();
+
+  const upsert = (incoming: Booking, preferIncomingFields: boolean) => {
+    if (!incoming?.id) return;
+    const existing = byId.get(incoming.id);
+    if (!existing) {
+      byId.set(incoming.id, incoming);
+      return;
+    }
+    const existingRank = BOOKING_STAGE_RANK[String(existing.status || '').toLowerCase()] || 0;
+    const incomingRank = BOOKING_STAGE_RANK[String(incoming.status || '').toLowerCase()] || 0;
+    const useIncomingStatus =
+      incomingRank > existingRank ||
+      (preferIncomingFields && incomingRank >= existingRank);
+
+    const mergedApps = mergeAdminApplications(existing.applications, incoming.applications);
+    const pendingAppsCount = mergedApps.filter((a) => a.status === 'pending').length;
+
+    byId.set(incoming.id, {
+      ...(preferIncomingFields ? existing : incoming),
+      ...(preferIncomingFields ? incoming : existing),
+      status: useIncomingStatus ? incoming.status : existing.status,
+      passenger_phone: incoming.passenger_phone || existing.passenger_phone,
+      partner_id: incoming.partner_id || existing.partner_id || null,
+      partner_name: incoming.partner_name || existing.partner_name || undefined,
+      partner_phone: incoming.partner_phone || existing.partner_phone || undefined,
+      partner_vehicle_name: incoming.partner_vehicle_name || existing.partner_vehicle_name || undefined,
+      partner_vehicle_number: incoming.partner_vehicle_number || existing.partner_vehicle_number || undefined,
+      payment_status:
+        existing.payment_status === 'PAID' || incoming.payment_status === 'PAID'
+          ? 'PAID'
+          : incoming.payment_status || existing.payment_status,
+      my_rating:
+        typeof incoming.my_rating === 'number'
+          ? incoming.my_rating
+          : typeof existing.my_rating === 'number'
+          ? existing.my_rating
+          : null,
+      applications: mergedApps.length > 0 ? mergedApps : existing.applications || incoming.applications,
+      total_applicants_count:
+        mergedApps.length > 0
+          ? pendingAppsCount
+          : Math.max(Number(existing.total_applicants_count || 0), Number(incoming.total_applicants_count || 0)),
+    });
+  };
+
+  for (const b of localList || []) upsert(b, false);
+  for (const b of expressList || []) upsert(b, true);
+  for (const b of cloudList || []) upsert(b, true);
+
+  return Array.from(byId.values()).sort((a, b) =>
+    String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  );
+}
+
+function computeAdminBookingMetrics(bookingList: Booking[]) {
+  const activeBookings = bookingList.filter((b) =>
+    ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+  ).length;
+  const completedList = bookingList.filter((b) => b.status === 'completed');
+  const pendingMonthlyAppsCount = bookingList.filter(
+    (b) =>
+      b.booking_mode === 'schedule' &&
+      !b.partner_id &&
+      ['searching', 'negotiating'].includes(b.status) &&
+      ((b.total_applicants_count || 0) > 0 ||
+        (b.applications || []).some((a) => a.status === 'pending'))
+  ).length;
+  const gmvPkr = completedList.reduce((acc, b) => acc + Number(b.total_bill_pkr || 0), 0);
+  const commissionPkr = completedList.reduce((acc, b) => acc + Number(b.commission_pkr || 0), 0);
+  return {
+    activeBookings,
+    completedBookings: completedList.length,
+    pendingMonthlyAppsCount,
+    gmvPkr,
+    commissionPkr,
+    mapBookings: bookingList.slice(0, 40),
+  };
+}
+
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   currentPath = '/admin',
   lang = 'en',
@@ -411,7 +620,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 }) => {
   const {
     firebaseUser,
-    signInWithGooglePopup,
+    signInAdminWithGooglePopup,
+    adminAvailableRides,
+    fetchAllAvailableRidesForAdmin,
     fetchAllPartnerApplicationsForAdmin,
     reviewPartnerApplicationInFirestore,
     fetchAllWalletTopupsForAdmin,
@@ -530,8 +741,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         apiRequest<{ passengers: PassengerAccount[] }>('/api/admin/passengers', { role: 'admin' }),
       ]);
       setAdminUser(me.user);
-      const [cloudApps, topupApiRes, cloudTopups, cloudWallets] = await Promise.all([
+      const [cloudApps, cloudRides, topupApiRes, cloudTopups, cloudWallets] = await Promise.all([
         fetchAllPartnerApplicationsForAdmin().catch(() => []),
+        fetchAllAvailableRidesForAdmin().catch(() => []),
         apiRequest<{ topups: any[] }>('/api/admin/wallet-topups', { role: 'admin' }).catch(() => ({ topups: [] })),
         fetchAllWalletTopupsForAdmin().catch(() => []),
         fetchAllWalletsForAdmin().catch(() => []),
@@ -549,6 +761,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         ['under_review', 'documents_pending'].includes(p.verification_status)
       ).length;
 
+      const cloudBookings = cloudRides.map(mapAvailableRideToBooking);
+      const localBookings = readAllLocalPassengerBookings();
+      const mergedBookings = mergeAdminBookingLists(
+        Array.isArray(bks?.bookings) ? bks.bookings : [],
+        cloudBookings,
+        localBookings
+      );
+      const bkMetrics = computeAdminBookingMetrics(mergedBookings);
+
       const safeOv: any = ov || {};
       setOverview(
         safeOv.kpis
@@ -558,30 +779,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 ...safeOv.kpis,
                 totalPartners: Math.max(Number(safeOv.kpis.totalPartners || 0), mergedPartners.length),
                 pendingPartners: Math.max(Number(safeOv.kpis.pendingPartners || 0), pendingPartnersCount),
+                activeBookings: Math.max(Number(safeOv.kpis.activeBookings || 0), bkMetrics.activeBookings),
+                completedBookings: Math.max(Number(safeOv.kpis.completedBookings || 0), bkMetrics.completedBookings),
+                pendingMonthlyAppsCount: Math.max(
+                  Number(safeOv.kpis.pendingMonthlyAppsCount || 0),
+                  bkMetrics.pendingMonthlyAppsCount
+                ),
+                gmvPkr: Math.max(Number(safeOv.kpis.gmvPkr || 0), bkMetrics.gmvPkr),
+                commissionPkr: Math.max(Number(safeOv.kpis.commissionPkr || 0), bkMetrics.commissionPkr),
               },
+              mapBookings:
+                Array.isArray(safeOv.mapBookings) && safeOv.mapBookings.length > 0
+                  ? safeOv.mapBookings
+                  : bkMetrics.mapBookings,
             }
           : {
               kpis: {
                 totalPassengers: Array.isArray(psg?.passengers) ? psg.passengers.length : 0,
                 totalPartners: mergedPartners.length,
                 pendingPartners: pendingPartnersCount,
-                activeBookings: Array.isArray(bks?.bookings)
-                  ? bks.bookings.filter((b: Booking) =>
-                      ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
-                    ).length
-                  : 0,
-                completedBookings: 0,
-                pendingMonthlyAppsCount: 0,
-                gmvPkr: 0,
-                commissionPkr: 0,
+                activeBookings: bkMetrics.activeBookings,
+                completedBookings: bkMetrics.completedBookings,
+                pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
+                gmvPkr: bkMetrics.gmvPkr,
+                commissionPkr: bkMetrics.commissionPkr,
               },
               onlinePartners: Array.isArray(safeOv.onlinePartners) ? safeOv.onlinePartners : [],
-              mapBookings: Array.isArray(safeOv.mapBookings) ? safeOv.mapBookings : [],
+              mapBookings: bkMetrics.mapBookings,
             }
       );
       setPartners(mergedPartners);
       setWalletTopups(mergeWalletTopups(Array.isArray(topupApiRes?.topups) ? topupApiRes.topups : [], cloudTopups));
-      setBookings(Array.isArray(bks?.bookings) ? bks.bookings : []);
+      setBookings(mergedBookings);
       setFleet(Array.isArray(flt?.fleet) ? flt.fleet : []);
       setZones(Array.isArray(zns?.zones) ? zns.zones : []);
       setPackages(Array.isArray(pkgs?.packages) ? pkgs.packages : []);
@@ -610,8 +839,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         };
         setAdminUser((prev) => prev || superAdminUser);
 
-        const [cloudApps, cloudTopups, cloudWallets] = await Promise.all([
+        const [cloudApps, cloudRides, cloudTopups, cloudWallets] = await Promise.all([
           fetchAllPartnerApplicationsForAdmin().catch(() => []),
+          fetchAllAvailableRidesForAdmin().catch(() => []),
           fetchAllWalletTopupsForAdmin().catch(() => []),
           fetchAllWalletsForAdmin().catch(() => []),
         ]);
@@ -626,43 +856,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           ['under_review', 'documents_pending'].includes(p.verification_status)
         ).length;
 
-        const allBookings: Booking[] = [];
-        try {
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith('pr_local_bookings_passenger_')) {
-              const raw = localStorage.getItem(key);
-              if (raw) {
-                const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed)) {
-                  allBookings.push(...parsed);
-                }
-              }
-            }
-          }
-        } catch {
-          // ignore
-        }
-        setBookings(allBookings);
-        const activeCount = allBookings.filter((b) =>
-          ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
-        ).length;
-        const completedList = allBookings.filter((b) => b.status === 'completed');
-        const gmvPkr = completedList.reduce((acc, b) => acc + Number(b.total_bill_pkr || 0), 0);
-        const commissionPkr = completedList.reduce((acc, b) => acc + Number(b.commission_pkr || 0), 0);
+        const cloudBookings = cloudRides.map(mapAvailableRideToBooking);
+        const localBookings = readAllLocalPassengerBookings();
+        const mergedBookings = mergeAdminBookingLists([], cloudBookings, localBookings);
+        setBookings(mergedBookings);
+        const bkMetrics = computeAdminBookingMetrics(mergedBookings);
+
         setOverview((prev: any) => ({
           kpis: {
             totalPassengers: prev?.kpis?.totalPassengers ?? 1,
             totalPartners: mergedPartners.length,
             pendingPartners: pendingPartnersCount,
-            activeBookings: activeCount,
-            completedBookings: completedList.length,
-            pendingMonthlyAppsCount: prev?.kpis?.pendingMonthlyAppsCount ?? 0,
-            gmvPkr,
-            commissionPkr,
+            activeBookings: bkMetrics.activeBookings,
+            completedBookings: bkMetrics.completedBookings,
+            pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
+            gmvPkr: bkMetrics.gmvPkr,
+            commissionPkr: bkMetrics.commissionPkr,
           },
           onlinePartners: prev?.onlinePartners ?? [],
-          mapBookings: allBookings.slice(0, 40),
+          mapBookings: bkMetrics.mapBookings,
         }));
         return;
       }
@@ -673,6 +885,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, [
     token,
     selectedFleetId,
+    fetchAllAvailableRidesForAdmin,
     fetchAllPartnerApplicationsForAdmin,
     fetchAllWalletTopupsForAdmin,
     fetchAllWalletsForAdmin,
@@ -682,8 +895,40 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     loadAll();
   }, [loadAll]);
 
+  // Real-time Firestore listener sync for Admin Bookings, Monthly Driver Applications & Dashboard KPIs
   useEffect(() => {
-    if (!token || !['partners', 'finance', 'dashboard'].includes(tab)) return;
+    if (
+      !token ||
+      !firebaseUser?.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return;
+    }
+    const cloudMapped = (adminAvailableRides || []).map(mapAvailableRideToBooking);
+    const localBookings = readAllLocalPassengerBookings();
+    setBookings((prev) => {
+      const merged = mergeAdminBookingLists(prev, cloudMapped, localBookings);
+      const bkMetrics = computeAdminBookingMetrics(merged);
+      setOverview((ovPrev: any) => ({
+        kpis: {
+          totalPassengers: ovPrev?.kpis?.totalPassengers ?? 1,
+          totalPartners: ovPrev?.kpis?.totalPartners ?? partners.length,
+          pendingPartners: ovPrev?.kpis?.pendingPartners ?? 0,
+          activeBookings: bkMetrics.activeBookings,
+          completedBookings: bkMetrics.completedBookings,
+          pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
+          gmvPkr: Math.max(Number(ovPrev?.kpis?.gmvPkr || 0), bkMetrics.gmvPkr),
+          commissionPkr: Math.max(Number(ovPrev?.kpis?.commissionPkr || 0), bkMetrics.commissionPkr),
+        },
+        onlinePartners: ovPrev?.onlinePartners ?? [],
+        mapBookings: bkMetrics.mapBookings,
+      }));
+      return merged;
+    });
+  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, firebaseUser?.email, adminAvailableRides]);
+
+  useEffect(() => {
+    if (!token || !['partners', 'finance', 'dashboard', 'bookings'].includes(tab)) return;
     const timer = window.setInterval(() => {
       void loadAll();
     }, 15000);
@@ -1104,6 +1349,61 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       {loginBusy ? tr(lang, 'Authorizing...', 'تصدیق ہو رہی ہے...') : tr(lang, 'Authorize Super Admin', 'سپر ایڈمن سائن ان کریں')}
                     </button>
                   </form>
+
+                  <div className="relative py-1">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-zinc-800" />
+                    </div>
+                    <div className="relative flex justify-center text-[10px] uppercase">
+                      <span className="bg-[#16171C] px-2 text-zinc-500">
+                        {tr(lang, 'Or Cloud Live Sign In', 'یا گوگل کلاؤڈ لاگ اِن')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={loginBusy}
+                    onClick={async () => {
+                      setLoginBusy(true);
+                      setLoginError(null);
+                      try {
+                        const res = await signInAdminWithGooglePopup();
+                        const signedEmail = res.user.email?.toLowerCase() || '';
+                        if (signedEmail !== 'prorider.pk786@gmail.com') {
+                          setLoginError(
+                            tr(
+                              lang,
+                              `Unauthorized email (${signedEmail}). Sign in with prorider.pk786@gmail.com.`,
+                              `غیر مجاز ای میل (${signedEmail})۔ صرف prorider.pk786@gmail.com سے لاگ اِن کریں۔`
+                            )
+                          );
+                          return;
+                        }
+                        const cloudAdmin: User = {
+                          id: 'admin-super-786',
+                          firebase_uid: res.user.uid,
+                          full_name: res.user.displayName || 'Super Admin',
+                          email: 'prorider.pk786@gmail.com',
+                          phone: '03125007782',
+                          whatsapp: '03125007782',
+                          city: 'Islamabad',
+                          role: 'admin',
+                          phone_verified: 1,
+                          created_at: new Date().toISOString(),
+                        };
+                        completeAdminRedirect('pr_admin_local_token_786', cloudAdmin);
+                      } catch (err: any) {
+                        setLoginError(err?.message || tr(lang, 'Google sign-in failed.', 'گوگل سائن ان مکمل نہ ہو سکا۔'));
+                      } finally {
+                        setLoginBusy(false);
+                      }
+                    }}
+                    className="w-full py-3 rounded-xl border border-[#D4A017]/50 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold flex items-center justify-center gap-2 min-h-[44px]"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[#F4C430]" />
+                    {tr(lang, 'Sign In with Google (prorider.pk786@gmail.com)', 'Google سے سائن ان کریں (prorider.pk786@gmail.com)')}
+                  </button>
                 </div>
               )}
 
@@ -1503,14 +1803,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       partnerEmail
     ).catch(() => false);
 
-    writeSharedLocalPartnerUpdate(partnerId, {
-      verification_status: status,
-      admin_notes: notes,
-    });
+    writeSharedLocalPartnerUpdate(
+      partnerId,
+      {
+        verification_status: status,
+        admin_notes: notes,
+      },
+      [cloudUid || '', partnerEmail || '']
+    );
 
+    const normalizedEmail = String(partnerEmail || '').trim().toLowerCase();
     setPartners((prev) =>
-      prev.map((p) =>
-        p.user_id === partnerId
+      prev.map((p) => {
+        const isMatch =
+          p.user_id === partnerId ||
+          (cloudUid && (p.cloud_uid === cloudUid || p.user_id === cloudUid)) ||
+          (normalizedEmail && String(p.email || '').trim().toLowerCase() === normalizedEmail);
+        return isMatch
           ? {
               ...p,
               verification_status: status,
@@ -1526,8 +1835,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )
                 : p.documents,
             }
-          : p
-      )
+          : p;
+      })
     );
     toast.success(
       syncedCloud
@@ -1651,7 +1960,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const handleSyncCloudPartners = async () => {
     setSyncingCloud(true);
     try {
-      const res = await signInWithGooglePopup('partner', 'Islamabad', lang);
+      const res = await signInAdminWithGooglePopup();
       const signedEmail = res.user.email?.toLowerCase() || '';
       if (signedEmail !== 'prorider.pk786@gmail.com') {
         toast.warning(
@@ -1666,8 +1975,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         toast.success(
           tr(
             lang,
-            'Cloud partner applications & documents synced cleanly.',
-            'کلاؤڈ سے تمام پارٹنر درخواستیں اور دستاویزات کامیابی سے سنک ہو گئیں۔'
+            'Live Cloud Sync connected! All rides, partners & balances are syncing cleanly.',
+            'لائیو کلاؤڈ سنک کنیکٹ ہو گیا! تمام رائیڈز، پارٹنرز اور والیٹس لائیو سنک ہو رہے ہیں۔'
           )
         );
       }
@@ -1808,6 +2117,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
       {/* Admin Main Viewport */}
       <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
+        {!isVerifiedSuperAdminCloud && (
+          <div className="rounded-2xl border-2 border-[#D4A017] bg-amber-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="text-xs text-amber-950">
+              <strong className="font-bold">
+                {tr(lang, 'Live Cloud Sync Required for Bookings & Drivers:', 'بکنگز اور ڈرائیورز کے لیے لائیو کلاؤڈ سنک درکار ہے:')}
+              </strong>{' '}
+              {tr(
+                lang,
+                'Connect Google account (prorider.pk786@gmail.com) so all Instant & Monthly bookings across phones appear here in real time.',
+                'گوگل اکاؤنٹ (prorider.pk786@gmail.com) کنیکٹ کریں تاکہ دوسرے موبائلز سے آنے والی تمام انسٹنٹ اور ماہانہ بکنگز فوری یہاں نظر آئیں۔'
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={syncingCloud}
+              onClick={handleSyncCloudPartners}
+              className="px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold hover:bg-zinc-800 shrink-0 disabled:opacity-50"
+            >
+              {syncingCloud
+                ? tr(lang, 'Connecting...', 'منسلک ہو رہا ہے...')
+                : tr(lang, 'Connect Google Cloud Sync', 'گوگل کلاؤڈ سنک کنیکٹ کریں')}
+            </button>
+          </div>
+        )}
 
         {/* 1. Dashboard & Full Operational Map */}
         {tab === 'dashboard' && overview && (
@@ -1915,8 +2248,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         {/* 2. Pro Partner & Document Review */}
         {tab === 'partners' && (() => {
           const isPartnerPending = (p: any) =>
-            ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status) ||
-            ['under_review', 'documents_pending', 'incomplete'].includes(p.cloud_verification_status);
+            ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status);
 
           const filteredPartners = partners.filter((p) => {
             if (partnerFilter === 'pending') {
@@ -2162,7 +2494,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100">
                           <input
-                            placeholder={tr(lang, 'Admin review notes...', 'ایڈمن کے ریویو نوٹس...')}
+                            placeholder={tr(lang, 'Admin review notes (optional)...', 'ایڈمن کے ریویو نوٹس (اختیاری)...')}
                             value={partnerNotes[p.user_id] ?? p.admin_notes ?? ''}
                             onChange={(e) => setPartnerNotes((n) => ({ ...n, [p.user_id]: e.target.value }))}
                             className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-zinc-200 text-xs"

@@ -18,9 +18,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
+import { useFirebase } from '../../contexts/FirebaseContext';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
-import { apiRequest } from '../../utils/api';
+import { apiRequest, isNotFoundOrOfflineError } from '../../utils/api';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import type { Booking, BookingApplication, Language } from '../../types';
 
@@ -45,6 +46,11 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   onReload,
   onShowToast,
 }) => {
+  const {
+    adminUpdateRideInFirestore,
+    adminApproveMonthlyPartnerInFirestore,
+    adminRejectMonthlyApplicationInFirestore,
+  } = useFirebase();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
@@ -118,22 +124,48 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
 
   const handleUpdatePayment = async (b: Booking, nextPayment: 'paid' | 'unpaid') => {
     setActionBusyId(b.id);
+    const upperPayment = nextPayment.toUpperCase() as 'PAID' | 'UNPAID';
     try {
       await apiRequest(`/api/admin/bookings/${b.id}`, {
         method: 'PATCH',
         role: 'admin',
         body: { payment_status: nextPayment },
       });
+      await adminUpdateRideInFirestore(b.id, { paymentStatus: upperPayment }).catch(() => false);
       onShowToast(
         tr(
           lang,
-          `Booking ${b.id} payment status set to ${nextPayment.toUpperCase()}.`,
-          `بُکنگ ${b.id} کی ادائیگی کا اسٹیٹس ${trPaymentStatus(lang, nextPayment.toUpperCase())} کر دیا گیا۔`
+          `Booking ${b.id} payment status set to ${upperPayment}.`,
+          `بُکنگ ${b.id} کی ادائیگی کا اسٹیٹس ${trPaymentStatus(lang, upperPayment)} کر دیا گیا۔`
         ),
         'success'
       );
       await onReload();
     } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const syncedCloud = await adminUpdateRideInFirestore(b.id, { paymentStatus: upperPayment }).catch(() => false);
+        if (syncedCloud) {
+          onShowToast(
+            tr(
+              lang,
+              `Booking ${b.id} payment status synced cleanly to ${upperPayment}.`,
+              `بُکنگ ${b.id} کی ادائیگی کا اسٹیٹس ${trPaymentStatus(lang, upperPayment)} ہو گیا۔`
+            ),
+            'success'
+          );
+          await onReload();
+          return;
+        }
+        onShowToast(
+          tr(
+            lang,
+            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to update bookings in Cloud mode.',
+            'کلاؤڈ پر بکنگ اپڈیٹ کرنے کے لیے اوپر Google Cloud Sync (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+          ),
+          'warning'
+        );
+        return;
+      }
       onShowToast(
         tr(lang, `Error updating payment: ${err.message}`, `ادائیگی اپڈیٹ کرنے میں خرابی: ${err.message}`),
         'error'
@@ -151,6 +183,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         role: 'admin',
         body: { status: nextStatus },
       });
+      await adminUpdateRideInFirestore(b.id, { status: nextStatus as Booking['status'] }).catch(() => false);
       onShowToast(
         tr(
           lang,
@@ -161,6 +194,32 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       );
       await onReload();
     } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const syncedCloud = await adminUpdateRideInFirestore(b.id, {
+          status: nextStatus as Booking['status'],
+        }).catch(() => false);
+        if (syncedCloud) {
+          onShowToast(
+            tr(
+              lang,
+              `Booking ${b.id} status synced to ${nextStatus.toUpperCase()}.`,
+              `بُکنگ ${b.id} کا اسٹیٹس ${trBookingStatus(lang, nextStatus)} کر دیا گیا۔`
+            ),
+            'success'
+          );
+          await onReload();
+          return;
+        }
+        onShowToast(
+          tr(
+            lang,
+            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to update bookings in Cloud mode.',
+            'کلاؤڈ پر بکنگ اپڈیٹ کرنے کے لیے اوپر Google Cloud Sync (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+          ),
+          'warning'
+        );
+        return;
+      }
       onShowToast(
         tr(lang, `Error updating trip status: ${err.message}`, `ٹرپ اسٹیٹس اپڈیٹ کرنے میں خرابی: ${err.message}`),
         'error'
@@ -172,6 +231,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
 
   const handleApprovePartner = async (b: Booking, app: BookingApplication) => {
     setActionBusyId(app.id);
+    const agreedFare = app.proposed_fare_pkr || b.total_bill_pkr;
     try {
       await apiRequest(`/api/admin/bookings/${b.id}/approve-partner`, {
         method: 'POST',
@@ -179,9 +239,10 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         body: {
           applicationId: app.id,
           partnerId: app.partner_id,
-          agreedFarePkr: app.proposed_fare_pkr || b.total_bill_pkr,
+          agreedFarePkr: agreedFare,
         },
       });
+      await adminApproveMonthlyPartnerInFirestore(b.id, app, agreedFare).catch(() => false);
       onShowToast(
         tr(
           lang,
@@ -192,6 +253,30 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       );
       await onReload();
     } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const approvedCloud = await adminApproveMonthlyPartnerInFirestore(b.id, app, agreedFare).catch(() => false);
+        if (approvedCloud) {
+          onShowToast(
+            tr(
+              lang,
+              `Approved ${app.partner_name || 'Pro Partner'} for ${b.id} & synced live to Passenger & Driver phones!`,
+              `${app.partner_name || 'پرو پارٹنر'} کو بکنگ ${b.id} پر منظور کر کے مسافر اور ڈرائیور موبائل پر لائیو سنک کر دیا گیا!`
+            ),
+            'success'
+          );
+          await onReload();
+          return;
+        }
+        onShowToast(
+          tr(
+            lang,
+            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to approve Monthly partners in Cloud mode.',
+            'ماہانہ بکنگ پر ڈرائیور منظور کرنے کے لیے اوپر Google Cloud Sync (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+          ),
+          'warning'
+        );
+        return;
+      }
       onShowToast(tr(lang, `Approval failed: ${err.message}`, `منظوری میں خرابی: ${err.message}`), 'error');
     } finally {
       setActionBusyId(null);
@@ -205,6 +290,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         method: 'POST',
         role: 'admin',
       });
+      await adminRejectMonthlyApplicationInFirestore(b.id, app.id).catch(() => false);
       onShowToast(
         tr(
           lang,
@@ -215,6 +301,30 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       );
       await onReload();
     } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const rejectedCloud = await adminRejectMonthlyApplicationInFirestore(b.id, app.id).catch(() => false);
+        if (rejectedCloud) {
+          onShowToast(
+            tr(
+              lang,
+              `Application from ${app.partner_name || 'driver'} declined.`,
+              `${app.partner_name || 'ڈرائیور'} کی درخواست مسترد کر دی گئی۔`
+            ),
+            'info'
+          );
+          await onReload();
+          return;
+        }
+        onShowToast(
+          tr(
+            lang,
+            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to decline applications in Cloud mode.',
+            'درخواست مسترد کرنے کے لیے اوپر Google Cloud Sync کنیکٹ کریں۔'
+          ),
+          'warning'
+        );
+        return;
+      }
       onShowToast(tr(lang, `Reject failed: ${err.message}`, `مسترد کرنے میں خرابی: ${err.message}`), 'error');
     } finally {
       setActionBusyId(null);

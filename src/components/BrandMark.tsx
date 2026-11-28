@@ -18,11 +18,7 @@ export const BrandLogo: React.FC<{ dark?: boolean; compact?: boolean; lang?: Lan
   const effectiveDark = dark ?? isDark;
   return (
     <div className={`inline-flex items-center ${compact ? 'gap-1.5 sm:gap-2.5' : 'gap-2.5'} select-none shrink-0`}>
-      <img
-        src="/assets/aistudio/pmg_3_88102afb.png"
-        alt="PRO RIDER AI"
-        className={`${compact ? 'w-7 h-7 sm:w-8 sm:h-8' : 'w-10 h-10'} rounded-full object-contain shrink-0 shadow-md border border-[#D4A017]/50 bg-black`}
-      />
+      <LuxuryMonogram size={compact ? 'sm' : 'md'} dark={effectiveDark} />
       <div className="flex flex-col leading-none">
         <span
           className={`font-display font-extrabold tracking-tight ${
@@ -46,6 +42,39 @@ export const BrandLogo: React.FC<{ dark?: boolean; compact?: boolean; lang?: Lan
     </div>
   );
 };
+
+export const LuxuryMonogram: React.FC<{
+  size?: 'sm' | 'md' | 'lg';
+  dark?: boolean;
+  className?: string;
+}> = ({ size = 'md', dark, className = '' }) => {
+  const { isDark } = useTheme();
+  const effectiveDark = dark ?? isDark;
+  const sizeClasses =
+    size === 'sm'
+      ? 'w-7 h-7 text-[10px] rounded-lg'
+      : size === 'lg'
+      ? 'w-12 h-12 text-sm rounded-2xl'
+      : 'w-9 h-9 text-xs rounded-xl';
+
+  return (
+    <div
+      className={`relative inline-flex items-center justify-center font-serif font-black tracking-wider border select-none shrink-0 shadow-sm transition-transform active:scale-95 ${sizeClasses} ${
+        effectiveDark
+          ? 'bg-[#121217] border-[#D4A017]/60 text-[#F4C430] shadow-[0_0_12px_rgba(212,160,23,0.18)]'
+          : 'bg-[#FFFDF9] border-[#D4A017]/80 text-[#B8860B] shadow-[0_2px_8px_rgba(212,160,23,0.12)]'
+      } ${className}`}
+      style={{
+        boxShadow: effectiveDark
+          ? 'inset 0 0 0 1px rgba(244,196,48,0.25), 0 2px 8px rgba(0,0,0,0.4)'
+          : 'inset 0 0 0 1px rgba(212,160,23,0.25), 0 2px 8px rgba(212,160,23,0.15)',
+      }}
+    >
+      <span className="leading-none pt-0.5">PR</span>
+    </div>
+  );
+};
+
 
 export const ThemeModeToggle: React.FC<{
   dark?: boolean;

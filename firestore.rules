@@ -51,6 +51,10 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/partnerApplications/$(partnerId));
     }
 
+    function parentAvailableRideExists(rideId) {
+      return exists(/databases/$(database)/documents/available_rides/$(rideId));
+    }
+
     // =========================================================================
     // Validation Blueprints (Anti-Update-Gap: NO existing()/diff() inside!)
     // =========================================================================
@@ -198,20 +202,24 @@ service cloud.firestore {
           'seatsRequested', 'proposedFarePkr', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'passengerId', 'passengerName', 'partnerId', 'partnerName',
+          'id', 'passengerId', 'passengerName', 'passengerPhone',
+          'partnerId', 'partnerName', 'partnerPhone',
           'partnerVehicleName', 'partnerVehicleNumber',
           'bookingMode', 'serviceType', 'pickupAddress', 'pickupLat', 'pickupLng',
           'dropoffAddress', 'dropoffLat', 'dropoffLng', 'distanceKm', 'durationMin',
           'vehicleCategoryId', 'vehicleCategoryName', 'seatsRequested',
           'pickupDate', 'pickupTime', 'expectedDropoffDate', 'expectedDropoffTime',
           'returnJourney', 'packageId', 'scheduleDays', 'notes',
-          'proposedFarePkr', 'agreedFarePkr', 'status', 'createdAt', 'updatedAt'
+          'proposedFarePkr', 'agreedFarePkr', 'paymentStatus', 'passengerRating', 'ratingComment',
+          'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedRideId
         && isValidId(data.passengerId)
         && data.passengerName is string && data.passengerName.size() >= 1 && data.passengerName.size() <= 120
+        && (!('passengerPhone' in data) || data.passengerPhone == null || (data.passengerPhone is string && data.passengerPhone.size() <= 32))
         && (!('partnerId' in data) || data.partnerId == null || isValidId(data.partnerId))
         && (!('partnerName' in data) || data.partnerName == null || (data.partnerName is string && data.partnerName.size() <= 120))
+        && (!('partnerPhone' in data) || data.partnerPhone == null || (data.partnerPhone is string && data.partnerPhone.size() <= 32))
         && (!('partnerVehicleName' in data) || data.partnerVehicleName == null || (data.partnerVehicleName is string && data.partnerVehicleName.size() <= 120))
         && (!('partnerVehicleNumber' in data) || data.partnerVehicleNumber == null || (data.partnerVehicleNumber is string && data.partnerVehicleNumber.size() <= 40))
         && data.bookingMode is string && data.bookingMode in ['go_now', 'schedule']
@@ -241,8 +249,44 @@ service cloud.firestore {
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
         && data.proposedFarePkr is number && data.proposedFarePkr >= 0 && data.proposedFarePkr <= 10000000
         && (!('agreedFarePkr' in data) || (data.agreedFarePkr is number && data.agreedFarePkr >= 0 && data.agreedFarePkr <= 10000000))
+        && (!('paymentStatus' in data) || (data.paymentStatus is string && data.paymentStatus in ['UNPAID', 'PARTIALLY_PAID', 'PAID']))
+        && (!('passengerRating' in data) || (data.passengerRating is number && data.passengerRating >= 1 && data.passengerRating <= 5))
+        && (!('ratingComment' in data) || (data.ratingComment is string && data.ratingComment.size() <= 400))
         && data.status is string && data.status in ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started', 'completed', 'cancelled']
         && (data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRideApplication(data, expectedRideId, expectedPartnerId) {
+      return data.keys().hasAll([
+          'id', 'rideId', 'passengerId', 'partnerId', 'partnerName',
+          'proposedFarePkr', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'rideId', 'passengerId', 'partnerId', 'partnerName',
+          'partnerPhone', 'partnerWhatsapp', 'partnerEmail', 'partnerCity',
+          'partnerVehicleName', 'partnerVehicleNumber', 'partnerSeatingCapacity',
+          'proposedFarePkr', 'walletBalanceSnapshotPkr', 'note',
+          'status', 'reviewedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == expectedPartnerId
+        && isValidId(data.rideId) && data.rideId.size() <= 64 && data.rideId == expectedRideId
+        && isValidId(data.passengerId)
+        && isValidId(data.partnerId) && data.partnerId == expectedPartnerId
+        && data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 120
+        && (!('partnerPhone' in data) || (data.partnerPhone is string && data.partnerPhone.size() <= 32))
+        && (!('partnerWhatsapp' in data) || (data.partnerWhatsapp is string && data.partnerWhatsapp.size() <= 32))
+        && (!('partnerEmail' in data) || (data.partnerEmail is string && data.partnerEmail.size() <= 180))
+        && (!('partnerCity' in data) || (data.partnerCity is string && data.partnerCity.size() <= 80))
+        && (!('partnerVehicleName' in data) || (data.partnerVehicleName is string && data.partnerVehicleName.size() <= 120))
+        && (!('partnerVehicleNumber' in data) || (data.partnerVehicleNumber is string && data.partnerVehicleNumber.size() <= 40))
+        && (!('partnerSeatingCapacity' in data) || (data.partnerSeatingCapacity is number && data.partnerSeatingCapacity >= 1 && data.partnerSeatingCapacity <= 30))
+        && data.proposedFarePkr is number && data.proposedFarePkr >= 0 && data.proposedFarePkr <= 10000000
+        && (!('walletBalanceSnapshotPkr' in data) || (data.walletBalanceSnapshotPkr is number && data.walletBalanceSnapshotPkr >= 0 && data.walletBalanceSnapshotPkr <= 50000000))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -539,7 +583,7 @@ service cloud.firestore {
       }
     }
 
-    // Global Shared Available Rides for Real-Time Pro Partner Dispatch
+    // Global Shared Available Rides for Real-Time Pro Partner Dispatch & Admin Management
     match /available_rides/{rideId} {
       allow get: if isValidId(rideId) && isVerifiedUser() && (
         existing().status in ['searching', 'negotiating'] ||
@@ -567,40 +611,98 @@ service cloud.firestore {
         && incoming().passengerId == existing().passengerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && !(existing().status in ['completed', 'cancelled'])
         && (
           isAdmin() ||
           (
-            existing().passengerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'agreedFarePkr', 'proposedFarePkr',
-              'partnerId', 'partnerName', 'partnerVehicleName', 'partnerVehicleNumber',
-              'updatedAt'
-            ])
-          ) ||
-          (
-            exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
-            && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved'
+            !(existing().status in ['completed', 'cancelled'])
             && (
               (
-                existing().status in ['searching', 'negotiating']
-                && (!('partnerId' in existing()) || existing().partnerId == null)
-                && incoming().partnerId == request.auth.uid
-                && incoming().status in ['confirmed', 'negotiating']
+                existing().passengerId == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status', 'partnerId', 'partnerName', 'partnerVehicleName', 'partnerVehicleNumber',
-                  'agreedFarePkr', 'updatedAt'
+                  'status', 'agreedFarePkr', 'proposedFarePkr',
+                  'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
+                  'paymentStatus', 'updatedAt'
                 ])
               ) ||
               (
+                exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
+                && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved'
+                && (
+                  (
+                    existing().status in ['searching', 'negotiating']
+                    && existing().bookingMode == 'go_now'
+                    && (!('partnerId' in existing()) || existing().partnerId == null)
+                    && incoming().partnerId == request.auth.uid
+                    && incoming().status in ['confirmed', 'negotiating']
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'status', 'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
+                      'agreedFarePkr', 'updatedAt'
+                    ])
+                  ) ||
+                  (
+                    existing().partnerId == request.auth.uid
+                    && incoming().partnerId == existing().partnerId
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
+                  )
+                )
+              )
+            )
+          ) ||
+          (
+            existing().status == 'completed'
+            && (
+              (
+                existing().passengerId == request.auth.uid
+                && incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly(['passengerRating', 'ratingComment', 'updatedAt'])
+              ) ||
+              (
                 existing().partnerId == request.auth.uid
-                && incoming().partnerId == existing().partnerId
-                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                && incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
               )
             )
           )
         );
       allow delete: if isValidId(rideId) && isVerifiedUser() && (existing().passengerId == request.auth.uid || isAdmin());
+
+      // Monthly Booking Partner Applications (Partner creates 'pending'; Admin reviews/assigns)
+      match /applications/{partnerId} {
+        allow get: if isValidId(rideId) && isValidId(partnerId) && isVerifiedUser() && (
+          isOwner(partnerId) ||
+          existing().passengerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isVerifiedUser() && (
+          existing().partnerId == request.auth.uid ||
+          existing().passengerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isValidId(rideId) && isValidId(partnerId)
+          && isOwner(partnerId)
+          && isValidRideApplication(incoming(), rideId, partnerId)
+          && incoming().status == 'pending'
+          && !('reviewedAt' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentAvailableRideExists(rideId)
+          && get(/databases/$(database)/documents/available_rides/$(rideId)).data.bookingMode == 'schedule'
+          && get(/databases/$(database)/documents/available_rides/$(rideId)).data.status in ['searching', 'negotiating']
+          && incoming().passengerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId
+          && exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
+          && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved';
+        allow update: if isValidId(rideId) && isValidId(partnerId)
+          && isAdmin()
+          && isValidRideApplication(incoming(), rideId, partnerId)
+          && incoming().rideId == existing().rideId
+          && incoming().partnerId == existing().partnerId
+          && incoming().passengerId == existing().passengerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().status in ['approved', 'rejected']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt', 'updatedAt']);
+        allow delete: if isValidId(rideId) && isValidId(partnerId) && (isOwner(partnerId) || isAdmin());
+      }
     }
   }
 }

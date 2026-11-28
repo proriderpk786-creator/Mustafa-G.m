@@ -121,12 +121,36 @@ export interface PartnerApplicationCloud {
   documents?: PartnerApplicationDocCloud[];
 }
 
+export interface RideApplicationCloud {
+  id: string;
+  rideId: string;
+  passengerId: string;
+  partnerId: string;
+  partnerName: string;
+  partnerPhone?: string;
+  partnerWhatsapp?: string;
+  partnerEmail?: string;
+  partnerCity?: string;
+  partnerVehicleName?: string;
+  partnerVehicleNumber?: string;
+  partnerSeatingCapacity?: number;
+  proposedFarePkr: number;
+  walletBalanceSnapshotPkr?: number;
+  note?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedAt?: any;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 export interface AvailableRideCloud {
   id: string;
   passengerId: string;
   passengerName: string;
+  passengerPhone?: string | null;
   partnerId?: string | null;
   partnerName?: string | null;
+  partnerPhone?: string | null;
   partnerVehicleName?: string | null;
   partnerVehicleNumber?: string | null;
   bookingMode: 'go_now' | 'schedule';
@@ -152,9 +176,14 @@ export interface AvailableRideCloud {
   notes?: string;
   proposedFarePkr: number;
   agreedFarePkr?: number;
+  paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+  passengerRating?: number | null;
+  ratingComment?: string | null;
   status: Booking['status'];
   createdAt: any;
   updatedAt?: any;
+  applications?: RideApplicationCloud[];
+  myApplication?: RideApplicationCloud | null;
 }
 
 export interface WalletBalanceCloud {
@@ -189,21 +218,52 @@ export interface WalletTopupRequestCloud {
   updatedAt?: any;
 }
 
+function toIsoTimestamp(val: any): string {
+  if (typeof val === 'string' && val) return val;
+  if (typeof val?.toDate === 'function') return val.toDate().toISOString();
+  return new Date().toISOString();
+}
+
+export function mapRideApplicationCloud(app: RideApplicationCloud): NonNullable<Booking['my_application']> {
+  return {
+    id: app.id || app.partnerId,
+    booking_id: app.rideId,
+    partner_id: app.partnerId,
+    status: app.status || 'pending',
+    note: app.note || '',
+    proposed_fare_pkr: Number(app.proposedFarePkr) || 0,
+    wallet_balance_snapshot_pkr: Number(app.walletBalanceSnapshotPkr) || 0,
+    wallet_balance_pkr: Number(app.walletBalanceSnapshotPkr) || 0,
+    created_at: toIsoTimestamp(app.createdAt),
+    reviewed_at: app.reviewedAt ? toIsoTimestamp(app.reviewedAt) : null,
+    partner_name: app.partnerName,
+    partner_phone: app.partnerPhone,
+    partner_whatsapp: app.partnerWhatsapp,
+    partner_email: app.partnerEmail,
+    partner_city: app.partnerCity,
+    partner_operating_city: app.partnerCity,
+    partner_vehicle_name: app.partnerVehicleName,
+    partner_vehicle_number: app.partnerVehicleNumber,
+    partner_seating_capacity: app.partnerSeatingCapacity,
+  };
+}
+
 export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
-  const createdIso =
-    typeof cr.createdAt === 'string'
-      ? cr.createdAt
-      : typeof cr.createdAt?.toDate === 'function'
-      ? cr.createdAt.toDate().toISOString()
-      : new Date().toISOString();
+  const createdIso = toIsoTimestamp(cr.createdAt);
   const fare = Number(cr.agreedFarePkr ?? cr.proposedFarePkr ?? 500) || 500;
+  const paymentStatus: Booking['payment_status'] =
+    cr.paymentStatus === 'PAID' || cr.paymentStatus === 'PARTIALLY_PAID' ? cr.paymentStatus : 'UNPAID';
+  const mappedApps = Array.isArray(cr.applications) ? cr.applications.map(mapRideApplicationCloud) : undefined;
+  const pendingAppsCount = mappedApps ? mappedApps.filter((a) => a.status === 'pending').length : undefined;
   return {
     id: cr.id,
     invoice_number: `INV-PR-${String(cr.id || '').slice(-6)}`,
     passenger_id: cr.passengerId || 'cloud-passenger',
     passenger_name: cr.passengerName || 'Passenger',
+    passenger_phone: cr.passengerPhone || undefined,
     partner_id: cr.partnerId || null,
     partner_name: cr.partnerName || undefined,
+    partner_phone: cr.partnerPhone || undefined,
     partner_vehicle_name: cr.partnerVehicleName || undefined,
     partner_vehicle_number: cr.partnerVehicleNumber || undefined,
     booking_mode: cr.bookingMode || 'go_now',
@@ -232,13 +292,17 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
     proposed_fare_pkr: Number(cr.proposedFarePkr) || fare,
     agreed_fare_pkr: fare,
     total_bill_pkr: fare,
-    amount_paid_pkr: 0,
+    amount_paid_pkr: paymentStatus === 'PAID' ? fare : 0,
     commission_pkr: Math.round(fare * 0.15),
     commission_pct: 15,
     driver_payout_pkr: Math.round(fare * 0.85),
     base_fare_pkr: 0,
     rate_per_km_pkr: 55,
-    payment_status: 'UNPAID',
+    payment_status: paymentStatus,
+    my_rating: typeof cr.passengerRating === 'number' ? cr.passengerRating : null,
+    applications: mappedApps,
+    total_applicants_count: pendingAppsCount,
+    my_application: cr.myApplication ? mapRideApplicationCloud(cr.myApplication) : undefined,
     created_at: createdIso,
   };
 }
@@ -396,6 +460,7 @@ interface FirebaseContextValue {
     fallbackEmail?: string
   ) => Promise<boolean>;
   myPartnerAppCloud: PartnerApplicationCloud | null;
+  partnerCloudReady: boolean;
   myPartnerDocsCloud: PartnerApplicationDocCloud[];
   myWalletCloud: WalletBalanceCloud | null;
   myTopupRequestsCloud: WalletTopupRequestCloud[];
@@ -425,23 +490,66 @@ interface FirebaseContextValue {
     adminNote?: string;
     fallbackEmail?: string;
   }) => Promise<boolean>;
+  signInAdminWithGooglePopup: () => Promise<{ idToken: string; user: FirebaseUser }>;
   availableRides: AvailableRideCloud[];
   myPartnerTrips: AvailableRideCloud[];
   myPassengerRides: AvailableRideCloud[];
+  adminAvailableRides: AvailableRideCloud[];
   ridesSyncReady: boolean;
-  publishAvailableRide: (booking: any) => Promise<void>;
+  publishAvailableRide: (booking: any) => Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' }>;
   subscribeAvailableRides: (callback: (rides: AvailableRideCloud[]) => void) => () => void;
   acceptAvailableRideInFirestore: (
     rideId: string,
     partnerInfo: {
       partnerName?: string;
+      partnerPhone?: string;
       partnerVehicleName?: string;
       partnerVehicleNumber?: string;
       agreedFarePkr?: number;
     }
   ) => Promise<boolean>;
+  applyToMonthlyRideInFirestore: (
+    rideId: string,
+    partnerInfo: {
+      partnerName?: string;
+      partnerPhone?: string;
+      partnerWhatsapp?: string;
+      partnerEmail?: string;
+      partnerCity?: string;
+      partnerVehicleName?: string;
+      partnerVehicleNumber?: string;
+      partnerSeatingCapacity?: number;
+      proposedFarePkr?: number;
+      walletBalanceSnapshotPkr?: number;
+      note?: string;
+    }
+  ) => Promise<{ ok: boolean; alreadyApplied?: boolean; reason?: string }>;
   updateAvailableRideStatusInFirestore: (rideId: string, status: Booking['status']) => Promise<boolean>;
+  updateAvailableRidePaymentInFirestore: (
+    rideId: string,
+    paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID'
+  ) => Promise<boolean>;
+  submitAvailableRideRatingInFirestore: (rideId: string, rating: number, comment?: string) => Promise<boolean>;
   cancelAvailableRideInFirestore: (rideId: string) => Promise<boolean>;
+  fetchAllAvailableRidesForAdmin: () => Promise<AvailableRideCloud[]>;
+  adminUpdateRideInFirestore: (
+    rideId: string,
+    updates: { status?: Booking['status']; paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' }
+  ) => Promise<boolean>;
+  adminApproveMonthlyPartnerInFirestore: (
+    rideId: string,
+    application: {
+      id: string;
+      partner_id: string;
+      partner_name?: string;
+      partner_phone?: string;
+      partner_vehicle_name?: string;
+      partner_vehicle_number?: string;
+      proposed_fare_pkr?: number | null;
+    },
+    agreedFarePkr?: number
+  ) => Promise<boolean>;
+  adminRejectMonthlyApplicationInFirestore: (rideId: string, applicationId: string) => Promise<boolean>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -502,16 +610,36 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [redirectError, setRedirectError] = useState<string | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlaceItem[]>([]);
   const [aiThreads, setAiThreads] = useState<CloudAiThread[]>([]);
-  const [availableRides, setAvailableRides] = useState<AvailableRideCloud[]>([]);
+  const [availableRidesRaw, setAvailableRidesRaw] = useState<AvailableRideCloud[]>([]);
   const [myPartnerTrips, setMyPartnerTrips] = useState<AvailableRideCloud[]>([]);
-  const [myPassengerRides, setMyPassengerRides] = useState<AvailableRideCloud[]>([]);
+  const [myPassengerRidesRaw, setMyPassengerRidesRaw] = useState<AvailableRideCloud[]>([]);
+  const [adminAvailableRides, setAdminAvailableRides] = useState<AvailableRideCloud[]>([]);
+  const [myRideAppsMap, setMyRideAppsMap] = useState<Record<string, RideApplicationCloud>>({});
+  const [passengerRideAppsMap, setPassengerRideAppsMap] = useState<Record<string, RideApplicationCloud[]>>({});
   const [myPartnerAppCloud, setMyPartnerAppCloud] = useState<PartnerApplicationCloud | null>(null);
+  const [partnerCloudReady, setPartnerCloudReady] = useState(false);
   const [myPartnerDocsCloud, setMyPartnerDocsCloud] = useState<PartnerApplicationDocCloud[]>([]);
   const [myWalletCloud, setMyWalletCloud] = useState<WalletBalanceCloud | null>(null);
   const [myTopupRequestsCloud, setMyTopupRequestsCloud] = useState<WalletTopupRequestCloud[]>([]);
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
+
+  const availableRides = React.useMemo(
+    () =>
+      availableRidesRaw.map((r) =>
+        myRideAppsMap[r.id] ? { ...r, myApplication: myRideAppsMap[r.id] } : r
+      ),
+    [availableRidesRaw, myRideAppsMap]
+  );
+
+  const myPassengerRides = React.useMemo(
+    () =>
+      myPassengerRidesRaw.map((r) =>
+        passengerRideAppsMap[r.id] ? { ...r, applications: passengerRideAppsMap[r.id] } : r
+      ),
+    [myPassengerRidesRaw, passengerRideAppsMap]
+  );
 
   const clearRedirectState = useCallback(() => {
     setRedirectAuthUser(null);
@@ -690,15 +818,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
-      setAvailableRides([]);
+      setAvailableRidesRaw([]);
       setMyPartnerTrips([]);
-      setMyPassengerRides([]);
+      setMyPassengerRidesRaw([]);
+      setAdminAvailableRides([]);
+      setMyRideAppsMap({});
+      setPassengerRideAppsMap({});
       setRidesSyncReady(false);
       notifySubscribers([]);
       return;
     }
 
     const activeUid = firebaseUser.uid;
+    const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
     const sortByCreatedDesc = (list: AvailableRideCloud[]) =>
       [...list].sort((a, b) => {
         const aTime =
@@ -719,7 +851,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const openRidesQuery = query(
       collection(db, 'available_rides'),
       where('status', 'in', ['searching', 'negotiating']),
-      limit(50)
+      limit(60)
     );
     const unsubOpen = onSnapshot(
       openRidesQuery,
@@ -727,7 +859,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const list = sortByCreatedDesc(
           snap.docs.map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
         );
-        setAvailableRides(list);
+        setAvailableRidesRaw(list);
         setRidesSyncReady(true);
         notifySubscribers(list);
       },
@@ -741,7 +873,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const partnerTripsQuery = query(
       collection(db, 'available_rides'),
       where('partnerId', '==', activeUid),
-      limit(50)
+      limit(60)
     );
     const unsubPartnerTrips = onSnapshot(
       partnerTripsQuery,
@@ -761,7 +893,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const passengerRidesQuery = query(
       collection(db, 'available_rides'),
       where('passengerId', '==', activeUid),
-      limit(50)
+      limit(60)
     );
     const unsubPassengerRides = onSnapshot(
       passengerRidesQuery,
@@ -769,7 +901,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const list = sortByCreatedDesc(
           snap.docs.map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
         );
-        setMyPassengerRides(list);
+        setMyPassengerRidesRaw(list);
       },
       (err) => {
         if (auth.currentUser?.uid === activeUid && err instanceof Error && !err.message.includes('permission')) {
@@ -778,12 +910,118 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     );
 
+    let unsubAdminRides: (() => void) | null = null;
+    if (isSuperAdmin) {
+      const adminQuery = query(collection(db, 'available_rides'), limit(150));
+      unsubAdminRides = onSnapshot(
+        adminQuery,
+        async (snap) => {
+          const baseList = sortByCreatedDesc(
+            snap.docs.map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
+          );
+          const withApps = await Promise.all(
+            baseList.map(async (ride) => {
+              if (ride.bookingMode !== 'schedule') return ride;
+              try {
+                const appsSnap = await getDocs(
+                  query(collection(db, 'available_rides', ride.id, 'applications'), limit(30))
+                );
+                const apps = appsSnap.docs.map((ad) => ({
+                  ...(ad.data() as RideApplicationCloud),
+                  id: ad.data().id || ad.id,
+                }));
+                return { ...ride, applications: apps };
+              } catch {
+                return ride;
+              }
+            })
+          );
+          setAdminAvailableRides(withApps);
+        },
+        () => {
+          // Non-fatal fallback
+        }
+      );
+    } else {
+      setAdminAvailableRides([]);
+    }
+
     return () => {
       unsubOpen();
       unsubPartnerTrips();
       unsubPassengerRides();
+      if (unsubAdminRides) unsubAdminRides();
     };
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
+  }, [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
+
+  // Hydrate Partner's own Monthly application status + Passenger's Monthly applicant counts
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    const uid = sanitizeId(firebaseUser.uid);
+    const scheduleOpen = availableRidesRaw.filter((r) => r.bookingMode === 'schedule');
+    if (scheduleOpen.length > 0) {
+      let cancelled = false;
+      void (async () => {
+        const nextMap: Record<string, RideApplicationCloud> = {};
+        await Promise.all(
+          scheduleOpen.slice(0, 30).map(async (ride) => {
+            try {
+              const appSnap = await getDoc(doc(db, 'available_rides', ride.id, 'applications', uid));
+              if (appSnap.exists()) {
+                nextMap[ride.id] = appSnap.data() as RideApplicationCloud;
+              }
+            } catch {
+              // ignore when not yet applied or offline
+            }
+          })
+        );
+        if (!cancelled) {
+          setMyRideAppsMap(nextMap);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+    setMyRideAppsMap({});
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, availableRidesRaw]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    const passengerOpenSchedule = myPassengerRidesRaw.filter(
+      (r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status)
+    );
+    if (passengerOpenSchedule.length === 0) {
+      setPassengerRideAppsMap({});
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const nextMap: Record<string, RideApplicationCloud[]> = {};
+      await Promise.all(
+        passengerOpenSchedule.slice(0, 20).map(async (ride) => {
+          try {
+            const appsSnap = await getDocs(
+              query(
+                collection(db, 'available_rides', ride.id, 'applications'),
+                where('passengerId', '==', firebaseUser.uid),
+                limit(25)
+              )
+            );
+            nextMap[ride.id] = appsSnap.docs.map((d) => d.data() as RideApplicationCloud);
+          } catch {
+            // ignore
+          }
+        })
+      );
+      if (!cancelled) {
+        setPassengerRideAppsMap(nextMap);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myPassengerRidesRaw]);
 
   // Real-time listeners for user's Wallet Balance, Top-Up Requests, and Partner Verification/Docs
   useEffect(() => {
@@ -791,6 +1029,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setMyWalletCloud(null);
       setMyTopupRequestsCloud([]);
       setMyPartnerAppCloud(null);
+      setPartnerCloudReady(false);
       setMyPartnerDocsCloud([]);
       return;
     }
@@ -837,9 +1076,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       doc(db, 'partnerApplications', activeUid),
       (snap) => {
         setMyPartnerAppCloud(snap.exists() ? (snap.data() as PartnerApplicationCloud) : null);
+        setPartnerCloudReady(true);
       },
       () => {
         // Ignore if user is passenger or offline
+        setPartnerCloudReady(true);
       }
     );
 
@@ -892,6 +1133,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     [ensureUserProfile]
   );
+
+  const signInAdminWithGooglePopup = useCallback(async () => {
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const idToken = await cred.user.getIdToken();
+      return { idToken, user: cred.user };
+    } catch (err: any) {
+      if (err?.code === 'auth/popup-blocked') {
+        try {
+          sessionStorage.setItem('pr_fb_redirect_pending', '1');
+        } catch {
+          // ignore
+        }
+        await signInWithRedirect(auth, googleProvider);
+        return await new Promise<{ idToken: string; user: FirebaseUser }>(() => {});
+      }
+      throw err;
+    }
+  }, []);
 
   const signInWithFacebookPopup = useCallback(
     async (role: 'passenger' | 'partner', city = 'Islamabad', lang: Language = 'en') => {
@@ -1726,8 +1986,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const publishAvailableRide = useCallback(
-    async (booking: any) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
+    async (
+      booking: any
+    ): Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' }> => {
+      if (!firebaseUser) return { ok: false, reason: 'unauthenticated' };
+      if (!firebaseUser.emailVerified) return { ok: false, reason: 'unverified_email' };
       const cleanId = sanitizeId(String(booking?.id || `BK-${Date.now()}`));
       const path = `available_rides/${cleanId}`;
       const fare = Math.max(0, Math.min(10_000_000, Number(booking?.proposed_fare_pkr || booking?.total_bill_pkr) || 500));
@@ -1736,6 +1999,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const serviceType = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(booking?.service_type)
         ? booking.service_type
         : 'pick_and_drop';
+      const cleanPhone = String(booking?.passenger_phone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
+      const paymentStatus = booking?.payment_status === 'PAID' ? 'PAID' : 'UNPAID';
       try {
         await setDoc(doc(db, 'available_rides', cleanId), {
           id: cleanId,
@@ -1744,6 +2009,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             String(booking?.passenger_name || firebaseUser.displayName || 'Passenger')
               .trim()
               .slice(0, 120) || 'Passenger',
+          ...(cleanPhone ? { passengerPhone: cleanPhone } : {}),
           partnerId: null,
           bookingMode,
           serviceType,
@@ -1772,6 +2038,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           notes: String(booking?.notes || '').slice(0, 500),
           proposedFarePkr: fare,
           agreedFarePkr: agreed,
+          paymentStatus,
           status: booking?.status === 'negotiating' ? 'negotiating' : 'searching',
           createdAt:
             typeof booking?.created_at === 'string' && booking.created_at
@@ -1779,6 +2046,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               : new Date().toISOString(),
           updatedAt: serverTimestamp(),
         });
+        return { ok: true };
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
       }
@@ -1814,6 +2082,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       rideId: string,
       partnerInfo: {
         partnerName?: string;
+        partnerPhone?: string;
         partnerVehicleName?: string;
         partnerVehicleNumber?: string;
         agreedFarePkr?: number;
@@ -1834,11 +2103,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           0,
           Math.min(10_000_000, Number(partnerInfo.agreedFarePkr ?? current.proposedFarePkr) || 500)
         );
+        const cleanPhone = (partnerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
         await updateDoc(ref, {
           status: 'confirmed',
           partnerId: firebaseUser.uid,
           partnerName:
             (partnerInfo.partnerName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
           partnerVehicleName: (partnerInfo.partnerVehicleName || '').trim().slice(0, 120),
           partnerVehicleNumber: (partnerInfo.partnerVehicleNumber || '').trim().slice(0, 40),
           agreedFarePkr: agreedFare,
@@ -1847,6 +2118,83 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const applyToMonthlyRideInFirestore = useCallback(
+    async (
+      rideId: string,
+      partnerInfo: {
+        partnerName?: string;
+        partnerPhone?: string;
+        partnerWhatsapp?: string;
+        partnerEmail?: string;
+        partnerCity?: string;
+        partnerVehicleName?: string;
+        partnerVehicleNumber?: string;
+        partnerSeatingCapacity?: number;
+        proposedFarePkr?: number;
+        walletBalanceSnapshotPkr?: number;
+        note?: string;
+      }
+    ): Promise<{ ok: boolean; alreadyApplied?: boolean; reason?: string }> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        return { ok: false, reason: 'unauthenticated' };
+      }
+      const cleanRideId = sanitizeId(rideId);
+      const cleanPartnerUid = sanitizeId(firebaseUser.uid);
+      const path = `available_rides/${cleanRideId}/applications/${cleanPartnerUid}`;
+      try {
+        const rideSnap = await getDoc(doc(db, 'available_rides', cleanRideId));
+        if (!rideSnap.exists()) {
+          return { ok: false, reason: 'not_found' };
+        }
+        const rideData = rideSnap.data() as AvailableRideCloud;
+        if (!['searching', 'negotiating'].includes(rideData.status) || rideData.partnerId) {
+          return { ok: false, reason: 'closed' };
+        }
+        const appRef = doc(db, 'available_rides', cleanRideId, 'applications', cleanPartnerUid);
+        const existingSnap = await getDoc(appRef);
+        if (existingSnap.exists()) {
+          const existingApp = existingSnap.data() as RideApplicationCloud;
+          setMyRideAppsMap((prev) => ({ ...prev, [cleanRideId]: existingApp }));
+          return { ok: true, alreadyApplied: true };
+        }
+        const proposedFare = Math.max(
+          0,
+          Math.min(10_000_000, Number(partnerInfo.proposedFarePkr ?? rideData.proposedFarePkr) || 500)
+        );
+        const payload: RideApplicationCloud = {
+          id: cleanPartnerUid,
+          rideId: cleanRideId,
+          passengerId: rideData.passengerId,
+          partnerId: cleanPartnerUid,
+          partnerName:
+            (partnerInfo.partnerName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          partnerPhone: (partnerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32),
+          partnerWhatsapp: (partnerInfo.partnerWhatsapp || partnerInfo.partnerPhone || '').trim().slice(0, 32),
+          partnerEmail: (partnerInfo.partnerEmail || firebaseUser.email || '').trim().slice(0, 180),
+          partnerCity: (partnerInfo.partnerCity || 'Islamabad').trim().slice(0, 80),
+          partnerVehicleName: (partnerInfo.partnerVehicleName || '').trim().slice(0, 120),
+          partnerVehicleNumber: (partnerInfo.partnerVehicleNumber || '').trim().slice(0, 40),
+          partnerSeatingCapacity: Math.max(1, Math.min(30, Number(partnerInfo.partnerSeatingCapacity) || 4)),
+          proposedFarePkr: proposedFare,
+          walletBalanceSnapshotPkr: Math.max(0, Math.min(50_000_000, Number(partnerInfo.walletBalanceSnapshotPkr) || 0)),
+          note: (partnerInfo.note || '').trim().slice(0, 400),
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(appRef, payload);
+        setMyRideAppsMap((prev) => ({
+          ...prev,
+          [cleanRideId]: { ...payload, createdAt: new Date().toISOString() },
+        }));
+        return { ok: true, alreadyApplied: false };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
       }
     },
     [firebaseUser]
@@ -1862,9 +2210,54 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const snap = await getDoc(ref);
         if (!snap.exists()) return false;
         const current = snap.data() as AvailableRideCloud;
-        if (['completed', 'cancelled'].includes(current.status)) return false;
+        const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+        if (!isSuperAdmin && ['completed', 'cancelled'].includes(current.status)) return false;
         await updateDoc(ref, {
           status,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const updateAvailableRidePaymentInFirestore = useCallback(
+    async (rideId: string, paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID'): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const cleanId = sanitizeId(rideId);
+      const path = `available_rides/${cleanId}`;
+      try {
+        const ref = doc(db, 'available_rides', cleanId);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return false;
+        await updateDoc(ref, {
+          paymentStatus,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const submitAvailableRideRatingInFirestore = useCallback(
+    async (rideId: string, rating: number, comment = ''): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const cleanId = sanitizeId(rideId);
+      const path = `available_rides/${cleanId}`;
+      const safeRating = Math.max(1, Math.min(5, Math.round(Number(rating) || 5)));
+      try {
+        const ref = doc(db, 'available_rides', cleanId);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return false;
+        await updateDoc(ref, {
+          passengerRating: safeRating,
+          ratingComment: comment.trim().slice(0, 400),
           updatedAt: serverTimestamp(),
         });
         return true;
@@ -1882,6 +2275,181 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updateAvailableRideStatusInFirestore]
   );
 
+  const fetchAllAvailableRidesForAdmin = useCallback(async (): Promise<AvailableRideCloud[]> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return [];
+    }
+    const path = 'available_rides';
+    try {
+      const snap = await getDocs(query(collection(db, 'available_rides'), limit(150)));
+      const baseList = snap.docs
+        .map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
+        .sort((a, b) => toIsoTimestamp(b.createdAt).localeCompare(toIsoTimestamp(a.createdAt)));
+      const withApps = await Promise.all(
+        baseList.map(async (ride) => {
+          if (ride.bookingMode !== 'schedule') return ride;
+          try {
+            const appsSnap = await getDocs(
+              query(collection(db, 'available_rides', ride.id, 'applications'), limit(30))
+            );
+            const apps = appsSnap.docs.map((ad) => ({
+              ...(ad.data() as RideApplicationCloud),
+              id: ad.data().id || ad.id,
+            }));
+            return { ...ride, applications: apps };
+          } catch {
+            return ride;
+          }
+        })
+      );
+      setAdminAvailableRides(withApps);
+      return withApps;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  }, [firebaseUser]);
+
+  const adminUpdateRideInFirestore = useCallback(
+    async (
+      rideId: string,
+      updates: { status?: Booking['status']; paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' }
+    ): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      const cleanId = sanitizeId(rideId);
+      const path = `available_rides/${cleanId}`;
+      try {
+        const ref = doc(db, 'available_rides', cleanId);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return false;
+        const patch: Record<string, any> = { updatedAt: serverTimestamp() };
+        if (updates.status) patch.status = updates.status;
+        if (updates.paymentStatus) patch.paymentStatus = updates.paymentStatus;
+        await updateDoc(ref, patch);
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const adminApproveMonthlyPartnerInFirestore = useCallback(
+    async (
+      rideId: string,
+      application: {
+        id: string;
+        partner_id: string;
+        partner_name?: string;
+        partner_phone?: string;
+        partner_vehicle_name?: string;
+        partner_vehicle_number?: string;
+        proposed_fare_pkr?: number | null;
+      },
+      agreedFarePkr?: number
+    ): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      const cleanRideId = sanitizeId(rideId);
+      const targetPartnerUid = sanitizeId(application.partner_id || application.id);
+      const path = `available_rides/${cleanRideId}`;
+      try {
+        const rideRef = doc(db, 'available_rides', cleanRideId);
+        const rideSnap = await getDoc(rideRef);
+        if (!rideSnap.exists()) return false;
+        const currentRide = rideSnap.data() as AvailableRideCloud;
+        const agreedFare = Math.max(
+          0,
+          Math.min(
+            10_000_000,
+            Number(agreedFarePkr ?? application.proposed_fare_pkr ?? currentRide.proposedFarePkr) || 500
+          )
+        );
+        await updateDoc(rideRef, {
+          status: 'confirmed',
+          partnerId: targetPartnerUid,
+          partnerName: (application.partner_name || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          ...(application.partner_phone ? { partnerPhone: application.partner_phone.trim().slice(0, 32) } : {}),
+          partnerVehicleName: (application.partner_vehicle_name || '').trim().slice(0, 120),
+          partnerVehicleNumber: (application.partner_vehicle_number || '').trim().slice(0, 40),
+          agreedFarePkr: agreedFare,
+          updatedAt: serverTimestamp(),
+        });
+
+        // Update matching application -> approved, other pending applications -> rejected
+        const appsSnap = await getDocs(
+          query(collection(db, 'available_rides', cleanRideId, 'applications'), limit(30))
+        );
+        await Promise.all(
+          appsSnap.docs.map(async (d) => {
+            const appData = d.data() as RideApplicationCloud;
+            const isMatch = d.id === targetPartnerUid || appData.partnerId === application.partner_id;
+            if (isMatch) {
+              await updateDoc(d.ref, {
+                status: 'approved',
+                reviewedAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else if (appData.status === 'pending') {
+              await updateDoc(d.ref, {
+                status: 'rejected',
+                reviewedAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          })
+        );
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const adminRejectMonthlyApplicationInFirestore = useCallback(
+    async (rideId: string, applicationId: string): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      const cleanRideId = sanitizeId(rideId);
+      const cleanAppId = sanitizeId(applicationId);
+      const path = `available_rides/${cleanRideId}/applications/${cleanAppId}`;
+      try {
+        const appRef = doc(db, 'available_rides', cleanRideId, 'applications', cleanAppId);
+        const appSnap = await getDoc(appRef);
+        if (!appSnap.exists()) return false;
+        await updateDoc(appRef, {
+          status: 'rejected',
+          reviewedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -1894,6 +2462,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         savedPlaces,
         aiThreads,
         signInWithGooglePopup,
+        signInAdminWithGooglePopup,
         signInWithFacebookPopup,
         registerWithFirebaseEmail,
         signInWithFirebaseEmail,
@@ -1915,6 +2484,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         fetchAllPartnerApplicationsForAdmin,
         reviewPartnerApplicationInFirestore,
         myPartnerAppCloud,
+        partnerCloudReady,
         myPartnerDocsCloud,
         myWalletCloud,
         myTopupRequestsCloud,
@@ -1926,12 +2496,20 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         availableRides,
         myPartnerTrips,
         myPassengerRides,
+        adminAvailableRides,
         ridesSyncReady,
         publishAvailableRide,
         subscribeAvailableRides,
         acceptAvailableRideInFirestore,
+        applyToMonthlyRideInFirestore,
         updateAvailableRideStatusInFirestore,
+        updateAvailableRidePaymentInFirestore,
+        submitAvailableRideRatingInFirestore,
         cancelAvailableRideInFirestore,
+        fetchAllAvailableRidesForAdmin,
+        adminUpdateRideInFirestore,
+        adminApproveMonthlyPartnerInFirestore,
+        adminRejectMonthlyApplicationInFirestore,
       }}
     >
       {children}
