@@ -84,6 +84,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                 lng,
                 timestamp: new Date().toISOString(),
               });
+              emitToRole('passenger', 'partner:location', {
+                partnerId: client.userId,
+                lat,
+                lng,
+                timestamp: new Date().toISOString(),
+              });
             }
           }
         }

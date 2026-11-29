@@ -40,7 +40,7 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
-import type { Booking, Language } from '../types';
+import type { Booking, Language, MonthlyAttendanceDay } from '../types';
 
 export interface SavedPlaceItem {
   id: string;
@@ -531,6 +531,7 @@ interface FirebaseContextValue {
   ) => Promise<boolean>;
   submitAvailableRideRatingInFirestore: (rideId: string, rating: number, comment?: string) => Promise<boolean>;
   cancelAvailableRideInFirestore: (rideId: string) => Promise<boolean>;
+  boostAvailableRideFareInFirestore: (rideId: string, nextFarePkr: number) => Promise<boolean>;
   fetchAllAvailableRidesForAdmin: () => Promise<AvailableRideCloud[]>;
   adminUpdateRideInFirestore: (
     rideId: string,
@@ -550,12 +551,48 @@ interface FirebaseContextValue {
     agreedFarePkr?: number
   ) => Promise<boolean>;
   adminRejectMonthlyApplicationInFirestore: (rideId: string, applicationId: string) => Promise<boolean>;
+  subscribeRideAttendance: (
+    rideId: string,
+    role: 'passenger' | 'partner' | 'admin',
+    onChange: (days: MonthlyAttendanceDay[]) => void
+  ) => () => void;
+  toggleRideAttendanceDay: (
+    booking: Booking,
+    dayNumber: number,
+    actorRole: 'passenger' | 'partner' | 'admin',
+    targetField?: 'driverCompleted' | 'passengerConfirmed' | 'adminVerified'
+  ) => Promise<MonthlyAttendanceDay[]>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
 function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || `id_${Date.now()}`;
+}
+
+const getAttendanceStorageKey = (rideId: string) => `pr_monthly_attendance_${sanitizeId(rideId)}`;
+
+function readLocalRideAttendance(rideId: string): MonthlyAttendanceDay[] {
+  try {
+    const raw = localStorage.getItem(getAttendanceStorageKey(rideId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.sort((a, b) => Number(a.dayNumber) - Number(b.dayNumber))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalRideAttendance(rideId: string, days: MonthlyAttendanceDay[]) {
+  try {
+    const sorted = [...days].sort((a, b) => Number(a.dayNumber) - Number(b.dayNumber));
+    localStorage.setItem(getAttendanceStorageKey(rideId), JSON.stringify(sorted));
+    window.dispatchEvent(new CustomEvent('pr:attendance-updated', { detail: { rideId } }));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 async function shrinkDataUrlForFirestore(dataUrl: string, maxChars = 700_000): Promise<string> {
@@ -996,7 +1033,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return;
     }
     let cancelled = false;
-    void (async () => {
+    const loadApps = async () => {
       const nextMap: Record<string, RideApplicationCloud[]> = {};
       await Promise.all(
         passengerOpenSchedule.slice(0, 20).map(async (ride) => {
@@ -1017,9 +1054,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!cancelled) {
         setPassengerRideAppsMap(nextMap);
       }
-    })();
+    };
+    void loadApps();
+    const pollTimer = window.setInterval(() => {
+      void loadApps();
+    }, 15000);
     return () => {
       cancelled = true;
+      window.clearInterval(pollTimer);
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myPassengerRidesRaw]);
 
@@ -2275,6 +2317,31 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updateAvailableRideStatusInFirestore]
   );
 
+  const boostAvailableRideFareInFirestore = useCallback(
+    async (rideId: string, nextFarePkr: number): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const cleanId = sanitizeId(rideId);
+      const path = `available_rides/${cleanId}`;
+      const safeFare = Math.max(50, Math.min(10_000_000, Math.round(Number(nextFarePkr) || 0)));
+      try {
+        const ref = doc(db, 'available_rides', cleanId);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) return false;
+        const current = snap.data() as AvailableRideCloud;
+        if (['completed', 'cancelled'].includes(current.status)) return false;
+        await updateDoc(ref, {
+          proposedFarePkr: safeFare,
+          agreedFarePkr: safeFare,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
   const fetchAllAvailableRidesForAdmin = useCallback(async (): Promise<AvailableRideCloud[]> => {
     if (
       !firebaseUser ||
@@ -2450,6 +2517,237 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const subscribeRideAttendance = useCallback(
+    (
+      rideId: string,
+      role: 'passenger' | 'partner' | 'admin',
+      onChange: (days: MonthlyAttendanceDay[]) => void
+    ) => {
+      const cleanRideId = sanitizeId(rideId);
+      const emitMerged = (cloudItems?: MonthlyAttendanceDay[]) => {
+        const local = readLocalRideAttendance(cleanRideId);
+        if (!cloudItems) {
+          onChange(local);
+          return;
+        }
+        const map = new Map<number, MonthlyAttendanceDay>();
+        for (const item of local) {
+          if (item?.dayNumber) map.set(Number(item.dayNumber), item);
+        }
+        for (const item of cloudItems) {
+          if (item?.dayNumber) map.set(Number(item.dayNumber), item);
+        }
+        const merged = Array.from(map.values()).sort((a, b) => a.dayNumber - b.dayNumber);
+        writeLocalRideAttendance(cleanRideId, merged);
+        onChange(merged);
+      };
+
+      emitMerged();
+
+      const onLocalUpdate = (ev: Event) => {
+        const detail = (ev as CustomEvent<{ rideId?: string }>)?.detail;
+        if (!detail?.rideId || sanitizeId(detail.rideId) === cleanRideId) {
+          onChange(readLocalRideAttendance(cleanRideId));
+        }
+      };
+      window.addEventListener('pr:attendance-updated', onLocalUpdate);
+
+      if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+        return () => {
+          window.removeEventListener('pr:attendance-updated', onLocalUpdate);
+        };
+      }
+
+      const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+      const attCol = collection(db, 'available_rides', cleanRideId, 'attendance');
+      const attQuery =
+        role === 'admin' && isSuperAdmin
+          ? query(attCol, limit(35))
+          : role === 'partner'
+          ? query(attCol, where('partnerId', '==', firebaseUser.uid), limit(35))
+          : query(attCol, where('passengerId', '==', firebaseUser.uid), limit(35));
+
+      const unsub = onSnapshot(
+        attQuery,
+        (snap) => {
+          const cloudList: MonthlyAttendanceDay[] = snap.docs.map((d) => {
+            const raw = d.data() as any;
+            return {
+              id: raw.id || d.id,
+              rideId: raw.rideId || cleanRideId,
+              dayNumber: Number(raw.dayNumber) || 1,
+              passengerId: raw.passengerId || '',
+              partnerId: raw.partnerId ?? null,
+              driverCompleted: Boolean(raw.driverCompleted),
+              driverCompletedAt: raw.driverCompletedAt ?? null,
+              passengerConfirmed: Boolean(raw.passengerConfirmed),
+              passengerConfirmedAt: raw.passengerConfirmedAt ?? null,
+              adminVerified: Boolean(raw.adminVerified),
+              note: raw.note || '',
+              updatedByRole: raw.updatedByRole || 'passenger',
+              updatedAt: toIsoTimestamp(raw.updatedAt),
+            };
+          });
+          emitMerged(cloudList);
+        },
+        () => {
+          // Non-fatal fallback to local cache if ride is not yet synced to Firestore
+        }
+      );
+
+      return () => {
+        window.removeEventListener('pr:attendance-updated', onLocalUpdate);
+        unsub();
+      };
+    },
+    [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]
+  );
+
+  const toggleRideAttendanceDay = useCallback(
+    async (
+      booking: Booking,
+      dayNumber: number,
+      actorRole: 'passenger' | 'partner' | 'admin',
+      targetField?: 'driverCompleted' | 'passengerConfirmed' | 'adminVerified'
+    ): Promise<MonthlyAttendanceDay[]> => {
+      const cleanRideId = sanitizeId(booking.id);
+      const dayKey = `day-${String(dayNumber).padStart(2, '0')}`;
+      const nowIso = new Date().toISOString();
+      const existingList = readLocalRideAttendance(cleanRideId);
+      const prevDay = existingList.find((d) => Number(d.dayNumber) === dayNumber);
+
+      const resolvedField: 'driverCompleted' | 'passengerConfirmed' | 'adminVerified' =
+        targetField ||
+        (actorRole === 'partner'
+          ? 'driverCompleted'
+          : actorRole === 'passenger'
+          ? 'passengerConfirmed'
+          : 'adminVerified');
+
+      const nextDriverDone =
+        resolvedField === 'driverCompleted' ? !prevDay?.driverCompleted : Boolean(prevDay?.driverCompleted);
+      const nextPassengerDone =
+        resolvedField === 'passengerConfirmed' ? !prevDay?.passengerConfirmed : Boolean(prevDay?.passengerConfirmed);
+      const nextAdminVerified =
+        resolvedField === 'adminVerified' ? !prevDay?.adminVerified : Boolean(prevDay?.adminVerified);
+
+      const nextEntry: MonthlyAttendanceDay = {
+        id: dayKey,
+        rideId: cleanRideId,
+        dayNumber,
+        passengerId: prevDay?.passengerId || booking.passenger_id || firebaseUser?.uid || 'passenger',
+        partnerId: booking.partner_id || prevDay?.partnerId || null,
+        driverCompleted: nextDriverDone,
+        driverCompletedAt:
+          resolvedField === 'driverCompleted'
+            ? nextDriverDone
+              ? nowIso
+              : null
+            : prevDay?.driverCompletedAt ?? null,
+        passengerConfirmed: nextPassengerDone,
+        passengerConfirmedAt:
+          resolvedField === 'passengerConfirmed'
+            ? nextPassengerDone
+              ? nowIso
+              : null
+            : prevDay?.passengerConfirmedAt ?? null,
+        adminVerified: nextAdminVerified,
+        note: prevDay?.note || '',
+        updatedByRole: actorRole,
+        updatedAt: nowIso,
+      };
+
+      const nextList = [...existingList.filter((d) => Number(d.dayNumber) !== dayNumber), nextEntry].sort(
+        (a, b) => a.dayNumber - b.dayNumber
+      );
+      writeLocalRideAttendance(cleanRideId, nextList);
+
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        return nextList;
+      }
+
+      try {
+        const rideRef = doc(db, 'available_rides', cleanRideId);
+        const rideSnap = await getDoc(rideRef);
+        if (!rideSnap.exists()) {
+          return nextList;
+        }
+        const rideData = rideSnap.data() as AvailableRideCloud;
+        const attRef = doc(db, 'available_rides', cleanRideId, 'attendance', dayKey);
+        const attSnap = await getDoc(attRef);
+
+        const resolvedPassengerId = rideData.passengerId || nextEntry.passengerId;
+        const resolvedPartnerId = rideData.partnerId ?? nextEntry.partnerId ?? null;
+
+        if (!attSnap.exists()) {
+          await setDoc(attRef, {
+            id: dayKey,
+            rideId: cleanRideId,
+            dayNumber,
+            passengerId: resolvedPassengerId,
+            ...(resolvedPartnerId ? { partnerId: resolvedPartnerId } : {}),
+            driverCompleted: actorRole === 'passenger' ? false : nextEntry.driverCompleted,
+            ...(actorRole !== 'passenger' && nextEntry.driverCompletedAt
+              ? { driverCompletedAt: nextEntry.driverCompletedAt }
+              : {}),
+            passengerConfirmed: actorRole === 'partner' ? false : nextEntry.passengerConfirmed,
+            ...(actorRole !== 'partner' && nextEntry.passengerConfirmedAt
+              ? { passengerConfirmedAt: nextEntry.passengerConfirmedAt }
+              : {}),
+            ...(actorRole === 'admin' ? { adminVerified: nextEntry.adminVerified } : {}),
+            updatedByRole: actorRole,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const existingCloud = attSnap.data() as any;
+          if (actorRole === 'passenger') {
+            const nextVal = !existingCloud.passengerConfirmed;
+            await updateDoc(attRef, {
+              passengerConfirmed: nextVal,
+              passengerConfirmedAt: nextVal ? nowIso : null,
+              ...(resolvedPartnerId ? { partnerId: resolvedPartnerId } : {}),
+              updatedByRole: 'passenger',
+              updatedAt: serverTimestamp(),
+            });
+          } else if (actorRole === 'partner') {
+            const nextVal = !existingCloud.driverCompleted;
+            await updateDoc(attRef, {
+              driverCompleted: nextVal,
+              driverCompletedAt: nextVal ? nowIso : null,
+              ...(resolvedPartnerId ? { partnerId: resolvedPartnerId } : {}),
+              updatedByRole: 'partner',
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            const patch: Record<string, any> = {
+              updatedByRole: 'admin',
+              updatedAt: serverTimestamp(),
+            };
+            if (resolvedPartnerId) patch.partnerId = resolvedPartnerId;
+            if (resolvedField === 'driverCompleted') {
+              const nextVal = !existingCloud.driverCompleted;
+              patch.driverCompleted = nextVal;
+              patch.driverCompletedAt = nextVal ? nowIso : null;
+            } else if (resolvedField === 'passengerConfirmed') {
+              const nextVal = !existingCloud.passengerConfirmed;
+              patch.passengerConfirmed = nextVal;
+              patch.passengerConfirmedAt = nextVal ? nowIso : null;
+            } else {
+              patch.adminVerified = !existingCloud.adminVerified;
+            }
+            await updateDoc(attRef, patch);
+          }
+        }
+      } catch {
+        // Optimistic local state already persisted safely
+      }
+
+      return readLocalRideAttendance(cleanRideId);
+    },
+    [firebaseUser]
+  );
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -2506,10 +2804,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateAvailableRidePaymentInFirestore,
         submitAvailableRideRatingInFirestore,
         cancelAvailableRideInFirestore,
+        boostAvailableRideFareInFirestore,
         fetchAllAvailableRidesForAdmin,
         adminUpdateRideInFirestore,
         adminApproveMonthlyPartnerInFirestore,
         adminRejectMonthlyApplicationInFirestore,
+        subscribeRideAttendance,
+        toggleRideAttendanceDay,
       }}
     >
       {children}

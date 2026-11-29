@@ -38,27 +38,27 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
     <button
       type="button"
       onClick={() => onNavigate('/website')}
-      className="pr-preserve-light pr-no-recolor group w-full text-start rounded-2xl bg-gradient-to-r from-[#141418] via-[#0D0D10] to-[#231B08] text-white p-4 sm:p-5 border-2 border-[#D4A017] shadow-lg hover:shadow-xl hover:border-[#F4C430] transition-all flex items-center justify-between gap-3.5 min-h-[76px]"
+      className="pr-preserve-light pr-no-recolor group w-full text-start rounded-2xl bg-gradient-to-r from-[#FDE047] via-[#F4C430] to-[#D4A017] text-[#0D0D10] p-4 sm:p-5 border-2 border-[#FFF3B0] shadow-[0_6px_24px_rgba(244,196,48,0.35)] hover:brightness-105 transition-all flex items-center justify-between gap-3.5 min-h-[76px]"
     >
       <div className="flex items-center gap-3.5 min-w-0">
-        <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0 shadow-inner">
+        <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0 shadow-md">
           <Compass className="w-5 h-5 sm:w-6 sm:h-6" />
         </div>
         <div className="min-w-0">
-          <div className="font-display text-base sm:text-lg font-bold tracking-tight text-[#F4C430] leading-snug">
-            {t(lang, 'exploreWebsite')}
+          <div className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#0D0D10] leading-snug">
+            {tr(lang, 'Visit Official Website', 'آفیشل ویب سائٹ دیکھیں')}
           </div>
-          <p className="text-xs sm:text-sm text-zinc-200 mt-0.5 leading-snug">
+          <p className="text-xs sm:text-sm text-[#1F1A0C] font-medium mt-0.5 leading-snug">
             {tr(
               lang,
-              'Explore fleet tariffs, monthly packages & book directly inside the official website',
-              'گاڑیوں کے ریٹس، ماہانہ پیکیجز دیکھیں اور ویب سائٹ کے اندر سے ہی فوراً بکنگ کریں'
+              'Explore fleet tariffs, monthly packages & book directly inside the website',
+              'گاڑیوں کے ریٹس، ماہانہ پیکیجز دیکھیں اور ویب سائٹ سے فوراً بکنگ کریں'
             )}
           </p>
         </div>
       </div>
       <ArrowRight
-        className={`w-5 h-5 text-[#F4C430] shrink-0 transition-transform ${
+        className={`w-5 h-5 text-[#0D0D10] shrink-0 transition-transform ${
           lang === 'ur' ? 'rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1'
         }`}
       />
@@ -169,7 +169,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
     </div>
   );
 
-  // SOVEREIGN PAKISTAN POSTER LAYOUT (Exact match to reference image without duplicate HTML text/headers)
+  // SOVEREIGN PAKISTAN POSTER LAYOUT (Fixed single-viewport frame — zero vertical scrolling, large Visit Website CTA & illuminated buttons)
   if (homeLayout === 'sovereign') {
     const sovereignSrc =
       sovereignImgStage === 'primary'
@@ -181,28 +181,22 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
     return (
       <div
         dir={lang === 'ur' ? 'rtl' : 'ltr'}
-        className={`min-h-screen flex flex-col items-center justify-center relative overflow-x-hidden selection:bg-[#F4C430] selection:text-black py-2.5 sm:py-6 px-2 sm:px-4 transition-colors ${
-          isDark ? 'bg-[#070709] text-white' : 'bg-[#F8F8FA] text-[#0D0D10]'
+        className={`h-[100dvh] max-h-[100dvh] w-full overflow-hidden flex flex-col items-center justify-center relative selection:bg-[#F4C430] selection:text-black p-1.5 sm:p-4 transition-colors ${
+          isDark ? 'bg-[#070709] text-white' : 'bg-[#0C0C10] text-white'
         }`}
       >
-        {/* Floating Language & Theme Switcher (above poster on mobile so it never covers headline) */}
-        <div className="w-full max-w-[460px] flex justify-end mb-2 sm:mb-0 sm:w-auto sm:fixed sm:top-5 sm:right-5 z-40">
-          <div
-            className={`inline-flex items-center gap-1.5 sm:gap-2 backdrop-blur-md px-2.5 py-1.5 rounded-full border shadow-xl ${
-              isDark
-                ? 'bg-black/85 border-[#D4A017]/40'
-                : 'bg-white/95 border-zinc-200'
-            }`}
-          >
-            <ThemeModeToggle dark={isDark} lang={lang} />
-            <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
-            <PWAInstallButton lang={lang} dark={isDark} />
+        <main className="w-full h-full max-w-[460px] lg:max-w-5xl lg:h-[min(740px,calc(100dvh-2rem))] mx-auto flex flex-col lg:grid lg:grid-cols-12 lg:gap-6 rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-[#D4A017]/65 bg-[#09090D] shadow-[0_20px_60px_rgba(0,0,0,0.8)] relative">
+          {/* Compact Top-Right Utility Controls (Theme / Lang / Install — locked in corner, never pushes screen down) */}
+          <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-30">
+            <div className="inline-flex items-center gap-1 sm:gap-1.5 backdrop-blur-md px-2 py-1 rounded-full border bg-black/80 border-[#D4A017]/50 shadow-lg">
+              <ThemeModeToggle dark lang={lang} />
+              <LanguageToggle lang={lang} onChange={onChangeLang} dark />
+              <PWAInstallButton lang={lang} dark />
+            </div>
           </div>
-        </div>
 
-        {/* The Exact Pure Sovereign Poster with Hotspot Interactive Buttons */}
-        <main className="w-full flex-1 flex items-center justify-center">
-          <div className="relative w-full max-w-[460px] sm:max-w-[490px] aspect-[1072/2384] shrink-0 mx-auto select-none rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border-2 border-[#D4A017]/60 bg-black">
+          {/* Upper Scenic Sovereign Artwork (PR AI Crest + Headline + Faisal Mosque + Sedan, auto-scales to remaining viewport height) */}
+          <div className="relative flex-1 min-h-0 lg:col-span-6 lg:h-full w-full bg-[#070709] overflow-hidden">
             {sovereignImgStage !== 'failed' ? (
               <img
                 src={sovereignSrc}
@@ -212,138 +206,195 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                     prev === 'primary' ? 'fallback' : prev === 'fallback' ? 'hero' : 'failed'
                   );
                 }}
-                className="absolute inset-0 w-full h-full object-cover object-center block pointer-events-none z-0"
+                className="w-full h-full object-cover object-[50%_10%] lg:object-[50%_16%] block pointer-events-none select-none"
                 loading="eager"
                 decoding="async"
               />
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-[#14110A] via-[#070709] to-[#120E05] p-6 text-center gap-3">
+              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#14110A] via-[#070709] to-[#120E05] p-6 text-center gap-3">
                 <CarFront className="w-16 h-16 text-[#F4C430]" />
                 <p className="font-display text-2xl font-bold text-[#F4C430]">PRO RIDER AI</p>
                 <p className="text-xs text-zinc-300">{t(lang, 'welcomeSub')}</p>
               </div>
             )}
+            {/* Smooth bottom scrim blending hero into the fixed action dock */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#09090D] via-[#09090D]/75 to-transparent" />
+          </div>
 
-            {/* Interactive Functional Buttons directly over image buttons */}
+          {/* Fixed Illuminated Action Dock (Zero Scroll, Big Visit Website Button, Bright Highlighted Role Cards) */}
+          <div className="pr-preserve-light pr-no-recolor shrink-0 lg:col-span-6 lg:flex lg:flex-col lg:justify-center bg-[#09090D] px-3 pt-1.5 pb-2.5 sm:px-5 sm:py-5 space-y-2 sm:space-y-3 border-t border-[#D4A017]/25 lg:border-t-0 lg:border-s lg:border-[#D4A017]/25">
+            {/* Desktop Heading Context (visible on lg+ 2-column stage) */}
+            <div className="hidden lg:block space-y-1 pb-1">
+              <p className="text-xs font-extrabold uppercase tracking-widest text-[#F4C430]">
+                {t(lang, 'welcomeSub')}
+              </p>
+              <h2 className="font-display text-2xl font-bold text-white leading-snug">
+                {tr(lang, 'Select Where You Want to Go', 'اپنا پورٹل یا ویب سائٹ منتخب کریں')}
+              </h2>
+            </div>
 
-            {/* 1. Pick & Drop */}
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.setItem('pr_initial_service', 'pick_and_drop');
-                sessionStorage.setItem('pr_initial_mode', 'schedule');
-                onNavigate('/passenger');
-              }}
-              title={t(lang, 'pickAndDrop')}
-              aria-label={t(lang, 'pickAndDrop')}
-              className="absolute z-10 rounded-2xl cursor-pointer transition-all hover:bg-[#F4C430]/15 hover:ring-2 hover:ring-[#F4C430]/80 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#F4C430]"
-              style={{ left: '4.48%', top: '63.25%', width: '29.10%', height: '11.83%' }}
-            />
-
-            {/* 2. Ride Sharing */}
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.setItem('pr_initial_service', 'ride_sharing');
-                sessionStorage.setItem('pr_initial_mode', 'schedule');
-                onNavigate('/passenger');
-              }}
-              title={t(lang, 'rideSharing')}
-              aria-label={t(lang, 'rideSharing')}
-              className="absolute z-10 rounded-2xl cursor-pointer transition-all hover:bg-[#F4C430]/15 hover:ring-2 hover:ring-[#F4C430]/80 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#F4C430]"
-              style={{ left: '37.13%', top: '63.25%', width: '29.10%', height: '11.83%' }}
-            />
-
-            {/* 3. Fuel Sharing */}
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.setItem('pr_initial_service', 'fuel_sharing');
-                sessionStorage.setItem('pr_initial_mode', 'schedule');
-                onNavigate('/passenger');
-              }}
-              title={t(lang, 'fuelSharing')}
-              aria-label={t(lang, 'fuelSharing')}
-              className="absolute z-10 rounded-2xl cursor-pointer transition-all hover:bg-[#F4C430]/15 hover:ring-2 hover:ring-[#F4C430]/80 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#F4C430]"
-              style={{ left: '66.60%', top: '63.25%', width: '28.92%', height: '11.83%' }}
-            />
-
-            {/* 4. AS A PASSENGER -> (Opens Passenger home with 4 services including Instant Booking) */}
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.removeItem('pr_initial_service');
-                sessionStorage.removeItem('pr_initial_mode');
-                onNavigate('/passenger');
-              }}
-              title={t(lang, 'asPassenger')}
-              aria-label={t(lang, 'asPassenger')}
-              className="absolute z-10 rounded-2xl cursor-pointer transition-all hover:bg-[#F4C430]/20 hover:ring-2 hover:ring-[#F4C430] active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#F4C430]"
-              style={{ left: '4.20%', top: '79.87%', width: '44.31%', height: '6.54%' }}
-            />
-
-            {/* 5. AS A DRIVER PRO PARTNER -> */}
-            <button
-              type="button"
-              onClick={() => onNavigate('/partner')}
-              title={t(lang, 'asPartner')}
-              aria-label={t(lang, 'asPartner')}
-              className="absolute z-10 rounded-2xl cursor-pointer transition-all hover:bg-[#F4C430]/20 hover:ring-2 hover:ring-[#F4C430] active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#F4C430]"
-              style={{ left: '51.12%', top: '79.87%', width: '44.40%', height: '6.54%' }}
-            />
-
-            {/* 6. Visit Website */}
+            {/* 1. BIG Primary Illuminated Visit Website Button (First & Unmistakable) */}
             <button
               type="button"
               onClick={() => onNavigate('/website')}
-              title={tr(lang, 'Visit Website', 'ویب سائٹ دیکھیں')}
-              aria-label={tr(lang, 'Visit Website', 'ویب سائٹ دیکھیں')}
-              className="absolute z-10 rounded-full cursor-pointer transition-all hover:bg-[#F4C430]/20 hover:ring-2 hover:ring-[#F4C430] active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#F4C430]"
-              style={{ left: '30.78%', top: '88.25%', width: '38.25%', height: '4.36%' }}
-            />
+              className="group w-full min-h-[50px] sm:min-h-[56px] px-4 py-2.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] border-2 border-[#FFFBEB] shadow-[0_6px_26px_rgba(244,196,48,0.42)] hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0 shadow-md">
+                  <Compass className="w-5 h-5" />
+                </div>
+                <div className="text-start min-w-0">
+                  <div className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#0D0D10] leading-tight whitespace-nowrap truncate">
+                    {tr(lang, 'Visit Official Website', 'ویب سائٹ دیکھیں (Visit Website)')}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#1F1A0C] whitespace-nowrap truncate">
+                    {tr(lang, 'Fares, Packages & Instant Info', 'کرایہ، ماہانہ پیکیجز اور مکمل معلومات')}
+                  </div>
+                </div>
+              </div>
+              <ArrowRight
+                className={`w-5 h-5 text-[#0D0D10] shrink-0 transition-transform ${
+                  lang === 'ur' ? 'rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1'
+                }`}
+              />
+            </button>
 
-            {/* 7. WhatsApp 03125007782 */}
-            <a
-              href="https://wa.me/923125007782"
-              target="_blank"
-              rel="noreferrer"
-              title="WhatsApp: 03125007782"
-              aria-label="WhatsApp: 03125007782"
-              className="absolute z-10 rounded-full cursor-pointer transition-all hover:bg-emerald-500/25 hover:ring-2 hover:ring-emerald-400 active:scale-95 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              style={{ left: '20.52%', top: '94.80%', width: '58.77%', height: '3.15%' }}
-            />
+            {/* 2. Highlighted Bright Role Buttons: AS A PASSENGER | AS A DRIVER / PRO PARTNER */}
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.removeItem('pr_initial_service');
+                  sessionStorage.removeItem('pr_initial_mode');
+                  onNavigate('/passenger');
+                }}
+                className="group min-h-[56px] sm:min-h-[64px] px-2.5 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl bg-[#FFFDF5] hover:bg-white text-[#0D0D10] border-2 border-[#F4C430] shadow-[0_4px_18px_rgba(255,253,245,0.22)] active:scale-[0.98] transition-all flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0">
+                    <UserCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </div>
+                  <div className="text-start min-w-0">
+                    <div className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-tight text-[#0D0D10] leading-tight">
+                      {t(lang, 'asPassenger')}
+                    </div>
+                    <div className="text-[10px] font-semibold text-zinc-700 leading-tight truncate">
+                      {tr(lang, 'Book a Ride', 'سواری بُک کریں')}
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight
+                  className={`w-4 h-4 text-[#B8860B] shrink-0 transition-transform ${
+                    lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
+                  }`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('/partner')}
+                className="group min-h-[56px] sm:min-h-[64px] px-2.5 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#0D0D10] border-2 border-[#F4C430] shadow-[0_4px_18px_rgba(244,196,48,0.28)] active:scale-[0.98] transition-all flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0">
+                    <CarFront className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </div>
+                  <div className="text-start min-w-0">
+                    <div className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-tight text-[#0D0D10] leading-tight">
+                      {t(lang, 'asPartner')}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[#3B2E0A] leading-tight truncate">
+                      {tr(lang, 'Drive & Earn', 'ڈرائیونگ و کمائی')}
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight
+                  className={`w-4 h-4 text-[#855B06] shrink-0 transition-transform ${
+                    lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* 3. Quick Service Shortcuts: Pick & Drop | Ride Sharing | Fuel Sharing */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.setItem('pr_initial_service', 'pick_and_drop');
+                  sessionStorage.setItem('pr_initial_mode', 'schedule');
+                  onNavigate('/passenger');
+                }}
+                className="min-h-[48px] sm:min-h-[54px] px-2 py-1.5 rounded-xl bg-[#19150B] hover:bg-[#262010] border border-[#F4C430]/55 text-[#FFFBEB] active:scale-[0.97] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#F4C430] shrink-0" />
+                <span className="text-[11px] font-bold whitespace-nowrap truncate max-w-full">
+                  {t(lang, 'pickAndDrop')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.setItem('pr_initial_service', 'ride_sharing');
+                  sessionStorage.setItem('pr_initial_mode', 'schedule');
+                  onNavigate('/passenger');
+                }}
+                className="min-h-[48px] sm:min-h-[54px] px-2 py-1.5 rounded-xl bg-[#19150B] hover:bg-[#262010] border border-[#F4C430]/55 text-[#FFFBEB] active:scale-[0.97] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-[#F4C430] shrink-0" />
+                <span className="text-[11px] font-bold whitespace-nowrap truncate max-w-full">
+                  {t(lang, 'rideSharing')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.setItem('pr_initial_service', 'fuel_sharing');
+                  sessionStorage.setItem('pr_initial_mode', 'schedule');
+                  onNavigate('/passenger');
+                }}
+                className="min-h-[48px] sm:min-h-[54px] px-2 py-1.5 rounded-xl bg-[#19150B] hover:bg-[#262010] border border-[#F4C430]/55 text-[#FFFBEB] active:scale-[0.97] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+              >
+                <Fuel className="w-4 h-4 text-[#F4C430] shrink-0" />
+                <span className="text-[11px] font-bold whitespace-nowrap truncate max-w-full">
+                  {t(lang, 'fuelSharing')}
+                </span>
+              </button>
+            </div>
+
+            {/* 4. Compact Fixed Single-Line Footer: WhatsApp + About + Privacy */}
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80 text-[11px] font-semibold text-zinc-200">
+              <a
+                href="https://wa.me/923125007782"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 min-h-[30px] text-emerald-400 hover:text-emerald-300 font-mono font-bold whitespace-nowrap"
+              >
+                <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                <span>03125007782</span>
+              </a>
+              <div className="flex items-center gap-2.5 whitespace-nowrap">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/about')}
+                  className="min-h-[30px] text-zinc-300 hover:text-[#F4C430] transition-colors cursor-pointer"
+                >
+                  {tr(lang, 'About Us', 'ہمارے بارے میں')}
+                </button>
+                <span className="text-zinc-600" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/privacy')}
+                  className="min-h-[30px] text-zinc-300 hover:text-[#F4C430] transition-colors cursor-pointer"
+                >
+                  {tr(lang, 'Privacy & Policy', 'پرائیویسی')}
+                </button>
+              </div>
+            </div>
           </div>
         </main>
-
-        <div
-          className={`mt-3 flex flex-wrap items-center justify-center gap-4 text-xs font-bold ${
-            isDark ? 'text-zinc-300' : 'text-[#0D0D10]'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => onNavigate('/website')}
-            className="hover:text-[#D4A017] transition-colors"
-          >
-            {tr(lang, 'Explore Website', 'ویب سائٹ دیکھیں')}
-          </button>
-          <span className="text-zinc-500" aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={() => onNavigate('/about')}
-            className="hover:text-[#D4A017] transition-colors"
-          >
-            {tr(lang, 'About Us', 'ہمارے بارے میں')}
-          </button>
-          <span className="text-zinc-500" aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={() => onNavigate('/privacy')}
-            className="hover:text-[#D4A017] transition-colors"
-          >
-            {tr(lang, 'Privacy & Policy', 'پرائیویسی اور پالیسی')}
-          </button>
-        </div>
       </div>
     );
   }

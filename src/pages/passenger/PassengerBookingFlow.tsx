@@ -39,6 +39,7 @@ import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { StreetMap } from '../../components/StreetMap';
+import { LookingForCaptainFullScreenView } from './LookingForCaptainFullScreenView';
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -54,8 +55,17 @@ import type {
   RouteResult,
   ServiceType,
 } from '../../types';
-import { apiRequest, isBackendOfflineError } from '../../utils/api';
-import { downloadBookingPdf } from '../../utils/pdfGenerator';
+import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  buildBookingWhatsAppUrl,
+  extractShortAreaName,
+  getGoogleMapsPinUrl,
+  getGoogleMapsRouteUrl,
+  getScheduledWindowInfo,
+  OFFICIAL_WHATSAPP_DISPLAY,
+  triggerExternalUrl,
+} from '../../utils/bookingExpiry';
+import { downloadBookingPdf, shareBookingPdf } from '../../utils/pdfGenerator';
 import { enableInAppNotifications } from '../../utils/permissions';
 
 const getLocalPassengerBookingsKey = (userId?: string) => `pr_local_bookings_passenger_${userId || 'guest'}`;
@@ -74,6 +84,8 @@ function isRawCoordsLabel(val?: string | null): boolean {
   return Boolean(val && /^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(val.trim()));
 }
 
+
+
 interface PassengerBookingFlowProps {
   lang: Language;
   config: PublicConfig | null;
@@ -85,6 +97,7 @@ interface PassengerBookingFlowProps {
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
   onRefreshBookings: () => Promise<void>;
   onBookingCreated?: (booking: Booking) => void;
+  onFullScreenChange?: (isFullScreen: boolean) => void;
   onGoToBookings: (tab?: 'pending' | 'active' | 'completed') => void;
 }
 
@@ -97,8 +110,8 @@ function getNumberedSteps(lang: Language, mode: 'go_now' | 'schedule'): Array<{ 
     return [
       { step: 1, title: tr(lang, 'Select pickup', 'پِک اپ مقام منتخب کریں'), short: tr(lang, 'Pickup', 'پِک اپ') },
       { step: 2, title: tr(lang, 'Select drop-off', 'ڈراپ آف مقام منتخب کریں'), short: tr(lang, 'Drop-off', 'ڈراپ آف') },
-      { step: 5, title: tr(lang, 'Choose fleet vehicle', 'گاڑی منتخب کریں'), short: tr(lang, 'Fleet', 'گاڑی') },
-      { step: 6, title: tr(lang, 'Fare & confirmation', 'کرایہ اور تصدیق'), short: tr(lang, 'Confirm', 'تصدیق') },
+      { step: 5, title: tr(lang, 'Choose vehicle', 'گاڑی منتخب کریں'), short: tr(lang, 'Fleet', 'گاڑی') },
+      { step: 7, title: tr(lang, 'Live search', 'تلاش جاری'), short: tr(lang, 'Live', 'لائیو') },
     ];
   }
   return [
@@ -121,9 +134,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   livePartnerLocations,
   onRefreshBookings,
   onBookingCreated,
+  onFullScreenChange,
   onGoToBookings,
 }) => {
-  const { firebaseUser, syncBookingSummary, publishAvailableRide } = useFirebase();
+  const { firebaseUser, syncBookingSummary, publishAvailableRide, cancelAvailableRideInFirestore, boostAvailableRideFareInFirestore } = useFirebase();
   const { isDark } = useTheme();
 
   // Initialize booking mode & service type (supports direct launch from home poster buttons)
@@ -220,6 +234,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
   // Step 7: Confirmed Receipt
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
+  const [lastWhatsAppUrl, setLastWhatsAppUrl] = useState<string | null>(null);
 
   const resetWizardInputs = (mode: 'go_now' | 'schedule', pkgDays = 22) => {
     setDropoff(null);
@@ -582,7 +597,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const toast = useToast();
 
   // Confirm & Submit Booking
-  const handleConfirmBooking = async () => {
+  const handleConfirmBooking = async (options?: { viaWhatsApp?: boolean }) => {
+    const launchViaWhatsApp = Boolean(options?.viaWhatsApp);
     if (!pickup || !dropoff || !selectedVehicle) {
       const msg = tr(lang, 'Please complete all booking steps.', 'براہ کرم بُکنگ کے تمام مراحل مکمل کریں۔');
       setSubmitError(msg);
@@ -643,6 +659,27 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         setShowReviewModal(false);
         setCurrentStep(7);
         onBookingCreated?.(createdBooking);
+        if (launchViaWhatsApp && bookingMode === 'schedule') {
+          downloadBookingPdf(createdBooking, 'passenger', passengerName);
+          const waUrl = buildBookingWhatsAppUrl(createdBooking, {
+            packageDays: selectedPackageDays,
+            travelDays,
+            vehicleName: selectedVehicle.name,
+            passengerName,
+            passengerPhone,
+          });
+          setLastWhatsAppUrl(waUrl);
+          triggerExternalUrl(waUrl);
+          toast.info(
+            tr(
+              lang,
+              'Clean PDF downloaded! Attach the PDF in WhatsApp if needed — area names & Google Maps links are already included.',
+              'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر پی ڈی ایف اٹیچ کر سکتے ہیں — ایریا کے نام اور گوگل میپس لنکس ساتھ شامل کر دیے گئے ہیں۔'
+            )
+          );
+        } else {
+          setLastWhatsAppUrl(null);
+        }
         let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
         try {
           cloudPublish = await publishAvailableRide(createdBooking);
@@ -776,6 +813,27 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         setConfirmedBooking(localBooking);
         setShowReviewModal(false);
         setCurrentStep(7);
+        if (launchViaWhatsApp && bookingMode === 'schedule') {
+          downloadBookingPdf(localBooking, 'passenger', passengerName);
+          const waUrl = buildBookingWhatsAppUrl(localBooking, {
+            packageDays: selectedPackageDays,
+            travelDays,
+            vehicleName: selectedVehicle.name,
+            passengerName,
+            passengerPhone,
+          });
+          setLastWhatsAppUrl(waUrl);
+          triggerExternalUrl(waUrl);
+          toast.info(
+            tr(
+              lang,
+              'Clean PDF downloaded! Attach the PDF in WhatsApp if needed — area names & Google Maps links are already included.',
+              'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر پی ڈی ایف اٹیچ کر سکتے ہیں — ایریا کے نام اور گوگل میپس لنکس ساتھ شامل کر دیے گئے ہیں۔'
+            )
+          );
+        } else {
+          setLastWhatsAppUrl(null);
+        }
         if (cloudPublish.ok) {
           toast.success(
             tr(
@@ -823,44 +881,149 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const handleShareWhatsApp = () => {
     const booking = confirmedBooking || activeBooking;
     if (!booking) return;
+    const url = buildBookingWhatsAppUrl(booking, {
+      packageDays: selectedPackageDays,
+      travelDays,
+      vehicleName: selectedVehicle?.name || booking.vehicle_category_name,
+      passengerName,
+      passengerPhone,
+    });
+    setLastWhatsAppUrl(url);
+    triggerExternalUrl(url);
+  };
 
-    const isInstant = booking.booking_mode === 'go_now' || bookingMode === 'go_now';
-    const serviceName = isInstant
-      ? 'Instant Booking (Go Now · Entire Vehicle)'
-      : serviceType === 'pick_and_drop'
-      ? 'Monthly Pick & Drop'
-      : serviceType === 'ride_sharing'
-      ? 'Ride Sharing'
-      : 'Fuel Sharing';
+  const updateLocalBookingEntry = (bookingId: string, patch: Partial<Booking>) => {
+    const candidateUids = Array.from(new Set([firebaseUser?.uid, passengerId].filter(Boolean) as string[]));
+    for (const uid of candidateUids) {
+      try {
+        const uKey = getLocalPassengerBookingsKey(uid);
+        const existingRaw = localStorage.getItem(uKey);
+        if (existingRaw) {
+          const list = JSON.parse(existingRaw) as Booking[];
+          if (Array.isArray(list)) {
+            const updatedList = list.map((b) => (b.id === bookingId ? { ...b, ...patch } : b));
+            localStorage.setItem(uKey, JSON.stringify(updatedList));
+          }
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
 
-    const fareTitle = isInstant ? 'Total Trip Fare' : 'Monthly Fare';
-    const scheduleLine = isInstant
-      ? 'Timing: Immediate Dispatch (Go Now · Point-to-Point)'
-      : `Schedule: ${selectedPackageDays} days (${pickupTime} -> ${dropoffTime})\nTravel Days: ${travelDays.join(', ')}`;
+  const handleCancelBooking = async () => {
+    const bookingToCancel = confirmedBooking || activeBooking;
+    if (!bookingToCancel) return;
+    const finalizeCancellation = async () => {
+      await cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
+      updateLocalBookingEntry(bookingToCancel.id, { status: 'cancelled' });
+      toast.info(tr(lang, 'Ride request cancelled.', 'رائیڈ کی درخواست منسوخ کر دی گئی۔'));
+      setConfirmedBooking(null);
+      setViewActiveTripTab(false);
+      resetWizardInputs(bookingMode);
+      setCurrentStep(0);
+      await onRefreshBookings();
+    };
+    try {
+      await apiRequest(`/api/passenger/bookings/${bookingToCancel.id}/cancel`, {
+        method: 'POST',
+        role: 'passenger',
+      });
+      await finalizeCancellation();
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        await finalizeCancellation();
+        return;
+      }
+      toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
+    }
+  };
 
-    const summaryText = `*PRO RIDER AI — ${isInstant ? 'INSTANT TRIP BOOKING' : 'BOOKING INVOICE'}*
-Invoice: ${booking.invoice_number}
-Booking ID: ${booking.id}
-Service: ${serviceName}
-Pickup: ${booking.pickup_address}
-Drop-off: ${booking.dropoff_address}
-Distance: ${booking.distance_km} km
-${scheduleLine}
-Vehicle: ${selectedVehicle?.name || 'Standard Economy'}
-Seats: ${passengersCount}
-${fareTitle}: Rs. ${(booking.agreed_fare_pkr || booking.proposed_fare_pkr || offeredFare).toLocaleString()}
-Status: PENDING ASSIGNMENT
+  const handleBoostFare = async (additionalPkr: number): Promise<number | null> => {
+    const targetBooking = confirmedBooking || activeBooking;
+    if (!targetBooking) return null;
 
-Official Support: 03125007782
-PRO RIDER AI — Travel with Trust`;
+    const applyBoostLocallyAndCloud = async (newFare: number) => {
+      setOfferedFare(newFare);
+      const updatedBooking: Booking = {
+        ...targetBooking,
+        proposed_fare_pkr: newFare,
+        agreed_fare_pkr: newFare,
+        total_bill_pkr: newFare,
+      };
+      setConfirmedBooking(updatedBooking);
+      updateLocalBookingEntry(targetBooking.id, {
+        proposed_fare_pkr: newFare,
+        agreed_fare_pkr: newFare,
+        total_bill_pkr: newFare,
+      });
+      await boostAvailableRideFareInFirestore(targetBooking.id, newFare).catch(() => false);
+      if (firebaseUser?.emailVerified) {
+        void syncBookingSummary({
+          bookingCode: targetBooking.id,
+          bookingMode,
+          serviceType,
+          pickupAddress: targetBooking.pickup_address,
+          dropoffAddress: targetBooking.dropoff_address,
+          distanceKm: targetBooking.distance_km,
+          farePkr: newFare,
+          status: targetBooking.status || 'searching',
+        }).catch(() => {});
+      }
+      toast.success(
+        tr(
+          lang,
+          `Fare increased to Rs. ${newFare.toLocaleString()}! Broadcast updated for nearby Captains.`,
+          `کرایہ بڑھا کر Rs. ${newFare.toLocaleString()} کر دیا گیا! قریبی کیپٹن کو اپ ڈیٹ بھیج دی گئی۔`
+        )
+      );
+      await onRefreshBookings();
+      return newFare;
+    };
 
-    const url = `https://wa.me/923125007782?text=${encodeURIComponent(summaryText)}`;
-    window.open(url, '_blank');
+    try {
+      const res = await apiRequest<{ ok: boolean; newFare: number; booking: Booking }>(
+        `/api/passenger/bookings/${targetBooking.id}/boost-fare`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { additionalPkr },
+        }
+      );
+      if (res?.newFare) {
+        return await applyBoostLocallyAndCloud(res.newFare);
+      }
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const currentAmount = Number(
+          targetBooking.agreed_fare_pkr || targetBooking.proposed_fare_pkr || offeredFare || 500
+        );
+        return await applyBoostLocallyAndCloud(currentAmount + additionalPkr);
+      }
+      toast.error(err?.message || tr(lang, 'Unable to boost fare.', 'کرایہ بڑھایا نہیں جا سکا۔'));
+    }
+    return null;
   };
 
   const numberedSteps = getNumberedSteps(lang, bookingMode);
   const activeStepMeta = numberedSteps.find((s) => s.step === currentStep) || numberedSteps[0];
-  const isFullMapStep = !viewActiveTripTab && (currentStep === 1 || currentStep === 2);
+  const liveConfirmedForStep7 =
+    (confirmedBooking && bookings.find((b) => b.id === confirmedBooking.id)) || confirmedBooking;
+  const currentLiveStage = resolveBookingStageBucket(liveConfirmedForStep7?.status || 'searching');
+  const isFullMapStep =
+    Boolean(viewActiveTripTab && activeBooking) ||
+    currentStep === 1 ||
+    currentStep === 2 ||
+    (currentStep === 7 &&
+      currentLiveStage === 'pending' &&
+      (liveConfirmedForStep7?.booking_mode || bookingMode) === 'go_now');
+
+  useEffect(() => {
+    onFullScreenChange?.(isFullMapStep);
+    return () => {
+      onFullScreenChange?.(false);
+    };
+  }, [isFullMapStep, onFullScreenChange]);
 
   return (
     <div className={isFullMapStep ? `flex-1 flex flex-col w-full ${isDark ? 'bg-[#09090C]' : 'bg-[#FBF9F5]'}` : 'flex-1 flex flex-col w-full'}>
@@ -940,74 +1103,160 @@ PRO RIDER AI — Travel with Trust`;
         </div>
       )}
 
-      {/* VIEW ACTIVE TRIP PANEL */}
+      {/* FULL-SCREEN ACTIVE TRIP TRACKING PANEL */}
       <AnimatePresence mode="wait" initial={false}>
         {viewActiveTripTab && activeBooking && (
           <motion.div
             key={`active-panel-${activeBooking.id}`}
-            initial={{ opacity: 0, y: 14, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            transition={BOOKING_CARD_SPRING}
-            className="max-w-3xl w-full mx-auto p-4 sm:p-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className={`relative w-full h-[100dvh] md:h-screen flex flex-col overflow-hidden ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}
           >
-            <div className={`rounded-3xl border p-5 space-y-4 ${
-              isDark
-                ? 'bg-[#121217] border-[#D4A017]/40 text-white shadow-xl'
-                : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
-            }`}>
-              <div className={`flex items-center justify-between border-b pb-3 gap-2 ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
-                <div className="space-y-1">
-                  <h2 className={`font-display text-lg font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                    {tr(lang, 'Active Booking', 'جاری بُکنگ')} · <span className="text-[#D4A017] font-mono">{activeBooking.id}</span>
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                    <AnimatedStatusBadge status={activeBooking.status} lang={lang} />
-                    <span>·</span>
-                    <span className={`font-mono font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                      Rs. {(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              <button
-                type="button"
-                onClick={() => setShareModalBooking(activeBooking)}
-                className="pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] text-xs font-extrabold shadow-xs"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                {tr(lang, 'Share', 'شیئر کریں')}
-              </button>
-            </div>
-            <div className="rounded-2xl overflow-hidden border border-[#D4A017]/30">
+            {/* Full-Bleed Map Taking Priority */}
+            <div className="relative flex-1 min-h-[45vh]">
               <StreetMap
                 pickup={{ label: activeBooking.pickup_address, lat: activeBooking.pickup_lat, lng: activeBooking.pickup_lng }}
                 dropoff={{ label: activeBooking.dropoff_address, lat: activeBooking.dropoff_lat, lng: activeBooking.dropoff_lng }}
                 livePartner={livePartnerLocations[activeBooking.id] || null}
                 showDemandLayer={false}
+                hideMapControls
                 controlsLayout="compact-picker"
-                heightClass="h-[240px]"
+                fullBleed
+                heightClass="h-full w-full"
               />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
-                <span className="text-emerald-500 font-bold text-[10px] uppercase tracking-wider block mb-0.5">{tr(lang, 'Pickup', 'پِک اپ')}</span>
-                <span className={`font-semibold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{activeBooking.pickup_address}</span>
+
+              {/* Clean Floating Top Overlay Controls */}
+              <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+                <button
+                  type="button"
+                  onClick={() => setViewActiveTripTab(false)}
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border shadow-md text-xs font-bold backdrop-blur-md transition-colors ${
+                    isDark ? 'bg-[#0D0D10]/90 border-zinc-700 text-white hover:border-[#C89211]' : 'bg-white/95 border-zinc-200 text-[#0D0D10]'
+                  }`}
+                >
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                  <span>{tr(lang, 'Home', 'ہوم')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShareModalBooking(activeBooking)}
+                  className="pointer-events-auto pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold shadow-md"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  {tr(lang, 'Share Status', 'شیئر کریں')}
+                </button>
               </div>
-              <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
-                <span className="text-red-400 font-bold text-[10px] uppercase tracking-wider block mb-0.5">{tr(lang, 'Drop-off', 'ڈراپ آف')}</span>
-                <span className={`font-semibold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{activeBooking.dropoff_address}</span>
-              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              <div className="flex flex-wrap items-center gap-2">
+
+            {/* Compact Sleek Bottom Tracking Sheet (With Animated Live ETA) */}
+            <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 shadow-2xl ${
+              isDark ? 'bg-[#121217] border-[#C89211]/40 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex items-center gap-2">
+                  <AnimatedStatusBadge status={activeBooking.status} lang={lang} />
+                  <span className="font-mono text-xs font-bold text-[#C89211] truncate">{activeBooking.id}</span>
+                </div>
+                <span className={`font-display text-base font-extrabold tabular-nums shrink-0 ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>
+                  Rs. {(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}
+                </span>
+              </div>
+
+              {/* Animated Real-Time ETA Indicator */}
+              {(() => {
+                const livePartnerLoc = livePartnerLocations[activeBooking.id];
+                const pLat = livePartnerLoc?.lat || activeBooking.pickup_lat;
+                const pLng = livePartnerLoc?.lng || activeBooking.pickup_lng;
+                const destLat = activeBooking.status === 'started' ? activeBooking.dropoff_lat : activeBooking.pickup_lat;
+                const destLng = activeBooking.status === 'started' ? activeBooking.dropoff_lng : activeBooking.pickup_lng;
+                const distKm = Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(destLat) && Number.isFinite(destLng)
+                  ? haversineKm(pLat, pLng, destLat, destLng)
+                  : 3.5;
+                const etaMins = Math.max(1, Math.round((distKm / 35) * 60));
+
+                return (
+                  <motion.div
+                    key={`${pLat}-${pLng}-${etaMins}`}
+                    initial={{ opacity: 0.75, scale: 0.985 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    className={`px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 ${
+                      isDark ? 'bg-[#18160F] border-[#C89211]/60 text-white' : 'bg-[#FFFBEB] border-[#C89211]/50 text-[#0D0D10]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <motion.div
+                        animate={{ scale: [1, 1.12, 1] }}
+                        transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                        className="w-8 h-8 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] text-[#0D0D10] flex items-center justify-center font-bold shadow-xs shrink-0"
+                      >
+                        <Clock className="w-4 h-4" />
+                      </motion.div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-mono font-bold text-[#B8860B] dark:text-[#F4C430] uppercase tracking-wider block">
+                          {activeBooking.status === 'started'
+                            ? tr(lang, 'ESTIMATED TIME TO DROP-OFF', 'ڈراپ آف تک متوقع وقت')
+                            : tr(lang, 'DRIVER ARRIVING IN (ETA)', 'ڈرائیور کی آمد کا وقت (ETA)')}
+                        </span>
+                        <span className="text-sm font-extrabold tabular-nums">
+                          ~{etaMins} {tr(lang, 'min', 'منٹ')} · {distKm.toFixed(1)} km
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-1 rounded-md text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 shrink-0 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                      {tr(lang, 'Live GPS', 'لائیو')}
+                    </span>
+                  </motion.div>
+                );
+              })()}
+
+              {/* Driver Contact + Route Summary */}
+              {activeBooking.partner_name && (
+                <div className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                  isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
+                }`}>
+                  <div className="min-w-0">
+                    <span className="font-bold truncate block">{activeBooking.partner_name}</span>
+                    <span className="text-[11px] text-zinc-500 truncate block">
+                      {activeBooking.vehicle_category_name || 'Verified Captain'}
+                    </span>
+                  </div>
+                  {activeBooking.partner_phone && (
+                    <a
+                      href={`tel:${activeBooking.partner_phone}`}
+                      className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{tr(lang, 'Call Captain', 'کال کریں')}</span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className={`p-2.5 rounded-lg border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
+                  <span className="text-emerald-600 font-bold text-[10px] uppercase block">{tr(lang, 'Pickup', 'پِک اپ')}</span>
+                  <span className="font-semibold truncate block">{activeBooking.pickup_address}</span>
+                </div>
+                <div className={`p-2.5 rounded-lg border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
+                  <span className="text-red-500 font-bold text-[10px] uppercase block">{tr(lang, 'Drop-off', 'ڈراپ آف')}</span>
+                  <span className="font-semibold truncate block">{activeBooking.dropoff_address}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setInvoiceModalBooking(activeBooking)}
-                  className={`px-4 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-                    isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#D4A017]' : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:bg-zinc-50'
+                  className={`py-3 px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#C89211]' : 'border-zinc-300 bg-white text-[#0D0D10] hover:bg-zinc-50'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5 text-[#D4A017]" />
+                  <FileText className="w-3.5 h-3.5 text-[#C89211]" />
                   {tr(lang, 'View Invoice', 'انوائس دیکھیں')}
                 </button>
                 <button
@@ -1016,23 +1265,13 @@ PRO RIDER AI — Travel with Trust`;
                     downloadBookingPdf(activeBooking, 'passenger', passengerName);
                     toast.info(tr(lang, 'PDF invoice downloaded.', 'پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔'));
                   }}
-                  className="pr-no-recolor px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] text-xs font-extrabold inline-flex items-center gap-1.5"
+                  className="pr-no-recolor py-3 px-3 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {tr(lang, 'Download PDF Bill', 'پی ڈی ایف بل ڈاؤن لوڈ')}
+                  {tr(lang, 'Download PDF', 'پی ڈی ایف بل')}
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewActiveTripTab(false)}
-                className={`px-4 py-2.5 rounded-xl border text-xs font-semibold transition-colors ${
-                  isDark ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
-                }`}
-              >
-                {tr(lang, 'Back to Map Booking', 'میپ بُکنگ پر واپس جائیں')}
-              </button>
             </div>
-          </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1308,9 +1547,9 @@ PRO RIDER AI — Travel with Trust`;
         </div>
       )}
 
-      {/* STEP 1: CLEAN FULL-OPEN MAP PICKUP (Matches reference layout directly) */}
+      {/* STEP 1: CLEAN FULL-OPEN MAP PICKUP (100dvh full-screen map) */}
       {!viewActiveTripTab && currentStep === 1 && (
-        <div className={`flex-1 flex flex-col min-h-[calc(100dvh-6.25rem)] md:min-h-[calc(100vh-3.5rem)] ${isDark ? 'bg-[#09090C]' : 'bg-[#FBF9F5]'}`}>
+        <div className={`flex-1 flex flex-col h-[100dvh] md:h-screen overflow-hidden ${isDark ? 'bg-[#09090C]' : 'bg-[#FBF9F5]'}`}>
           {/* Clean Top Row: Back to Services + Small Step Circle 1 + Search Bar */}
           <div className={`px-3 py-2 border-b flex items-center gap-2 z-30 shrink-0 ${
             isDark ? 'bg-[#0D0D10] border-[#D4A017]/25' : 'bg-white border-[#E5DECD]'
@@ -1451,7 +1690,7 @@ PRO RIDER AI — Travel with Trust`;
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1468,8 +1707,8 @@ PRO RIDER AI — Travel with Trust`;
                     );
                   }
                 }}
-                className={`py-3.5 px-4 rounded-2xl border font-bold text-sm transition-colors ${
-                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
+                className={`py-4 px-4 rounded-lg border-2 font-bold text-sm transition-all active:scale-[0.98] ${
+                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-100 hover:border-[#C89211]' : 'border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50'
                 }`}
               >
                 {tr(lang, 'Reset GPS', 'جی پی ایس ری سیٹ')}
@@ -1478,18 +1717,18 @@ PRO RIDER AI — Travel with Trust`;
                 type="button"
                 disabled={!pickup}
                 onClick={() => setCurrentStep(2)}
-                className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-sm disabled:opacity-60 transition-colors"
+                className="py-4 px-4 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] font-extrabold text-sm shadow-[0_6px_18px_rgba(184,134,11,0.38)] hover:brightness-105 active:scale-[0.98] disabled:opacity-55 transition-all"
               >
-                {tr(lang, 'Select', 'منتخب کریں')}
+                {tr(lang, 'Confirm Pickup', 'پِک اپ کنفرم کریں')}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* STEP 2: FULL-OPEN MAP DROP-OFF (Auto-converts from Step 1 Select) */}
+      {/* STEP 2: FULL-OPEN MAP DROP-OFF (100dvh full-screen map) */}
       {!viewActiveTripTab && currentStep === 2 && (
-        <div className={`flex-1 flex flex-col min-h-[calc(100dvh-6.25rem)] md:min-h-[calc(100vh-3.5rem)] ${isDark ? 'bg-[#09090C]' : 'bg-[#FBF9F5]'}`}>
+        <div className={`flex-1 flex flex-col h-[100dvh] md:h-screen overflow-hidden ${isDark ? 'bg-[#09090C]' : 'bg-[#FBF9F5]'}`}>
           <div className={`px-3 py-2 border-b z-30 space-y-1.5 shrink-0 ${
             isDark ? 'bg-[#0D0D10] border-[#D4A017]/25' : 'bg-white border-[#E5DECD]'
           }`}>
@@ -1523,18 +1762,18 @@ PRO RIDER AI — Travel with Trust`;
                 />
               </div>
             </div>
-            <div className="flex items-center justify-between text-xs px-1 text-zinc-500">
+            <div className={`flex items-center justify-between text-xs px-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
               <button
                 type="button"
                 onClick={() => setCurrentStep(1)}
-                className="truncate max-w-[65%] text-left hover:text-[#0D0D10] transition-colors"
+                className={`truncate max-w-[65%] text-left transition-colors ${isDark ? 'hover:text-white' : 'hover:text-[#0D0D10]'}`}
               >
-                <span className="font-semibold text-[#0D0D10]">A:</span>{' '}
+                <span className={`font-semibold ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>A:</span>{' '}
                 {pickup?.label && !isRawCoordsLabel(pickup.label)
                   ? pickup.label
                   : tr(lang, 'Pickup Pin Set', 'پِک اپ پن سیٹ ہے')}
               </button>
-              <span className="font-mono font-bold text-[#0D0D10] tabular-nums shrink-0">
+              <span className={`font-mono font-bold tabular-nums shrink-0 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                 {!dropoff
                   ? tr(lang, 'Set drop-off pin', 'منزل کی پن لگائیں')
                   : routeLoading
@@ -1633,12 +1872,12 @@ PRO RIDER AI — Travel with Trust`;
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
               <button
                 type="button"
                 onClick={() => setCurrentStep(1)}
-                className={`py-3.5 px-4 rounded-2xl border font-bold text-sm transition-colors ${
-                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
+                className={`py-4 px-4 rounded-lg border-2 font-bold text-sm transition-all active:scale-[0.98] ${
+                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-100 hover:border-[#C89211]' : 'border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50'
                 }`}
               >
                 {tr(lang, 'Back', 'واپس')}
@@ -1653,9 +1892,9 @@ PRO RIDER AI — Travel with Trust`;
                     setCurrentStep(3);
                   }
                 }}
-                className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-sm disabled:opacity-60 transition-colors"
+                className="py-4 px-4 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] font-extrabold text-sm shadow-[0_6px_18px_rgba(184,134,11,0.38)] hover:brightness-105 active:scale-[0.98] disabled:opacity-55 transition-all"
               >
-                {tr(lang, 'Select', 'منتخب کریں')}
+                {tr(lang, 'Confirm Drop-off', 'ڈراپ آف کنفرم کریں')}
               </button>
             </div>
           </div>
@@ -2089,108 +2328,146 @@ PRO RIDER AI — Travel with Trust`;
         </div>
       )}
 
-      {/* STEP 5: CHOOSE FLEET VEHICLE */}
+      {/* STEP 5: CHOOSE FLEET VEHICLE (2-COLUMN SIDE-BY-SIDE GRID + TOP STICKY CONFIRM) */}
       {!viewActiveTripTab && currentStep === 5 && (
-        <div className="max-w-5xl w-full mx-auto p-4 sm:p-8">
-          <div className={`rounded-3xl border p-5 sm:p-7 space-y-5 ${
+        <div className="max-w-5xl w-full mx-auto p-3 sm:p-6 space-y-3">
+          {/* Sticky Top Action Bar: Instant Confirm right when a vehicle is selected */}
+          <div className={`sticky top-12 md:top-0 z-20 rounded-xl border p-3 sm:p-4 shadow-lg flex items-center justify-between gap-3 ${
+            isDark ? 'bg-[#121217]/95 backdrop-blur border-[#C89211]/50 text-white' : 'bg-white/95 backdrop-blur border-[#C89211]/60 text-[#0D0D10]'
+          }`}>
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#B8860B] dark:text-[#F4C430]">
+                {route?.distanceKm || 18.4} km · {bookingMode === 'go_now' ? tr(lang, 'Instant Ride', 'انسٹنٹ رائیڈ') : `${selectedPackageDays} ${tr(lang, 'days', 'دن')}`}
+              </p>
+              <p className="font-display font-extrabold text-sm sm:text-base truncate">
+                {selectedVehicle?.name || 'Economy'} ·{' '}
+                <span className="text-[#C89211] dark:text-[#F4C430] tabular-nums">
+                  Rs {referenceFare.toLocaleString()}
+                </span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (bookingMode === 'go_now') {
+                  setSubmitError(null);
+                  setShowReviewModal(true);
+                } else {
+                  setCurrentStep(6);
+                }
+              }}
+              className="py-3 px-4 sm:px-5 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] font-extrabold text-xs sm:text-sm shadow-md hover:brightness-105 active:scale-[0.98] transition-all shrink-0 flex items-center gap-1.5"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {bookingMode === 'go_now'
+                  ? tr(lang, 'Confirm Vehicle', 'گاڑی کنفرم کریں')
+                  : tr(lang, 'Continue to Billing', 'بلنگ پر جائیں')}
+              </span>
+            </button>
+          </div>
+
+          <div className={`rounded-2xl border p-3.5 sm:p-5 space-y-4 ${
             isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white shadow-xl' : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
           }`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-[#F4C430] text-[#0D0D10] font-mono font-bold text-xs flex items-center justify-center">
-                  5
+                <span className="w-6 h-6 rounded-lg bg-gradient-to-b from-[#DFB02D] to-[#C89211] text-[#0D0D10] font-mono font-bold text-xs flex items-center justify-center">
+                  {bookingMode === 'go_now' ? '3' : '5'}
                 </span>
                 <div>
-                  <h2 className={`font-display text-xl sm:text-2xl font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                    {tr(lang, 'Choose your vehicle class', 'اپنی گاڑی کی کیٹیگری منتخب کریں')}
+                  <h2 className={`font-display text-base sm:text-xl font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                    {tr(lang, 'Select Vehicle Class', 'اپنی گاڑی منتخب کریں')}
                   </h2>
-                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {bookingMode === 'go_now' ? (
-                      <span className="inline-flex items-center gap-1.5 flex-wrap">
-                        <span className={`font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{route?.distanceKm || 18.4} km</span>
-                        <span>·</span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 font-bold text-[11px]">
-                          {tr(lang, 'Instant Booking (Entire Vehicle · Point-to-Point)', 'انسٹنٹ بُکنگ (پوری گاڑی · یک طرفہ سفر)')}
-                        </span>
-                      </span>
-                    ) : (
-                      <>
-                        {route?.distanceKm || 18.4} km · {selectedPackageDays} {tr(lang, 'days', 'دن')} ·{' '}
-                        {returnJourney ? tr(lang, 'Return trip', 'دو طرفہ سفر') : tr(lang, 'One-way', 'یک طرفہ')} ·{' '}
-                        {Math.max(1, passengersCount)} {tr(lang, 'pax', 'مسافر')}
-                      </>
-                    )}
+                  <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {bookingMode === 'go_now'
+                      ? tr(lang, 'Tap any vehicle box left/right, then tap Confirm above', 'دائیں یا بائیں باکس سے گاڑی منتخب کر کے اوپر کنفرم دبائیں')
+                      : `${route?.distanceKm || 18.4} km · ${selectedPackageDays} ${tr(lang, 'days', 'دن')} · ${returnJourney ? tr(lang, 'Return trip', 'دو طرفہ') : tr(lang, 'One-way', 'یک طرفہ')}`}
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1">
+            {/* 2-Column Side-by-Side Fleet Boxes (Pairs left & right on ALL screen sizes) */}
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
               {vehiclesList.map((vehicle) => {
                 const active = selectedVehicleId === vehicle.id;
                 const pricing = calculateVehiclePrice(vehicle);
 
                 return (
-                  <div
+                  <button
                     key={vehicle.id}
+                    type="button"
                     onClick={() => setSelectedVehicleId(vehicle.id)}
-                    className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                    className={`text-left p-2.5 sm:p-3.5 rounded-xl border-2 transition-all flex flex-col justify-between gap-2 relative active:scale-[0.98] ${
                       active
                         ? isDark
-                          ? 'border-[#F4C430] bg-gradient-to-r from-[#1E1A0E] to-[#17171F] shadow-md'
-                          : 'border-[#D4A017] bg-[#FFFBEB] shadow-sm'
+                          ? 'border-[#C89211] bg-gradient-to-br from-[#231D0F] via-[#15151C] to-[#1D170B] shadow-lg ring-2 ring-[#C89211]/35'
+                          : 'border-[#C89211] bg-[#FFFBEB] shadow-md ring-2 ring-[#C89211]/30'
                         : isDark
-                        ? 'border-zinc-800 bg-[#181820] hover:border-zinc-700'
-                        : 'border-[#E5DECD] bg-white hover:border-[#D4A017]/50'
+                        ? 'border-zinc-800 bg-[#16161C] hover:border-zinc-700'
+                        : 'border-zinc-200 bg-white hover:border-[#C89211]/60 shadow-xs'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start justify-between gap-1.5 w-full">
                       <VehicleImage
                         src={vehicle.image_url}
                         alt={vehicle.name}
-                        className="w-20 h-14 rounded-xl object-cover bg-zinc-100 shrink-0 border border-[#D4A017]/30"
+                        className="w-14 h-9 sm:w-20 sm:h-11 rounded-lg object-cover bg-zinc-900/40 border border-[#D4A017]/30 shrink-0"
                       />
-                      <div className="min-w-0">
-                        <p className={`font-display font-bold text-sm truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{vehicle.name}</p>
-                        <p className={`text-xs mt-0.5 truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          {vehicle.tagline || `${vehicle.seating_capacity} ${tr(lang, 'seats', 'سیٹیں')}`}
-                        </p>
-                      </div>
+                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
+                        active
+                          ? 'bg-gradient-to-b from-[#DFB02D] to-[#C89211] text-[#0D0D10]'
+                          : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700'
+                      }`}>
+                        {active ? '✓' : `${vehicle.seating_capacity} ${tr(lang, 'Seats', 'سیٹ')}`}
+                      </span>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <p className={`font-display font-bold text-base tabular-nums ${active ? 'text-[#E5B83B]' : isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                        Rs {pricing.totalPrice.toLocaleString()}
-                      </p>
-                      <p className={`text-[10px] font-mono font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                        {bookingMode === 'go_now'
-                          ? `Rs ${pricing.ratePerKm}/km · ${pricing.totalKm} km`
-                          : serviceType === 'pick_and_drop'
-                          ? `Rs ${pricing.ratePerKm}/km · ${tr(lang, 'Full vehicle', 'مکمل گاڑی')}`
-                          : `Rs ${pricing.ratePerKm}/km × ${Math.max(1, passengersCount)}`}
-                      </p>
+                    <div className="min-w-0 w-full">
+                      <h3 className={`font-display font-extrabold text-xs sm:text-sm tracking-tight truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                        {vehicle.name}
+                      </h3>
+                      <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                        <span className={`font-display text-sm sm:text-base font-black tabular-nums ${active ? 'text-[#C89211] dark:text-[#F4C430]' : isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                          Rs {pricing.totalPrice.toLocaleString()}
+                        </span>
+                        <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          Rs {pricing.ratePerKm}/km
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setCurrentStep(bookingMode === 'go_now' ? 2 : 4)}
-                className={`py-3.5 px-4 rounded-2xl border font-bold text-sm transition-colors ${
-                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
+                className={`py-3.5 px-4 rounded-lg border-2 font-bold text-xs sm:text-sm transition-colors ${
+                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#C89211]' : 'border-zinc-300 text-zinc-800 hover:bg-zinc-50'
                 }`}
               >
                 {tr(lang, 'Back', 'واپس')}
               </button>
               <button
                 type="button"
-                onClick={() => setCurrentStep(6)}
-                className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-sm"
+                onClick={() => {
+                  if (bookingMode === 'go_now') {
+                    setSubmitError(null);
+                    setShowReviewModal(true);
+                  } else {
+                    setCurrentStep(6);
+                  }
+                }}
+                className="py-3.5 px-4 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] font-extrabold text-xs sm:text-sm shadow-md"
               >
-                {tr(lang, 'Continue to Billing', 'بلنگ کی طرف بڑھیں')}
+                {bookingMode === 'go_now'
+                  ? tr(lang, 'Confirm & View Bill', 'کنفرم اور بل دیکھیں')
+                  : tr(lang, 'Continue to Billing', 'بلنگ کی طرف بڑھیں')}
               </button>
             </div>
           </div>
@@ -2465,8 +2742,8 @@ PRO RIDER AI — Travel with Trust`;
                 type="button"
                 disabled={submitting}
                 onClick={() => setCurrentStep(5)}
-                className={`py-3.5 px-4 rounded-2xl border font-bold text-sm transition-colors ${
-                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
+                className={`py-3.5 px-4 rounded-lg border-2 font-bold text-sm transition-colors ${
+                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#C89211]' : 'border-zinc-300 text-zinc-800 hover:bg-zinc-50'
                 }`}
               >
                 {tr(lang, 'Back', 'واپس')}
@@ -2478,176 +2755,299 @@ PRO RIDER AI — Travel with Trust`;
                   setSubmitError(null);
                   setShowReviewModal(true);
                 }}
-                className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-md flex items-center justify-center gap-2"
+                className="py-3.5 px-4 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] font-extrabold text-sm shadow-md flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
                 {tr(lang, 'Review & Confirm', 'تفصیلات چیک کریں')}
               </button>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Final Pre-Submission Review Modal */}
-          {showReviewModal && (
-            <div
-              className="fixed inset-0 z-[9995] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-              onClick={() => !submitting && setShowReviewModal(false)}
-            >
-              <div
-                className="pr-preserve-light w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border-2 border-[#D4A017]"
-                style={{ backgroundColor: '#FFFFFF', color: '#0D0D10' }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="p-5 flex items-start justify-between gap-3" style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}>
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: '#F4C430', color: '#0D0D10' }}
-                    >
-                      <ShieldCheck className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="font-display text-base sm:text-lg font-bold" style={{ color: '#F4C430' }}>
-                        {tr(lang, 'Final Booking Review', 'بُکنگ کی حتمی جانچ پڑتال')}
-                      </h3>
-                      <p className="text-xs mt-0.5" style={{ color: '#D4D4D8' }}>
-                        {tr(
-                          lang,
-                          'Please review every detail carefully before submitting your booking.',
-                          'بُکنگ جمع کرانے سے پہلے براہ کرم تمام تفصیلات ایک بار تسلی سے چیک کر لیں۔'
-                        )}
-                      </p>
-                    </div>
-                  </div>
+      {/* SINGLE FINAL BILL & CONFIRMATION POPUP MODAL (Opens directly from Step 5 for go_now, or Step 6 for schedule) */}
+      {!viewActiveTripTab && showReviewModal && (
+        <div
+          className="fixed inset-0 z-[9995] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => !submitting && setShowReviewModal(false)}
+        >
+          <div
+            className="pr-preserve-light w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden border-2 border-[#C89211]"
+            style={{ backgroundColor: '#FFFFFF', color: '#0D0D10' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 flex items-center justify-between gap-3" style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}>
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: '#C89211', color: '#0D0D10' }}
+                >
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
+                <div>
+                  <h3 className="font-display text-base sm:text-lg font-bold" style={{ color: '#F4C430' }}>
+                    {bookingMode === 'go_now'
+                      ? tr(lang, 'Instant Ride Bill & Confirm', 'انسٹنٹ رائیڈ بل اور تصدیق')
+                      : tr(lang, 'Final Booking Review', 'بُکنگ کی حتمی جانچ پڑتال')}
+                  </h3>
+                  <p className="text-[11px]" style={{ color: '#D4D4D8' }}>
+                    {tr(
+                      lang,
+                      'Verify pickup, drop-off, fare & confirm to broadcast live.',
+                      'پِک اپ، ڈراپ آف اور کرایہ چیک کر کے بُکنگ کنفرم کریں۔'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setShowReviewModal(false)}
+                className="text-zinc-400 hover:text-white p-1"
+                aria-label="Close"
+              >
+                <span className="text-lg leading-none">×</span>
+              </button>
+            </div>
 
-                <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto text-xs">
-                  <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 px-3.5" style={{ backgroundColor: '#FAFAFA' }}>
+            <div className="p-4 sm:p-5 space-y-3 max-h-[68vh] overflow-y-auto text-xs sm:text-sm">
+              <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 px-3.5" style={{ backgroundColor: '#FAFAFA' }}>
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="shrink-0 font-medium" style={{ color: '#52525B' }}>{tr(lang, 'Pickup (A)', 'پِک اپ (A)')}</span>
+                  <span className="font-semibold text-right" style={{ color: '#0D0D10' }}>{pickup?.label}</span>
+                </div>
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="shrink-0 font-medium" style={{ color: '#52525B' }}>{tr(lang, 'Drop-off (B)', 'ڈراپ آف (B)')}</span>
+                  <span className="font-semibold text-right" style={{ color: '#0D0D10' }}>{dropoff?.label}</span>
+                </div>
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="font-medium" style={{ color: '#52525B' }}>{tr(lang, 'Distance', 'فاصلہ')}</span>
+                  <span className="font-mono font-bold" style={{ color: '#0D0D10' }}>
+                    {route?.distanceKm || 18.4} km · ~{route?.durationMin || 21} {tr(lang, 'min', 'منٹ')}
+                  </span>
+                </div>
+                {bookingMode === 'schedule' && (
+                  <>
                     <div className="py-2.5 flex justify-between gap-3">
-                      <span style={{ color: '#52525B' }}>{tr(lang, 'Service', 'سروس')}</span>
-                      <span className="font-bold text-right" style={{ color: '#0D0D10' }}>
-                        {bookingMode === 'go_now'
-                          ? tr(lang, 'Instant Booking (Entire Vehicle)', 'انسٹنٹ بُکنگ (پوری گاڑی)')
-                          : trService(lang, serviceType)}
-                      </span>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-3">
-                      <span className="shrink-0" style={{ color: '#52525B' }}>{tr(lang, 'Pickup (A)', 'پِک اپ (A)')}</span>
-                      <span className="font-semibold text-right" style={{ color: '#0D0D10' }}>{pickup?.label}</span>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-3">
-                      <span className="shrink-0" style={{ color: '#52525B' }}>{tr(lang, 'Drop-off (B)', 'ڈراپ آف (B)')}</span>
-                      <span className="font-semibold text-right" style={{ color: '#0D0D10' }}>{dropoff?.label}</span>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-3">
-                      <span style={{ color: '#52525B' }}>{tr(lang, 'Distance', 'فاصلہ')}</span>
+                      <span style={{ color: '#52525B' }}>{tr(lang, 'Timing', 'اوقات')}</span>
                       <span className="font-mono font-bold" style={{ color: '#0D0D10' }}>
-                        {route?.distanceKm || 18.4} km · ~{route?.durationMin || 21} {tr(lang, 'min', 'منٹ')}
+                        {pickupTime} → {dropoffTime}
                       </span>
                     </div>
-                    {bookingMode === 'schedule' && (
-                      <>
-                        <div className="py-2.5 flex justify-between gap-3">
-                          <span style={{ color: '#52525B' }}>{tr(lang, 'Timing', 'اوقات')}</span>
-                          <span className="font-mono font-bold" style={{ color: '#0D0D10' }}>
-                            {pickupTime} → {dropoffTime}
-                          </span>
-                        </div>
-                        <div className="py-2.5 flex justify-between gap-3">
-                          <span style={{ color: '#52525B' }}>{tr(lang, 'Start Date & Package', 'تاریخ اور پیکیج')}</span>
-                          <span className="font-bold text-right" style={{ color: '#0D0D10' }}>
-                            {startDate} · {selectedPackageDays} {tr(lang, 'days', 'دن')} ({returnJourney ? tr(lang, 'Return 2-Way', 'دو طرفہ') : tr(lang, 'One-Way', 'یک طرفہ')})
-                          </span>
-                        </div>
-                        <div className="py-2.5 flex justify-between gap-3">
-                          <span style={{ color: '#52525B' }}>{tr(lang, 'Travel Days', 'سفر کے دن')}</span>
-                          <span className="font-semibold text-right" style={{ color: '#0D0D10' }}>
-                            {travelDays.map((d) => trDay(lang, d)).join(', ')}
-                          </span>
-                        </div>
-                      </>
-                    )}
                     <div className="py-2.5 flex justify-between gap-3">
-                      <span style={{ color: '#52525B' }}>{tr(lang, 'Vehicle & Passengers', 'گاڑی اور مسافر')}</span>
+                      <span style={{ color: '#52525B' }}>{tr(lang, 'Start Date & Package', 'تاریخ اور پیکیج')}</span>
                       <span className="font-bold text-right" style={{ color: '#0D0D10' }}>
-                        {selectedVehicle?.name} · {Math.max(1, passengersCount)} {tr(lang, 'pax', 'مسافر')}
+                        {startDate} · {selectedPackageDays} {tr(lang, 'days', 'دن')} ({returnJourney ? tr(lang, 'Return 2-Way', 'دو طرفہ') : tr(lang, 'One-Way', 'یک طرفہ')})
                       </span>
                     </div>
                     <div className="py-2.5 flex justify-between gap-3">
-                      <span style={{ color: '#52525B' }}>{tr(lang, 'Payment Method', 'ادائیگی')}</span>
-                      <span className="font-semibold" style={{ color: '#0D0D10' }}>
-                        {paymentMethod === 'cash'
-                          ? tr(lang, 'Cash Settlement', 'نقد ادائیگی')
-                          : paymentMethod === 'wallet'
-                          ? tr(lang, 'PRO RIDER Wallet', 'پرو رائیڈر والٹ')
-                          : 'JazzCash / EasyPaisa / Bank'}
+                      <span style={{ color: '#52525B' }}>{tr(lang, 'Travel Days', 'سفر کے دن')}</span>
+                      <span className="font-semibold text-right" style={{ color: '#0D0D10' }}>
+                        {travelDays.map((d) => trDay(lang, d)).join(', ')}
                       </span>
                     </div>
-                    {notes.trim() && (
-                      <div className="py-2.5 flex justify-between gap-3">
-                        <span style={{ color: '#52525B' }}>{tr(lang, 'Notes', 'ہدایات')}</span>
-                        <span className="font-medium text-right" style={{ color: '#0D0D10' }}>{notes}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div
-                    className="rounded-2xl p-4 flex items-center justify-between"
-                    style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
-                  >
-                    <div>
-                      <span className="text-[11px] uppercase tracking-wider font-bold block" style={{ color: '#A1A1AA' }}>
-                        {tr(lang, 'Final Offered Fare', 'حتمی آفر کرایہ')}
-                      </span>
-                      <span className="text-[11px]" style={{ color: '#D4D4D8' }}>
-                        Rs {selectedVehicle ? calculateVehiclePrice(selectedVehicle).ratePerKm : 25}/km
-                      </span>
-                    </div>
-                    <span className="font-display text-2xl font-extrabold tabular-nums" style={{ color: '#F4C430' }}>
-                      Rs {offeredFare.toLocaleString()}
+                  </>
+                )}
+                <div className="py-2.5 flex justify-between gap-3">
+                  <span className="font-medium" style={{ color: '#52525B' }}>{tr(lang, 'Vehicle', 'گاڑی')}</span>
+                  <span className="font-bold text-right" style={{ color: '#0D0D10' }}>
+                    {selectedVehicle?.name}
+                  </span>
+                </div>
+                {bookingMode !== 'go_now' && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span style={{ color: '#52525B' }}>{tr(lang, 'Payment Method', 'ادائیگی')}</span>
+                    <span className="font-semibold" style={{ color: '#0D0D10' }}>
+                      {paymentMethod === 'cash'
+                        ? tr(lang, 'Cash Settlement', 'نقد ادائیگی')
+                        : paymentMethod === 'wallet'
+                        ? tr(lang, 'PRO RIDER Wallet', 'پرو رائیڈر والٹ')
+                        : 'JazzCash / EasyPaisa / Bank'}
                     </span>
                   </div>
+                )}
+                {notes.trim() && (
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span style={{ color: '#52525B' }}>{tr(lang, 'Notes', 'ہدایات')}</span>
+                    <span className="font-medium text-right" style={{ color: '#0D0D10' }}>{notes}</span>
+                  </div>
+                )}
+              </div>
 
-                  {submitError && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{submitError}</span>
-                    </div>
-                  )}
+              {/* Inline Payment & Notes when skipping Step 6 for Instant Booking */}
+              {bookingMode === 'go_now' && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'cash', label: tr(lang, 'Cash', 'نقد') },
+                      { id: 'wallet', label: tr(lang, 'Wallet', 'والیٹ') },
+                      { id: 'jazzcash_easypaisa', label: tr(lang, 'JazzCash / Bank', 'جاز کیش') },
+                    ].map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(p.id as any)}
+                        className="py-2 px-2 rounded-lg border text-xs font-bold transition-colors"
+                        style={
+                          paymentMethod === p.id
+                            ? { borderColor: '#C89211', backgroundColor: '#FFFBEB', color: '#0D0D10' }
+                            : { borderColor: '#E4E4E7', backgroundColor: '#FFFFFF', color: '#52525B' }
+                        }
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Obsidian Fare Box with Inline -/+ Offer Controls for go_now */}
+              <div
+                className="rounded-xl p-4 flex items-center justify-between gap-3"
+                style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+              >
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider font-bold block" style={{ color: '#A1A1AA' }}>
+                    {tr(lang, 'Final Total Fare', 'حتمی کل کرایہ')}
+                  </span>
+                  <span className="text-[11px]" style={{ color: '#D4D4D8' }}>
+                    Rs {selectedVehicle ? calculateVehiclePrice(selectedVehicle).ratePerKm : 55}/km
+                  </span>
                 </div>
 
-                <div className="p-4 border-t border-zinc-200 grid grid-cols-2 gap-3" style={{ backgroundColor: '#FAFAFA' }}>
+                {bookingMode === 'go_now' ? (
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setOfferedFare((f) => Math.max(minOfferFare, f - 50))}
+                      className="w-8 h-8 rounded-lg border border-zinc-700 bg-zinc-900 text-white flex items-center justify-center hover:border-[#C89211]"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-display text-xl sm:text-2xl font-extrabold tabular-nums min-w-[92px] text-center" style={{ color: '#F4C430' }}>
+                      Rs {offeredFare.toLocaleString()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOfferedFare((f) => f + 50)}
+                      className="w-8 h-8 rounded-lg border border-zinc-700 bg-zinc-900 text-white flex items-center justify-center hover:border-[#C89211]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="font-display text-2xl font-extrabold tabular-nums" style={{ color: '#F4C430' }}>
+                    Rs {offeredFare.toLocaleString()}
+                  </span>
+                )}
+              </div>
+
+              {submitError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-zinc-200 space-y-2.5" style={{ backgroundColor: '#FAFAFA' }}>
+              {bookingMode === 'schedule' ? (
+                <>
+                  <div
+                    className="rounded-lg border px-3 py-2 text-[11px] font-medium leading-relaxed"
+                    style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', color: '#78350F' }}
+                  >
+                    {tr(
+                      lang,
+                      `Stays active in My Rides for 60 hours. Any Captain who accepts is sent with full vehicle & profile details to Admin Panel for final confirmation.`,
+                      `یہ درخواست 60 گھنٹے تک رائیڈز میں سرچنگ رہے گی۔ جو بھی کیپٹن قبول کرے گا اس کی اور رائیڈ کی مکمل تفصیل ایڈمن پینل پر جائے گی اور ایڈمن حتمی تصدیق کرے گا۔`
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleConfirmBooking({ viaWhatsApp: false })}
+                      className="py-3.5 px-4 rounded-lg font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md"
+                      style={{
+                        background: 'linear-gradient(180deg, #DFB02D 0%, #C89211 55%, #9E6E05 100%)',
+                        color: '#0D0D10',
+                      }}
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          {tr(lang, 'Submitting...', 'محفوظ ہو رہا ہے...')}
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" />
+                          {tr(lang, 'Confirm & Continue in App', 'کنفرم · ایپ میں جاری رکھیں')}
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleConfirmBooking({ viaWhatsApp: true })}
+                      className="py-3.5 px-4 rounded-lg font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md"
+                      style={{
+                        backgroundColor: '#059669',
+                        color: '#FFFFFF',
+                      }}
+                    >
+                      <Phone className="w-4 h-4 fill-current" />
+                      {tr(lang, `Confirm & WhatsApp (${OFFICIAL_WHATSAPP_DISPLAY})`, `کنفرم · واٹس ایپ (${OFFICIAL_WHATSAPP_DISPLAY})`)}
+                    </button>
+                  </div>
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => setShowReviewModal(false)}
-                    className="py-3 px-4 rounded-2xl border border-zinc-300 font-bold text-xs sm:text-sm"
+                    className="w-full py-2.5 px-4 rounded-lg border border-zinc-300 font-bold text-xs"
                     style={{ backgroundColor: '#FFFFFF', color: '#0D0D10' }}
                   >
-                    {tr(lang, 'Go Back & Edit', 'واپس جا کر تبدیل کریں')}
+                    {tr(lang, 'Back / Edit Details', 'واپس / تفصیل تبدیل کریں')}
+                  </button>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setShowReviewModal(false)}
+                    className="py-3.5 px-4 rounded-lg border border-zinc-300 font-bold text-xs sm:text-sm"
+                    style={{ backgroundColor: '#FFFFFF', color: '#0D0D10' }}
+                  >
+                    {tr(lang, 'Cancel / Edit', 'واپس / تبدیل')}
                   </button>
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={handleConfirmBooking}
-                    className="py-3 px-4 rounded-2xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md"
-                    style={{ backgroundColor: '#F4C430', color: '#0D0D10' }}
+                    onClick={() => handleConfirmBooking({ viaWhatsApp: false })}
+                    className="py-3.5 px-4 rounded-lg font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md"
+                    style={{
+                      background: 'linear-gradient(180deg, #DFB02D 0%, #C89211 55%, #9E6E05 100%)',
+                      color: '#0D0D10',
+                    }}
                   >
                     {submitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        {tr(lang, 'Submitting...', 'بُک ہو رہا ہے...')}
+                        {tr(lang, 'Finding...', 'بُک ہو رہا ہے...')}
                       </>
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
-                        {tr(lang, 'Yes, Confirm Booking', 'جی ہاں، بُکنگ کنفرم کریں')}
+                        {tr(lang, 'Confirm & Broadcast', 'کنفرم اور بُک کریں')}
                       </>
                     )}
                   </button>
                 </div>
-              </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -2657,6 +3057,55 @@ PRO RIDER AI — Travel with Trust`;
           (confirmedBooking && bookings.find((b) => b.id === confirmedBooking.id)) || confirmedBooking;
         const liveStage = resolveBookingStageBucket(liveConfirmed?.status || 'searching');
         const liveRawStatus = liveConfirmed?.status || 'searching';
+        const isGoNowBooking = (liveConfirmed?.booking_mode || bookingMode) === 'go_now';
+        const windowInfo = getScheduledWindowInfo(liveConfirmed, lang);
+        const applicantsCount = liveConfirmed
+          ? Math.max(
+              Number(liveConfirmed.total_applicants_count || 0),
+              (liveConfirmed.applications || []).filter((a) => a.status === 'pending').length
+            )
+          : 0;
+        const directWaUrl =
+          lastWhatsAppUrl ||
+          (liveConfirmed
+            ? buildBookingWhatsAppUrl(liveConfirmed, {
+                packageDays: selectedPackageDays,
+                travelDays,
+                vehicleName: selectedVehicle?.name || liveConfirmed.vehicle_category_name,
+                passengerName,
+                passengerPhone,
+              })
+            : `https://wa.me/923125007782`);
+
+        // Live 90s/2m map radar broadcast is ONLY for Instant Booking (go_now)
+        if (liveStage === 'pending' && liveConfirmed && isGoNowBooking) {
+          return (
+            <LookingForCaptainFullScreenView
+              lang={lang}
+              isDark={isDark}
+              booking={liveConfirmed}
+              pickup={{
+                label: liveConfirmed.pickup_address || pickup?.label || 'Pickup Point',
+                lat: liveConfirmed.pickup_lat || pickup?.lat || 33.6844,
+                lng: liveConfirmed.pickup_lng || pickup?.lng || 73.0479,
+              }}
+              dropoff={{
+                label: liveConfirmed.dropoff_address || dropoff?.label || 'Drop-off Point',
+                lat: liveConfirmed.dropoff_lat || dropoff?.lat || 33.693,
+                lng: liveConfirmed.dropoff_lng || dropoff?.lng || 73.065,
+              }}
+              route={route}
+              livePartnerLocations={livePartnerLocations}
+              onCancelBooking={handleCancelBooking}
+              onBoostFare={handleBoostFare}
+              onDismissOrBack={() => {
+                resetWizardInputs(bookingMode);
+                setCurrentStep(0);
+              }}
+              onRefreshBookings={onRefreshBookings}
+            />
+          );
+        }
 
         return (
           <div className="max-w-xl w-full mx-auto p-4 sm:p-8">
@@ -2689,17 +3138,17 @@ PRO RIDER AI — Travel with Trust`;
                   className={`w-20 h-20 rounded-full border-4 flex items-center justify-center mx-auto ${
                     liveStage === 'active'
                       ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400'
-                      : liveStage === 'completed'
-                      ? 'border-[#D4A017] bg-[#0D0D10] text-[#F4C430]'
-                      : 'border-[#D4A017] bg-[#D4A017]/15 text-[#F4C430]'
+                      : liveStage === 'pending'
+                      ? 'border-[#D4A017] bg-[#D4A017]/15 text-[#D4A017]'
+                      : 'border-[#D4A017] bg-[#0D0D10] text-[#F4C430]'
                   }`}
                 >
                   {liveStage === 'active' ? (
                     <CarFront className="w-10 h-10 stroke-[2.2]" />
-                  ) : liveStage === 'completed' ? (
-                    <CheckCircle2 className="w-10 h-10 stroke-[2.5]" />
+                  ) : liveStage === 'pending' ? (
+                    <Clock className="w-10 h-10 stroke-[2.2]" />
                   ) : (
-                    <Clock className="w-10 h-10 stroke-[2.5]" />
+                    <CheckCircle2 className="w-10 h-10 stroke-[2.5]" />
                   )}
                 </motion.div>
               </AnimatePresence>
@@ -2713,37 +3162,138 @@ PRO RIDER AI — Travel with Trust`;
                   transition={{ duration: 0.22 }}
                   className="space-y-2"
                 >
-                  <div className="flex justify-center">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <AnimatedStatusBadge status={liveRawStatus} lang={lang} />
+                    {liveStage === 'pending' && windowInfo.active && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#D4A017]/15 text-[#B8860B] border border-[#D4A017]/40">
+                        {windowInfo.label}
+                      </span>
+                    )}
                   </div>
                   <h2 className={`font-display text-2xl sm:text-3xl font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                    {liveStage === 'active'
+                    {liveStage === 'pending'
+                      ? tr(lang, 'Queued in Rides — Searching Captains', 'رائیڈز میں شامل — کیپٹن تلاش جاری')
+                      : liveStage === 'active'
                       ? tr(lang, 'Ride Confirmed — Active!', 'رائیڈ کنفرم ہو گئی — ایکٹیو!')
-                      : liveStage === 'completed'
-                      ? tr(lang, 'Trip Safely Completed!', 'سفر مکمل ہو گیا!')
-                      : tr(lang, 'Booking Submitted — Pending', 'بُکنگ جمع ہو گئی — پینڈنگ')}
+                      : tr(lang, 'Trip Safely Completed!', 'سفر مکمل ہو گیا!')}
                   </h2>
                   <p className={`text-xs mt-1 max-w-md mx-auto leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                    {liveStage === 'active'
+                    {liveStage === 'pending'
                       ? tr(
                           lang,
-                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} has accepted your ride.` : 'A verified Pro Partner has confirmed your ride.'} Open Active bookings to track live arrival.`,
-                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} نے آپ کی رائیڈ قبول کر لی ہے۔` : 'تصدیق شدہ پرو پارٹنر نے آپ کی رائیڈ کنفرم کر دی ہے۔'} لائیو ٹریکنگ کے لیے ایکٹیو بکنگز کھولیں۔`
+                          `Your ${trService(lang, liveConfirmed?.service_type || serviceType)} booking stays open in My Rides for 60 hours. Any Captains who accept are routed with full ride & vehicle details to the Admin Panel—once Admin confirms your Captain, your ride begins.`,
+                          `آپ کی ${trService(lang, liveConfirmed?.service_type || serviceType)} بُکنگ 60 گھنٹے تک رائیڈز میں سرچنگ پر رہے گی۔ جتنے بھی کیپٹن اسے قبول کریں گے، ان کی اور رائیڈ کی مکمل تفصیل ایڈمن پینل پر جائے گی اور ایڈمن کے کنفرم کرنے کے بعد رائیڈ شروع ہو گی۔`
                         )
-                      : liveStage === 'completed'
+                      : liveStage === 'active'
                       ? tr(
                           lang,
-                          'Your trip has been marked completed. You can view your invoice or rate your driver in Completed bookings.',
-                          'آپ کا سفر مکمل ہو چکا ہے۔ آپ مکمل بکنگز میں انوائس دیکھ سکتے ہیں یا ڈرائیور کو ریٹنگ دے سکتے ہیں۔'
+                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} has been confirmed by Admin for your ride.` : 'A verified Pro Partner has confirmed your ride.'} Open Active rides to track live arrival.`,
+                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} کو ایڈمن نے آپ کی رائیڈ کے لیے کنفرم کر دیا ہے۔` : 'تصدیق شدہ پرو پارٹنر آپ کی رائیڈ کے لیے کنفرم ہو چکا ہے۔'} لائیو ٹریکنگ کے لیے ایکٹیو رائیڈز کھولیں۔`
                         )
                       : tr(
                           lang,
-                          'Your ride request is in Pending status while verified Pro Partners review it. As soon as a Pro Partner confirms, your bell will ring and the ride will automatically move to Active.',
-                          'آپ کی بُکنگ اس وقت پینڈنگ میں ہے اور تصدیق شدہ پرو پارٹنرز کو بھیج دی گئی ہے۔ جیسے ہی ڈرائیور اسے کنفرم کرے گا، بیل بجے گی اور یہ خودکار طور پر ایکٹیو ٹیب میں آ جائے گی۔'
+                          'Your trip has been marked completed. You can view your invoice or rate your driver in Completed rides.',
+                          'آپ کا سفر مکمل ہو چکا ہے۔ آپ مکمل رائیڈز میں انوائس دیکھ سکتے ہیں یا ڈرائیور کو ریٹنگ دے سکتے ہیں۔'
                         )}
                   </p>
+                  {liveStage === 'pending' && applicantsCount > 0 && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-500 text-xs font-bold">
+                      <Users className="w-3.5 h-3.5" />
+                      {tr(
+                        lang,
+                        `${applicantsCount} Captain(s) Applied · Reviewing in Admin Panel`,
+                        `${applicantsCount} کیپٹن درخواست دے چکے · ایڈمن پینل جائزہ جاری`
+                      )}
+                    </div>
+                  )}
                 </motion.div>
               </AnimatePresence>
+
+              {liveConfirmed && liveStage === 'pending' && (() => {
+                const pickupArea = extractShortAreaName(liveConfirmed.pickup_address, tr(lang, 'Pickup Point', 'پِک اپ'));
+                const dropoffArea = extractShortAreaName(liveConfirmed.dropoff_address, tr(lang, 'Drop-off Point', 'ڈراپ آف'));
+                const pickupPinUrl = getGoogleMapsPinUrl(
+                  liveConfirmed.pickup_lat,
+                  liveConfirmed.pickup_lng,
+                  liveConfirmed.pickup_address
+                );
+                const dropoffPinUrl = getGoogleMapsPinUrl(
+                  liveConfirmed.dropoff_lat,
+                  liveConfirmed.dropoff_lng,
+                  liveConfirmed.dropoff_address
+                );
+                const liveRouteUrl = getGoogleMapsRouteUrl(
+                  liveConfirmed.pickup_lat,
+                  liveConfirmed.pickup_lng,
+                  liveConfirmed.dropoff_lat,
+                  liveConfirmed.dropoff_lng,
+                  liveConfirmed.pickup_address,
+                  liveConfirmed.dropoff_address
+                );
+                return (
+                  <div className={`rounded-2xl border p-3.5 text-left text-xs space-y-2.5 ${
+                    isDark ? 'bg-[#181820] border-zinc-800 text-zinc-200' : 'bg-[#FAF7F0] border-[#E5DECD] text-[#0D0D10]'
+                  }`}>
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-700/20">
+                      <span className="font-mono font-bold text-[#D4A017]">{liveConfirmed.id}</span>
+                      <span className="font-display font-black text-sm">
+                        Rs. {Number(liveConfirmed.total_bill_pkr || offeredFare).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">{pickupArea}</div>
+                          {liveConfirmed.pickup_address && liveConfirmed.pickup_address !== pickupArea && (
+                            <div className="text-[11px] opacity-75 line-clamp-1">{liveConfirmed.pickup_address}</div>
+                          )}
+                        </div>
+                      </div>
+                      <a
+                        href={pickupPinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 text-[11px] font-bold text-blue-500 hover:underline"
+                      >
+                        {tr(lang, 'Google Map', 'گوگل میپ')}
+                      </a>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-rose-500 mt-1.5 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">{dropoffArea}</div>
+                          {liveConfirmed.dropoff_address && liveConfirmed.dropoff_address !== dropoffArea && (
+                            <div className="text-[11px] opacity-75 line-clamp-1">{liveConfirmed.dropoff_address}</div>
+                          )}
+                        </div>
+                      </div>
+                      <a
+                        href={dropoffPinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 text-[11px] font-bold text-blue-500 hover:underline"
+                      >
+                        {tr(lang, 'Google Map', 'گوگل میپ')}
+                      </a>
+                    </div>
+                    <div className="pt-1.5 border-t border-zinc-700/15 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold opacity-80">
+                        {liveConfirmed.distance_km} km · {liveConfirmed.return_journey ? tr(lang, 'Two-Way', 'دو طرفہ') : tr(lang, 'One-Way', 'یک طرفہ')}
+                      </span>
+                      <a
+                        href={liveRouteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-extrabold text-emerald-500 hover:underline"
+                      >
+                        {tr(lang, 'Open Live Google Route ->', 'لائیو گوگل روٹ کھولیں')}
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <button
                 type="button"
@@ -2766,20 +3316,69 @@ PRO RIDER AI — Travel with Trust`;
                 }`}
               >
                 {liveStage === 'active'
-                  ? tr(lang, 'Track in My Bookings (Active)', 'میری بکنگز میں ایکٹیو رائیڈ دیکھیں')
+                  ? tr(lang, 'Track in My Rides (Active)', 'میری رائیڈز میں ایکٹیو حالت دیکھیں')
                   : liveStage === 'completed'
                   ? tr(lang, 'View Completed Ride & Rate', 'مکمل رائیڈ دیکھیں اور ریٹنگ دیں')
-                  : tr(lang, 'Track in My Bookings (Pending)', 'میری بکنگز میں پینڈنگ حالت دیکھیں')}
+                  : tr(lang, 'Continue to My Rides (Pending · 60h)', 'میری رائیڈز میں جائیں (پینڈنگ · 60 گھنٹے)')}
               </button>
 
-              <button
-                type="button"
-                onClick={handleShareWhatsApp}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-sm flex items-center justify-center gap-2"
+              {liveConfirmed && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await shareBookingPdf(liveConfirmed, 'passenger', passengerName);
+                      if (res === 'shared') {
+                        toast.success(
+                          tr(
+                            lang,
+                            'Clean PDF & Google Maps links shared!',
+                            'صاف پی ڈی ایف اور گوگل میپس لنکس شیئر کر دیے گئے!'
+                          )
+                        );
+                      } else {
+                        triggerExternalUrl(directWaUrl);
+                        toast.info(
+                          tr(
+                            lang,
+                            'Clean PDF downloaded! Attach it in WhatsApp (03125007782).',
+                            'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر اٹیچ کر کے بھیجیں۔'
+                          )
+                        );
+                      }
+                    } catch {
+                      downloadBookingPdf(liveConfirmed, 'passenger', passengerName);
+                      triggerExternalUrl(directWaUrl);
+                    }
+                  }}
+                  className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Share2 className="w-4 h-4" />
+                  {tr(
+                    lang,
+                    'Send Clean PDF + Google Links to WhatsApp',
+                    'صاف پی ڈی ایف + گوگل لنکس واٹس ایپ پر بھیجیں'
+                  )}
+                </button>
+              )}
+
+              <a
+                href={directWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`w-full py-3 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-colors ${
+                  isDark
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                }`}
               >
-                <Phone className="w-4 h-4 fill-current" />
-                {tr(lang, 'Also send on WhatsApp', 'واٹس ایپ پر بھی بھیجیں')}
-              </button>
+                <Phone className="w-3.5 h-3.5 fill-current" />
+                {tr(
+                  lang,
+                  `Open WhatsApp Chat (${OFFICIAL_WHATSAPP_DISPLAY})`,
+                  `ڈائریکٹ واٹس ایپ چیٹ (${OFFICIAL_WHATSAPP_DISPLAY})`
+                )}
+              </a>
 
               {liveConfirmed && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2797,14 +3396,14 @@ PRO RIDER AI — Travel with Trust`;
                     type="button"
                     onClick={() => {
                       downloadBookingPdf(liveConfirmed, 'passenger', passengerName);
-                      toast.info(tr(lang, 'PDF invoice downloaded.', 'پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔'));
+                      toast.info(tr(lang, 'Clean PDF downloaded.', 'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
                     }}
                     className={`w-full py-3.5 rounded-2xl border font-semibold text-xs flex items-center justify-center gap-2 transition-colors ${
                       isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
                     }`}
                   >
                     <Download className="w-4 h-4 text-[#D4A017]" />
-                    {tr(lang, 'Download PDF Bill', 'پی ڈی ایف بل ڈاؤن لوڈ')}
+                    {tr(lang, 'Download Clean PDF', 'صاف پی ڈی ایف ڈاؤن لوڈ')}
                   </button>
                 </div>
               )}
@@ -2821,6 +3420,16 @@ PRO RIDER AI — Travel with Trust`;
               >
                 {tr(lang, 'Book Another Ride', 'ایک اور رائیڈ بُک کریں')}
               </button>
+
+              {liveStage === 'pending' && (
+                <button
+                  type="button"
+                  onClick={handleCancelBooking}
+                  className="w-full py-2.5 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 font-bold text-xs transition-colors"
+                >
+                  {tr(lang, 'Cancel Request', 'درخواست منسوخ کریں')}
+                </button>
+              )}
             </motion.div>
           </div>
         );

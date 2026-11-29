@@ -26,6 +26,18 @@ html[data-theme="classic-ivory"] {
   --pr-sidebar-bg: #0d0d10;
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 80% 10%, rgba(212, 160, 23, 0.12), transparent 55%);
+
+  /* 3D Extruded Light Mode Tokens (Black + Golden Edges) */
+  --pr-3d-edge-gold: rgba(218, 165, 32, 0.94);
+  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.55);
+  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.85);
+  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.24);
+  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.32);
+  --pr-3d-lip-color: rgba(13, 13, 16, 0.76);
+  --pr-3d-side-shine-l: rgba(244, 196, 48, 0.42);
+  --pr-3d-side-shine-r: rgba(13, 13, 16, 0.16);
+  --pr-3d-shadow-black: rgba(13, 13, 16, 0.22);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.34);
 }
 
 html[data-theme="obsidian-gold"] {
@@ -48,6 +60,18 @@ html[data-theme="obsidian-gold"] {
   --pr-sidebar-bg: #050507;
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 75% 15%, rgba(212, 160, 23, 0.16), transparent 60%);
+
+  /* 3D Extruded Dark Mode Tokens (White + Golden Edges) */
+  --pr-3d-edge-gold: rgba(244, 196, 48, 0.95);
+  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.6);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.86);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.32);
+  --pr-3d-edge-contrast-outline: rgba(255, 255, 255, 0.36);
+  --pr-3d-lip-color: rgba(255, 255, 255, 0.62);
+  --pr-3d-side-shine-l: rgba(255, 255, 255, 0.32);
+  --pr-3d-side-shine-r: rgba(244, 196, 48, 0.42);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.78);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.38);
 }
 
 html[data-theme="royal-navy"] {
@@ -70,6 +94,18 @@ html[data-theme="royal-navy"] {
   --pr-sidebar-bg: #030918;
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 70% 10%, rgba(244, 196, 48, 0.16), transparent 60%);
+
+  /* 3D Extruded Dark Mode Tokens (White + Golden Edges) */
+  --pr-3d-edge-gold: rgba(244, 196, 48, 0.95);
+  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.62);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.88);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.34);
+  --pr-3d-edge-contrast-outline: rgba(255, 255, 255, 0.38);
+  --pr-3d-lip-color: rgba(255, 255, 255, 0.64);
+  --pr-3d-side-shine-l: rgba(255, 255, 255, 0.34);
+  --pr-3d-side-shine-r: rgba(244, 196, 48, 0.44);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.82);
+  --pr-3d-shadow-gold: rgba(244, 196, 48, 0.36);
 }
 
 html[data-theme="pearl-marble"] {
@@ -92,6 +128,18 @@ html[data-theme="pearl-marble"] {
   --pr-sidebar-bg: #1e1911;
   --pr-sidebar-text: #fff9eb;
   --pr-hero-glow: radial-gradient(circle at 80% 10%, rgba(200, 148, 29, 0.2), transparent 55%);
+
+  /* 3D Extruded Light Mode Tokens (Black + Golden Edges) */
+  --pr-3d-edge-gold: rgba(200, 148, 29, 0.96);
+  --pr-3d-edge-gold-soft: rgba(184, 134, 11, 0.6);
+  --pr-3d-edge-contrast: rgba(22, 17, 10, 0.86);
+  --pr-3d-edge-contrast-soft: rgba(22, 17, 10, 0.26);
+  --pr-3d-edge-contrast-outline: rgba(22, 17, 10, 0.32);
+  --pr-3d-lip-color: rgba(22, 17, 10, 0.74);
+  --pr-3d-side-shine-l: rgba(244, 196, 48, 0.46);
+  --pr-3d-side-shine-r: rgba(22, 17, 10, 0.18);
+  --pr-3d-shadow-black: rgba(22, 17, 10, 0.24);
+  --pr-3d-shadow-gold: rgba(200, 148, 29, 0.36);
 }
 
 html[data-theme="sovereign-noir"] {
@@ -114,6 +162,18 @@ html[data-theme="sovereign-noir"] {
   --pr-sidebar-bg: #040302;
   --pr-sidebar-text: #fff9eb;
   --pr-hero-glow: radial-gradient(circle at 50% 0%, rgba(244, 196, 48, 0.22), transparent 62%);
+
+  /* 3D Extruded Dark Mode Tokens (White + Golden Edges) */
+  --pr-3d-edge-gold: rgba(255, 216, 107, 0.96);
+  --pr-3d-edge-gold-soft: rgba(232, 185, 49, 0.62);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.88);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.32);
+  --pr-3d-edge-contrast-outline: rgba(255, 255, 255, 0.38);
+  --pr-3d-lip-color: rgba(255, 255, 255, 0.64);
+  --pr-3d-side-shine-l: rgba(255, 255, 255, 0.34);
+  --pr-3d-side-shine-r: rgba(255, 216, 107, 0.45);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.84);
+  --pr-3d-shadow-gold: rgba(232, 185, 49, 0.4);
 }
 
 @layer base {
@@ -221,6 +281,16 @@ html[data-theme="sovereign-noir"] {
 .pr-preserve-light {
   background-color: #ffffff;
   color: #0d0d10 !important;
+  --pr-3d-edge-gold: rgba(218, 165, 32, 0.94);
+  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.55);
+  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.85);
+  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.24);
+  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.32);
+  --pr-3d-lip-color: rgba(13, 13, 16, 0.76);
+  --pr-3d-side-shine-l: rgba(244, 196, 48, 0.42);
+  --pr-3d-side-shine-r: rgba(13, 13, 16, 0.16);
+  --pr-3d-shadow-black: rgba(13, 13, 16, 0.22);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.34);
 }
 
 .pr-preserve-light :is(.text-\[\#0D0D10\], .text-zinc-900, .text-zinc-800) {
@@ -541,11 +611,154 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   justify-content: center;
 }
 
+/* ==========================================================================
+   PRO RIDER AI — Subtle 3D Raised / Extruded Premium Chrome
+   White/Light modes: Black + Golden bevel edges, soft Black+Gold drop shadow
+   Dark modes: White + Golden bevel edges, deep Black+Gold drop shadow
+   ========================================================================== */
+
+/* 1. Elevated 3D Buttons & Interactive Action Anchors */
+:is(
+  button[class*="rounded-"]:is([class*="border"], [class*="bg-"], [class*="px-"], .pr-gold-cta, .pr-3d-btn),
+  a[class*="rounded-"]:is([class*="border"], [class*="bg-"], .pr-gold-cta, .pr-3d-btn),
+  .gsi-material-button,
+  .pr-3d-btn
+):not(.pr-no-3d):not([class*="leaflet-"]):not(nav.fixed.bottom-0 button) {
+  border-color: var(--pr-3d-edge-gold-soft);
+  box-shadow:
+    inset 0 1.5px 0 var(--pr-3d-edge-gold),
+    inset 1.5px 0 0 var(--pr-3d-edge-gold-soft),
+    inset 5px 0 10px -4px var(--pr-3d-side-shine-l),
+    inset -5px 0 10px -4px var(--pr-3d-side-shine-r),
+    inset 0 -1.5px 0 var(--pr-3d-edge-contrast-soft),
+    0 2px 0 0 var(--pr-3d-lip-color),
+    0 6px 14px -4px var(--pr-3d-shadow-black),
+    0 4px 12px -3px var(--pr-3d-shadow-gold) !important;
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+:is(
+  button[class*="rounded-"]:is([class*="border"], [class*="bg-"], [class*="px-"], .pr-gold-cta, .pr-3d-btn),
+  a[class*="rounded-"]:is([class*="border"], [class*="bg-"], .pr-gold-cta, .pr-3d-btn),
+  .gsi-material-button,
+  .pr-3d-btn
+):not(.pr-no-3d):not([class*="leaflet-"]):not(nav.fixed.bottom-0 button):not(:disabled):hover {
+  transform: translateY(-1px);
+  border-color: var(--pr-3d-edge-gold);
+  box-shadow:
+    inset 0 1.5px 0 var(--pr-3d-edge-gold),
+    inset 2px 0 0 var(--pr-3d-edge-gold),
+    inset 6px 0 12px -4px var(--pr-3d-side-shine-l),
+    inset -6px 0 12px -4px var(--pr-3d-side-shine-r),
+    inset 0 -1.5px 0 var(--pr-3d-edge-contrast),
+    0 3px 0 0 var(--pr-3d-lip-color),
+    0 9px 18px -4px var(--pr-3d-shadow-black),
+    0 6px 16px -2px var(--pr-3d-shadow-gold) !important;
+}
+
+:is(
+  button[class*="rounded-"]:is([class*="border"], [class*="bg-"], [class*="px-"], .pr-gold-cta, .pr-3d-btn),
+  a[class*="rounded-"]:is([class*="border"], [class*="bg-"], .pr-gold-cta, .pr-3d-btn),
+  .gsi-material-button,
+  .pr-3d-btn
+):not(.pr-no-3d):not([class*="leaflet-"]):not(nav.fixed.bottom-0 button):not(:disabled):active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 var(--pr-3d-edge-gold),
+    inset 3px 0 8px -3px var(--pr-3d-side-shine-l),
+    inset -3px 0 8px -3px var(--pr-3d-side-shine-r),
+    inset 0 -1px 0 var(--pr-3d-edge-contrast),
+    0 1px 0 0 var(--pr-3d-lip-color),
+    0 3px 8px -2px var(--pr-3d-shadow-black),
+    0 2px 8px -2px var(--pr-3d-shadow-gold) !important;
+}
+
+/* 2. Elevated 3D Cards, Panels & Sheet Containers */
+:is(
+  div[class*="rounded-2xl"][class*="border"],
+  div[class*="rounded-3xl"][class*="border"],
+  section[class*="rounded-2xl"][class*="border"],
+  section[class*="rounded-3xl"][class*="border"],
+  article[class*="rounded-2xl"][class*="border"],
+  article[class*="rounded-3xl"][class*="border"],
+  div[class*="rounded-xl"][class*="border"][class*="p-"],
+  .pr-3d-card
+):not(.inset-0):not(.pr-no-3d):not([class*="leaflet-"]) {
+  box-shadow:
+    inset 0 1.5px 0 var(--pr-3d-edge-gold),
+    inset 1.5px 0 0 var(--pr-3d-edge-gold-soft),
+    inset 6px 0 14px -6px var(--pr-3d-side-shine-l),
+    inset -6px 0 14px -6px var(--pr-3d-side-shine-r),
+    inset 0 -1.5px 0 var(--pr-3d-edge-contrast-soft),
+    0 0 0 1px var(--pr-3d-edge-contrast-outline),
+    0 2.5px 0 0 var(--pr-3d-lip-color),
+    0 10px 22px -6px var(--pr-3d-shadow-black),
+    0 6px 16px -4px var(--pr-3d-shadow-gold);
+}
+
+/* 3. Elevated 3D Menus, Headers, Sidebars & Floating Popovers */
+:is(
+  header[class*="border"],
+  header.sticky,
+  aside[class*="border"],
+  [role="menu"],
+  [role="dialog"],
+  div[class*="z-50"][class*="rounded"][class*="border"]:not(.inset-0),
+  .pr-3d-menu
+):not(.pr-no-3d) {
+  box-shadow:
+    inset 0 1.5px 0 var(--pr-3d-edge-gold),
+    inset 1.5px 0 0 var(--pr-3d-edge-gold-soft),
+    inset 6px 0 12px -5px var(--pr-3d-side-shine-l),
+    inset -6px 0 12px -5px var(--pr-3d-side-shine-r),
+    inset 0 -1.5px 0 var(--pr-3d-edge-contrast-soft),
+    0 0 0 1px var(--pr-3d-edge-contrast-outline),
+    0 2.5px 0 0 var(--pr-3d-lip-color),
+    0 12px 26px -6px var(--pr-3d-shadow-black),
+    0 6px 18px -4px var(--pr-3d-shadow-gold);
+}
+
+/* Bottom Navigation Bar (Upward 3D Golden + Contrast Bevel) */
+nav.fixed.bottom-0:not(.pr-no-3d) {
+  border-top: 1.5px solid var(--pr-3d-edge-gold) !important;
+  box-shadow:
+    inset 0 1.5px 0 var(--pr-3d-edge-gold),
+    inset 4px 0 10px -4px var(--pr-3d-side-shine-l),
+    inset -4px 0 10px -4px var(--pr-3d-side-shine-r),
+    inset 0 -1px 0 var(--pr-3d-edge-contrast),
+    0 -2px 0 0 var(--pr-3d-edge-contrast-soft),
+    0 -8px 20px -4px var(--pr-3d-shadow-black),
+    0 -5px 14px -3px var(--pr-3d-shadow-gold);
+}
+
+nav.fixed.bottom-0 button:not(.pr-no-3d) {
+  border-radius: 0.75rem;
+  transition: transform 140ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+nav.fixed.bottom-0 button:not(.pr-no-3d):active {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, a, .pr-3d-btn, .pr-3d-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
 /* Clean print formatting for Executive Digital Invoices */
 @media print {
   body {
     background: #ffffff !important;
     color: #0d0d10 !important;
+  }
+  *, *::before, *::after {
+    box-shadow: none !important;
+    transform: none !important;
   }
   .pr-no-print {
     display: none !important;

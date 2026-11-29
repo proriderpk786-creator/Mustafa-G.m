@@ -14,3 +14,8 @@ coverage/
 android/.gradle/
 android/app/build/
 android/local.properties
+.aistudio/
+.gmp_cache/
+*.mp4
+*.m4v
+*.mov

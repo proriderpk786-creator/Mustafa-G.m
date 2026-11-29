@@ -51,6 +51,7 @@ import {
   setRoleToken,
   useRoleWebSocket,
 } from '../../utils/api';
+import { isScheduledPendingExpired } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import type {
   AppThemeId,
@@ -587,8 +588,10 @@ function mergeAdminBookingLists(
 }
 
 function computeAdminBookingMetrics(bookingList: Booking[]) {
-  const activeBookings = bookingList.filter((b) =>
-    ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+  const activeBookings = bookingList.filter(
+    (b) =>
+      ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status) &&
+      !isScheduledPendingExpired(b)
   ).length;
   const completedList = bookingList.filter((b) => b.status === 'completed');
   const pendingMonthlyAppsCount = bookingList.filter(
@@ -596,6 +599,7 @@ function computeAdminBookingMetrics(bookingList: Booking[]) {
       b.booking_mode === 'schedule' &&
       !b.partner_id &&
       ['searching', 'negotiating'].includes(b.status) &&
+      !isScheduledPendingExpired(b) &&
       ((b.total_applicants_count || 0) > 0 ||
         (b.applications || []).some((a) => a.status === 'pending'))
   ).length;

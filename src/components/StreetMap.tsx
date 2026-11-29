@@ -10,7 +10,7 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { Crosshair, Flame, Layers, Maximize2, Minimize2, Minus, Plus, X } from 'lucide-react';
+import { CarFront, Crosshair, Flame, Layers, Maximize2, Minimize2, Minus, Plus, X } from 'lucide-react';
 import { D3DemandLayer } from './D3DemandLayer';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { DemandHotspot, DemandMapData, DemandPoint, MapPoint, RouteResult, ServiceZone } from '../types';
@@ -50,6 +50,7 @@ interface StreetMapProps {
   pickMode?: 'pickup' | 'dropoff' | null;
   centerPinMode?: boolean;
   hideMarkers?: boolean;
+  hideMapControls?: boolean;
   controlsLayout?: 'default' | 'compact-picker';
   onMapPick?: (lat: number, lng: number) => void;
   onCenterChange?: (lat: number, lng: number) => void;
@@ -753,14 +754,26 @@ const LeafletFallbackMap: React.FC<{
 
     partnerMarkers.forEach((pm) => {
       if (Number.isFinite(pm.lat) && Number.isFinite(pm.lng)) {
-        L.circleMarker([pm.lat, pm.lng], {
-          radius: 7,
-          color: '#D4A017',
-          weight: 2,
-          fillColor: '#0D0D10',
-          fillOpacity: 1,
-        })
-          .bindPopup(`${pm.name}${pm.vehicle ? ` (${pm.vehicle})` : ''}`)
+        const carIcon = L.divIcon({
+          className: 'pr-partner-car-icon',
+          html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
+            <div style="width:32px;height:32px;border-radius:10px;background:#0D0D10;border:2px solid #F4C430;display:flex;align-items:center;justify-content:center;color:#F4C430;box-shadow:0 4px 12px rgba(0,0,0,0.45);">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+                <circle cx="7" cy="17" r="2"/>
+                <path d="M9 17h6"/>
+                <circle cx="17" cy="17" r="2"/>
+              </svg>
+            </div>
+            <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:rgba(13,13,16,0.92);border:1px solid #D4A017;color:#F4C430;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
+              ${(pm.name || 'Captain').split(' ')[0]}
+            </div>
+          </div>`,
+          iconSize: [32, 48],
+          iconAnchor: [16, 24],
+        });
+        L.marker([pm.lat, pm.lng], { icon: carIcon })
+          .bindPopup(`<b>${pm.name || 'Captain'}</b><br/>${pm.vehicle || 'Pro Partner'}`)
           .addTo(group);
       }
     });
@@ -799,6 +812,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   pickMode = null,
   centerPinMode = false,
   hideMarkers = false,
+  hideMapControls = false,
   controlsLayout = 'default',
   onMapPick = undefined,
   onCenterChange = undefined,
@@ -1087,7 +1101,14 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                         })
                       }
                     >
-                      <Pin background="#0D0D10" borderColor="#D4A017" glyphColor="#D4A017" />
+                      <div className="flex flex-col items-center pointer-events-auto">
+                        <div className="w-8 h-8 rounded-xl bg-[#0D0D10] border-2 border-[#F4C430] flex items-center justify-center text-[#F4C430] shadow-xl">
+                          <CarFront className="w-4 h-4 stroke-[2.2]" />
+                        </div>
+                        <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-[#F4C430] text-[9px] font-bold border border-[#D4A017]/60 whitespace-nowrap shadow-md">
+                          {pm.name.split(' ')[0]}
+                        </span>
+                      </div>
                     </AdvancedMarker>
                   )
               )}
@@ -1199,7 +1220,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
         )}
 
         {/* Map Controls */}
-        {controlsLayout === 'compact-picker' ? (
+        {!hideMapControls && (controlsLayout === 'compact-picker' ? (
           <>
             {centerPinMode && (
               <button
@@ -1287,7 +1308,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
           </div>
-        )}
+        ))}
       </div>
     </div>
   );

@@ -412,6 +412,51 @@ export function registerAppRoutes(app: Express) {
     });
   });
 
+  // Real active Pro Partner / Captain locations within geographic reach (No dummy or fake data)
+  app.get('/api/drivers/nearby', (req: Request, res: Response) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const radiusKm = Number(req.query.radiusKm) || 30;
+    const haversineKm = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+      const toRad = (deg: number) => (deg * Math.PI) / 180;
+      const R = 6371;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const rows = db.prepare(`
+      SELECT u.id, u.full_name, pp.current_lat, pp.current_lng, pp.vehicle_name, pp.vehicle_number, pp.vehicle_category_id, pp.is_online, pp.last_location_at
+      FROM partner_profiles pp
+      JOIN users u ON u.id = pp.user_id
+      WHERE pp.is_online = 1
+        AND pp.current_lat IS NOT NULL
+        AND pp.current_lng IS NOT NULL
+        AND COALESCE(u.status, 'active') != 'suspended'
+    `).all() as any[];
+
+    const drivers = rows
+      .map((r) => {
+        const dist = Number.isFinite(lat) && Number.isFinite(lng) ? haversineKm(lat, lng, r.current_lat, r.current_lng) : 0;
+        return {
+          id: r.id,
+          name: r.full_name || 'Captain',
+          lat: Number(r.current_lat),
+          lng: Number(r.current_lng),
+          vehicle: r.vehicle_name || 'Vehicle',
+          vehicleNumber: r.vehicle_number || '',
+          distanceKm: Number(dist.toFixed(1)),
+          lastLocationAt: r.last_location_at,
+        };
+      })
+      .filter((d) => !Number.isFinite(lat) || !Number.isFinite(lng) || d.distanceKm <= radiusKm);
+
+    res.json({ drivers });
+  });
+
   // ===========================================================================
   // REAL OPENSTREETMAP / NOMINATIM / OSRM PROXY ROUTES
   // ===========================================================================
@@ -1811,6 +1856,25 @@ export function registerAppRoutes(app: Express) {
     }
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
     res.json({ cancelled: true });
+  });
+
+  app.post('/api/passenger/bookings/:id/boost-fare', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const bookingId = req.params.id;
+    const { additionalPkr } = req.body || {};
+    const addAmt = Math.max(20, Math.min(2000, Number(additionalPkr) || 50));
+    const booking = db
+      .prepare('SELECT * FROM bookings WHERE id = ? AND passenger_id = ?')
+      .get(bookingId, req.auth!.sub) as any;
+    if (!booking || !['searching', 'negotiating'].includes(booking.status)) {
+      res.status(400).json({ error: 'Fare can only be boosted while searching for a driver.' });
+      return;
+    }
+    const newFare = Number(booking.proposed_fare_pkr) + addAmt;
+    db.prepare(`UPDATE bookings SET proposed_fare_pkr = ?, total_bill_pkr = ?, updated_at = datetime('now') WHERE id = ?`).run(newFare, newFare, bookingId);
+    const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+    emitToApprovedOnlinePartners('booking:updated', updated);
+    emitToRole('admin', 'booking:updated', updated);
+    res.json({ ok: true, newFare, booking: updated });
   });
 
   app.post('/api/passenger/bookings/:id/rate', requireRole('passenger'), (req: AuthedRequest, res: Response) => {

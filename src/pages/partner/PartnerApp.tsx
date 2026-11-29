@@ -61,6 +61,7 @@ import {
   sendRideBrowserNotification,
   type RideBellSoundId,
 } from '../../utils/rideBell';
+import { isScheduledPendingExpired } from '../../utils/bookingExpiry';
 import { enableInAppNotifications, requestAppPermission } from '../../utils/permissions';
 import { NotificationsView, SupportView } from '../passenger/PassengerSecondaryViews';
 import { PartnerAuth, PartnerVerificationAndVehicleView } from './PartnerAuthAndDocs';
@@ -383,12 +384,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
     const cloudOpenBookings = availableRides
       .map(mapAvailableRideToBooking)
-      .filter((b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id);
+      .filter((b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isScheduledPendingExpired(b));
 
     setRequests((prev) => {
       const merged = new Map<string, Booking>();
       for (const r of prev) {
-        if (r?.id && ['searching', 'negotiating'].includes(r.status) && !r.partner_id) {
+        if (r?.id && ['searching', 'negotiating'].includes(r.status) && !r.partner_id && !isScheduledPendingExpired(r)) {
           // Keep server-sourced requests unless superseded or closed in cloud
           merged.set(r.id, r);
         }
@@ -709,7 +710,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
         .map(mapAvailableRideToBooking)
-        .filter((cb) => ['searching', 'negotiating'].includes(cb.status) && !cb.partner_id);
+        .filter((cb) => ['searching', 'negotiating'].includes(cb.status) && !cb.partner_id && !isScheduledPendingExpired(cb));
       const mergedMap = new Map<string, Booking>();
       for (const b of apiRequestsList) {
         if (b?.id) mergedMap.set(b.id, b);
@@ -719,7 +720,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
       setRequests(
         Array.from(mergedMap.values()).filter(
-          (b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id
+          (b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isScheduledPendingExpired(b)
         )
       );
 
@@ -891,7 +892,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         setRequests(
           availableRides
             .map(mapAvailableRideToBooking)
-            .filter((b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id)
+            .filter(
+              (b) =>
+                ['searching', 'negotiating'].includes(b.status) &&
+                !b.partner_id &&
+                !isScheduledPendingExpired(b)
+            )
         );
         setTrips(myPartnerTrips.map(mapAvailableRideToBooking));
         setEarnings((prev) => ({
@@ -1029,9 +1035,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     };
   }, [gpsSharing, wsRef]);
 
-  const handleToggleOnline = async () => {
+  const handleToggleOnline = async (desiredOnline?: boolean) => {
     if (!profile) return;
-    const nextOnline = !profile.is_online;
+    const nextOnline = typeof desiredOnline === 'boolean' ? desiredOnline : !profile.is_online;
+    if (nextOnline === Boolean(profile.is_online)) return;
     setAvailabilityError(null);
 
     // Feature Activation Point: Going Online requires Live Location & Notifications
@@ -1228,7 +1235,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
           <button
             type="button"
-            onClick={handleToggleOnline}
+            onClick={() => void handleToggleOnline()}
             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors ${
               profile.is_online
                 ? 'bg-emerald-950/80 border-emerald-600/60 text-emerald-300'
@@ -1337,7 +1344,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleToggleOnline}
+              onClick={() => void handleToggleOnline()}
               className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
                 profile.is_online
                   ? 'bg-emerald-950/90 border-emerald-500/60 text-emerald-300'
@@ -1660,6 +1667,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onRefresh={loadAll}
               onGoToDocs={() => setTab('documents')}
               onGoToWallet={() => setTab('wallet')}
+              onOpenVehicle={() => setTab('vehicle')}
+              onOpenNotifications={() => setTab('notifications')}
+              unreadNotifications={unreadCount}
               onToggleOnline={handleToggleOnline}
               onChangeLang={onChangeLang}
               onLogout={handleLogout}

@@ -45,6 +45,8 @@ public class MainActivity extends BridgeActivity {
         );
         rideRequests.setDescription("All notifications regarding your ride status, driver arrival, and trip updates.");
         rideRequests.enableVibration(true);
+        rideRequests.enableLights(true);
+        rideRequests.setLightColor(0xFFD4A017);
         rideRequests.setSound(defaultSound, audioAttrs);
         channels.add(rideRequests);
 
@@ -55,6 +57,8 @@ public class MainActivity extends BridgeActivity {
         );
         newRideRequests.setDescription("Priority alerts for new ride requests and passenger fare offers.");
         newRideRequests.enableVibration(true);
+        newRideRequests.enableLights(true);
+        newRideRequests.setLightColor(0xFFD4A017);
         newRideRequests.setSound(defaultSound, audioAttrs);
         channels.add(newRideRequests);
 
@@ -65,6 +69,9 @@ public class MainActivity extends BridgeActivity {
         );
         chatMessages.setDescription("Notifications for messages between passenger and partner.");
         chatMessages.enableVibration(true);
+        chatMessages.enableLights(true);
+        chatMessages.setLightColor(0xFFD4A017);
+        chatMessages.setSound(defaultSound, audioAttrs);
         channels.add(chatMessages);
 
         NotificationChannel incomingCalls = new NotificationChannel(
@@ -74,6 +81,9 @@ public class MainActivity extends BridgeActivity {
         );
         incomingCalls.setDescription("Alerts for incoming calls and emergency SOS support.");
         incomingCalls.enableVibration(true);
+        incomingCalls.enableLights(true);
+        incomingCalls.setLightColor(0xFFD4A017);
+        incomingCalls.setSound(defaultSound, audioAttrs);
         channels.add(incomingCalls);
 
         NotificationChannel locationSharing = new NotificationChannel(
@@ -98,6 +108,7 @@ public class MainActivity extends BridgeActivity {
             NotificationManager.IMPORTANCE_DEFAULT
         );
         generalUpdates.setDescription("General application updates, account alerts, and promotions.");
+        generalUpdates.setSound(defaultSound, audioAttrs);
         channels.add(generalUpdates);
 
         manager.createNotificationChannels(channels);

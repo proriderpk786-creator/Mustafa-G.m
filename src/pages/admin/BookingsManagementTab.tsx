@@ -18,10 +18,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
+import { MonthlyAttendanceCalendar } from '../../components/MonthlyAttendanceCalendar';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, isNotFoundOrOfflineError } from '../../utils/api';
+import { getScheduledWindowInfo, isScheduledPendingExpired } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import type { Booking, BookingApplication, Language } from '../../types';
 
@@ -73,6 +75,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         b.booking_mode === 'schedule' &&
         !b.partner_id &&
         ['searching', 'negotiating'].includes(b.status) &&
+        !isScheduledPendingExpired(b) &&
         ((b.total_applicants_count || 0) > 0 ||
           (b.applications || []).some((a) => a.status === 'pending'))
     ).length,
@@ -115,6 +118,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         ? b.booking_mode === 'schedule' &&
           !b.partner_id &&
           ['searching', 'negotiating'].includes(b.status) &&
+          !isScheduledPendingExpired(b) &&
           ((b.total_applicants_count || 0) > 0 ||
             (b.applications || []).some((a) => a.status === 'pending'))
         : true;
@@ -511,9 +515,21 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               : tr(lang, 'MONTHLY', 'ماہانہ')}
                           </span>
                         </div>
-                        <div className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                          {trService(lang, b.service_type || '')} ·{' '}
-                          {b.created_at ? new Date(b.created_at).toLocaleDateString() : ''}
+                        <div className="text-[10px] text-zinc-400 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {trService(lang, b.service_type || '')} ·{' '}
+                            {b.created_at ? new Date(b.created_at).toLocaleDateString() : ''}
+                          </span>
+                          {getScheduledWindowInfo(b, lang).active && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[9px]">
+                              {getScheduledWindowInfo(b, lang).label}
+                            </span>
+                          )}
+                          {isScheduledPendingExpired(b) && (
+                            <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-bold text-[9px]">
+                              {tr(lang, 'EXPIRED (60H)', 'مدت ختم (60h)')}
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -700,7 +716,49 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     <p className="font-semibold text-zinc-800">{activeSelectedBooking.dropoff_address}</p>
                   </div>
                 </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-zinc-200/80 text-[11px]">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Vehicle & Seats', 'گاڑی اور سیٹیں')}</span>
+                    <strong className="text-zinc-800">{activeSelectedBooking.vehicle_category_name || 'Standard'} ({activeSelectedBooking.seats_requested || 1})</strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Distance', 'فاصلہ')}</span>
+                    <strong className="font-mono text-zinc-800">{activeSelectedBooking.distance_km} km</strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Schedule / Time', 'تاریخ اور وقت')}</span>
+                    <strong className="font-mono text-zinc-800">
+                      {activeSelectedBooking.pickup_date || '—'} · {activeSelectedBooking.pickup_time || 'Immediate'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Trip Type / Window', 'نوعیت / مدت')}</span>
+                    <strong className="text-zinc-800">
+                      {activeSelectedBooking.booking_mode === 'schedule'
+                        ? activeSelectedBooking.return_journey
+                          ? tr(lang, '2-Way · 60h', 'دو طرفہ · 60h')
+                          : tr(lang, '1-Way · 60h', 'یک طرفہ · 60h')
+                        : tr(lang, 'Instant Live', 'فوری لائیو')}
+                    </strong>
+                  </div>
+                </div>
+                {Array.isArray(activeSelectedBooking.schedule_days) && activeSelectedBooking.schedule_days.length > 0 && (
+                  <div className="text-[11px] text-zinc-600 pt-1">
+                    <span className="font-bold text-zinc-500">{tr(lang, 'Days:', 'دن:')}</span>{' '}
+                    {activeSelectedBooking.schedule_days.join(', ')}
+                  </div>
+                )}
+                {activeSelectedBooking.notes && (
+                  <div className="text-[11px] text-zinc-600 italic bg-white px-2.5 py-1.5 rounded-lg border border-zinc-200">
+                    {tr(lang, 'Passenger Note:', 'مسافر کی ہدایت:')} {activeSelectedBooking.notes}
+                  </div>
+                )}
               </div>
+
+              {/* Live 22 / 26-Day Monthly Attendance Calendar (Passenger + Driver + Admin Sync) */}
+              {activeSelectedBooking.booking_mode === 'schedule' && (
+                <MonthlyAttendanceCalendar booking={activeSelectedBooking} role="admin" lang={lang} />
+              )}
 
               {/* Monthly Driver Applicants Section */}
               {(activeSelectedBooking.booking_mode === 'schedule' ||
@@ -710,13 +768,23 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     <div className="flex items-center gap-2">
                       <Award className="w-4 h-4 text-[#B8860B]" />
                       <h4 className="font-display font-bold text-sm text-[#0D0D10]">
-                        {tr(lang, 'Driver Applications for Monthly Assignment', 'ماہانہ بکنگ کے لیے ڈرائیور درخواستیں')}
+                        {tr(lang, 'Driver Applications for Final Confirmation', 'حتمی منظوری کے لیے کیپٹن درخواستیں')}
                       </h4>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-[#D4A017] text-[#0D0D10] font-mono font-bold text-[10px]">
-                      {(activeSelectedBooking.applications || []).length}{' '}
-                      {tr(lang, 'Total', 'کل')}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void onReload()}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-amber-300 bg-white text-[10px] font-bold text-zinc-700 hover:bg-amber-50"
+                      >
+                        <RefreshCw className="w-3 h-3 text-[#B8860B]" />
+                        {tr(lang, 'Refresh', 'تازہ کریں')}
+                      </button>
+                      <span className="px-2 py-0.5 rounded-full bg-[#D4A017] text-[#0D0D10] font-mono font-bold text-[10px]">
+                        {(activeSelectedBooking.applications || []).length}{' '}
+                        {tr(lang, 'Total', 'کل')}
+                      </span>
+                    </div>
                   </div>
 
                   {!activeSelectedBooking.applications || activeSelectedBooking.applications.length === 0 ? (
@@ -826,7 +894,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs disabled:opacity-50"
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    {tr(lang, 'Approve & Assign Partner', 'منظور اور مقرر کریں')}
+                                    {tr(lang, 'Confirm & Assign Captain', 'کیپٹن کنفرم اور مقرر کریں')}
                                   </button>
                                   <button
                                     type="button"

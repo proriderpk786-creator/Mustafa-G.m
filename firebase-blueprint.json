@@ -350,6 +350,9 @@
         "docsCount": {
           "type": "number"
         },
+        "instantEnabled": {
+          "type": "boolean"
+        },
         "submittedAt": {
           "type": "string",
           "format": "date-time"
@@ -483,6 +486,8 @@
         "paymentStatus": { "type": "string", "enum": ["UNPAID", "PARTIALLY_PAID", "PAID"] },
         "passengerRating": { "type": "number" },
         "ratingComment": { "type": "string", "maxLength": 400 },
+        "driverRating": { "type": "number" },
+        "driverRatingComment": { "type": "string", "maxLength": 400 },
         "status": {
           "type": "string",
           "enum": ["searching", "negotiating", "confirmed", "on_the_way", "arrived", "started", "completed", "cancelled"]
@@ -591,6 +596,70 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "uid", "role", "userName", "amountPkr", "method", "tidRef", "status", "createdAt", "updatedAt"]
+    },
+    "OnlinePartner": {
+      "title": "OnlinePartner",
+      "description": "Public non-PII live map presence and GPS marker for online Pro Partners.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "vehicleName": { "type": "string", "maxLength": 120 },
+        "vehicleCategoryId": { "type": "string", "maxLength": 64 },
+        "city": { "type": "string", "maxLength": 80 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "isOnline": { "type": "boolean" },
+        "instantEnabled": { "type": "boolean" },
+        "isBusy": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "lat", "lng", "isOnline", "instantEnabled", "isBusy", "updatedAt"]
+    },
+    "InstantOffer": {
+      "title": "InstantOffer",
+      "description": "Real-time ±20% counter-offer submitted by a Pro Partner on an open Instant Booking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "rideId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "passengerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "partnerPhone": { "type": "string", "maxLength": 32 },
+        "partnerVehicleName": { "type": "string", "maxLength": 120 },
+        "partnerVehicleNumber": { "type": "string", "maxLength": 40 },
+        "senderRole": { "type": "string", "enum": ["partner", "passenger"] },
+        "amountPkr": { "type": "number" },
+        "proposedBasePkr": { "type": "number" },
+        "message": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rideId", "passengerId", "partnerId", "partnerName", "senderRole", "amountPkr", "status", "createdAt", "updatedAt"]
+    },
+    "MonthlyAttendanceDay": {
+      "title": "MonthlyAttendanceDay",
+      "description": "22/26-day scheduled monthly commute daily attendance record shared across Passenger, Pro Partner, and Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 32 },
+        "rideId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "dayNumber": { "type": "number" },
+        "passengerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partnerId": { "type": "string", "maxLength": 128 },
+        "driverCompleted": { "type": "boolean" },
+        "driverCompletedAt": { "type": "string", "maxLength": 64 },
+        "passengerConfirmed": { "type": "boolean" },
+        "passengerConfirmedAt": { "type": "string", "maxLength": 64 },
+        "adminVerified": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 200 },
+        "updatedByRole": { "type": "string", "enum": ["passenger", "partner", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rideId", "dayNumber", "passengerId", "driverCompleted", "passengerConfirmed", "updatedByRole", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -637,6 +706,18 @@
     "/available_rides/{rideId}/applications/{partnerId}": {
       "schema": { "$ref": "#/entities/RideApplication" },
       "description": "Pro Partner driver applications on scheduled Monthly bookings awaiting Admin assignment."
+    },
+    "/available_rides/{rideId}/offers/{partnerId}": {
+      "schema": { "$ref": "#/entities/InstantOffer" },
+      "description": "Real-time ±20% counter-offers on open Instant Bookings."
+    },
+    "/available_rides/{rideId}/attendance/{dayKey}": {
+      "schema": { "$ref": "#/entities/MonthlyAttendanceDay" },
+      "description": "22/26-day scheduled monthly commute attendance ticks from Pro Partner, Passenger, and Admin."
+    },
+    "/online_partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/OnlinePartner" },
+      "description": "Public non-PII live GPS markers of online Pro Partners."
     },
     "/wallets/{userId}": {
       "schema": { "$ref": "#/entities/WalletBalance" },

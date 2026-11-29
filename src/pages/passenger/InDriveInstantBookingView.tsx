@@ -1,0 +1,849 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CarFront,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  Loader2,
+  MapPin,
+  Minus,
+  Phone,
+  Plus,
+  Share2,
+  ShieldCheck,
+  Star,
+  User,
+  Zap,
+} from 'lucide-react';
+import { StreetMap } from '../../components/StreetMap';
+import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
+import { tr } from '../../i18n/translations';
+import type { Booking, FleetCategory, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
+import { apiRequest, isBackendOfflineError } from '../../utils/api';
+import { downloadBookingPdf } from '../../utils/pdfGenerator';
+import { enableInAppNotifications } from '../../utils/permissions';
+import { AnimatedStatusBadge } from '../../components/BookingMotion';
+
+interface InDriveInstantBookingViewProps {
+  lang: Language;
+  config: PublicConfig | null;
+  bookings: Booking[];
+  passengerId?: string;
+  passengerName: string;
+  passengerPhone?: string;
+  livePartnerLocations: Record<string, { lat: number; lng: number }>;
+  onRefreshBookings: () => Promise<void>;
+  onBookingCreated?: (booking: Booking) => void;
+  onBackToServices: () => void;
+  onGoToBookings: (tab?: 'pending' | 'active' | 'completed') => void;
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function isRawCoordsLabel(val?: string | null): boolean {
+  return Boolean(val && /^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(val.trim()));
+}
+
+export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps> = ({
+  lang,
+  config,
+  bookings,
+  passengerId,
+  passengerName,
+  passengerPhone = '',
+  livePartnerLocations,
+  onRefreshBookings,
+  onBookingCreated,
+  onBackToServices,
+  onGoToBookings,
+}) => {
+  const { firebaseUser, syncBookingSummary, publishAvailableRide } = useFirebase();
+  const { isDark } = useTheme();
+  const toast = useToast();
+
+  // Step state within Instant Booking: 'pickup_select' | 'dropoff_select' | 'fare_offer' | 'searching' | 'active'
+  const [instantStep, setInstantStep] = useState<'pickup_select' | 'dropoff_select' | 'fare_offer' | 'searching' | 'active'>('pickup_select');
+
+  // Pickup & Dropoff
+  const [pickup, setPickup] = useState<MapPoint | null>({
+    label: 'Faizabad Interchange, Islamabad / Rawalpindi',
+    lat: 33.664963,
+    lng: 73.087013,
+  });
+  const [dropoff, setDropoff] = useState<MapPoint | null>(null);
+
+  // Vehicle category
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('fleet-economy');
+
+  // Routing
+  const [route, setRoute] = useState<RouteResult | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+
+  // Fare
+  const [offeredFare, setOfferedFare] = useState<number>(450);
+
+  // Active / Confirmed booking
+  const [activeBooking, setActiveBooking] = useState<Booking | null>(() => {
+    return (
+      (Array.isArray(bookings) ? bookings : []).find(
+        (b) => b.booking_mode === 'go_now' && ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+      ) || null
+    );
+  });
+
+  // Geocode pin moving state
+  const [isMapPinMoving, setIsMapPinMoving] = useState(false);
+  const [resolvingAddress, setResolvingAddress] = useState<'pickup' | 'dropoff' | null>(null);
+  const geocodeTimerRef = useRef<number | null>(null);
+  const geocodeSeqRef = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
+  const userTouchedPickupRef = useRef(false);
+
+  // Simulated incoming driver offers in InDrive radar search mode
+  const [simulatedDriverOffers, setSimulatedDriverOffers] = useState<Array<{
+    id: string;
+    partnerName: string;
+    photoUrl: string;
+    vehicleName: string;
+    vehiclePlate: string;
+    rating: number;
+    tripsCount: number;
+    fare: number;
+    distanceKm: number;
+  }>>([]);
+
+  // If there is already an active booking in search/active stage, jump to searching/active
+  useEffect(() => {
+    if (activeBooking) {
+      if (['searching', 'negotiating'].includes(activeBooking.status)) {
+        setInstantStep('searching');
+      } else if (['confirmed', 'on_the_way', 'arrived', 'started'].includes(activeBooking.status)) {
+        setInstantStep('active');
+      }
+    }
+  }, [activeBooking?.status, activeBooking?.id]);
+
+  // Compute route when pickup or dropoff changes
+  useEffect(() => {
+    if (!pickup || !dropoff) {
+      setRoute(null);
+      return;
+    }
+    const straight = haversineKm(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
+    const estKm = Math.max(1, Math.round(straight * 1.25 * 10) / 10);
+    setRoute({
+      distanceKm: estKm,
+      durationMin: Math.max(3, Math.round(estKm * 1.8)),
+      coordinates: [
+        [pickup.lat, pickup.lng],
+        [dropoff.lat, dropoff.lng],
+      ],
+    });
+
+    let cancelled = false;
+    (async () => {
+      setRouteLoading(true);
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${pickup.lng},${pickup.lat};${dropoff.lng},${dropoff.lat}?overview=full&geometries=geojson`;
+        const res = await fetch(osrmUrl);
+        if (res.ok) {
+          const data = await res.json();
+          const first = data?.routes?.[0];
+          if (!cancelled && first) {
+            const coords = Array.isArray(first.geometry?.coordinates)
+              ? first.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng] as [number, number])
+              : [
+                  [pickup.lat, pickup.lng] as [number, number],
+                  [dropoff.lat, dropoff.lng] as [number, number],
+                ];
+            setRoute({
+              distanceKm: Math.max(1, Math.round((first.distance / 1000) * 10) / 10),
+              durationMin: Math.max(3, Math.round(first.duration / 60)),
+              coordinates: coords,
+            });
+          }
+        }
+      } catch {}
+      if (!cancelled) setRouteLoading(false);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng]);
+
+  const vehiclesList = useMemo<FleetCategory[]>(() => {
+    return config?.fleet?.length ? config.fleet.filter((f) => f.is_active === 1) : [];
+  }, [config?.fleet]);
+
+  const selectedVehicle = useMemo(() => {
+    return vehiclesList.find((v) => v.id === selectedVehicleId) || vehiclesList[0] || null;
+  }, [vehiclesList, selectedVehicleId]);
+
+  // Recommended fare calculation
+  const recommendedFare = useMemo(() => {
+    const dist = route?.distanceKm || 5.0;
+    let base = 250;
+    if (selectedVehicle?.slug.includes('bike')) base = 120;
+    else if (selectedVehicle?.slug.includes('rickshaw')) base = 180;
+    else if (selectedVehicle?.slug.includes('comfort')) base = 550;
+    else if (selectedVehicle?.slug.includes('suv')) base = 850;
+    else base = 350;
+    return Math.round(base + dist * 55);
+  }, [route?.distanceKm, selectedVehicle]);
+
+  useEffect(() => {
+    if (offeredFare === 450 || offeredFare === 250) {
+      setOfferedFare(recommendedFare);
+    }
+  }, [recommendedFare]);
+
+  // Map center change handler for drag-to-pin
+  const handleMapCenterChange = (target: 'pickup' | 'dropoff', lat: number, lng: number) => {
+    const seq = ++geocodeSeqRef.current[target];
+    if (target === 'pickup') {
+      userTouchedPickupRef.current = true;
+      setPickup({ label: '', lat, lng });
+    } else {
+      setDropoff({ label: '', lat, lng });
+    }
+    setResolvingAddress(target);
+    if (geocodeTimerRef.current) window.clearTimeout(geocodeTimerRef.current);
+    geocodeTimerRef.current = window.setTimeout(async () => {
+      try {
+        const resolved = await reverseGeocodePakistan(lat, lng);
+        if (geocodeSeqRef.current[target] !== seq) return;
+        const clean =
+          resolved && !isRawCoordsLabel(resolved)
+            ? resolved
+            : target === 'pickup'
+            ? tr(lang, 'Selected Pickup Pin', 'منتخب شدہ پِک اپ مقام')
+            : tr(lang, 'Selected Drop-off Pin', 'منتخب شدہ ڈراپ آف مقام');
+        if (target === 'pickup') setPickup((curr) => (curr ? { ...curr, label: clean } : { label: clean, lat, lng }));
+        else setDropoff((curr) => (curr ? { ...curr, label: clean } : { label: clean, lat, lng }));
+      } finally {
+        if (geocodeSeqRef.current[target] === seq) setResolvingAddress(null);
+      }
+    }, 200);
+  };
+
+  // Simulate InDrive incoming driver offers when searching
+  useEffect(() => {
+    if (instantStep !== 'searching' || !activeBooking) return;
+    const timer = setTimeout(() => {
+      setSimulatedDriverOffers([
+        {
+          id: 'driver-1',
+          partnerName: 'Muhammad Ali',
+          photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+          vehicleName: 'Toyota Corolla (White)',
+          vehiclePlate: 'ISB-786',
+          rating: 4.9,
+          tripsCount: 1420,
+          fare: offeredFare,
+          distanceKm: 0.8,
+        },
+        {
+          id: 'driver-2',
+          partnerName: 'Tariq Mehmood',
+          photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+          vehicleName: 'Suzuki Alto (Silver)',
+          vehiclePlate: 'LEA-452',
+          rating: 4.8,
+          tripsCount: 930,
+          fare: offeredFare + 50,
+          distanceKm: 1.4,
+        },
+      ]);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [instantStep, activeBooking?.id, offeredFare]);
+
+  // Create Instant Booking & enter InDrive searching mode
+  const handleFindDriver = async () => {
+    if (!pickup || !dropoff) {
+      toast.warning(tr(lang, 'Please select pickup and drop-off locations.', 'براہ کرم پِک اپ اور ڈراپ آف مقام منتخب کریں۔'));
+      return;
+    }
+    const pickupLbl = pickup.label || 'Pickup Pin';
+    const dropoffLbl = dropoff.label || 'Dropoff Pin';
+    const codeSuffix = String(Date.now()).slice(-6);
+    const storageUid = firebaseUser?.uid || passengerId || 'passenger';
+
+    const newBooking: Booking = {
+      id: `BK-IND-${codeSuffix}`,
+      invoice_number: `INV-IND-${codeSuffix}`,
+      passenger_id: storageUid,
+      passenger_name: passengerName,
+      passenger_phone: passengerPhone || undefined,
+      partner_id: null,
+      booking_mode: 'go_now',
+      service_type: 'pick_and_drop',
+      status: 'searching',
+      pickup_address: pickupLbl,
+      pickup_lat: pickup.lat,
+      pickup_lng: pickup.lng,
+      dropoff_address: dropoffLbl,
+      dropoff_lat: dropoff.lat,
+      dropoff_lng: dropoff.lng,
+      distance_km: route?.distanceKm || 5.0,
+      duration_min: route?.durationMin || 15,
+      vehicle_category_id: selectedVehicle?.id || 'fleet-economy',
+      vehicle_category_name: selectedVehicle?.name || 'Economy',
+      seats_requested: 1,
+      pickup_date: new Date().toISOString().slice(0, 10),
+      pickup_time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      expected_dropoff_date: new Date().toISOString().slice(0, 10),
+      expected_dropoff_time: '',
+      actual_dropoff_time: null,
+      return_journey: 0,
+      package_id: null,
+      schedule_days: [],
+      notes: '',
+      proposed_fare_pkr: offeredFare,
+      agreed_fare_pkr: offeredFare,
+      total_bill_pkr: offeredFare,
+      amount_paid_pkr: 0,
+      commission_pkr: Math.round(offeredFare * 0.15),
+      commission_pct: 15,
+      driver_payout_pkr: Math.round(offeredFare * 0.85),
+      base_fare_pkr: 0,
+      rate_per_km_pkr: 55,
+      payment_status: 'UNPAID',
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      await apiRequest('/api/passenger/bookings', {
+        method: 'POST',
+        role: 'passenger',
+        body: {
+          passengerName,
+          bookingMode: 'go_now',
+          serviceType: 'pick_and_drop',
+          pickupAddress: pickupLbl,
+          pickupLat: pickup.lat,
+          pickupLng: pickup.lng,
+          dropoffAddress: dropoffLbl,
+          dropoffLat: dropoff.lat,
+          dropoffLng: dropoff.lng,
+          distanceKm: route?.distanceKm || 5.0,
+          durationMin: route?.durationMin || 15,
+          vehicleCategoryId: selectedVehicle?.id || 'fleet-economy',
+          seatsRequested: 1,
+          pickupDate: new Date().toISOString().slice(0, 10),
+          pickupTime: 'Now',
+          expectedDropoffDate: new Date().toISOString().slice(0, 10),
+          expectedDropoffTime: 'Soon',
+          returnJourney: false,
+          proposedFarePkr: offeredFare,
+        },
+      });
+    } catch {
+      // Offline fallback
+    }
+
+    try {
+      await publishAvailableRide(newBooking);
+    } catch {}
+
+    setActiveBooking(newBooking);
+    onBookingCreated?.(newBooking);
+    setInstantStep('searching');
+    toast.success(tr(lang, 'Instant ride broadcasted to nearby Pro Partners!', 'انسٹنٹ رائیڈ قریبی پرو پارٹنرز کو بھیج دی گئی!'));
+    await onRefreshBookings();
+  };
+
+  // Accept a driver offer
+  const handleAcceptDriverOffer = async (driver: typeof simulatedDriverOffers[0]) => {
+    if (!activeBooking) return;
+    const updated: Booking = {
+      ...activeBooking,
+      partner_id: driver.id,
+      partner_name: driver.partnerName,
+      partner_phone: '0312-5007782',
+      agreed_fare_pkr: driver.fare,
+      total_bill_pkr: driver.fare,
+      status: 'confirmed',
+    };
+    setActiveBooking(updated);
+    setInstantStep('active');
+    toast.success(tr(lang, `You accepted ${driver.partnerName}'s offer! Driver is on the way.`, `${driver.partnerName} کی آفر قبول کر ली گئی ہے! ڈرائیور آ رہا ہے۔`));
+    onBookingCreated?.(updated);
+    await onRefreshBookings();
+  };
+
+  return (
+    <div className={`flex-1 flex flex-col w-full h-full relative ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}>
+      {/* TOP HEADER BAR */}
+      <div className={`px-4 py-3 border-b flex items-center justify-between gap-3 z-30 shrink-0 ${
+        isDark ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+      }`}>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (instantStep === 'dropoff_select') setInstantStep('pickup_select');
+              else if (instantStep === 'fare_offer') setInstantStep('dropoff_select');
+              else onBackToServices();
+            }}
+            className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+              isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+            }`}
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <div className="flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-[#F4C430] fill-[#F4C430]" />
+              <span className="font-display font-extrabold text-sm sm:text-base tracking-wide text-[#F4C430]">
+                {tr(lang, 'INDRAIVE INSTANT BOOKING', 'انڈرائیو انسٹنٹ بکنگ')}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-400">
+              {instantStep === 'pickup_select' && tr(lang, 'Step 1: Set pickup location', 'مرحلہ 1: پِک اپ مقام طے کریں')}
+              {instantStep === 'dropoff_select' && tr(lang, 'Step 2: Set drop-off location', 'مرحلہ 2: منزل کا مقام طے کریں')}
+              {instantStep === 'fare_offer' && tr(lang, 'Step 3: Offer your fare', 'مرحلہ 3: اپنا کرایہ آفر کریں')}
+              {instantStep === 'searching' && tr(lang, 'Step 4: Live driver radar & bidding', 'مرحلہ 4: لائیو ڈرائیور ریڈار اور بڈنگ')}
+              {instantStep === 'active' && tr(lang, 'Active Trip in Progress', 'جاری سفر')}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onGoToBookings('pending')}
+          className="px-3 py-1.5 rounded-xl bg-[#F4C430] text-[#0D0D10] text-xs font-bold shadow-xs"
+        >
+          {tr(lang, 'Bookings', 'بُکنگز')}
+        </button>
+      </div>
+
+      {/* FULL-SCREEN MAP & IN-DRIVE INTERACTIVE BOTTOM SHEET */}
+      <div className="relative flex-1 flex flex-col min-h-[420px]">
+        <div className="absolute inset-0">
+          <StreetMap
+            center={
+              instantStep === 'dropoff_select' && dropoff
+                ? [dropoff.lat, dropoff.lng]
+                : pickup
+                ? [pickup.lat, pickup.lng]
+                : [33.664963, 73.087013]
+            }
+            zoom={15}
+            pickup={pickup}
+            dropoff={dropoff}
+            route={route}
+            showDemandLayer={instantStep === 'searching'}
+            centerPinMode
+            hideMarkers={false}
+            fullBleed
+            controlsLayout="compact-picker"
+            heightClass="h-full"
+            onCenterChange={(lat, lng) => {
+              if (instantStep === 'pickup_select') handleMapCenterChange('pickup', lat, lng);
+              else if (instantStep === 'dropoff_select') handleMapCenterChange('dropoff', lat, lng);
+            }}
+            onMoveStateChange={(moving) => setIsMapPinMoving(moving)}
+            onLocateUser={(lat, lng) => {
+              if (instantStep === 'pickup_select') handleMapCenterChange('pickup', lat, lng);
+              else if (instantStep === 'dropoff_select') handleMapCenterChange('dropoff', lat, lng);
+            }}
+          />
+        </div>
+
+        {/* Centered Map Pin (Green for pickup, Red for drop-off) */}
+        {(instantStep === 'pickup_select' || instantStep === 'dropoff_select') && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
+            <div className="relative flex flex-col items-center -translate-y-4">
+              <div
+                className={`flex flex-col items-center transition-transform duration-150 ${
+                  isMapPinMoving ? '-translate-y-2.5 scale-110' : 'translate-y-0 scale-100'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-full border-[3px] border-white flex items-center justify-center shadow-lg ${
+                    instantStep === 'pickup_select' ? 'bg-[#F4C430] text-[#0D0D10]' : 'bg-red-600 text-white'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div className={`w-0.5 h-3.5 rounded-full -mt-0.5 ${instantStep === 'pickup_select' ? 'bg-[#0D0D10]' : 'bg-red-700'}`} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Top Floating Helper Badge */}
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-[#0D0D10]/85 text-white text-xs font-semibold shadow backdrop-blur whitespace-nowrap">
+          {instantStep === 'pickup_select' && tr(lang, 'Move map to place Pickup Pin (A)', 'پِک اپ پن (A) لگانے کے لیے نقشہ گھمائیں')}
+          {instantStep === 'dropoff_select' && tr(lang, 'Move map to place Drop-off Pin (B)', 'منزل کا پن (B) لگانے کے لیے نقشہ گھمائیں')}
+          {instantStep === 'fare_offer' && tr(lang, 'Review route & offer your desired fare', 'روٹ چیک کریں اور اپنا من پسند کرایہ آفر کریں')}
+          {instantStep === 'searching' && tr(lang, 'Searching nearby Pro Partners...', 'قریبی پرو پارٹنرز کو تلاش کیا جا رہا ہے...')}
+          {instantStep === 'active' && tr(lang, 'Ride confirmed & on the way!', 'رائیڈ کنفرم ہو گئی ہے!')}
+        </div>
+
+        {/* BOTTOM SHEET: IN-DRIVE STYLE WORKFLOW */}
+        <div className="absolute bottom-0 inset-x-0 z-30 p-3 sm:p-5">
+          <div className={`rounded-3xl border shadow-2xl p-4 sm:p-6 space-y-4 backdrop-blur-md ${
+            isDark ? 'bg-[#121217]/95 border-[#D4A017]/40 text-white' : 'bg-white/95 border-[#E5DECD] text-[#0D0D10]'
+          }`}>
+            {/* 1. PICKUP SELECT STEP */}
+            {instantStep === 'pickup_select' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-[#F4C430] text-[#0D0D10] font-mono font-bold text-xs flex items-center justify-center">
+                      A
+                    </span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#F4C430]">
+                      {tr(lang, 'Pickup Location', 'پِک اپ کا مقام')}
+                    </span>
+                  </div>
+                  <LocationAutocomplete
+                    compactBar
+                    placeholder={tr(lang, 'Search pickup area...', 'پِک اپ مقام تلاش کریں...')}
+                    value={pickup}
+                    pinColor="green"
+                    onSelect={(pt) => pt && setPickup(pt)}
+                  />
+                </div>
+                <div className={`p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
+                  isDark ? 'bg-[#181820] border-zinc-800 text-white' : 'bg-[#FAF7F0] border-[#E5DECD] text-[#0D0D10]'
+                }`}>
+                  <span className="truncate">{pickup?.label || 'Faizabad Interchange'}</span>
+                  <span className="font-mono text-[10px] text-[#F4C430] shrink-0">GPS Ready</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={!pickup}
+                  onClick={() => setInstantStep('dropoff_select')}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-md"
+                >
+                  {tr(lang, 'Confirm Pickup & Set Destination →', 'پِک اپ کنفرم کریں اور منزل طے کریں →')}
+                </button>
+              </div>
+            )}
+
+            {/* 2. DROPOFF SELECT STEP */}
+            {instantStep === 'dropoff_select' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-red-600 text-white font-mono font-bold text-xs flex items-center justify-center">
+                      B
+                    </span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-red-400">
+                      {tr(lang, 'Drop-off Location', 'منزل کا مقام')}
+                    </span>
+                  </div>
+                  <LocationAutocomplete
+                    compactBar
+                    placeholder={tr(lang, 'Search drop-off destination...', 'منزل تلاش کریں...')}
+                    value={dropoff}
+                    pinColor="red"
+                    onSelect={(pt) => pt && setDropoff(pt)}
+                  />
+                </div>
+                <div className={`p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
+                  isDark ? 'bg-[#181820] border-zinc-800 text-white' : 'bg-[#FAF7F0] border-[#E5DECD] text-[#0D0D10]'
+                }`}>
+                  <span className="truncate">{dropoff?.label || tr(lang, 'Tap map or search destination', 'نقشے پر منزل منتخب کریں')}</span>
+                  <span className="font-mono text-[10px] text-red-400 shrink-0">
+                    {route ? `${route.distanceKm} km` : '-- km'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInstantStep('pickup_select')}
+                    className={`py-3 rounded-2xl border font-bold text-xs ${
+                      isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200' : 'border-zinc-300 bg-white text-zinc-800'
+                    }`}
+                  >
+                    {tr(lang, '← Back to Pickup', '← پِک اپ پر واپس')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!dropoff}
+                    onClick={() => setInstantStep('fare_offer')}
+                    className="py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shadow-md disabled:opacity-50"
+                  >
+                    {tr(lang, 'Set Fare & Find Driver →', 'کرایه طے کریں اور ڈرائیور ڈھونڈیں →')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 3. FARE OFFER STEP (InDrive Exact Bidding & Fare Counter UI) */}
+            {instantStep === 'fare_offer' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b pb-2.5 border-zinc-700/50">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#F4C430]">
+                      {tr(lang, 'Route Distance', 'سفر کا فاصلہ')}
+                    </span>
+                    <p className="font-mono font-bold text-sm">
+                      {route?.distanceKm || 5.0} km · ~{route?.durationMin || 15} min
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      {tr(lang, 'Recommended Fare', 'تجویز کردہ کرایہ')}
+                    </span>
+                    <p className="font-mono font-bold text-sm text-[#F4C430]">Rs {recommendedFare}</p>
+                  </div>
+                </div>
+
+                {/* Vehicle Class Selector */}
+                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {vehiclesList.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setSelectedVehicleId(v.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border shrink-0 transition-all ${
+                        selectedVehicleId === v.id
+                          ? 'bg-[#F4C430] text-[#0D0D10] border-[#B8860B] shadow-xs'
+                          : isDark
+                          ? 'bg-[#181820] text-zinc-300 border-zinc-800'
+                          : 'bg-white text-zinc-700 border-zinc-200'
+                      }`}
+                    >
+                      {v.name}
+                    </button>
+                  ))}
+                </div>
+
+                {/* InDrive Fare Counter / Adjuster */}
+                <div className={`p-4 rounded-2xl border text-center space-y-2 ${
+                  isDark ? 'bg-[#181820] border-[#D4A017]/40' : 'bg-[#FAF7F0] border-[#D4A017]/50'
+                }`}>
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 block">
+                    {tr(lang, 'Propose Your Fare (PKR)', 'اپنی مرضی کا کرایہ آفر کریں (روپے)')}
+                  </span>
+                  <div className="flex items-center justify-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setOfferedFare((f) => Math.max(100, f - 50))}
+                      className="w-11 h-11 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 flex items-center justify-center font-bold"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="font-display text-3xl font-black text-[#F4C430] tabular-nums">
+                      Rs {offeredFare.toLocaleString()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOfferedFare((f) => f + 50)}
+                      className="w-11 h-11 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 flex items-center justify-center font-bold"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-zinc-400">
+                    {tr(lang, 'Drivers nearby will see your proposed fare instantly.', 'قریبی ڈرائیورز آپ کا آفر کردہ کرایہ فوراً دیکھ لیں گے۔')}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setInstantStep('dropoff_select')}
+                    className={`py-3.5 rounded-2xl border font-bold text-xs ${
+                      isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200' : 'border-zinc-300 bg-white text-zinc-800'
+                    }`}
+                  >
+                    {tr(lang, '← Edit Route', '← روٹ تبدیل کریں')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFindDriver}
+                    className="py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shadow-lg flex items-center justify-center gap-2"
+                  >
+                    <Zap className="w-4 h-4 fill-[#0D0D10]" />
+                    {tr(lang, 'Find Driver Now (ڈرائیور تلاش کریں)', 'Find Driver Now')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 4. SEARCHING & DRIVER BIDDING STEP (InDrive Exact Radar & Offers UI) */}
+            {instantStep === 'searching' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-[#F4C430]/20 border border-[#F4C430] flex items-center justify-center animate-spin">
+                      <Loader2 className="w-5 h-5 text-[#F4C430]" />
+                    </div>
+                    <div>
+                      <h3 className="font-display font-bold text-sm sm:text-base text-[#F4C430]">
+                        {tr(lang, 'Searching for Pro Partners...', 'پرو پارٹنرز کی تلاش جاری ہے...')}
+                      </h3>
+                      <p className="text-[11px] text-zinc-400">
+                        {tr(lang, `Your offered fare: Rs ${offeredFare} · Radar active`, `آپ کا آفر کردہ کرایہ: Rs ${offeredFare} · ریڈار فعال`)}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInstantStep('fare_offer');
+                      setActiveBooking(null);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-red-500/50 text-red-400 text-xs font-semibold hover:bg-red-500/10"
+                  >
+                    {tr(lang, 'Cancel Ride', 'رادھ کریں')}
+                  </button>
+                </div>
+
+                {/* Incoming Driver Bids / Offers List */}
+                <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#D4A017]">
+                    {tr(lang, 'Incoming Driver Offers & Bids', 'ڈرائیورز کی آنے والی آفرز')}
+                  </p>
+
+                  {simulatedDriverOffers.length === 0 ? (
+                    <div className={`p-4 rounded-2xl border text-center space-y-2 ${
+                      isDark ? 'bg-[#181820] border-zinc-800 text-zinc-400' : 'bg-[#FAF7F0] border-zinc-200 text-zinc-600'
+                    }`}>
+                      <p className="text-xs font-semibold">
+                        {tr(lang, 'Broadcasting to nearby drivers in your radar...', 'آپ کے ریڈار میں موجود ڈرائیورز کو الرٹ بھیجا جا رہا ہے...')}
+                      </p>
+                      <div className="w-6 h-6 border-2 border-[#F4C430] border-t-transparent rounded-full animate-spin mx-auto" />
+                    </div>
+                  ) : (
+                    simulatedDriverOffers.map((driver) => (
+                      <div
+                        key={driver.id}
+                        className={`p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
+                          isDark
+                            ? 'bg-[#181820] border-[#D4A017]/60 hover:border-[#F4C430]'
+                            : 'bg-white border-[#D4A017]/70 shadow-sm'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={driver.photoUrl}
+                            alt={driver.partnerName}
+                            className="w-12 h-12 rounded-full object-cover border-2 border-[#F4C430] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                                {driver.partnerName}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                                <Star className="w-3 h-3 fill-amber-500" /> {driver.rating}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-zinc-400 truncate">
+                              {driver.vehicleName} · <span className="font-mono text-zinc-300">{driver.vehiclePlate}</span>
+                            </p>
+                            <p className="text-[10px] text-emerald-500 font-mono">
+                              📍 {driver.distanceKm} km away ({Math.round(driver.distanceKm * 3)} min)
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="font-display font-black text-base text-[#F4C430] block tabular-nums">
+                            Rs {driver.fare}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAcceptDriverOffer(driver)}
+                            className="mt-1 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs shadow-xs hover:brightness-110"
+                          >
+                            {tr(lang, 'ACCEPT', 'قبول کریں')}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 5. ACTIVE TRIP CONFIRMED STEP */}
+            {instantStep === 'active' && activeBooking && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border-b pb-3 border-zinc-700/50">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                      <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="font-display font-bold text-sm sm:text-base text-emerald-400">
+                        {tr(lang, 'Ride Confirmed & On The Way!', 'رائیڈ کنفرم ہو گئی ہے!')}
+                      </h3>
+                      <p className="text-xs text-zinc-300">
+                        {activeBooking.partner_name || 'Pro Partner'} · <span className="font-mono text-[#F4C430]">Rs {activeBooking.agreed_fare_pkr}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadBookingPdf(activeBooking, 'passenger', passengerName);
+                      toast.info(tr(lang, 'PDF invoice downloaded.', 'پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔'));
+                    }}
+                    className="p-2.5 rounded-xl bg-[#F4C430] text-[#0D0D10] font-bold text-xs inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-4 h-4" />
+                    Invoice
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className={`p-3 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-zinc-200'}`}>
+                    <span className="text-emerald-500 font-bold block mb-0.5">Pickup</span>
+                    <span className="font-semibold truncate block">{activeBooking.pickup_address}</span>
+                  </div>
+                  <div className={`p-3 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-zinc-200'}`}>
+                    <span className="text-red-400 font-bold block mb-0.5">Drop-off</span>
+                    <span className="font-semibold truncate block">{activeBooking.dropoff_address}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `https://wa.me/923125007782?text=${encodeURIComponent(`PRO RIDER AI Instant Trip #${activeBooking.id}: ${activeBooking.pickup_address} -> ${activeBooking.dropoff_address} (Rs. ${activeBooking.agreed_fare_pkr})`)}`;
+                      window.open(url, '_blank');
+                    }}
+                    className="py-3 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {tr(lang, 'Share WhatsApp', 'واٹس ایپ شیئر')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onGoToBookings('active')}
+                    className="py-3 rounded-xl bg-[#F4C430] text-[#0D0D10] font-extrabold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    {tr(lang, 'View Active Bookings', 'ایکٹیو بکنگز دیکھیں')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

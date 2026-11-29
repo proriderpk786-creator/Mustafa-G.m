@@ -4,6 +4,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  PhoneCall,
   Printer,
   Share2,
   X,
@@ -12,6 +13,13 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../i18n/translations';
 import type { Booking, Language } from '../types';
+import {
+  buildBookingWhatsAppUrl,
+  extractShortAreaName,
+  getGoogleMapsPinUrl,
+  getGoogleMapsRouteUrl,
+  OFFICIAL_WHATSAPP_DISPLAY,
+} from '../utils/bookingExpiry';
 import {
   downloadBookingPdf,
   formatPkr,
@@ -56,7 +64,18 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
   const confirmedTxs = (booking.transactions || []).filter((t) => t.status === 'confirmed');
   const categoryLabel = formatCleanCategory(booking.vehicle_category_name || booking.vehicle_category_id, lang);
   const issuedDate = (booking.created_at || new Date().toISOString()).slice(0, 10);
-  const osmUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${booking.pickup_lat},${booking.pickup_lng};${booking.dropoff_lat},${booking.dropoff_lng}`;
+  const pickupArea = extractShortAreaName(booking.pickup_address, tr(lang, 'Pickup Point', 'پِک اپ مقام'));
+  const dropoffArea = extractShortAreaName(booking.dropoff_address, tr(lang, 'Drop-off Point', 'ڈراپ آف مقام'));
+  const pickupGoogleUrl = getGoogleMapsPinUrl(booking.pickup_lat, booking.pickup_lng, booking.pickup_address);
+  const dropoffGoogleUrl = getGoogleMapsPinUrl(booking.dropoff_lat, booking.dropoff_lng, booking.dropoff_address);
+  const googleRouteUrl = getGoogleMapsRouteUrl(
+    booking.pickup_lat,
+    booking.pickup_lng,
+    booking.dropoff_lat,
+    booking.dropoff_lng,
+    booking.pickup_address,
+    booking.dropoff_address
+  );
 
   const handleShare = async () => {
     setSharing(true);
@@ -210,12 +229,12 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                 {tr(lang, 'Route & Schedule Details', 'راستہ اور وقت کی تفصیلات')}
               </span>
               <a
-                href={osmUrl}
+                href={googleRouteUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="pr-no-print inline-flex items-center gap-1 text-[11px] font-bold text-blue-300 hover:text-blue-200"
               >
-                <span>{tr(lang, 'OpenStreetMap', 'میپ دیکھیں')}</span>
+                <span>{tr(lang, 'Live Google Maps Route', 'لائیو گوگل میپس روٹ')}</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
@@ -223,18 +242,42 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
               <tbody className="divide-y divide-zinc-200">
                 <tr className="bg-white">
                   <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px] align-top">
-                    {tr(lang, 'Pickup Location', 'پِک اپ مقام')}
+                    {tr(lang, 'Pickup Area', 'پِک اپ ایریا')}
                   </th>
-                  <td dir="auto" className="px-4 py-2.5 font-semibold text-[#0D0D10]">
-                    {booking.pickup_address}
+                  <td dir="auto" className="px-4 py-2.5 text-[#0D0D10] space-y-1">
+                    <div className="font-extrabold">{pickupArea}</div>
+                    {booking.pickup_address && booking.pickup_address !== pickupArea && (
+                      <div className="text-[11px] text-zinc-600">{booking.pickup_address}</div>
+                    )}
+                    <a
+                      href={pickupGoogleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pr-no-print inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                    >
+                      <span>{tr(lang, 'Open Pickup in Google Maps', 'پِک اپ گوگل میپ لنک')}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </td>
                 </tr>
                 <tr className="bg-zinc-50">
                   <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px] align-top">
-                    {tr(lang, 'Drop-off Location', 'ڈراپ آف مقام')}
+                    {tr(lang, 'Drop-off Area', 'ڈراپ آف ایریا')}
                   </th>
-                  <td dir="auto" className="px-4 py-2.5 font-semibold text-[#0D0D10]">
-                    {booking.dropoff_address}
+                  <td dir="auto" className="px-4 py-2.5 text-[#0D0D10] space-y-1">
+                    <div className="font-extrabold">{dropoffArea}</div>
+                    {booking.dropoff_address && booking.dropoff_address !== dropoffArea && (
+                      <div className="text-[11px] text-zinc-600">{booking.dropoff_address}</div>
+                    )}
+                    <a
+                      href={dropoffGoogleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pr-no-print inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                    >
+                      <span>{tr(lang, 'Open Drop-off in Google Maps', 'ڈراپ آف گوگل میپ لنک')}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </td>
                 </tr>
                 <tr className="bg-white">
@@ -243,9 +286,25 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                   </th>
                   <td dir="ltr" className="px-4 py-2.5 font-mono font-semibold text-[#0D0D10]">
                     {booking.pickup_date} · {booking.pickup_time}
+                    {booking.booking_mode === 'schedule' && booking.expected_dropoff_time
+                      ? ` -> ${booking.expected_dropoff_time}`
+                      : ''}
                   </td>
                 </tr>
-                <tr className="bg-zinc-50">
+                {booking.booking_mode === 'schedule' && (
+                  <tr className="bg-zinc-50">
+                    <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px]">
+                      {tr(lang, 'Days & Trip Type', 'دن اور سفر کی نوعیت')}
+                    </th>
+                    <td className="px-4 py-2.5 font-semibold text-[#0D0D10]">
+                      {(Array.isArray(booking.schedule_days) && booking.schedule_days.length > 0
+                        ? booking.schedule_days.join(', ')
+                        : 'Mon - Fri')}{' '}
+                      · {booking.return_journey ? tr(lang, 'Two-Way (Return)', 'دو طرفہ (واپسی سمیت)') : tr(lang, 'One-Way', 'یک طرفہ')}
+                    </td>
+                  </tr>
+                )}
+                <tr className={booking.booking_mode === 'schedule' ? 'bg-white' : 'bg-zinc-50'}>
                   <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px]">
                     {tr(lang, 'Distance & Duration', 'فاصلہ اور دورانیہ')}
                   </th>
@@ -395,7 +454,18 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
         </div>
 
         {/* Sticky Modal Action Footer */}
-        <div className="pr-no-print px-5 py-3.5 border-t border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+        <div className="pr-no-print px-5 py-3.5 border-t border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-end gap-2 shrink-0">
+          {booking.booking_mode === 'schedule' && (
+            <a
+              href={buildBookingWhatsAppUrl(booking, { passengerName })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              <PhoneCall className="w-3.5 h-3.5" />
+              {OFFICIAL_WHATSAPP_DISPLAY}
+            </a>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -408,10 +478,10 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
             type="button"
             disabled={sharing}
             onClick={() => void handleShare()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-300 bg-white text-xs font-bold text-[#0D0D10] hover:bg-zinc-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
             <Share2 className="w-3.5 h-3.5" />
-            {tr(lang, 'Share PDF', 'شیئر کریں')}
+            {tr(lang, 'Share PDF (WhatsApp)', 'پی ڈی ایف واٹس ایپ / شیئر')}
           </button>
           <button
             type="button"

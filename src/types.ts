@@ -303,6 +303,22 @@ export interface BookingApplication {
   wallet_balance_pkr?: number;
 }
 
+export interface MonthlyAttendanceDay {
+  id: string;
+  rideId: string;
+  dayNumber: number;
+  passengerId: string;
+  partnerId?: string | null;
+  driverCompleted: boolean;
+  driverCompletedAt?: string | null;
+  passengerConfirmed: boolean;
+  passengerConfirmedAt?: string | null;
+  adminVerified?: boolean;
+  note?: string;
+  updatedByRole: 'passenger' | 'partner' | 'admin';
+  updatedAt?: string;
+}
+
 export interface Booking {
   id: string;
   invoice_number: string;
@@ -366,6 +382,7 @@ export interface Booking {
   offers?: BookingOffer[];
   my_offers?: BookingOffer[];
   transactions?: WalletTransaction[];
+  monthly_attendance?: MonthlyAttendanceDay[];
   created_at: string;
 }
 

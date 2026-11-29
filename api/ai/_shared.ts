@@ -76,6 +76,9 @@ export function isTransientDemandError(err: any): boolean {
     raw.includes('high demand') ||
     raw.includes('overloaded') ||
     raw.includes('429') ||
+    raw.includes('404') ||
+    raw.includes('not_found') ||
+    raw.includes('not found') ||
     raw.includes('resource_exhausted') ||
     raw.includes('try again later')
   );
@@ -152,7 +155,7 @@ export async function runAiChat(params: {
     if (!isTransientDemandError(err)) {
       throw err;
     }
-    await new Promise((r) => setTimeout(r, 450));
+    await new Promise((r) => setTimeout(r, 350));
     const fallbackModel = primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
     return await sendWithModel(fallbackModel);
   }

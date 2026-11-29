@@ -2,7 +2,6 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, FacebookAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { notifyToast } from './contexts/ToastContext';
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 
@@ -66,15 +65,25 @@ export function handleFirestoreError(
 }
 
 let connectionTested = false;
+let connectionHealthy = true;
 export async function testFirestoreConnection(): Promise<boolean> {
-  if (connectionTested) return true;
+  if (connectionTested) return connectionHealthy;
   connectionTested = true;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection')).catch(() => {});
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    connectionHealthy = true;
     return true;
-  } catch {
-    return false;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
+    if (msg.includes('client is offline') || msg.includes('unavailable') || msg.includes('failed to fetch')) {
+      console.error('Please check your Firebase configuration. The Firestore client appears offline.');
+      connectionHealthy = false;
+      return false;
+    }
+    // Permission-denied on test/connection still confirms Firestore server is reachable
+    connectionHealthy = true;
+    return true;
   }
 }
 
-void testFirestoreConnection().catch(() => {});
+void testFirestoreConnection();

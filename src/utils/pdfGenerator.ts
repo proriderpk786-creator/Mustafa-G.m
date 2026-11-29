@@ -1,5 +1,11 @@
 import { jsPDF } from 'jspdf';
 import type { Booking, WalletTransaction } from '../types';
+import {
+  buildBookingShareText,
+  extractShortAreaName,
+  getGoogleMapsPinUrl,
+  getGoogleMapsRouteUrl,
+} from './bookingExpiry';
 
 export function formatPkr(val: number): string {
   return `Rs. ${Math.round(Number(val || 0)).toLocaleString('en-PK')}`;
@@ -189,10 +195,372 @@ function drawSafeValueOrUrduBitmap(
   return 1;
 }
 
+function buildScheduledDispatchPdf(
+  booking: Booking,
+  options: { viewerRole: 'passenger' | 'partner' | 'admin'; passengerName?: string }
+): jsPDF {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 36;
+  const contentWidth = pageWidth - margin * 2;
+  let y = 0;
+
+  const serviceTitle =
+    booking.service_type === 'pick_and_drop'
+      ? 'PICK & DROP SCHEDULE'
+      : booking.service_type === 'ride_sharing'
+      ? 'RIDE SHARING SCHEDULE'
+      : 'FUEL SHARING SCHEDULE';
+
+  const issuedDate = (booking.created_at || new Date().toISOString()).slice(0, 10);
+  const statusClean = toPdfSafeText(booking.status, 'SEARCHING').replaceAll('_', ' ').toUpperCase();
+  const statusDisplay =
+    statusClean === 'SEARCHING' || statusClean === 'NEGOTIATING' ? 'SEARCHING (60H WINDOW)' : statusClean;
+
+  // ── 1. Clean Obsidian & Gold Header ──
+  doc.setFillColor(13, 13, 16);
+  doc.rect(0, 0, pageWidth, 88, 'F');
+  doc.setFillColor(212, 160, 23);
+  doc.rect(0, 88, pageWidth, 4, 'F');
+
+  doc.setDrawColor(212, 160, 23);
+  doc.setLineWidth(2);
+  doc.circle(margin + 19, 44, 17, 'S');
+  doc.setTextColor(244, 196, 48);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('PR', margin + 19, 48.5, { align: 'center' });
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('PRO RIDER AI', margin + 46, 38);
+
+  doc.setTextColor(244, 196, 48);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(serviceTitle, margin + 46, 54);
+
+  doc.setTextColor(190, 190, 204);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text('WhatsApp Support: 03125007782', margin + 46, 70);
+
+  doc.setTextColor(244, 196, 48);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(`ID: ${toPdfSafeText(booking.id)}`, pageWidth - margin, 36, { align: 'right' });
+
+  doc.setTextColor(240, 240, 245);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`Date: ${issuedDate}  |  Invoice: ${toPdfSafeText(booking.invoice_number, booking.id)}`, pageWidth - margin, 53, {
+    align: 'right',
+  });
+
+  doc.setTextColor(200, 210, 220);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(`STATUS: ${statusDisplay}`, pageWidth - margin, 70, { align: 'right' });
+
+  y = 110;
+
+  // ── 2. Quick 4-Box Summary Bar (No Overflow, Scannable in 1 Second) ──
+  const boxGap = 10;
+  const boxW = (contentWidth - boxGap * 3) / 4;
+  const boxH = 52;
+  const fareValue = formatPkr(booking.agreed_fare_pkr || booking.proposed_fare_pkr || booking.total_bill_pkr || 0);
+  const vehicleClean = toPdfSafeText(
+    (booking.vehicle_category_name || 'Standard').split('·')[0].trim(),
+    'Standard'
+  );
+  const summaryBoxes = [
+    { label: 'VEHICLE', value: vehicleClean, dark: false },
+    { label: 'SEATS', value: `${booking.seats_requested || 1} Seat(s)`, dark: false },
+    { label: 'TRIP TYPE', value: booking.return_journey ? 'Two-Way' : 'One-Way', dark: false },
+    { label: 'TOTAL FARE', value: fareValue, dark: true },
+  ];
+
+  summaryBoxes.forEach((bx, idx) => {
+    const bxX = margin + idx * (boxW + boxGap);
+    if (bx.dark) {
+      doc.setFillColor(13, 13, 16);
+      doc.roundedRect(bxX, y, boxW, boxH, 6, 6, 'F');
+      doc.setDrawColor(212, 160, 23);
+      doc.setLineWidth(1.2);
+      doc.roundedRect(bxX, y, boxW, boxH, 6, 6, 'S');
+      doc.setTextColor(244, 196, 48);
+    } else {
+      doc.setFillColor(248, 248, 250);
+      doc.roundedRect(bxX, y, boxW, boxH, 6, 6, 'F');
+      doc.setDrawColor(224, 224, 232);
+      doc.setLineWidth(0.9);
+      doc.roundedRect(bxX, y, boxW, boxH, 6, 6, 'S');
+      doc.setTextColor(115, 115, 128);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.text(bx.label, bxX + 10, y + 18);
+
+    doc.setTextColor(bx.dark ? 255 : 13, bx.dark ? 255 : 13, bx.dark ? 255 : 16);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(bx.dark ? 11.5 : 10);
+    doc.text(toPdfSafeText(bx.value).slice(0, 18), bxX + 10, y + 38, { maxWidth: boxW - 18 });
+  });
+
+  y += boxH + 18;
+
+  // ── 3. Pickup & Drop-off Card with Clickable Google Maps Live Links ──
+  const pickupArea = extractShortAreaName(booking.pickup_address, 'Pickup Point');
+  const dropoffArea = extractShortAreaName(booking.dropoff_address, 'Drop-off Point');
+  const pickupFull = String(booking.pickup_address || pickupArea).trim();
+  const dropoffFull = String(booking.dropoff_address || dropoffArea).trim();
+  const pickupMapUrl = getGoogleMapsPinUrl(booking.pickup_lat, booking.pickup_lng, pickupFull);
+  const dropoffMapUrl = getGoogleMapsPinUrl(booking.dropoff_lat, booking.dropoff_lng, dropoffFull);
+  const liveRouteUrl = getGoogleMapsRouteUrl(
+    booking.pickup_lat,
+    booking.pickup_lng,
+    booking.dropoff_lat,
+    booking.dropoff_lng,
+    pickupFull,
+    dropoffFull
+  );
+
+  // Header bar of Route card
+  doc.setFillColor(13, 13, 16);
+  doc.roundedRect(margin, y, contentWidth, 26, 5, 5, 'F');
+  doc.setTextColor(244, 196, 48);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('PICKUP & DROP-OFF AREAS + LIVE GOOGLE MAPS LINKS', margin + 12, y + 16.5);
+  y += 28;
+
+  const drawLocationBlock = (
+    badgeText: string,
+    badgeRgb: [number, number, number],
+    areaName: string,
+    fullAddress: string,
+    mapsLinkLabel: string,
+    mapsUrl: string
+  ) => {
+    const innerX = margin + 16;
+    const innerMaxW = contentWidth - 32;
+    const safeArea = toPdfSafeText(areaName, '');
+    const safeAddr = toPdfSafeText(fullAddress, '');
+    const addrLines = safeAddr ? doc.splitTextToSize(safeAddr, innerMaxW) : [];
+    const showAddrSeparate = Boolean(safeAddr && safeAddr.toLowerCase() !== safeArea.toLowerCase());
+    const extraAddrLines = showAddrSeparate ? Math.min(3, addrLines.length) : 0;
+    const blockH = 56 + extraAddrLines * 12;
+
+    doc.setFillColor(255, 255, 255);
+    doc.rect(margin, y, contentWidth, blockH, 'F');
+    doc.setDrawColor(226, 226, 234);
+    doc.setLineWidth(0.8);
+    doc.rect(margin, y, contentWidth, blockH, 'S');
+
+    // Colored dot + section label
+    doc.setFillColor(badgeRgb[0], badgeRgb[1], badgeRgb[2]);
+    doc.circle(innerX + 4, y + 15, 4, 'F');
+    doc.setTextColor(badgeRgb[0], badgeRgb[1], badgeRgb[2]);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text(badgeText, innerX + 14, y + 18);
+
+    // Clickable Google Maps Link aligned right on top row
+    doc.setTextColor(29, 78, 216);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.textWithLink(mapsLinkLabel, pageWidth - margin - 14, y + 18, {
+      align: 'right',
+      url: mapsUrl,
+    });
+
+    // Area Title
+    drawSafeValueOrUrduBitmap(doc, areaName, 'Location', innerX, y + 34, innerMaxW, 11);
+
+    // Full address + Raw Google URL
+    let cursorY = y + 48;
+    if (showAddrSeparate) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(82, 82, 95);
+      doc.text(addrLines.slice(0, 3), innerX, cursorY);
+      cursorY += extraAddrLines * 12;
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(37, 99, 235);
+    doc.textWithLink(mapsUrl, innerX, y + blockH - 9, { url: mapsUrl });
+
+    y += blockH;
+  };
+
+  drawLocationBlock(
+    'PICKUP AREA',
+    [16, 150, 96],
+    pickupArea,
+    pickupFull,
+    'Open Pickup in Google Maps ->',
+    pickupMapUrl
+  );
+
+  drawLocationBlock(
+    'DROP-OFF AREA',
+    [220, 38, 38],
+    dropoffArea,
+    dropoffFull,
+    'Open Drop-off in Google Maps ->',
+    dropoffMapUrl
+  );
+
+  // Live Route Bar at bottom of Locations card
+  const routeBarH = 38;
+  doc.setFillColor(250, 246, 236);
+  doc.rect(margin, y, contentWidth, routeBarH, 'F');
+  doc.setDrawColor(212, 160, 23);
+  doc.setLineWidth(1);
+  doc.rect(margin, y, contentWidth, routeBarH, 'S');
+
+  doc.setTextColor(13, 13, 16);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`Distance: ${booking.distance_km} km  |  Est. Drive: ~${booking.duration_min || 20} mins`, margin + 14, y + 16);
+
+  doc.setTextColor(29, 78, 216);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.textWithLink('Open Live Google Maps Route ->', pageWidth - margin - 14, y + 16, {
+    align: 'right',
+    url: liveRouteUrl,
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(59, 130, 246);
+  doc.textWithLink(liveRouteUrl.slice(0, 96), margin + 14, y + 30, { url: liveRouteUrl });
+
+  y += routeBarH + 18;
+
+  // ── 4. Clean Schedule & Passenger Details Table ──
+  doc.setFillColor(244, 196, 48);
+  doc.roundedRect(margin, y, contentWidth, 24, 5, 5, 'F');
+  doc.setTextColor(13, 13, 16);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('SCHEDULE, PASSENGER & DISPATCH DETAILS', margin + 12, y + 15.5);
+  y += 26;
+
+  const pNameRaw = options.passengerName || booking.passenger_name || 'Verified Passenger';
+  const pPhoneRaw = booking.passenger_phone ? `  |  ${booking.passenger_phone}` : '';
+  const daysText =
+    Array.isArray(booking.schedule_days) && booking.schedule_days.length > 0
+      ? booking.schedule_days.join(', ')
+      : 'Mon - Fri';
+  const pkgLabel = booking.package_id?.includes('26')
+    ? '26 Days/Month'
+    : booking.package_id?.includes('22')
+    ? '22 Days/Month'
+    : 'Scheduled Plan';
+
+  const scheduleRows: Array<{ label: string; rawValue: unknown; fallback: string }> = [
+    {
+      label: 'Passenger',
+      rawValue: `${pNameRaw}${pPhoneRaw}`,
+      fallback: 'Verified Passenger',
+    },
+    {
+      label: 'Timing & Start',
+      rawValue: `${booking.pickup_time || '08:00 AM'} -> ${booking.expected_dropoff_time || '05:30 PM'}   (Start: ${booking.pickup_date || issuedDate})`,
+      fallback: `${booking.pickup_date || issuedDate}`,
+    },
+    {
+      label: 'Travel Days',
+      rawValue: `${daysText}  (${pkgLabel} | ${booking.return_journey ? 'Two-Way' : 'One-Way'})`,
+      fallback: daysText,
+    },
+    {
+      label: 'Dispatch Flow',
+      rawValue: booking.partner_name
+        ? `Confirmed Captain: ${booking.partner_name}${booking.partner_phone ? ` (${booking.partner_phone})` : ''}${
+            booking.partner_vehicle_name ? ` - ${booking.partner_vehicle_name}` : ''
+          }`
+        : 'Open 60 Hours for Captains -> Admin Panel Final Confirmation',
+      fallback: 'Open 60 Hours',
+    },
+    {
+      label: 'Payment & Fare',
+      rawValue: `${fareValue}  (${toPdfSafeText(booking.payment_status, 'UNPAID').toUpperCase()})`,
+      fallback: fareValue,
+    },
+  ];
+
+  if (booking.notes && String(booking.notes).trim()) {
+    scheduleRows.push({
+      label: 'Passenger Notes',
+      rawValue: booking.notes,
+      fallback: '-',
+    });
+  }
+
+  const labelColW = 132;
+  const valColW = contentWidth - labelColW - 22;
+
+  scheduleRows.forEach((row, idx) => {
+    const safeVal = toPdfSafeText(row.rawValue, '');
+    const wrapped = safeVal ? doc.splitTextToSize(safeVal, valColW) : [''];
+    const rowH = Math.max(24, wrapped.length * 13 + 10);
+
+    doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250);
+    doc.rect(margin, y, contentWidth, rowH, 'F');
+    doc.setDrawColor(226, 226, 234);
+    doc.setLineWidth(0.7);
+    doc.rect(margin, y, contentWidth, rowH, 'S');
+    doc.line(margin + labelColW, y, margin + labelColW, y + rowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(96, 96, 110);
+    doc.text(row.label.toUpperCase(), margin + 10, y + 15.5);
+
+    if (safeVal) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(13, 13, 16);
+      doc.text(wrapped, margin + labelColW + 10, y + 15.5);
+    } else {
+      drawSafeValueOrUrduBitmap(doc, row.rawValue, row.fallback, margin + labelColW + 10, y + 15.5, valColW, 9);
+    }
+
+    y += rowH;
+  });
+
+  // ── 5. Executive Footer ──
+  const footerY = pageHeight - 30;
+  doc.setDrawColor(224, 224, 232);
+  doc.setLineWidth(0.8);
+  doc.line(margin, footerY - 12, pageWidth - margin, footerY - 12);
+  doc.setTextColor(100, 100, 112);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(
+    'PRO RIDER AI  |  WhatsApp: 03125007782  |  ProRider.pk786@gmail.com  |  Travel with Trust',
+    pageWidth / 2,
+    footerY,
+    { align: 'center' }
+  );
+
+  return doc;
+}
+
 export function buildBookingInvoicePdf(
   booking: Booking,
   options: { viewerRole: 'passenger' | 'partner' | 'admin'; passengerName?: string }
 ): jsPDF {
+  if (booking.booking_mode === 'schedule') {
+    return buildScheduledDispatchPdf(booking, options);
+  }
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -253,7 +621,7 @@ export function buildBookingInvoicePdf(
   y = 124;
 
   // ── 2. Structured Parties & Vehicle Information Card ──
-  const cardHeight = 104;
+  const cardHeight = 114;
   doc.setFillColor(248, 248, 250);
   doc.roundedRect(margin, y, contentWidth, cardHeight, 6, 6, 'F');
   doc.setDrawColor(224, 224, 232);
@@ -345,13 +713,20 @@ export function buildBookingInvoicePdf(
   doc.setFontSize(9);
   doc.text('ROUTE & SCHEDULE DETAILS', margin + 12, y + 15.5);
 
-  const osmUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${booking.pickup_lat},${booking.pickup_lng};${booking.dropoff_lat},${booking.dropoff_lng}`;
+  const gMapsRouteUrl = getGoogleMapsRouteUrl(
+    booking.pickup_lat,
+    booking.pickup_lng,
+    booking.dropoff_lat,
+    booking.dropoff_lng,
+    booking.pickup_address,
+    booking.dropoff_address
+  );
   doc.setTextColor(147, 197, 253);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.textWithLink('View Route on OpenStreetMap ->', pageWidth - margin - 12, y + 15.5, {
+  doc.textWithLink('Open Route in Google Maps ->', pageWidth - margin - 12, y + 15.5, {
     align: 'right',
-    url: osmUrl,
+    url: gMapsRouteUrl,
   });
 
   y += 26;
@@ -600,25 +975,39 @@ export function buildBookingInvoicePdf(
   return doc;
 }
 
+export function getBookingPdfFilename(booking: Booking): string {
+  const safeId = toPdfSafeText(booking.invoice_number, booking.id).replace(/[^a-zA-Z0-9_-]/g, '-');
+  const tag =
+    booking.booking_mode === 'go_now'
+      ? 'Instant'
+      : booking.service_type === 'pick_and_drop'
+      ? 'PickAndDrop'
+      : booking.service_type === 'ride_sharing'
+      ? 'RideSharing'
+      : 'FuelSharing';
+  return `PRO-RIDER-${tag}-${safeId}.pdf`;
+}
+
 export function downloadBookingPdf(booking: Booking, viewerRole: 'passenger' | 'partner' | 'admin', passengerName?: string) {
   const doc = buildBookingInvoicePdf(booking, { viewerRole, passengerName });
-  doc.save(`${toPdfSafeText(booking.invoice_number, booking.id)}.pdf`);
+  doc.save(getBookingPdfFilename(booking));
 }
 
 export async function shareBookingPdf(booking: Booking, viewerRole: 'passenger' | 'partner' | 'admin', passengerName?: string) {
   const doc = buildBookingInvoicePdf(booking, { viewerRole, passengerName });
   const blob = doc.output('blob');
-  const safeName = toPdfSafeText(booking.invoice_number, booking.id);
-  const file = new File([blob], `${safeName}.pdf`, { type: 'application/pdf' });
-  if (navigator.share && navigator.canShare?.({ files: [file] })) {
+  const fileName = getBookingPdfFilename(booking);
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+  const shareText = buildBookingShareText(booking, { passengerName });
+  if (typeof navigator !== 'undefined' && navigator.share && navigator.canShare?.({ files: [file] })) {
     await navigator.share({
-      title: `PRO RIDER AI Invoice ${safeName}`,
-      text: `Booking ${booking.id}: ${toPdfSafeText(booking.pickup_address)} to ${toPdfSafeText(booking.dropoff_address)} (${formatPkr(booking.total_bill_pkr)})`,
+      title: `PRO RIDER AI — ${toPdfSafeText(booking.id)}`,
+      text: shareText,
       files: [file],
     });
     return 'shared';
   }
-  doc.save(`${safeName}.pdf`);
+  doc.save(fileName);
   return 'downloaded';
 }
 

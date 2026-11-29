@@ -418,7 +418,7 @@ const LocationAutocompleteInner: React.FC<
               setQuery(e.target.value);
               setOpen(true);
             }}
-            className="w-full pl-10 pr-24 py-2.5 rounded-2xl border border-zinc-200 bg-zinc-50 text-sm text-[#0D0D10] placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-[#D4A017]"
+            className="w-full pl-9 pr-24 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#121217] text-xs font-medium text-[#0D0D10] dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#D4A017] shadow-2xs"
           />
           <div className="absolute right-2 flex items-center gap-1">
             {(loading || gpsLoading) && <Loader2 className="w-4 h-4 text-[#D4A017] animate-spin" />}

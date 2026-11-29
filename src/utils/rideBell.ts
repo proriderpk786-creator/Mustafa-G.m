@@ -145,6 +145,65 @@ export type RideNotificationChannel =
   | 'navigation'
   | 'general_updates';
 
+let channelsReadyPromise: Promise<void> | null = null;
+
+export function ensureAndroidNotificationChannels(): Promise<void> {
+  if (channelsReadyPromise) return channelsReadyPromise;
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return Promise.resolve();
+  }
+  channelsReadyPromise = Promise.allSettled([
+    LocalNotifications.createChannel({
+      id: 'ride_requests',
+      name: 'Ride request notifications',
+      description: 'Ride status, driver arrival, and trip updates',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+      lightColor: '#D4A017',
+    }),
+    LocalNotifications.createChannel({
+      id: 'new_ride_requests',
+      name: 'New ride request notifications',
+      description: 'Priority alerts for new ride requests and fare offers',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+      lightColor: '#D4A017',
+    }),
+    LocalNotifications.createChannel({
+      id: 'chat_messages',
+      name: 'Chat notifications',
+      description: 'Messages between passenger and partner',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+      lightColor: '#D4A017',
+    }),
+    LocalNotifications.createChannel({
+      id: 'incoming_calls',
+      name: 'Incoming call notifications',
+      description: 'Calls and emergency SOS support',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+      lightColor: '#D4A017',
+    }),
+    LocalNotifications.createChannel({
+      id: 'general_updates',
+      name: 'General notifications',
+      description: 'Account alerts and general updates',
+      importance: 3,
+      visibility: 1,
+    }),
+  ]).then(() => undefined);
+  return channelsReadyPromise;
+}
+
 export function sendRideBrowserNotification(
   title: string,
   body: string,
@@ -154,7 +213,8 @@ export function sendRideBrowserNotification(
 
   try {
     if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
-      void LocalNotifications.checkPermissions()
+      void ensureAndroidNotificationChannels()
+        .then(() => LocalNotifications.checkPermissions())
         .then((perm) => {
           if (perm.display !== 'granted') return;
           return LocalNotifications.schedule({
@@ -179,6 +239,7 @@ export function sendRideBrowserNotification(
   if (typeof Notification === 'undefined') return;
   if (Notification.permission !== 'granted') return;
 
+  const tag = `prorider-${channelId}`;
   try {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       void navigator.serviceWorker.ready
@@ -187,14 +248,14 @@ export function sendRideBrowserNotification(
             body,
             icon: '/pwa-192x192.png',
             badge: '/pwa-192x192.png',
-            tag: 'prorider-incoming-ride',
+            tag,
           })
         )
         .catch(() => {
-          new Notification(title, { body, icon: '/pwa-192x192.png' });
+          new Notification(title, { body, icon: '/pwa-192x192.png', tag });
         });
     } else {
-      new Notification(title, { body, icon: '/pwa-192x192.png' });
+      new Notification(title, { body, icon: '/pwa-192x192.png', tag });
     }
   } catch {
     // ignore browser notification restrictions in iframes

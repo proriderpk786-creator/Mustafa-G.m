@@ -5,12 +5,12 @@ import {
   ChevronRight,
   Globe,
   HelpCircle,
+  History,
   Home,
   LogOut,
   MapPin,
   Moon,
   MoreVertical,
-  Settings,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -60,6 +60,7 @@ import {
   sendRideBrowserNotification,
   type RideBellSoundId,
 } from '../../utils/rideBell';
+import { isScheduledPendingExpired } from '../../utils/bookingExpiry';
 import { PassengerAuth } from './PassengerAuth';
 import { PassengerBookingFlow } from './PassengerBookingFlow';
 import {
@@ -250,7 +251,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const [token, setToken] = useState<string | null>(() => getRoleToken('passenger'));
   const [user, setUser] = useState<User | null>(() => getStoredRoleUser<User>('passenger'));
   const [tab, setTab] = useState<PassengerTab>('home');
-  const [bookingsSubTab, setBookingsSubTab] = useState<'pending' | 'active' | 'completed' | undefined>(undefined);
+  const [bookingFullScreen, setBookingFullScreen] = useState(false);
+  const [bookingsSubTab, setBookingsSubTab] = useState<'pending' | 'active' | 'completed' | 'cancelled' | undefined>(undefined);
   const initialStorageUid = resolveStorageUid(user?.firebase_uid, user?.id);
   const [bookings, setBookings] = useState<Booking[]>(() =>
     readLocalPassengerBookings(initialStorageUid, [user?.id])
@@ -267,12 +269,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const [supportBookingId, setSupportBookingId] = useState('');
   const [livePartnerLocations, setLivePartnerLocations] = useState<Record<string, { lat: number; lng: number }>>({});
   const [bellSound, setBellSound] = useState<RideBellSoundId>(() => getSavedRideBellSound('passenger'));
-  const [bellMenuOpen, setBellMenuOpen] = useState(false);
+  const [quickBellOpen, setQuickBellOpen] = useState(false);
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
-  const bellMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
   const republishedIdsRef = useRef<Set<string>>(new Set());
+  const announcedConfirmedIdsRef = useRef<Set<string>>(new Set());
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
@@ -295,6 +297,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setNotifications([]);
       setTickets([]);
       setLivePartnerLocations({});
+      announcedConfirmedIdsRef.current.clear();
       activeStorageUidRef.current = null;
       return;
     }
@@ -307,6 +310,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         setNotifications([]);
         setTickets([]);
         setLivePartnerLocations({});
+        announcedConfirmedIdsRef.current.clear();
       }
       activeStorageUidRef.current = activeStorageUid;
     }
@@ -391,13 +395,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           (b) =>
             isActiveBookingStatus(b.status) &&
             prev.length > 0 &&
-            !prevConfirmedIds.has(b.id)
+            !prevConfirmedIds.has(b.id) &&
+            !announcedConfirmedIdsRef.current.has(b.id)
         );
         if (newlyConfirmedBooking) {
+          announcedConfirmedIdsRef.current.add(newlyConfirmedBooking.id);
           playRideBell(bellSoundRef.current);
           sendRideBrowserNotification(
             tr(lang, 'Ride Confirmed & Active!', 'آپ کی رائیڈ کنفرم ہو کر ایکٹیو ہو گئی!'),
-            `${newlyConfirmedBooking.pickup_address} → ${newlyConfirmedBooking.dropoff_address}`
+            `${newlyConfirmedBooking.pickup_address} → ${newlyConfirmedBooking.dropoff_address}`,
+            'ride_requests'
           );
         }
         return combined;
@@ -513,13 +520,19 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         String(b.created_at || '').localeCompare(String(a.created_at || ''))
       );
       const newlyConfirmed = next.find(
-        (b) => isActiveBookingStatus(b.status) && prevList.length > 0 && !prevConfirmedIds.has(b.id)
+        (b) =>
+          isActiveBookingStatus(b.status) &&
+          prevList.length > 0 &&
+          !prevConfirmedIds.has(b.id) &&
+          !announcedConfirmedIdsRef.current.has(b.id)
       );
       if (newlyConfirmed) {
+        announcedConfirmedIdsRef.current.add(newlyConfirmed.id);
         playRideBell(bellSoundRef.current);
         sendRideBrowserNotification(
           tr(lang, 'Ride Confirmed & Active!', 'آپ کی رائیڈ کنفرم ہو کر ایکٹیو ہو گئی!'),
-          `${newlyConfirmed.pickup_address} → ${newlyConfirmed.dropoff_address}`
+          `${newlyConfirmed.pickup_address} → ${newlyConfirmed.dropoff_address}`,
+          'ride_requests'
         );
       }
       return next;
@@ -538,6 +551,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         b?.id &&
         b.id.startsWith('BK-') &&
         ['searching', 'negotiating'].includes(b.status) &&
+        !isScheduledPendingExpired(b) &&
         !cloudIds.has(b.id) &&
         !republishedIdsRef.current.has(b.id)
     );
@@ -607,25 +621,19 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return () => window.removeEventListener('pr:bell-updated', onBellUpdated);
   }, []);
 
-  useEffect(() => {
-    if (!bellMenuOpen) return;
-    const onDocDown = (e: MouseEvent) => {
-      if (bellMenuWrapRef.current && !bellMenuWrapRef.current.contains(e.target as Node)) {
-        setBellMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
-  }, [bellMenuOpen]);
-
   useRoleWebSocket('passenger', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
-    } else if (event === 'partner:location' && data?.bookingId) {
-      setLivePartnerLocations((prev) => ({
-        ...prev,
-        [data.bookingId]: { lat: data.lat, lng: data.lng },
-      }));
+    } else if (event === 'partner:location') {
+      if (data?.bookingId) {
+        setLivePartnerLocations((prev) => ({
+          ...prev,
+          [data.bookingId]: { lat: data.lat, lng: data.lng },
+        }));
+      }
+      if (data?.partnerId && Number.isFinite(data?.lat) && Number.isFinite(data?.lng)) {
+        window.dispatchEvent(new CustomEvent('pr:live-driver-location', { detail: data }));
+      }
     } else if (
       ['booking:offer', 'booking:updated', 'notification:new'].includes(event)
     ) {
@@ -697,7 +705,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const safeBookings = Array.isArray(bookings) ? bookings : [];
   const unreadCount = safeNotifications.filter((n) => n.is_read === 0).length;
   const openBookingsCount = safeBookings.filter(
-    (b) => isPendingBookingStatus(b.status) || isActiveBookingStatus(b.status)
+    (b) =>
+      (isPendingBookingStatus(b.status) && !isScheduledPendingExpired(b)) ||
+      isActiveBookingStatus(b.status)
   ).length;
 
   const navItems: Array<{ id: PassengerTab; label: string; icon: any; badge?: number }> = [
@@ -708,6 +718,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     { id: 'support', label: t(lang, 'support'), icon: HelpCircle },
     { id: 'profile', label: t(lang, 'profile'), icon: UserIcon },
   ];
+
+  const hideChrome = tab === 'home' && bookingFullScreen;
 
   return (
     <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className={`min-h-screen flex flex-col md:flex-row transition-colors ${isDark ? 'bg-[#09090C] text-[#F8FAFC]' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}>
@@ -776,7 +788,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 ${tab === 'home' ? 'pb-14 md:pb-0' : 'pb-20 md:pb-6'}`}>
+      <div className={`flex-1 flex flex-col min-w-0 ${hideChrome ? 'pb-0' : tab === 'home' ? 'pb-14 md:pb-0' : 'pb-20 md:pb-6'}`}>
+        {!hideChrome && (
         <header className={`sticky top-0 z-20 px-3.5 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 border-b transition-colors ${
           isDark
             ? 'bg-[#09090C]/95 backdrop-blur border-[#D4A017]/20 text-white'
@@ -808,139 +821,29 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* AI Copilot trigger */}
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
-              aria-label={tr(lang, 'Open AI Voice & Concierge', 'اے آئی وائس اور مددگار کھولیں')}
-              className={`inline-flex items-center gap-1 pl-1 pr-2 py-1 rounded-xl text-[11px] font-bold border transition-all active:scale-95 whitespace-nowrap shrink-0 ${
-                isDark
-                  ? 'bg-gradient-to-r from-[#15151A] to-[#231B07] text-white border-[#D4A017]/80 hover:border-[#F4C430]'
-                  : 'bg-[#FFFDF9] text-[#0D0D10] border-[#D4A017] hover:shadow-xs'
-              }`}
-            >
-              <span className="w-4 h-4 rounded-md bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
-                <Sparkles className="w-2.5 h-2.5" />
-              </span>
-              <span className="tracking-wide text-[10px]">{tr(lang, 'AI', 'اے آئی')}</span>
-            </button>
-
-            {/* In-App Notification Bell */}
-            <div ref={bellMenuWrapRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setBellMenuOpen((v) => !v)}
-                aria-label={tr(lang, 'Notification Bell', 'نوٹیفکیشن بیل')}
-                className={`relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border transition-colors inline-flex items-center gap-1 ${
-                  isDark
-                    ? 'border-zinc-800 bg-[#121217] text-zinc-300 hover:border-[#D4A017]'
-                    : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
-                }`}
-              >
-                {bellSound === 'muted' ? (
-                  <VolumeX className="w-4 h-4 text-zinc-500" />
-                ) : (
-                  <Bell className="w-4 h-4 text-[#D4A017]" />
-                )}
-                {unreadCount > 0 && (
-                  <span className="w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
-                )}
-              </button>
-
-              {bellMenuOpen && (
-                <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:mt-2 sm:absolute sm:right-0 rtl:sm:right-auto rtl:sm:left-0 sm:w-72 rounded-2xl border-2 border-[#D4A017] bg-[#121217] text-white shadow-2xl p-3.5 space-y-3 z-50 text-start">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-[#F4C430]">
-                      {tr(lang, 'In-App Bell & Permissions', 'بیل اور ایپ پرمیشنز')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setBellMenuOpen(false)}
-                      className="text-zinc-400 hover:text-white"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {RIDE_BELL_OPTIONS.map((opt) => {
-                      const active = bellSound === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => handleChangeBellSound(opt.id)}
-                          className={`w-full px-2.5 py-2 rounded-xl border text-left transition-colors ${
-                            active
-                              ? 'bg-[#2A2312] border-[#D4A017] text-[#F4C430]'
-                              : 'bg-[#181820] border-zinc-800 text-zinc-300 hover:bg-[#202028]'
-                          }`}
-                        >
-                          <div className="text-[11px] font-bold">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
-                          <div className={`text-[10px] ${active ? 'text-zinc-300' : 'text-zinc-500'}`}>
-                            {opt.descriptionEn}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => playRideBell(bellSound === 'muted' ? 'soft_gold' : bellSound)}
-                      className="py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-[#EAB308]"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      {tr(lang, 'Test Bell', 'بیل ٹیسٹ')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBellMenuOpen(false);
-                        window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
-                      }}
-                      className="py-2 rounded-xl border border-zinc-700 bg-[#181820] text-zinc-200 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-zinc-800"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#D4A017]" />
-                      {tr(lang, 'Permissions', 'پرمیشنز')}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBellMenuOpen(false);
-                      setTab('notifications');
-                    }}
-                    className="w-full py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-[11px] font-bold hover:bg-[#E5B83B]"
-                  >
-                    {tr(lang, `Open Notifications (${unreadCount} unread)`, `نوٹیفکیشنز کھولیں (${unreadCount})`)}
-                  </button>
-                </div>
-              )}
-            </div>
-
             {/* Desktop-only theme and language controls */}
             <div className="hidden sm:flex items-center gap-1.5">
               <ProfileThemeRowButton lang={lang} dark={isDark} headerCompact />
               <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
             </div>
 
-            {/* 3-Dots Menu Button (Matching MODEL 1 & MODEL 2 Top Right ⋮) */}
+            {/* Clean 3-Dots Quick Menu Button (holds AI, Bell Tone, Notifications, Permissions, History) */}
             <button
               type="button"
               onClick={() => setQuickMenuOpen(true)}
               aria-label={tr(lang, 'Quick Menu', 'کوئیک مینو')}
-              className={`p-1.5 rounded-xl border transition-colors inline-flex items-center justify-center ${
+              className={`relative p-2 rounded-xl border transition-colors inline-flex items-center justify-center ${
                 isDark
-                  ? 'border-zinc-800 bg-[#121217] text-zinc-300 hover:border-[#D4A017] hover:text-[#F4C430]'
-                  : 'border-[#E5DECD] bg-white text-zinc-700 hover:border-[#D4A017] hover:text-[#B8860B]'
+                  ? 'border-zinc-800 bg-[#121217] text-zinc-200 hover:border-[#D4A017] hover:text-[#F4C430]'
+                  : 'border-[#E5DECD] bg-white text-zinc-800 hover:border-[#D4A017] hover:text-[#B8860B]'
               }`}
             >
               <MoreVertical className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
             </button>
 
             {/* Desktop User profile badge */}
@@ -959,21 +862,25 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             </button>
           </div>
         </header>
+        )}
 
-        {/* Quick Menu Slide-Over Drawer (Matching Screenshots 4 & 5) */}
+        {/* Quick Menu Slide-Over Drawer (Houses AI, Bell Tone, Ride History, Permissions, Language, Themes) */}
         {quickMenuOpen && (
           <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
             <div
-              onClick={() => setQuickMenuOpen(false)}
+              onClick={() => {
+                setQuickMenuOpen(false);
+                setQuickBellOpen(false);
+              }}
               className="absolute inset-0 bg-black/70 backdrop-blur-xs"
             />
             <div
-              className={`relative w-72 sm:w-80 h-full p-5 flex flex-col justify-between shadow-2xl border-l z-10 transition-transform ${
+              className={`relative w-72 sm:w-80 h-full p-5 flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto ${
                 isDark ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/40 text-[#0D0D10]'
               }`}
             >
-              <div className="space-y-5">
-                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/30">
                   <div className="flex items-center gap-2.5">
                     <LuxuryMonogram size="sm" dark={isDark} />
                     <div>
@@ -983,14 +890,118 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setQuickMenuOpen(false)}
-                    className="p-1 rounded-lg text-zinc-400 hover:text-white"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setQuickBellOpen(false);
+                    }}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-[#D4A017]"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
+                {/* Horizontal Scrollable Quick Strip */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'));
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                      isDark
+                        ? 'bg-gradient-to-r from-[#171720] to-[#261E0A] border-[#D4A017]/60 text-[#F4C430]'
+                        : 'bg-amber-50 border-[#D4A017] text-[#0D0D10]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
+                    {tr(lang, 'AI Assistant', 'اے آئی مددگار')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickBellOpen((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                      quickBellOpen
+                        ? 'bg-[#D4A017] border-[#D4A017] text-[#0D0D10]'
+                        : isDark
+                        ? 'bg-[#14141A] border-zinc-800 text-zinc-200'
+                        : 'bg-white border-zinc-200 text-zinc-800'
+                    }`}
+                  >
+                    {bellSound === 'muted' ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#D4A017]" />}
+                    {tr(lang, 'Bell Tone', 'بیل ٹون')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                      isDark
+                        ? 'bg-[#14141A] border-zinc-800 text-zinc-200'
+                        : 'bg-white border-zinc-200 text-zinc-800'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    {tr(lang, 'Permissions', 'پرمیشنز')}
+                  </button>
+                </div>
+
+                {/* Inline Bell Sound Picker (inside Quick Menu) */}
+                {quickBellOpen && (
+                  <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'bg-[#14141A] border-[#D4A017]/30' : 'bg-stone-50 border-stone-200'}`}>
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-[#D4A017]">{tr(lang, 'Ride Notification Sound', 'نوٹیفکیشن بیل آواز')}</span>
+                      <button
+                        type="button"
+                        onClick={() => playRideBell(bellSound === 'muted' ? 'soft_gold' : bellSound)}
+                        className="px-2 py-0.5 rounded-lg bg-[#D4A017] text-[#0D0D10] text-[10px] font-extrabold"
+                      >
+                        {tr(lang, 'Test', 'ٹیسٹ')}
+                      </button>
+                    </div>
+                    <div className="space-y-1">
+                      {RIDE_BELL_OPTIONS.map((opt) => {
+                        const active = bellSound === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleChangeBellSound(opt.id)}
+                            className={`w-full px-2.5 py-1.5 rounded-xl border text-start text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'bg-[#2A2312] border-[#D4A017] text-[#F4C430]'
+                                : isDark
+                                ? 'bg-[#1A1A22] border-zinc-800 text-zinc-300'
+                                : 'bg-white border-zinc-200 text-zinc-800'
+                            }`}
+                          >
+                            {lang === 'ur' ? opt.labelUr : opt.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setBookingsSubTab('completed');
+                      setTab('bookings');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                  >
+                    <div className="flex items-center gap-3">
+                      <History className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'Ride History', 'سفر کی ہسٹری')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1104,7 +1115,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               livePartnerLocations={livePartnerLocations}
               onRefreshBookings={loadAll}
               onBookingCreated={handleBookingCreated}
+              onFullScreenChange={setBookingFullScreen}
               onGoToBookings={(targetTab) => {
+                setBookingFullScreen(false);
                 setBookingsSubTab(targetTab);
                 setTab('bookings');
               }}
@@ -1163,12 +1176,17 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             <PassengerProfileView
               lang={lang}
               user={user}
+              bookings={safeBookings}
               unreadNotifications={unreadCount}
               bellSound={bellSound}
               onChangeBellSound={handleChangeBellSound}
               onChangeLang={onChangeLang}
               onOpenNotifications={() => setTab('notifications')}
               onOpenRides={() => setTab('bookings')}
+              onOpenRideHistory={() => {
+                setBookingsSubTab('completed');
+                setTab('bookings');
+              }}
               onUpdated={(updated) => {
                 setUser(updated);
                 setStoredRoleUser('passenger', updated);
@@ -1179,7 +1197,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         </main>
       </div>
 
-      {/* Mobile Thumb-Zone Bottom Tab Bar - Matches Mockup Solid Luxury Style */}
+      {/* Mobile Thumb-Zone Bottom Tab Bar - Hidden on full-screen map & live tracking */}
+      {!hideChrome && (
       <nav
         className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 h-16 pb-safe border-t transition-colors ${
           isDark
@@ -1224,6 +1243,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           );
         })}
       </nav>
+      )}
       <ProRiderAiCopilot persona="passenger" lang={lang} />
     </div>
   );

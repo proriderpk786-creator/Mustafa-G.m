@@ -6,8 +6,10 @@ import {
   ArrowUpRight,
   Bell,
   Bookmark,
+  CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Compass,
@@ -57,6 +59,7 @@ import {
   type BookingTransitionEvent,
 } from '../../components/BookingMotion';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
+import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
 import { LuxuryMonogram } from '../../components/BrandMark';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
@@ -64,6 +67,15 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  buildBookingWhatsAppUrl,
+  extractShortAreaName,
+  getGoogleMapsRouteUrl,
+  getScheduledWindowInfo,
+  isScheduledPendingExpired,
+  OFFICIAL_WHATSAPP_DISPLAY,
+  triggerExternalUrl,
+} from '../../utils/bookingExpiry';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import { downloadBookingPdf, downloadWalletStatementPdf, shareBookingPdf } from '../../utils/pdfGenerator';
 import {
@@ -110,10 +122,14 @@ export const PassengerBookingsView: React.FC<{
   onOpenSupport: (bookingId: string) => void;
 }> = ({ bookings, passengerName, lang = 'en', initialTab, onRefresh, onOpenSupport }) => {
   const { isDark } = useTheme();
-  const pendingList = bookings.filter((b) => isPendingBookingStatus(b.status));
+  const pendingList = bookings.filter(
+    (b) => isPendingBookingStatus(b.status) && !isScheduledPendingExpired(b)
+  );
   const activeList = bookings.filter((b) => isActiveBookingStatus(b.status));
   const completedList = bookings.filter((b) => String(b.status || '').toLowerCase() === 'completed');
-  const cancelledList = bookings.filter((b) => String(b.status || '').toLowerCase() === 'cancelled');
+  const cancelledList = bookings.filter(
+    (b) => String(b.status || '').toLowerCase() === 'cancelled' || isScheduledPendingExpired(b)
+  );
 
   const [tab, setTab] = useState<'pending' | 'active' | 'completed' | 'cancelled'>(() => {
     if (initialTab) return initialTab;
@@ -182,6 +198,8 @@ export const PassengerBookingsView: React.FC<{
   const [comment, setComment] = useState('');
   const [shareBooking, setShareBooking] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+  const [expandedActionsId, setExpandedActionsId] = useState<string | null>(null);
+  const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
   const [driverPreview, setDriverPreview] = useState<{
     loading: boolean;
     error?: string;
@@ -263,24 +281,45 @@ export const PassengerBookingsView: React.FC<{
 
   const handleCancelBooking = async (bookingId: string) => {
     setActionBusyId(bookingId);
+    const markLocalCancelled = () => {
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('pr_local_bookings_passenger_')) {
+            const raw = localStorage.getItem(k);
+            if (raw) {
+              const list = JSON.parse(raw) as Booking[];
+              if (Array.isArray(list)) {
+                localStorage.setItem(
+                  k,
+                  JSON.stringify(list.map((b) => (b.id === bookingId ? { ...b, status: 'cancelled' as const } : b)))
+                );
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
     try {
       await apiRequest(`/api/passenger/bookings/${bookingId}/cancel`, {
         method: 'POST',
         role: 'passenger',
       });
       await cancelAvailableRideInFirestore(bookingId).catch(() => false);
+      markLocalCancelled();
       await onRefresh();
       setTab('cancelled');
       toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
     } catch (err: any) {
-      if (isBackendOfflineError(err)) {
-        const cancelledCloud = await cancelAvailableRideInFirestore(bookingId).catch(() => false);
-        if (cancelledCloud) {
-          await onRefresh();
-          setTab('cancelled');
-          toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
-          return;
-        }
+      if (isNotFoundOrOfflineError(err)) {
+        await cancelAvailableRideInFirestore(bookingId).catch(() => false);
+        markLocalCancelled();
+        await onRefresh();
+        setTab('cancelled');
+        toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
+        return;
       }
       toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
     } finally {
@@ -451,9 +490,15 @@ export const PassengerBookingsView: React.FC<{
           >
             <AnimatePresence mode="popLayout" initial={false}>
               {filtered.map((b) => {
-                const isPending = isPendingBookingStatus(b.status);
+                const isExpired60h = isScheduledPendingExpired(b);
+                const isPending = isPendingBookingStatus(b.status) && !isExpired60h;
                 const isActive = isActiveBookingStatus(b.status);
                 const isHighlighted = highlightedBookingId === b.id;
+                const windowInfo = getScheduledWindowInfo(b, lang);
+                const applicantsCount = Math.max(
+                  Number(b.total_applicants_count || 0),
+                  (b.applications || []).filter((a) => a.status === 'pending').length
+                );
                 const pendingOffers = (Array.isArray(b.offers) ? b.offers : []).filter(
                   (o) => o.status === 'pending' && o.sender_role === 'partner'
                 );
@@ -495,11 +540,18 @@ export const PassengerBookingsView: React.FC<{
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                         {isPending ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-amber-500/60 bg-amber-500/10 text-amber-400">
-                            {tr(lang, 'SEARCHING', 'تلاش جاری')}
-                          </span>
+                          <>
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-amber-500/60 bg-amber-500/10 text-amber-400">
+                              {tr(lang, 'SEARCHING', 'تلاش جاری')}
+                            </span>
+                            {windowInfo.active && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-[#D4A017]/50 bg-[#D4A017]/15 text-[#D4A017]">
+                                {windowInfo.label}
+                              </span>
+                            )}
+                          </>
                         ) : isActive ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-emerald-500/60 bg-emerald-500/10 text-emerald-400">
                             {tr(lang, 'CONFIRMED', 'تصدیق شدہ')}
@@ -507,6 +559,10 @@ export const PassengerBookingsView: React.FC<{
                         ) : b.status === 'completed' ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-[#D4A017]/60 bg-[#D4A017]/10 text-[#F4C430]">
                             {tr(lang, 'COMPLETED', 'مکمل')}
+                          </span>
+                        ) : isExpired60h ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-zinc-500/50 bg-zinc-500/10 text-zinc-400">
+                            {tr(lang, 'EXPIRED (60H)', 'مدت ختم (60 گھنٹے)')}
                           </span>
                         ) : (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border border-red-500/60 bg-red-500/10 text-red-400">
@@ -553,12 +609,43 @@ export const PassengerBookingsView: React.FC<{
                     }`}>
                       <div className="flex items-start gap-2.5 text-xs">
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1 shrink-0 ring-2 ring-emerald-500/30" />
-                        <span className="font-medium leading-snug line-clamp-1">{b.pickup_address}</span>
+                        <div className="min-w-0">
+                          <div className="font-bold leading-snug line-clamp-1">
+                            {extractShortAreaName(b.pickup_address, tr(lang, 'Pickup', 'پِک اپ'))}
+                          </div>
+                          {b.booking_mode === 'schedule' && b.pickup_address && (
+                            <div className="text-[11px] opacity-70 line-clamp-1">{b.pickup_address}</div>
+                          )}
+                        </div>
                       </div>
                       <div className="flex items-start gap-2.5 text-xs">
                         <span className="w-2.5 h-2.5 rounded-full bg-red-500 mt-1 shrink-0 ring-2 ring-red-500/30" />
-                        <span className="font-medium leading-snug line-clamp-1">{b.dropoff_address}</span>
+                        <div className="min-w-0">
+                          <div className="font-bold leading-snug line-clamp-1">
+                            {extractShortAreaName(b.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'))}
+                          </div>
+                          {b.booking_mode === 'schedule' && b.dropoff_address && (
+                            <div className="text-[11px] opacity-70 line-clamp-1">{b.dropoff_address}</div>
+                          )}
+                        </div>
                       </div>
+                      {b.booking_mode === 'schedule' && (
+                        <div className="pt-1.5 border-t border-zinc-700/15 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="opacity-75">
+                            {b.return_journey ? tr(lang, 'Two-Way', 'دو طرفہ') : tr(lang, 'One-Way', 'یک طرفہ')}
+                            {Array.isArray(b.schedule_days) && b.schedule_days.length > 0 ? ` · ${b.schedule_days.join(', ')}` : ''}
+                          </span>
+                          <a
+                            href={getGoogleMapsRouteUrl(b.pickup_lat, b.pickup_lng, b.dropoff_lat, b.dropoff_lng, b.pickup_address, b.dropoff_address)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-bold text-emerald-500 hover:underline shrink-0"
+                          >
+                            <span>{tr(lang, 'Google Route', 'گوگل روٹ')}</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
@@ -576,12 +663,14 @@ export const PassengerBookingsView: React.FC<{
                         </span>
                       ) : isPending ? (
                         <span className="text-amber-500 font-medium text-[11px]">
-                          {b.booking_mode === 'schedule' && (b.total_applicants_count || 0) > 0
+                          {b.booking_mode === 'schedule' && applicantsCount > 0
                             ? tr(
                                 lang,
-                                `${b.total_applicants_count} Pro Partner(s) Applied · Awaiting Admin Approval`,
-                                `${b.total_applicants_count} ڈرائیورز نے اپلائی کیا · ایڈمن منظوری کا انتظار`
+                                `${applicantsCount} Captain(s) Applied · Sent to Admin Panel`,
+                                `${applicantsCount} کیپٹن قبول کر چکے · ایڈمن پینل منظوری کا انتظار`
                               )
+                            : b.booking_mode === 'schedule'
+                            ? tr(lang, 'Open 60h · Searching Captains -> Admin', '60 گھنٹے فعال · کیپٹن تلاش جاری')
                             : tr(lang, 'Waiting for Pro Partner', 'ڈرائیور کی تصدیق کا انتظار')}
                         </span>
                       ) : null}
@@ -631,90 +720,212 @@ export const PassengerBookingsView: React.FC<{
                       </div>
                     )}
 
-                    {/* Luxury Action Bar: Share, Invoice, Support */}
-                    <div className={`flex flex-wrap items-center gap-2 pt-3 border-t ${
+                    {/* Consolidated Clean Action Bar: Invoice (primary) + Calendar (monthly) + Expandable Actions Drawer */}
+                    <div className={`pt-3 border-t space-y-2.5 ${
                       isDark ? 'border-zinc-800/80' : 'border-zinc-100'
                     }`}>
-                      <button
-                        type="button"
-                        onClick={() => setShareBooking(b)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
-                        }`}
-                        title={tr(lang, 'Share live trip route and ETA', 'لائیو روٹ اور آمد کا وقت شیئر کریں')}
-                      >
-                        <Radio className="w-3.5 h-3.5 text-[#D4A017]" />
-                        {tr(lang, 'Share', 'شیئر')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setInvoiceBooking(b)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
-                        }`}
-                      >
-                        <FileText className="w-3.5 h-3.5 text-[#D4A017]" />
-                        {tr(lang, 'Invoice', 'انوائس')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => downloadBookingPdf(b, 'passenger', passengerName)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
-                        }`}
-                      >
-                        <Download className="w-3.5 h-3.5 text-[#D4A017]" />
-                        PDF
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenSupport(b.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                          isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
-                        }`}
-                      >
-                        <HelpCircle className="w-3.5 h-3.5 text-[#D4A017]" />
-                        {tr(lang, 'Support', 'سپورٹ')}
-                      </button>
-                      {isPending && (
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          disabled={actionBusyId === b.id}
-                          onClick={() => handleCancelBooking(b.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
+                          onClick={() => setInvoiceBooking(b)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold shadow-xs hover:brightness-105 transition-all"
                         >
-                          <X className="w-3.5 h-3.5" />
-                          {tr(lang, 'Cancel', 'منسوخ')}
+                          <FileText className="w-3.5 h-3.5" />
+                          {tr(lang, 'Invoice & PDF', 'انوائس اور پی ڈی ایف')}
                         </button>
-                      )}
-                      {b.partner_id && (
+
+                        {b.booking_mode === 'schedule' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExpandedCalendarId((prev) => (prev === b.id ? null : b.id));
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                              expandedCalendarId === b.id
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : isDark
+                                ? 'bg-[#181820] border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10'
+                                : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            <CalendarDays className="w-3.5 h-3.5" />
+                            {tr(
+                              lang,
+                              `Calendar (${resolvePackageTotalDays(b)}d)`,
+                              `حاضری (${resolvePackageTotalDays(b)} دن)`
+                            )}
+                          </button>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() => void openDriverPublicProfile(b.partner_id!)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                            isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
+                          onClick={() => setExpandedActionsId((prev) => (prev === b.id ? null : b.id))}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                            expandedActionsId === b.id
+                              ? isDark
+                                ? 'bg-[#2A2312] border-[#D4A017] text-[#F4C430]'
+                                : 'bg-amber-50 border-[#D4A017] text-[#0D0D10]'
+                              : isDark
+                              ? 'bg-zinc-800/90 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                              : 'bg-stone-100 border-stone-200 text-stone-800 hover:bg-stone-200'
                           }`}
                         >
-                          <UserCheck className="w-3.5 h-3.5 text-[#D4A017]" />
-                          {b.partner_name || tr(lang, 'Driver', 'ڈرائیور')}
+                          <span>{tr(lang, 'Actions', 'مزید آپشنز')}</span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                              expandedActionsId === b.id ? 'rotate-180' : ''
+                            }`}
+                          />
                         </button>
-                      )}
-                      {b.status === 'completed' && !b.my_rating && (
-                        <button
-                          type="button"
-                          onClick={() => setRatingTarget(b.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E5B83B] text-black text-xs font-bold"
-                        >
-                          <Star className="w-3.5 h-3.5 fill-black" />
-                          {tr(lang, 'Rate Trip', 'ریٹنگ دیں')}
-                        </button>
-                      )}
-                      {b.my_rating && (
-                        <span className="text-xs font-semibold text-amber-400 inline-flex items-center gap-1">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          {tr(lang, `Rated ${b.my_rating}/5`, `ریٹنگ ${b.my_rating}/5`)}
-                        </span>
-                      )}
+
+                        {b.my_rating && (
+                          <span className="text-xs font-semibold text-amber-400 inline-flex items-center gap-1 ms-auto">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            {tr(lang, `Rated ${b.my_rating}/5`, `ریٹنگ ${b.my_rating}/5`)}
+                          </span>
+                        )}
+                      </div>
+
+                      <AnimatePresence initial={false}>
+                        {expandedActionsId === b.id && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0, y: -4 }}
+                            animate={{ opacity: 1, height: 'auto', y: 0 }}
+                            exit={{ opacity: 0, height: 0, y: -4 }}
+                            transition={{ duration: 0.18 }}
+                            className="overflow-hidden"
+                          >
+                            <div className={`rounded-xl border p-2.5 flex flex-wrap items-center gap-2 ${
+                              isDark ? 'bg-[#171720] border-zinc-800' : 'bg-stone-50 border-stone-200'
+                            }`}>
+                              <button
+                                type="button"
+                                onClick={() => setShareBooking(b)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                  isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-white border border-stone-200 text-stone-800 hover:bg-stone-100'
+                                }`}
+                              >
+                                <Radio className="w-3.5 h-3.5 text-[#D4A017]" />
+                                {tr(lang, 'Share Live Route', 'لائیو روٹ شیئر')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => downloadBookingPdf(b, 'passenger', passengerName)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                  isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-white border border-stone-200 text-stone-800 hover:bg-stone-100'
+                                }`}
+                              >
+                                <Download className="w-3.5 h-3.5 text-[#D4A017]" />
+                                {tr(lang, 'Download PDF', 'پی ڈی ایف ڈاؤن لوڈ')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenSupport(b.id)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                  isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-white border border-stone-200 text-stone-800 hover:bg-stone-100'
+                                }`}
+                              >
+                                <HelpCircle className="w-3.5 h-3.5 text-[#D4A017]" />
+                                {tr(lang, 'Support', 'سپورٹ')}
+                              </button>
+                              {b.booking_mode === 'schedule' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        const res = await shareBookingPdf(b, 'passenger', passengerName);
+                                        if (res === 'shared') {
+                                          toast.success(
+                                            tr(lang, 'PDF & Google Maps links shared!', 'پی ڈی ایف اور گوگل میپس لنکس شیئر ہو گئے!')
+                                          );
+                                        } else {
+                                          triggerExternalUrl(buildBookingWhatsAppUrl(b, { passengerName }));
+                                          toast.info(
+                                            tr(
+                                              lang,
+                                              'Clean PDF downloaded! Attach it in WhatsApp.',
+                                              'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر اٹیچ کریں۔'
+                                            )
+                                          );
+                                        }
+                                      } catch {
+                                        downloadBookingPdf(b, 'passenger', passengerName);
+                                        triggerExternalUrl(buildBookingWhatsAppUrl(b, { passengerName }));
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5" />
+                                    {tr(lang, 'Send PDF on WhatsApp', 'پی ڈی ایف واٹس ایپ')}
+                                  </button>
+                                  <a
+                                    href={buildBookingWhatsAppUrl(b, { passengerName })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 text-xs font-bold transition-colors"
+                                  >
+                                    <PhoneCall className="w-3.5 h-3.5" />
+                                    {OFFICIAL_WHATSAPP_DISPLAY}
+                                  </a>
+                                </>
+                              )}
+                              {b.partner_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openDriverPublicProfile(b.partner_id!)}
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                    isDark ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700' : 'bg-white border border-stone-200 text-stone-800 hover:bg-stone-100'
+                                  }`}
+                                >
+                                  <UserCheck className="w-3.5 h-3.5 text-[#D4A017]" />
+                                  {b.partner_name || tr(lang, 'Driver Profile', 'ڈرائیور پروفائل')}
+                                </button>
+                              )}
+                              {b.status === 'completed' && !b.my_rating && (
+                                <button
+                                  type="button"
+                                  onClick={() => setRatingTarget(b.id)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E5B83B] text-black text-xs font-bold"
+                                >
+                                  <Star className="w-3.5 h-3.5 fill-black" />
+                                  {tr(lang, 'Rate Trip', 'ریٹنگ دیں')}
+                                </button>
+                              )}
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  disabled={actionBusyId === b.id}
+                                  onClick={() => handleCancelBooking(b.id)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
+                                </button>
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      <AnimatePresence initial={false}>
+                        {b.booking_mode === 'schedule' && expandedCalendarId === b.id && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0, y: -4 }}
+                            animate={{ opacity: 1, height: 'auto', y: 0 }}
+                            exit={{ opacity: 0, height: 0, y: -4 }}
+                            transition={{ duration: 0.2 }}
+                            className="overflow-hidden"
+                          >
+                            <MonthlyAttendanceCalendar
+                              booking={b}
+                              role="passenger"
+                              lang={lang}
+                              onClose={() => setExpandedCalendarId(null)}
+                            />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     <AnimatePresence initial={false}>
@@ -1886,6 +2097,7 @@ const isSyntheticPhone = (val?: string | null) => !val || /^[GER]-/i.test(val.tr
 // Screen 16: Passenger Profile (Obsidian & Cream Gold Luxury Edition)
 export const PassengerProfileView: React.FC<{
   user: User;
+  bookings?: Booking[];
   lang?: Language;
   unreadNotifications?: number;
   bellSound?: RideBellSoundId;
@@ -1893,10 +2105,12 @@ export const PassengerProfileView: React.FC<{
   onChangeLang?: (l: Language) => void;
   onOpenNotifications?: () => void;
   onOpenRides?: () => void;
+  onOpenRideHistory?: () => void;
   onUpdated: (u: User) => void;
   onLogout: () => void;
 }> = ({
   user,
+  bookings = [],
   lang = 'en',
   unreadNotifications = 0,
   bellSound,
@@ -1904,6 +2118,7 @@ export const PassengerProfileView: React.FC<{
   onChangeLang,
   onOpenNotifications,
   onOpenRides,
+  onOpenRideHistory,
   onUpdated,
   onLogout,
 }) => {
@@ -1917,12 +2132,20 @@ export const PassengerProfileView: React.FC<{
     | 'payment_methods'
     | 'safety'
     | 'promo'
+    | 'ride_history'
     | 'faq'
     | 'privacy'
     | 'terms'
     | 'about'
     | 'rate'
   >('none');
+  const [historyFilter, setHistoryFilter] = useState<'completed' | 'cancelled'>('completed');
+  const [historyInvoiceBooking, setHistoryInvoiceBooking] = useState<Booking | null>(null);
+  const completedHistory = bookings.filter((b) => String(b.status || '').toLowerCase() === 'completed');
+  const cancelledHistory = bookings.filter(
+    (b) => String(b.status || '').toLowerCase() === 'cancelled' || isScheduledPendingExpired(b)
+  );
+  const totalHistoryCount = completedHistory.length + cancelledHistory.length;
   const [appRating, setAppRating] = useState(5);
   const [appReviewText, setAppReviewText] = useState('');
   const [fullName, setFullName] = useState(user.full_name);
@@ -2201,25 +2424,29 @@ export const PassengerProfileView: React.FC<{
               </div>
             </button>
 
-            {/* Ride History */}
-            {onOpenRides && (
-              <button
-                type="button"
-                onClick={onOpenRides}
-                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <History className="w-4 h-4 text-[#D4A017]" />
-                  <span className="text-xs font-semibold">{tr(lang, 'Ride History', 'سفر کی ہسٹری')}</span>
-                </div>
-                <div className="flex items-center gap-2">
+            {/* Ride History (Completed & Cancelled Trips + Invoices) */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('ride_history')}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <History className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Ride History', 'سفر کی ہسٹری')}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {totalHistoryCount > 0 ? (
+                  <span className="px-2 py-0.5 rounded-full bg-[#D4A017]/15 text-[#D4A017] font-mono text-[10px] font-bold">
+                    {totalHistoryCount} {tr(lang, 'Trips', 'ٹرپس')}
+                  </span>
+                ) : (
                   <span className="text-[11px] text-zinc-400">{tr(lang, 'Invoices & Trips', 'انوائسز اور ٹرپس')}</span>
-                  <ChevronRight className="w-4 h-4 text-zinc-500" />
-                </div>
-              </button>
-            )}
+                )}
+                <ChevronRight className="w-4 h-4 text-zinc-500" />
+              </div>
+            </button>
           </div>
         </div>
 
@@ -2869,6 +3096,135 @@ export const PassengerProfileView: React.FC<{
           </div>
         )}
       </AnimatePresence>
+
+      {/* Ride History Modal inside Profile */}
+      <AnimatePresence>
+        {activeModal === 'ride_history' && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+            <motion.div
+              initial={{ opacity: 0, y: 60 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 60 }}
+              className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[88vh] flex flex-col ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-700/30 shrink-0">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-[#D4A017]" />
+                  <h3 className="font-display font-bold text-base">
+                    {tr(lang, 'Ride History', 'سفر کی ہسٹری')}
+                  </h3>
+                </div>
+                <button type="button" onClick={() => setActiveModal('none')} className="p-1 text-zinc-400 hover:text-[#D4A017]">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border shrink-0 ${
+                isDark ? 'bg-[#181820] border-zinc-800' : 'bg-stone-100 border-stone-200'
+              }`}>
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('completed')}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    historyFilter === 'completed'
+                      ? 'bg-[#D4A017] text-[#0D0D10]'
+                      : isDark
+                      ? 'text-zinc-400 hover:text-white'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  {tr(lang, `Completed (${completedHistory.length})`, `مکمل (${completedHistory.length})`)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('cancelled')}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    historyFilter === 'cancelled'
+                      ? 'bg-[#D4A017] text-[#0D0D10]'
+                      : isDark
+                      ? 'text-zinc-400 hover:text-white'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  {tr(lang, `Cancelled (${cancelledHistory.length})`, `منسوخ (${cancelledHistory.length})`)}
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+                {(historyFilter === 'completed' ? completedHistory : cancelledHistory).length === 0 ? (
+                  <div className={`rounded-2xl border p-8 text-center text-xs ${
+                    isDark ? 'bg-[#171720] border-zinc-800 text-zinc-400' : 'bg-stone-50 border-stone-200 text-stone-500'
+                  }`}>
+                    {historyFilter === 'completed'
+                      ? tr(lang, 'No completed rides in history yet.', 'ابھی تک کوئی مکمل رائیڈ ہسٹری میں موجود نہیں۔')
+                      : tr(lang, 'No cancelled rides in history.', 'کوئی منسوخ رائیڈ ہسٹری میں موجود نہیں۔')}
+                  </div>
+                ) : (
+                  (historyFilter === 'completed' ? completedHistory : cancelledHistory).map((hb) => (
+                    <div
+                      key={hb.id}
+                      className={`rounded-2xl border p-3.5 space-y-2 ${
+                        isDark ? 'bg-[#171720] border-zinc-800' : 'bg-stone-50 border-stone-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono font-bold text-[#D4A017]">{hb.id}</span>
+                        <span className="font-mono font-bold">
+                          Rs. {Number(hb.agreed_fare_pkr || hb.total_bill_pkr || 0).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold line-clamp-1">
+                        {extractShortAreaName(hb.pickup_address, tr(lang, 'Pickup', 'پِک اپ'))} →{' '}
+                        {extractShortAreaName(hb.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'))}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                        <span>
+                          {hb.pickup_date || hb.created_at?.slice(0, 10)} · {trService(lang, hb.service_type)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setHistoryInvoiceBooking(hb)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4A017]/15 text-[#D4A017] font-bold hover:bg-[#D4A017]/25"
+                        >
+                          <FileText className="w-3 h-3" />
+                          {tr(lang, 'Invoice', 'انوائس')}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {(onOpenRideHistory || onOpenRides) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveModal('none');
+                    if (onOpenRideHistory) {
+                      onOpenRideHistory();
+                    } else if (onOpenRides) {
+                      onOpenRides();
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shrink-0"
+                >
+                  {tr(lang, 'Open Full My Rides Tab', 'مکمل میری رائیڈز ٹیب کھولیں')}
+                </button>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <InvoiceViewerModal
+        booking={historyInvoiceBooking}
+        viewerRole="passenger"
+        passengerName={user.full_name}
+        lang={lang}
+        onClose={() => setHistoryInvoiceBooking(null)}
+      />
     </div>
   );
 };

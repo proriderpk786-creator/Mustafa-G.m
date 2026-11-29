@@ -143,7 +143,7 @@ service cloud.firestore {
           'cnicNumber', 'cnicExpiry', 'licenceNumber', 'licenceExpiry',
           'vehicleCategoryId', 'vehicleName', 'vehicleNumber', 'seatingCapacity', 'fuelType',
           'operatingCity', 'serviceEligibility', 'verificationStatus', 'adminNotes',
-          'docsCount', 'submittedAt', 'createdAt', 'updatedAt'
+          'docsCount', 'instantEnabled', 'submittedAt', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 && data.uid == expectedUid
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
@@ -169,6 +169,7 @@ service cloud.firestore {
         && data.verificationStatus in ['incomplete', 'documents_pending', 'under_review', 'approved', 'rejected', 'suspended']
         && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500))
         && (!('docsCount' in data) || (data.docsCount is number && data.docsCount >= 0 && data.docsCount <= 12))
+        && (!('instantEnabled' in data) || (data.instantEnabled is bool))
         && (!('submittedAt' in data) || (data.submittedAt is timestamp))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -211,6 +212,7 @@ service cloud.firestore {
           'pickupDate', 'pickupTime', 'expectedDropoffDate', 'expectedDropoffTime',
           'returnJourney', 'packageId', 'scheduleDays', 'notes',
           'proposedFarePkr', 'agreedFarePkr', 'paymentStatus', 'passengerRating', 'ratingComment',
+          'driverRating', 'driverRatingComment',
           'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedRideId
@@ -252,6 +254,8 @@ service cloud.firestore {
         && (!('paymentStatus' in data) || (data.paymentStatus is string && data.paymentStatus in ['UNPAID', 'PARTIALLY_PAID', 'PAID']))
         && (!('passengerRating' in data) || (data.passengerRating is number && data.passengerRating >= 1 && data.passengerRating <= 5))
         && (!('ratingComment' in data) || (data.ratingComment is string && data.ratingComment.size() <= 400))
+        && (!('driverRating' in data) || (data.driverRating is number && data.driverRating >= 1 && data.driverRating <= 5))
+        && (!('driverRatingComment' in data) || (data.driverRatingComment is string && data.driverRatingComment.size() <= 400))
         && data.status is string && data.status in ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started', 'completed', 'cancelled']
         && (data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64))
         && data.updatedAt is timestamp;
@@ -331,6 +335,82 @@ service cloud.firestore {
         && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
         && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 180))
         && (!('reviewedAt' in data) || (data.reviewedAt is timestamp))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlinePartner(data, expectedPartnerId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'lat', 'lng', 'isOnline', 'instantEnabled', 'isBusy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'vehicleName', 'vehicleCategoryId', 'city',
+          'lat', 'lng', 'isOnline', 'instantEnabled', 'isBusy', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == expectedPartnerId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('vehicleName' in data) || (data.vehicleName is string && data.vehicleName.size() <= 120))
+        && (!('vehicleCategoryId' in data) || (data.vehicleCategoryId is string && data.vehicleCategoryId.size() <= 64))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.isOnline is bool
+        && data.instantEnabled is bool
+        && data.isBusy is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstantOffer(data, expectedRideId, expectedPartnerId) {
+      return data.keys().hasAll([
+          'id', 'rideId', 'passengerId', 'partnerId', 'partnerName',
+          'senderRole', 'amountPkr', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'rideId', 'passengerId', 'partnerId', 'partnerName',
+          'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
+          'senderRole', 'amountPkr', 'proposedBasePkr', 'message',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == expectedPartnerId
+        && isValidId(data.rideId) && data.rideId.size() <= 64 && data.rideId == expectedRideId
+        && isValidId(data.passengerId)
+        && isValidId(data.partnerId) && data.partnerId == expectedPartnerId
+        && data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 120
+        && (!('partnerPhone' in data) || (data.partnerPhone is string && data.partnerPhone.size() <= 32))
+        && (!('partnerVehicleName' in data) || (data.partnerVehicleName is string && data.partnerVehicleName.size() <= 120))
+        && (!('partnerVehicleNumber' in data) || (data.partnerVehicleNumber is string && data.partnerVehicleNumber.size() <= 40))
+        && data.senderRole is string && data.senderRole in ['partner', 'passenger']
+        && data.amountPkr is number && data.amountPkr >= 0 && data.amountPkr <= 10000000
+        && (!('proposedBasePkr' in data) || (data.proposedBasePkr is number && data.proposedBasePkr >= 0 && data.proposedBasePkr <= 10000000))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 300))
+        && data.status is string && data.status in ['pending', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlyAttendanceDay(data, expectedRideId, expectedDayKey) {
+      return data.keys().hasAll([
+          'id', 'rideId', 'dayNumber', 'passengerId',
+          'driverCompleted', 'passengerConfirmed', 'updatedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'rideId', 'dayNumber', 'passengerId', 'partnerId',
+          'driverCompleted', 'driverCompletedAt',
+          'passengerConfirmed', 'passengerConfirmedAt',
+          'adminVerified', 'note', 'updatedByRole', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 32 && data.id == expectedDayKey
+        && isValidId(data.rideId) && data.rideId.size() <= 64 && data.rideId == expectedRideId
+        && data.dayNumber is number && data.dayNumber >= 1 && data.dayNumber <= 31
+        && isValidId(data.passengerId)
+        && (!('partnerId' in data) || data.partnerId == null || isValidId(data.partnerId))
+        && data.driverCompleted is bool
+        && (!('driverCompletedAt' in data) || data.driverCompletedAt == null || (data.driverCompletedAt is string && data.driverCompletedAt.size() <= 64))
+        && data.passengerConfirmed is bool
+        && (!('passengerConfirmedAt' in data) || data.passengerConfirmedAt == null || (data.passengerConfirmedAt is string && data.passengerConfirmedAt.size() <= 64))
+        && (!('adminVerified' in data) || data.adminVerified is bool)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.updatedByRole is string && data.updatedByRole in ['passenger', 'partner', 'admin']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -633,7 +713,7 @@ service cloud.firestore {
                     && existing().bookingMode == 'go_now'
                     && (!('partnerId' in existing()) || existing().partnerId == null)
                     && incoming().partnerId == request.auth.uid
-                    && incoming().status in ['confirmed', 'negotiating']
+                    && incoming().status in ['confirmed', 'on_the_way', 'negotiating']
                     && incoming().diff(existing()).affectedKeys().hasOnly([
                       'status', 'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
                       'agreedFarePkr', 'updatedAt'
@@ -659,7 +739,7 @@ service cloud.firestore {
               (
                 existing().partnerId == request.auth.uid
                 && incoming().status == existing().status
-                && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+                && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'driverRating', 'driverRatingComment', 'updatedAt'])
               )
             )
           )
@@ -703,6 +783,156 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt', 'updatedAt']);
         allow delete: if isValidId(rideId) && isValidId(partnerId) && (isOwner(partnerId) || isAdmin());
       }
+
+      // Real-Time Instant Booking ±20% Counter-Offers (Partner creates/updates 'pending'; Passenger accepts/rejects)
+      match /offers/{partnerId} {
+        allow get: if isValidId(rideId) && isValidId(partnerId) && isVerifiedUser() && (
+          isOwner(partnerId) ||
+          existing().passengerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isVerifiedUser() && (
+          existing().partnerId == request.auth.uid ||
+          existing().passengerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isValidId(rideId) && isValidId(partnerId)
+          && isOwner(partnerId)
+          && isValidInstantOffer(incoming(), rideId, partnerId)
+          && incoming().status == 'pending'
+          && incoming().senderRole == 'partner'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentAvailableRideExists(rideId)
+          && get(/databases/$(database)/documents/available_rides/$(rideId)).data.bookingMode == 'go_now'
+          && get(/databases/$(database)/documents/available_rides/$(rideId)).data.status in ['searching', 'negotiating']
+          && incoming().passengerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId
+          && exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
+          && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved';
+        allow update: if isValidId(rideId) && isValidId(partnerId) && isVerifiedUser()
+          && isValidInstantOffer(incoming(), rideId, partnerId)
+          && incoming().id == existing().id
+          && incoming().rideId == existing().rideId
+          && incoming().partnerId == existing().partnerId
+          && incoming().passengerId == existing().passengerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isOwner(partnerId)
+              && incoming().status == 'pending'
+              && incoming().senderRole == 'partner'
+              && parentAvailableRideExists(rideId)
+              && get(/databases/$(database)/documents/available_rides/$(rideId)).data.status in ['searching', 'negotiating']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['amountPkr', 'message', 'status', 'updatedAt'])
+            ) ||
+            (
+              existing().passengerId == request.auth.uid
+              && incoming().status in ['accepted', 'rejected']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(rideId) && isValidId(partnerId) && (isOwner(partnerId) || isAdmin());
+      }
+
+      // 22/26-Day Monthly Commute Attendance Tracker (Passenger, Assigned Pro Partner, and Super Admin)
+      match /attendance/{dayKey} {
+        allow get: if isValidId(rideId) && isValidId(dayKey) && isVerifiedUser() && (
+          existing().passengerId == request.auth.uid ||
+          existing().partnerId == request.auth.uid ||
+          isAdmin() ||
+          (parentAvailableRideExists(rideId) && (
+            get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId == request.auth.uid ||
+            get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId == request.auth.uid
+          ))
+        );
+        allow list: if isVerifiedUser() && (
+          existing().passengerId == request.auth.uid ||
+          existing().partnerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isValidId(rideId) && isValidId(dayKey)
+          && isVerifiedUser()
+          && isValidMonthlyAttendanceDay(incoming(), rideId, dayKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentAvailableRideExists(rideId)
+          && get(/databases/$(database)/documents/available_rides/$(rideId)).data.bookingMode == 'schedule'
+          && incoming().passengerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId
+          && (
+            !('partnerId' in get(/databases/$(database)/documents/available_rides/$(rideId)).data)
+            || get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId == null
+            || incoming().partnerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId
+          )
+          && (
+            isAdmin() ||
+            (
+              get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId == request.auth.uid
+              && incoming().updatedByRole == 'passenger'
+              && incoming().driverCompleted == false
+              && !('adminVerified' in incoming())
+            ) ||
+            (
+              get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId == request.auth.uid
+              && incoming().updatedByRole == 'partner'
+              && incoming().passengerConfirmed == false
+              && !('adminVerified' in incoming())
+            )
+          );
+        allow update: if isValidId(rideId) && isValidId(dayKey)
+          && isVerifiedUser()
+          && isValidMonthlyAttendanceDay(incoming(), rideId, dayKey)
+          && incoming().id == existing().id
+          && incoming().rideId == existing().rideId
+          && incoming().dayNumber == existing().dayNumber
+          && incoming().passengerId == existing().passengerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentAvailableRideExists(rideId)
+          && get(/databases/$(database)/documents/available_rides/$(rideId)).data.bookingMode == 'schedule'
+          && (
+            !('partnerId' in get(/databases/$(database)/documents/available_rides/$(rideId)).data)
+            || get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId == null
+            || incoming().partnerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId
+          )
+          && (
+            isAdmin() ||
+            (
+              get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId == request.auth.uid
+              && incoming().updatedByRole == 'passenger'
+              && incoming().driverCompleted == existing().driverCompleted
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'passengerConfirmed', 'passengerConfirmedAt', 'partnerId', 'note', 'updatedByRole', 'updatedAt'
+              ])
+            ) ||
+            (
+              get(/databases/$(database)/documents/available_rides/$(rideId)).data.partnerId == request.auth.uid
+              && incoming().updatedByRole == 'partner'
+              && incoming().passengerConfirmed == existing().passengerConfirmed
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'driverCompleted', 'driverCompletedAt', 'partnerId', 'note', 'updatedByRole', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(rideId) && isValidId(dayKey) && isAdmin();
+      }
+    }
+
+    // Live GPS Map Markers for Online Pro Partners (Non-PII presence only)
+    match /online_partners/{partnerId} {
+      allow get: if isValidId(partnerId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(partnerId)
+        && isOwner(partnerId)
+        && isValidOnlinePartner(incoming(), partnerId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(partnerId)
+        && isOwner(partnerId)
+        && isValidOnlinePartner(incoming(), partnerId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(partnerId) && (isOwner(partnerId) || isAdmin());
     }
   }
 }

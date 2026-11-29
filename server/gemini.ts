@@ -46,6 +46,9 @@ function isTransientDemandError(err: any): boolean {
     raw.includes('high demand') ||
     raw.includes('overloaded') ||
     raw.includes('429') ||
+    raw.includes('404') ||
+    raw.includes('not_found') ||
+    raw.includes('not found') ||
     raw.includes('resource_exhausted') ||
     raw.includes('try again later')
   );

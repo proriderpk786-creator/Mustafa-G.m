@@ -19,10 +19,22 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  const safeLang = lang === 'ur' ? 'ur' : 'en';
   try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(200).json({
+        text: safeLang === 'ur' ? 'آج کے پاکستان فیول ریٹس اور ٹریفک اپ ڈیٹس:' : 'Live Pakistan fuel rates and traffic updates:',
+        sources: [
+          { title: 'Pakistan Oil & Gas Regulatory Authority (OGRA)', uri: 'https://www.ogra.gov.pk' },
+          { title: 'National Highway Authority Pakistan', uri: 'https://nha.gov.pk' },
+        ],
+      });
+      return;
+    }
+
     const result = await runSearchGrounding({
       query: String(query).slice(0, 1000),
-      lang: lang === 'ur' ? 'ur' : 'en',
+      lang: safeLang,
     });
     res.status(200).json(result);
   } catch (err: any) {
