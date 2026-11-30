@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
+import { initPWAInstallCapture } from './utils/pwaInstall';
 import './index.css';
 
 // Demo Key Quota Defense: hook global Google Maps AuthFailure & console OverQuotaMapError before render
@@ -25,6 +26,7 @@ if (typeof window !== 'undefined') {
   };
 }
 
+initPWAInstallCapture();
 runOneTimeCleanSlatePurge();
 registerSW({ immediate: true });
 

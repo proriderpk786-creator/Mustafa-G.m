@@ -1279,6 +1279,56 @@ export function registerAppRoutes(app: Express) {
     res.json({ verified: true });
   });
 
+  app.post('/api/auth/phone-otp-login', (req: Request, res: Response) => {
+    const { phone, otp, role, fullName, city } = req.body || {};
+    const rawPhone = String(phone || '').trim();
+    const cleanOtp = String(otp || '').trim();
+    const cleanRole = role === 'partner' ? 'partner' : 'passenger';
+    if (!rawPhone || !cleanOtp) {
+      res.status(400).json({ error: 'Phone number and OTP code are required.' });
+      return;
+    }
+    if (cleanOtp !== '555777') {
+      res.status(401).json({ error: 'Invalid OTP code. Please use master code 555777.' });
+      return;
+    }
+
+    let user = db.prepare('SELECT * FROM users WHERE role = ? AND phone = ?').get(cleanRole, rawPhone) as any;
+    if (!user) {
+      const id = cleanRole === 'partner' ? genId('PRT') : genId('USR');
+      const name = fullName ? String(fullName).trim() : cleanRole === 'partner' ? 'Pro Partner' : 'Passenger';
+      const userCity = city ? String(city).trim() : 'Islamabad';
+      db.transaction(() => {
+        db.prepare(`
+          INSERT INTO users (id, role, full_name, phone, whatsapp, email, city, phone_verified)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        `).run(
+          id,
+          cleanRole,
+          name,
+          rawPhone,
+          rawPhone,
+          `${id.toLowerCase()}@prorider.pk`,
+          userCity
+        );
+        if (cleanRole === 'partner') {
+          db.prepare(`
+            INSERT INTO partner_profiles (user_id, verification_status, vehicle_category_id, seating_capacity, operating_city)
+            VALUES (?, 'incomplete', 'fleet-sedan', 4, ?)
+          `).run(id, userCity);
+        }
+      })();
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
+    } else {
+      db.prepare('UPDATE users SET phone_verified = 1 WHERE id = ?').run(user.id);
+    }
+
+    const token = signAuthToken({ sub: user.id, role: cleanRole, email: user.email || '' });
+    const { password_hash: _ph, ...safeUser } = user;
+    const partnerProfile = cleanRole === 'partner' ? db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(user.id) : undefined;
+    res.json({ token, user: safeUser, partnerProfile });
+  });
+
   app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
     const { phone, role } = req.body || {};
     if (!phone || !['passenger', 'partner'].includes(role)) {

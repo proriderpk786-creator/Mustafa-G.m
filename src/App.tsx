@@ -3,7 +3,7 @@ import { APIProvider } from '@vis.gl/react-google-maps';
 import { AlertTriangle, X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
-import { OfflineIndicator } from './components/BrandMark';
+import { OfflineIndicator, PWAInstallBanner } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StartupSplash } from './components/StartupSplash';
 import { DEFAULT_PUBLIC_CONFIG } from './config/defaultConfig';
@@ -223,6 +223,7 @@ const FirebaseProviderOrChildren: React.FC<{
       )}
       <StartupSplash lang={lang} />
       <AppPermissionsModal lang={lang} activeRoute={path} />
+      <PWAInstallBanner lang={lang} routePath={path} />
       <OfflineIndicator lang={lang} />
     </ErrorBoundary>
   </FirebaseProvider>

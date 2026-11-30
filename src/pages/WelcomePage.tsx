@@ -78,7 +78,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <ThemeModeToggle lang={lang} dark={isDark} />
           <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
-          <PWAInstallButton lang={lang} dark={isDark} />
+          <PWAInstallButton lang={lang} dark={isDark} compact />
         </div>
       </div>
     </header>
@@ -192,7 +192,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
             <div className="inline-flex items-center gap-1 sm:gap-1.5 backdrop-blur-md px-2 py-1 rounded-full border bg-black/80 border-[#D4A017]/50 shadow-lg">
               <ThemeModeToggle dark lang={lang} />
               <LanguageToggle lang={lang} onChange={onChangeLang} dark />
-              <PWAInstallButton lang={lang} dark />
+              <PWAInstallButton lang={lang} dark compact />
             </div>
           </div>
 

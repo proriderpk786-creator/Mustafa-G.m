@@ -177,9 +177,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <ThemeModeToggle dark={isDark} lang={lang} />
             <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
-            <div className="hidden sm:flex">
-              <PWAInstallButton dark={isDark} lang={lang} />
-            </div>
+            <PWAInstallButton dark={isDark} lang={lang} compact />
             <button
               type="button"
               onClick={() => onNavigate('/passenger')}

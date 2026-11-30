@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Car, Download, Globe, Moon, Sun, WifiOff } from 'lucide-react';
+import { Car, Check, Copy, Download, ExternalLink, Globe, Moon, Smartphone, Sun, WifiOff, X } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
+import { usePWAInstall } from '../utils/pwaInstall';
 import economyImg from '../assets/images/fleet_economy_1794584047757.jpg';
 import comfortImg from '../assets/images/fleet_comfort_1794584048991.jpg';
 import sedanImg from '../assets/images/fleet_sedan_1794584048087.jpg';
@@ -146,112 +147,298 @@ export const LanguageToggle: React.FC<{
   );
 };
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
+const PWAInstallGuideModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  lang: Language;
+  isIOS: boolean;
+  isInAppBrowser: boolean;
+}> = ({ open, onClose, lang, isIOS, isInAppBrowser }) => {
+  const [copied, setCopied] = useState(false);
+  if (!open) return null;
 
-export const PWAInstallButton: React.FC<{ dark?: boolean; lang?: Language }> = ({ dark, lang = 'en' }) => {
+  const currentUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const handleCopy = () => {
+    if (!currentUrl || !navigator.clipboard) return;
+    navigator.clipboard.writeText(currentUrl).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  return (
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+      <div className="w-full max-w-sm rounded-2xl bg-[#111116] text-white p-5 border border-[#D4A017]/50 shadow-2xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/assets/aistudio/pmg_3_88102afb.png"
+              alt="PRO RIDER AI"
+              className="w-10 h-10 rounded-full bg-black border border-[#D4A017]/40 object-contain shrink-0"
+            />
+            <div>
+              <h3 className="text-sm font-bold font-display text-[#F4C430]">
+                {tr(lang, 'Install PRO RIDER AI App', 'PRO RIDER AI ایپ انسٹال کریں')}
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                {tr(lang, 'Add directly to your home screen', 'اپنے موبائل کی ہوم اسکرین پر لگائیں')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {isInAppBrowser ? (
+          <div className="rounded-xl bg-amber-500/10 border border-[#D4A017]/40 p-3.5 text-xs text-zinc-200 space-y-2 leading-relaxed">
+            <p className="font-bold text-[#F4C430] flex items-center gap-1.5">
+              <ExternalLink className="w-3.5 h-3.5" />
+              {tr(lang, 'Opened inside WhatsApp / In-App Browser', 'لنک واٹس ایپ براؤزر کے اندر کھلا ہے')}
+            </p>
+            <p>
+              {tr(
+                lang,
+                '1. Tap the top-right (⋮) or Share button and select "Open in Chrome" or "Open in Safari".',
+                '1. اوپر دائیں کونے میں (⋮) یا Share پر کلک کر کے "Open in Chrome" یا "Open in Safari" منتخب کریں۔'
+              )}
+            </p>
+            <p>
+              {tr(
+                lang,
+                '2. Once opened in Chrome/Safari, tap "Install App" to add it to your phone screen.',
+                '2. کروم یا سفاری میں کھلنے کے بعد "ایپ انسٹال کریں" بٹن دبائیں۔'
+              )}
+            </p>
+          </div>
+        ) : isIOS ? (
+          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3.5 text-xs text-zinc-200 space-y-2 leading-relaxed">
+            <p>
+              {tr(
+                lang,
+                '1. Tap the Share button at the bottom/top bar of Safari.',
+                '1. سفاری براؤزر میں نیچے یا اوپر Share آئیکن پر کلک کریں۔'
+              )}
+            </p>
+            <p>
+              {tr(
+                lang,
+                '2. Scroll down and tap "Add to Home Screen" then tap "Add".',
+                '2. نیچے "Add to Home Screen" منتخب کر کے "Add" پر کلک کریں۔'
+              )}
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3.5 text-xs text-zinc-200 space-y-2 leading-relaxed">
+            <p>
+              {tr(
+                lang,
+                '1. Tap the browser menu (⋮) in the top-right corner of Chrome / Edge.',
+                '1. کروم / براؤزر کے اوپر دائیں کونے میں مینو (⋮) پر کلک کریں۔'
+              )}
+            </p>
+            <p>
+              {tr(
+                lang,
+                '2. Select "Install app" or "Add to Home screen" to put PRO RIDER AI on your screen.',
+                '2. وہاں سے "Install app" یا "Add to Home screen" منتخب کر کے انسٹال کریں۔'
+              )}
+            </p>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4A017]/50 bg-zinc-900 py-2.5 text-xs font-semibold text-[#F4C430] hover:bg-zinc-800"
+          >
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? tr(lang, 'Link Copied', 'لنک کاپی ہو گیا') : tr(lang, 'Copy App Link', 'ایپ لنک کاپی کریں')}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 rounded-xl bg-gradient-to-r from-[#F4C430] to-[#D4A017] py-2.5 text-xs font-extrabold text-[#0D0D10]"
+          >
+            {tr(lang, 'Got It', 'ٹھیک ہے')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const PWAInstallButton: React.FC<{
+  dark?: boolean;
+  lang?: Language;
+  compact?: boolean;
+  fullWidth?: boolean;
+}> = ({ dark, lang = 'en', compact = false, fullWidth = false }) => {
   const { isDark } = useTheme();
   const effectiveDark = dark ?? isDark;
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
-
-  useEffect(() => {
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(standalone);
-    setIsIOS(/iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase()));
-
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-    const onInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onInstalled);
-    };
-  }, []);
+  const { hasNativePrompt, isInstalled, isIOS, isInAppBrowser, triggerNativeInstall } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
 
   if (isInstalled) return null;
 
-  const handleInstall = async () => {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
+  const handleClick = async () => {
+    if (hasNativePrompt) {
+      const outcome = await triggerNativeInstall();
+      if (outcome === 'unavailable') {
+        setShowGuide(true);
+      }
+      return;
     }
+    setShowGuide(true);
   };
 
-  if (deferredPrompt) {
-    return (
+  return (
+    <>
       <button
         type="button"
-        onClick={handleInstall}
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[36px] ${
+        onClick={handleClick}
+        aria-label={tr(lang, 'Install App', 'ایپ انسٹال کریں')}
+        className={`pr-no-recolor inline-flex items-center justify-center gap-1.5 rounded-lg font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+          fullWidth
+            ? 'w-full py-2.5 px-3.5 text-xs rounded-xl'
+            : compact
+            ? 'px-2 sm:px-2.5 py-1.5 text-[10.5px] sm:text-xs min-h-[32px]'
+            : 'px-3 py-1.5 text-xs min-h-[36px]'
+        } ${
           effectiveDark
-            ? 'bg-[#D4A017] text-[#0D0D10] hover:bg-[#EAB308]'
-            : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+            ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] hover:brightness-105 shadow-sm'
+            : 'bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 hover:bg-zinc-900 shadow-sm'
         }`}
       >
-        <Download className="w-3.5 h-3.5" />
-        {tr(lang, 'Install App', 'ایپ انسٹال کریں')}
+        <Download className="w-3.5 h-3.5 shrink-0" />
+        <span>
+          {compact ? tr(lang, 'Install', 'انسٹال') : tr(lang, 'Install App', 'ایپ انسٹال کریں')}
+        </span>
       </button>
+
+      <PWAInstallGuideModal
+        open={showGuide}
+        onClose={() => setShowGuide(false)}
+        lang={lang}
+        isIOS={isIOS}
+        isInAppBrowser={isInAppBrowser}
+      />
+    </>
+  );
+};
+
+export const PWAInstallBanner: React.FC<{ lang?: Language; routePath?: string }> = ({
+  lang = 'en',
+  routePath = '/',
+}) => {
+  const {
+    hasNativePrompt,
+    isInstalled,
+    isIOS,
+    isInAppBrowser,
+    shouldShowBanner,
+    triggerNativeInstall,
+    dismissBanner,
+  } = usePWAInstall();
+  const [readyAfterSplash, setReadyAfterSplash] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReadyAfterSplash(true), 2200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const eligibleRoute = ['/', '/website', '/passenger', '/partner'].includes(routePath);
+  if (!eligibleRoute || !readyAfterSplash || isInstalled || !shouldShowBanner) {
+    return (
+      <PWAInstallGuideModal
+        open={showGuide}
+        onClose={() => setShowGuide(false)}
+        lang={lang}
+        isIOS={isIOS}
+        isInAppBrowser={isInAppBrowser}
+      />
     );
   }
 
-  if (isIOS) {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setShowIOSGuide(true)}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-            effectiveDark
-              ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
-              : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
-          }`}
-        >
-          <Download className="w-3.5 h-3.5" />
-          {tr(lang, 'Install iOS', 'آئی فون پر انسٹال')}
-        </button>
-        {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-white p-6 border border-zinc-200 text-[#0D0D10]">
-              <h3 className="text-base font-bold font-display">
-                {tr(lang, 'Install PRO RIDER AI on iPhone / iPad', 'آئی فون / آئی پیڈ پر پرو رائیڈر اے آئی انسٹال کریں')}
-              </h3>
-              <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-                {tr(lang, '1. Tap the Share icon in Safari toolbar.', '1. سفاری بار میں Share آئیکن پر کلک کریں۔')}
-                <br />
-                {tr(lang, '2. Scroll down and select Add to Home Screen.', '2. نیچے Add to Home Screen منتخب کریں۔')}
+  const hasBottomNav = routePath === '/passenger' || routePath === '/partner';
+
+  const handleInstallClick = async () => {
+    if (hasNativePrompt) {
+      const outcome = await triggerNativeInstall();
+      if (outcome === 'unavailable') {
+        setShowGuide(true);
+      }
+      return;
+    }
+    setShowGuide(true);
+  };
+
+  return (
+    <>
+      <div
+        dir={lang === 'ur' ? 'rtl' : 'ltr'}
+        className={`fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.25rem)] max-w-md ${
+          hasBottomNav ? 'bottom-[74px] sm:bottom-5' : 'bottom-3 sm:bottom-5'
+        }`}
+      >
+        <div className="pr-no-recolor rounded-2xl bg-[#0D0D10]/95 backdrop-blur-md border-2 border-[#D4A017]/75 shadow-[0_12px_36px_rgba(0,0,0,0.65)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/assets/aistudio/pmg_3_88102afb.png"
+              alt="PRO RIDER AI"
+              className="w-9 h-9 rounded-full bg-black border border-[#D4A017]/50 object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#F4C430] flex items-center gap-1 truncate">
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                {tr(lang, 'Install PRO RIDER AI App', 'PRO RIDER AI ایپ انسٹال کریں')}
+              </div>
+              <p className="text-[10.5px] text-zinc-300 truncate">
+                {tr(
+                  lang,
+                  'Add to home screen for instant rides',
+                  'فوری رائیڈ بکنگ کے لیے ہوم اسکرین پر لگائیں'
+                )}
               </p>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full rounded-xl bg-[#0D0D10] py-2.5 text-sm font-semibold text-white"
-              >
-                {tr(lang, 'Close', 'بند کریں')}
-              </button>
             </div>
           </div>
-        )}
-      </>
-    );
-  }
 
-  return null;
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleInstallClick}
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] text-xs font-extrabold shadow-md hover:brightness-105 cursor-pointer whitespace-nowrap"
+            >
+              {tr(lang, 'Install', 'انسٹال')}
+            </button>
+            <button
+              type="button"
+              onClick={dismissBanner}
+              aria-label={tr(lang, 'Dismiss install indicator', 'بند کریں')}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <PWAInstallGuideModal
+        open={showGuide}
+        onClose={() => setShowGuide(false)}
+        lang={lang}
+        isIOS={isIOS}
+        isInAppBrowser={isInAppBrowser}
+      />
+    </>
+  );
 };
 
 export const OfflineIndicator: React.FC<{ lang?: Language }> = ({ lang = 'en' }) => {

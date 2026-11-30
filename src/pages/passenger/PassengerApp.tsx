@@ -910,6 +910,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               </button>
             )}
 
+            <PWAInstallButton dark={isDark} lang={lang} compact />
+
             {/* Clean 3-Dots Quick Menu Button (holds AI, Bell Tone, Notifications, Permissions, History) */}
             <button
               type="button"
@@ -1080,6 +1082,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 )}
 
                 <div className="space-y-1">
+                  <div className="pb-2">
+                    <PWAInstallButton dark={isDark} lang={lang} fullWidth />
+                  </div>
                   <button
                     type="button"
                     onClick={() => {

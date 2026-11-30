@@ -1485,7 +1485,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               )}
             </button>
 
-            <PWAInstallButton />
+            <PWAInstallButton dark={isDark} lang={lang} compact />
 
             {/* 3-Dots Quick Menu Icon matching Passenger Luxury Mode */}
             <button

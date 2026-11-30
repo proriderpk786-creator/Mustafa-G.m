@@ -87,7 +87,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": "7b97faeed1f4f48f12327140dacb9483"
   }, {
     "url": "index.html",
-    "revision": "59cc2c833ed9ce73c1f63f3e50d43af5"
+    "revision": "8910b6d150f177105f9709ac96f29fd8"
   }, {
     "url": "icon.svg",
     "revision": "768a6ea57f9b8bcd65b58866d5d9e793"
@@ -98,10 +98,10 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-g8eVoeg5.js",
+    "url": "assets/web-Dpl-Qm58.js",
     "revision": null
   }, {
-    "url": "assets/web-CqlZS79X.js",
+    "url": "assets/web-BNt3jrVO.js",
     "revision": null
   }, {
     "url": "assets/sovereign_pakistan_hero_182601-CxlXFZ4K.jpg",
@@ -110,16 +110,16 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/purify.es-Dqk5qvad.js",
     "revision": null
   }, {
-    "url": "assets/index.es-2RwyUQAL.js",
+    "url": "assets/index.es-d2qXLVxN.js",
     "revision": null
   }, {
-    "url": "assets/index-D8UFQm9S.js",
+    "url": "assets/index-BEgkkr7x.js",
     "revision": null
   }, {
-    "url": "assets/index-D1792SWt.css",
+    "url": "assets/index-9Guh7XuX.css",
     "revision": null
   }, {
-    "url": "assets/html2canvas-DLh6OPjg.js",
+    "url": "assets/html2canvas-CTuUuUGt.js",
     "revision": null
   }, {
     "url": "assets/hero_mobility_pakistan_1794584048013-D19hO6GS.jpg",
@@ -138,6 +138,12 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/pmg_3_88102afb.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261130-163519_04076574.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261130-163457_e2d9f798.jpg",
     "revision": null
   }, {
     "url": "assets/aistudio/Screenshot_20261130-080832_bad47f6e.jpg",
