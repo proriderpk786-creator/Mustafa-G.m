@@ -25,6 +25,9 @@ interface PassengerAuthProps {
   onChangeLang: (l: Language) => void;
   onAuthenticated: (token: string, user: User) => void;
   onBackWelcome: () => void;
+  isModal?: boolean;
+  onClose?: () => void;
+  promptBanner?: string;
 }
 
 type AuthMode = 'login' | 'register' | 'forgot';
@@ -34,6 +37,9 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   onChangeLang,
   onAuthenticated,
   onBackWelcome,
+  isModal = false,
+  onClose,
+  promptBanner,
 }) => {
   const { authLayout } = useTheme();
   const {
@@ -401,6 +407,12 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         </p>
       </div>
 
+      {promptBanner && (
+        <div className="rounded-xl bg-amber-50 border border-[#D4A017]/50 px-3.5 py-2.5 text-xs font-semibold text-[#5C4100] leading-relaxed">
+          {promptBanner}
+        </div>
+      )}
+
       {/* Mode Switcher */}
       {!emailVerificationPending && (
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 border border-[#D4A017]/30 text-xs font-semibold">
@@ -715,6 +727,30 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       )}
     </div>
   );
+
+  if (isModal) {
+    return (
+      <div
+        dir={lang === 'ur' ? 'rtl' : 'ltr'}
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4 overflow-y-auto"
+      >
+        <div className="w-full max-w-md relative my-auto">
+          <div className="flex items-center justify-between px-4 py-3 bg-[#0D0D10] text-white sm:rounded-t-2xl border-b border-[#D4A017]/40">
+            <button
+              type="button"
+              onClick={onClose || onBackWelcome}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-200 hover:text-[#F4C430] min-h-[36px] px-2 rounded-lg"
+            >
+              <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              {tr(lang, 'Back to Ride', 'واپس بُکنگ پر')}
+            </button>
+            <LanguageToggle lang={lang} onChange={onChangeLang} dark />
+          </div>
+          {AuthCardBody}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8F8FA] flex flex-col">

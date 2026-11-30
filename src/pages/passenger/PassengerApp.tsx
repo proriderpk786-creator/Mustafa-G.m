@@ -60,12 +60,11 @@ import {
   sendRideBrowserNotification,
   type RideBellSoundId,
 } from '../../utils/rideBell';
-import { isScheduledPendingExpired } from '../../utils/bookingExpiry';
+import { isBookingActiveOnDashboard, isPassengerRideRetentionExpired } from '../../utils/bookingExpiry';
 import { PassengerAuth } from './PassengerAuth';
 import { PassengerBookingFlow } from './PassengerBookingFlow';
 import {
   isActiveBookingStatus,
-  isPendingBookingStatus,
   NotificationsView,
   PassengerBookingsView,
   PassengerProfileView,
@@ -97,6 +96,7 @@ function readLocalPassengerBookings(
       if (!Array.isArray(parsed)) continue;
       for (const b of parsed as Booking[]) {
         if (!b || !b.id) continue;
+        if (isPassengerRideRetentionExpired(b)) continue;
         if (b.passenger_id && !allowedOwnerIds.has(b.passenger_id)) {
           continue;
         }
@@ -120,8 +120,11 @@ function saveLocalPassengerBooking(booking: Booking, activeUid?: string | null) 
     const key = getLocalPassengerBookingsKey(uid);
     const raw = localStorage.getItem(key);
     const existing = raw ? (JSON.parse(raw) as Booking[]) : [];
-    const filtered = (Array.isArray(existing) ? existing : []).filter((item) => item?.id !== booking.id);
-    localStorage.setItem(key, JSON.stringify([booking, ...filtered].slice(0, 50)));
+    const filtered = (Array.isArray(existing) ? existing : []).filter(
+      (item) => item?.id && item.id !== booking.id && !isPassengerRideRetentionExpired(item)
+    );
+    const nextList = isPassengerRideRetentionExpired(booking) ? filtered : [booking, ...filtered];
+    localStorage.setItem(key, JSON.stringify(nextList.slice(0, 50)));
   } catch {
     // ignore storage quota errors
   }
@@ -246,11 +249,38 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     myWalletCloud,
     myTopupRequestsCloud,
     publishAvailableRide,
+    deleteAvailableRideInFirestore,
     signOutFirebase,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('passenger'));
   const [user, setUser] = useState<User | null>(() => getStoredRoleUser<User>('passenger'));
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authPromptBanner, setAuthPromptBanner] = useState<string | undefined>(undefined);
+  const isAuthenticated = Boolean(token && user);
+  const effectiveUser: User = useMemo(
+    () =>
+      user || {
+        id: 'guest',
+        role: 'passenger',
+        full_name: tr(lang, 'Guest Rider', 'مہمان مسافر'),
+        phone: '',
+        whatsapp: '',
+        email: '',
+        city: 'Islamabad',
+        phone_verified: 0,
+        notify_push: 1,
+        notify_sms: 1,
+        status: 'active',
+        created_at: '',
+      },
+    [user, lang]
+  );
+  const openAuthPrompt = useCallback((banner?: string) => {
+    setAuthPromptBanner(banner);
+    setShowAuthModal(true);
+  }, []);
   const [tab, setTab] = useState<PassengerTab>('home');
+  const [profileSection, setProfileSection] = useState<'overview' | 'ride_history'>('overview');
   const [bookingFullScreen, setBookingFullScreen] = useState(false);
   const [bookingsSubTab, setBookingsSubTab] = useState<'pending' | 'active' | 'completed' | 'cancelled' | undefined>(undefined);
   const initialStorageUid = resolveStorageUid(user?.firebase_uid, user?.id);
@@ -275,6 +305,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
   const republishedIdsRef = useRef<Set<string>>(new Set());
   const announcedConfirmedIdsRef = useRef<Set<string>>(new Set());
+  const purgedCloudIdsRef = useRef<Set<string>>(new Set());
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
@@ -381,9 +412,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           mergedMap.set(cb.id, existing ? { ...existing, ...cb } : cb);
         }
       }
-      const combined = Array.from(mergedMap.values()).sort((a, b) =>
-        String(b.created_at || '').localeCompare(String(a.created_at || ''))
-      );
+      const combined = Array.from(mergedMap.values())
+        .filter((b) => !isPassengerRideRetentionExpired(b))
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 
       setBookings((prev) => {
         const prevConfirmedIds = new Set(
@@ -425,9 +456,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             mergedMap.set(cb.id, existing ? { ...existing, ...cb } : cb);
           }
         }
-        return Array.from(mergedMap.values()).sort((a, b) =>
-          String(b.created_at || '').localeCompare(String(a.created_at || ''))
-        );
+        return Array.from(mergedMap.values())
+          .filter((b) => !isPassengerRideRetentionExpired(b))
+          .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       });
       setUser((prev) => prev || getStoredRoleUser<User>('passenger', storageUid));
     } else if (
@@ -491,8 +522,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   ]);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (token) {
+      loadAll();
+    } else {
+      void loadDemand();
+    }
+  }, [token, loadAll, loadDemand]);
 
   // Real-time cloud sync when partner accepts or progresses a ride in Firestore
   useEffect(() => {
@@ -516,9 +551,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         const existing = map.get(cb.id);
         map.set(cb.id, existing ? { ...existing, ...cb } : cb);
       }
-      const next = Array.from(map.values()).sort((a, b) =>
-        String(b.created_at || '').localeCompare(String(a.created_at || ''))
-      );
+      const next = Array.from(map.values())
+        .filter((b) => !isPassengerRideRetentionExpired(b))
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       const newlyConfirmed = next.find(
         (b) =>
           isActiveBookingStatus(b.status) &&
@@ -551,7 +586,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         b?.id &&
         b.id.startsWith('BK-') &&
         ['searching', 'negotiating'].includes(b.status) &&
-        !isScheduledPendingExpired(b) &&
+        !isPassengerRideRetentionExpired(b) &&
         !cloudIds.has(b.id) &&
         !republishedIdsRef.current.has(b.id)
     );
@@ -599,6 +634,39 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       };
     });
   }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myWalletCloud, myTopupRequestsCloud]);
+
+  // Automatic 10s prune ticker: removes >5m expired instant rides and >60h scheduled rides cleanly
+  useEffect(() => {
+    if (!token) return;
+    const pruneExpired = () => {
+      const now = Date.now();
+      const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+      setBookings((prev) => {
+        if (!Array.isArray(prev) || prev.length === 0) return prev;
+        const expiredItems = prev.filter((b) => isPassengerRideRetentionExpired(b, now));
+        if (expiredItems.length === 0) return prev;
+        const kept = prev.filter((b) => !isPassengerRideRetentionExpired(b, now));
+        if (storageUid && storageUid !== 'guest' && storageUid !== 'local-passenger') {
+          try {
+            localStorage.setItem(getLocalPassengerBookingsKey(storageUid), JSON.stringify(kept.slice(0, 50)));
+          } catch {
+            // ignore storage errors
+          }
+        }
+        if (firebaseUser?.emailVerified) {
+          for (const exp of expiredItems) {
+            if (!purgedCloudIdsRef.current.has(exp.id)) {
+              purgedCloudIdsRef.current.add(exp.id);
+              void deleteAvailableRideInFirestore(exp.id).catch(() => false);
+            }
+          }
+        }
+        return kept;
+      });
+    };
+    const pruneTimer = window.setInterval(pruneExpired, 10000);
+    return () => window.clearInterval(pruneTimer);
+  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, user?.firebase_uid, user?.id, deleteAvailableRideInFirestore]);
 
   useEffect(() => {
     if (!token) return;
@@ -677,38 +745,27 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     void signOutFirebase().catch(() => {});
   };
 
-  if (!token || !user) {
-    return (
-      <PassengerAuth
-        lang={lang}
-        onChangeLang={onChangeLang}
-        onAuthenticated={(tk, u) => {
-          const nextUid = resolveStorageUid(u.firebase_uid || firebaseUser?.uid, u.id);
-          purgePassengerNonMatchingState(nextUid, [u.id]);
-          setRoleToken('passenger', tk, nextUid);
-          setStoredRoleUser('passenger', u, nextUid);
-          activeStorageUidRef.current = nextUid;
-          setToken(tk);
-          setUser(u);
-          setBookings(readLocalPassengerBookings(nextUid, [u.id]));
-          setWallet({ balancePkr: 0, totalPaymentsPkr: 0, outstandingPkr: 0, transactions: [] });
-          setNotifications([]);
-          setTickets([]);
-          setLivePartnerLocations({});
-        }}
-        onBackWelcome={() => onNavigate('/')}
-      />
-    );
-  }
+  const handleAuthSuccess = (tk: string, u: User) => {
+    const nextUid = resolveStorageUid(u.firebase_uid || firebaseUser?.uid, u.id);
+    purgePassengerNonMatchingState(nextUid, [u.id]);
+    setRoleToken('passenger', tk, nextUid);
+    setStoredRoleUser('passenger', u, nextUid);
+    activeStorageUidRef.current = nextUid;
+    setToken(tk);
+    setUser(u);
+    setBookings(readLocalPassengerBookings(nextUid, [u.id]));
+    setWallet({ balancePkr: 0, totalPaymentsPkr: 0, outstandingPkr: 0, transactions: [] });
+    setNotifications([]);
+    setTickets([]);
+    setLivePartnerLocations({});
+    setShowAuthModal(false);
+    setAuthPromptBanner(undefined);
+  };
 
   const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const safeBookings = Array.isArray(bookings) ? bookings : [];
   const unreadCount = safeNotifications.filter((n) => n.is_read === 0).length;
-  const openBookingsCount = safeBookings.filter(
-    (b) =>
-      (isPendingBookingStatus(b.status) && !isScheduledPendingExpired(b)) ||
-      isActiveBookingStatus(b.status)
-  ).length;
+  const openBookingsCount = safeBookings.filter((b) => isBookingActiveOnDashboard(b)).length;
 
   const navItems: Array<{ id: PassengerTab; label: string; icon: any; badge?: number }> = [
     { id: 'home', label: t(lang, 'home'), icon: Home },
@@ -738,7 +795,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
+                  onClick={() => {
+                    if (item.id === 'profile') setProfileSection('overview');
+                    setTab(item.id);
+                  }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                     active
                       ? 'bg-[#D4A017] text-[#0D0D10] font-bold'
@@ -763,10 +823,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         <div className="space-y-3 pt-4 border-t border-zinc-800">
           <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
             <p className="text-xs font-bold text-[#D4A017]">
-              {tr(lang, 'Passenger Account', 'مسافر اکاؤنٹ')}
+              {isAuthenticated
+                ? tr(lang, 'Passenger Account', 'مسافر اکاؤنٹ')
+                : tr(lang, 'Guest Mode', 'مہمان موڈ')}
             </p>
-            <p className="text-xs text-zinc-300 truncate mt-0.5">{user.full_name}</p>
-            <p className="text-[11px] text-zinc-500 font-mono">{user.city}</p>
+            <p className="text-xs text-zinc-300 truncate mt-0.5">{effectiveUser.full_name}</p>
+            <p className="text-[11px] text-zinc-500 font-mono">{effectiveUser.city}</p>
           </div>
           <button
             type="button"
@@ -776,14 +838,25 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             <ShieldCheck className="w-4 h-4 text-[#D4A017]" />
             {lang === 'ur' ? 'ایپ پرمیشنز' : 'App Permissions'}
           </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900"
-          >
-            <LogOut className="w-4 h-4" />
-            {t(lang, 'logout')}
-          </button>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900"
+            >
+              <LogOut className="w-4 h-4" />
+              {t(lang, 'logout')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthPrompt()}
+              className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#D4A017] text-[#0D0D10] hover:brightness-105"
+            >
+              <UserIcon className="w-4 h-4" />
+              {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
+            </button>
+          )}
         </div>
       </aside>
 
@@ -816,7 +889,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
             <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
               <MapPin className="w-3.5 h-3.5 text-[#D4A017]" />
-              <span>{user.city}, {tr(lang, 'Pakistan', 'پاکستان')}</span>
+              <span>{effectiveUser.city}, {tr(lang, 'Pakistan', 'پاکستان')}</span>
             </div>
           </div>
 
@@ -826,6 +899,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               <ProfileThemeRowButton lang={lang} dark={isDark} headerCompact />
               <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
             </div>
+
+            {!isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => openAuthPrompt()}
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold bg-[#D4A017] text-[#0D0D10] hover:brightness-105 transition-all whitespace-nowrap shrink-0"
+              >
+                {tr(lang, 'Sign In', 'لاگ اِن')}
+              </button>
+            )}
 
             {/* Clean 3-Dots Quick Menu Button (holds AI, Bell Tone, Notifications, Permissions, History) */}
             <button
@@ -849,7 +932,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             {/* Desktop User profile badge */}
             <button
               type="button"
-              onClick={() => setTab('profile')}
+              onClick={() => {
+                if (isAuthenticated) {
+                  setProfileSection('overview');
+                  setTab('profile');
+                } else {
+                  openAuthPrompt();
+                }
+              }}
               aria-label={t(lang, 'profile')}
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shrink-0 ${
                 isDark
@@ -858,7 +948,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               }`}
             >
               <UserIcon className="w-3.5 h-3.5 text-[#D4A017]" />
-              <span className="max-w-[110px] truncate">{user.full_name}</span>
+              <span className="max-w-[110px] truncate">{effectiveUser.full_name}</span>
             </button>
           </div>
         </header>
@@ -885,7 +975,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                     <LuxuryMonogram size="sm" dark={isDark} />
                     <div>
                       <div className="font-serif font-bold text-sm tracking-wide text-[#F4C430]">PRO RIDER</div>
-                      <p className="text-[10px] text-zinc-400 truncate max-w-[160px]">{user.email || user.phone}</p>
+                      <p className="text-[10px] text-zinc-400 truncate max-w-[160px]">
+                        {isAuthenticated
+                          ? effectiveUser.email || effectiveUser.phone
+                          : tr(lang, 'Guest Mode · Sign in on Confirm', 'مہمان موڈ · بُکنگ پر لاگ اِن')}
+                      </p>
                     </div>
                   </div>
                   <button
@@ -990,8 +1084,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                     type="button"
                     onClick={() => {
                       setQuickMenuOpen(false);
-                      setBookingsSubTab('completed');
-                      setTab('bookings');
+                      setProfileSection('ride_history');
+                      setTab('profile');
                     }}
                     className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
                   >
@@ -1086,17 +1180,31 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               </div>
 
               <div className="pt-4 border-t border-zinc-800/80">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickMenuOpen(false);
-                    handleLogout();
-                  }}
-                  className="w-full py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/20 text-rose-400 hover:bg-rose-900/30 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>{t(lang, 'logout')}</span>
-                </button>
+                {isAuthenticated ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/20 text-rose-400 hover:bg-rose-900/30 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>{t(lang, 'logout')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      openAuthPrompt();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <UserIcon className="w-4 h-4" />
+                    <span>{tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1109,9 +1217,19 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               config={config}
               bookings={safeBookings}
               demandData={demandData}
-              passengerId={user.id}
-              passengerName={user.full_name}
-              passengerPhone={user.phone}
+              passengerId={effectiveUser.id}
+              passengerName={effectiveUser.full_name}
+              passengerPhone={effectiveUser.phone}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={() =>
+                openAuthPrompt(
+                  tr(
+                    lang,
+                    'Please sign in or create an account to confirm & send your ride. All your selected pickup, drop-off, and fare details remain ready.',
+                    'اپنی رائیڈ کنفرم کر کے ڈرائیورز کو بھیجنے کے لیے لاگ اِن یا نیا اکاؤنٹ بنائیں۔ آپ کی منتخب کردہ تمام تفصیلات محفوظ ہیں۔'
+                  )
+                )
+              }
               livePartnerLocations={livePartnerLocations}
               onRefreshBookings={loadAll}
               onBookingCreated={handleBookingCreated}
@@ -1124,27 +1242,78 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             />
           )}
           {tab === 'bookings' && (
-            <PassengerBookingsView
-              lang={lang}
-              bookings={safeBookings}
-              passengerName={user.full_name}
-              initialTab={bookingsSubTab}
-              onRefresh={loadAll}
-              onOpenSupport={(bkId) => {
-                setSupportBookingId(bkId);
-                setTab('support');
-              }}
-            />
+            isAuthenticated ? (
+              <PassengerBookingsView
+                lang={lang}
+                bookings={safeBookings}
+                passengerName={effectiveUser.full_name}
+                initialTab={bookingsSubTab}
+                onRefresh={loadAll}
+                onOpenSupport={(bkId) => {
+                  setSupportBookingId(bkId);
+                  setTab('support');
+                }}
+              />
+            ) : (
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
+                <CarFront className="w-10 h-10 text-[#D4A017] mx-auto" />
+                <h2 className="font-display text-xl font-bold">
+                  {tr(lang, 'Your Saved Rides', 'آپ کی محفوظ رائیڈز')}
+                </h2>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {tr(
+                    lang,
+                    'You can plan & price any ride right away without signing in. Sign in when ready to confirm and track live trips.',
+                    'آپ بغیر لاگ اِن کیے کوئی بھی رائیڈ اور کرایہ چیک کر سکتے ہیں۔ لائیو ٹریکنگ اور محفوظ رائیڈز کے لیے لاگ اِن کریں۔'
+                  )}
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab('home')}
+                    className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold border ${isDark ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-900' : 'border-zinc-300 text-zinc-800 hover:bg-zinc-50'}`}
+                  >
+                    {tr(lang, 'Book a Ride', 'سواری بُک کریں')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAuthPrompt()}
+                    className="flex-1 py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                  >
+                    {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
+                  </button>
+                </div>
+              </div>
+            )
           )}
           {tab === 'wallet' && (
-            <PassengerWalletView
-              lang={lang}
-              passengerName={user.full_name}
-              userPhone={user.phone}
-              bookings={safeBookings}
-              wallet={wallet}
-              onRefresh={loadAll}
-            />
+            isAuthenticated ? (
+              <PassengerWalletView
+                lang={lang}
+                passengerName={effectiveUser.full_name}
+                userPhone={effectiveUser.phone}
+                bookings={safeBookings}
+                wallet={wallet}
+                onRefresh={loadAll}
+              />
+            ) : (
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
+                <WalletIcon className="w-10 h-10 text-[#D4A017] mx-auto" />
+                <h2 className="font-display text-xl font-bold">
+                  {tr(lang, 'Passenger Wallet', 'مسافر والیٹ')}
+                </h2>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Sign in to view your PKR wallet balance, top-ups, and digital receipts.', 'والیٹ بیلنس، ریچارج اور ڈیجیٹل رسیدیں دیکھنے کے لیے لاگ اِن کریں۔')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openAuthPrompt()}
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                >
+                  {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
+                </button>
+              </div>
+            )
           )}
           {tab === 'notifications' && (
             <NotificationsView
@@ -1154,6 +1323,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               onChangeBellSound={handleChangeBellSound}
               notifications={safeNotifications}
               onMarkAllRead={async () => {
+                if (!token) return;
                 try {
                   await apiRequest('/api/passenger/notifications/read', { method: 'POST', role: 'passenger' });
                   await loadAll();
@@ -1164,35 +1334,77 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             />
           )}
           {tab === 'support' && (
-            <SupportView
-              lang={lang}
-              role="passenger"
-              tickets={Array.isArray(tickets) ? tickets : []}
-              defaultBookingId={supportBookingId}
-              onRefresh={loadAll}
-            />
+            isAuthenticated ? (
+              <SupportView
+                lang={lang}
+                role="passenger"
+                tickets={Array.isArray(tickets) ? tickets : []}
+                defaultBookingId={supportBookingId}
+                onRefresh={loadAll}
+              />
+            ) : (
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
+                <HelpCircle className="w-10 h-10 text-[#D4A017] mx-auto" />
+                <h2 className="font-display text-xl font-bold">
+                  {tr(lang, 'Help & Support', 'مدد اور سپورٹ')}
+                </h2>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Sign in to open a support ticket, or reach us directly on WhatsApp: 03125007782.', 'سپورٹ ٹکٹ کھولنے کے لیے لاگ اِن کریں یا واٹس ایپ 03125007782 پر رابطہ کریں۔')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openAuthPrompt()}
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                >
+                  {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
+                </button>
+              </div>
+            )
           )}
           {tab === 'profile' && (
-            <PassengerProfileView
-              lang={lang}
-              user={user}
-              bookings={safeBookings}
-              unreadNotifications={unreadCount}
-              bellSound={bellSound}
-              onChangeBellSound={handleChangeBellSound}
-              onChangeLang={onChangeLang}
-              onOpenNotifications={() => setTab('notifications')}
-              onOpenRides={() => setTab('bookings')}
-              onOpenRideHistory={() => {
-                setBookingsSubTab('completed');
-                setTab('bookings');
-              }}
-              onUpdated={(updated) => {
-                setUser(updated);
-                setStoredRoleUser('passenger', updated);
-              }}
-              onLogout={handleLogout}
-            />
+            isAuthenticated ? (
+              <PassengerProfileView
+                lang={lang}
+                user={effectiveUser}
+                bookings={safeBookings}
+                initialSection={profileSection}
+                unreadNotifications={unreadCount}
+                bellSound={bellSound}
+                onChangeBellSound={handleChangeBellSound}
+                onChangeLang={onChangeLang}
+                onOpenNotifications={() => setTab('notifications')}
+                onOpenRides={() => setTab('bookings')}
+                onOpenRideHistory={() => setProfileSection('ride_history')}
+                onBackToOverview={() => setProfileSection('overview')}
+                onRefreshBookings={loadAll}
+                onOpenSupport={(bkId) => {
+                  setSupportBookingId(bkId);
+                  setTab('support');
+                }}
+                onUpdated={(updated) => {
+                  setUser(updated);
+                  setStoredRoleUser('passenger', updated);
+                }}
+                onLogout={handleLogout}
+              />
+            ) : (
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
+                <UserIcon className="w-10 h-10 text-[#D4A017] mx-auto" />
+                <h2 className="font-display text-xl font-bold">
+                  {tr(lang, 'Passenger Profile', 'مسافر پروفائل')}
+                </h2>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Sign in or create an account to save your profile, bookings & notifications.', 'اپنی پروفائل، رائیڈز اور نوٹیفکیشنز محفوظ کرنے کے لیے لاگ اِن کریں۔')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openAuthPrompt()}
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                >
+                  {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
+                </button>
+              </div>
+            )
           )}
         </main>
       </div>
@@ -1218,7 +1430,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                if (item.id === 'profile') setProfileSection('overview');
+                setTab(item.id);
+              }}
               className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-all ${
                 active
                   ? 'text-[#F4C430] font-bold'
@@ -1245,6 +1460,23 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       </nav>
       )}
       <ProRiderAiCopilot persona="passenger" lang={lang} />
+      {showAuthModal && !isAuthenticated && (
+        <PassengerAuth
+          isModal
+          lang={lang}
+          onChangeLang={onChangeLang}
+          promptBanner={authPromptBanner}
+          onClose={() => {
+            setShowAuthModal(false);
+            setAuthPromptBanner(undefined);
+          }}
+          onAuthenticated={handleAuthSuccess}
+          onBackWelcome={() => {
+            setShowAuthModal(false);
+            onNavigate('/');
+          }}
+        />
+      )}
     </div>
   );
 };

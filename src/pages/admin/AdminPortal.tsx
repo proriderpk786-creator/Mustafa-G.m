@@ -51,7 +51,7 @@ import {
   setRoleToken,
   useRoleWebSocket,
 } from '../../utils/api';
-import { isScheduledPendingExpired } from '../../utils/bookingExpiry';
+import { isRidePurged, isScheduledPendingExpired, purgeAllLocalRidesCache } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import type {
   AppThemeId,
@@ -477,7 +477,11 @@ function readAllLocalPassengerBookings(): Booking[] {
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
-            all.push(...parsed);
+            for (const item of parsed) {
+              if (item?.id && !isRidePurged(item)) {
+                all.push(item);
+              }
+            }
           }
         }
       }
@@ -582,18 +586,18 @@ function mergeAdminBookingLists(
   for (const b of expressList || []) upsert(b, true);
   for (const b of cloudList || []) upsert(b, true);
 
-  return Array.from(byId.values()).sort((a, b) =>
-    String(b.created_at || '').localeCompare(String(a.created_at || ''))
-  );
+  return Array.from(byId.values())
+    .filter((b) => !isRidePurged(b))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 }
 
 function computeAdminBookingMetrics(bookingList: Booking[]) {
   const activeBookings = bookingList.filter(
     (b) =>
       ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status) &&
-      !isScheduledPendingExpired(b)
+      !isRidePurged(b)
   ).length;
-  const completedList = bookingList.filter((b) => b.status === 'completed');
+  const completedList = bookingList.filter((b) => b.status === 'completed' && !isRidePurged(b));
   const pendingMonthlyAppsCount = bookingList.filter(
     (b) =>
       b.booking_mode === 'schedule' &&
@@ -633,6 +637,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     fetchAllWalletsForAdmin,
     reviewWalletTopupRequestInFirestore,
     creditUserWalletInFirestore,
+    adminClearAllRidesInFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('admin'));
   const [adminUser, setAdminUser] = useState<User | null>(null);
@@ -2637,6 +2642,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             bookings={bookings}
             lang={lang}
             onReload={loadAll}
+            onClearAllRides={async () => {
+              await apiRequest('/api/admin/bookings/clear-all', {
+                method: 'DELETE',
+                role: 'admin',
+              }).catch(() => null);
+              await adminClearAllRidesInFirestore().catch(() => 0);
+              purgeAllLocalRidesCache();
+              setBookings([]);
+              setOverview((ovPrev: any) =>
+                ovPrev
+                  ? {
+                      ...ovPrev,
+                      kpis: {
+                        ...(ovPrev.kpis || {}),
+                        activeBookings: 0,
+                        completedBookings: 0,
+                        pendingMonthlyAppsCount: 0,
+                      },
+                      mapBookings: [],
+                    }
+                  : ovPrev
+              );
+              await loadAll();
+            }}
             onShowToast={(msg: string, type?: ToastType) =>
               toast.show(msg, { type: type ?? inferToastType(msg) })
             }

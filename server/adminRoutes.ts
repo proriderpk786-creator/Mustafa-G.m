@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import type { Express, Response } from 'express';
 import { db } from './db.ts';
 import { requireRole, type AuthedRequest } from './auth.ts';
-import { emitToAll, emitToUser } from './ws.ts';
+import { emitToAll, emitToRole, emitToUser } from './ws.ts';
+import { purgeExpiredBookings } from './routes.ts';
 
 function genId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
@@ -220,6 +221,7 @@ export function registerAdminRoutes(app: Express) {
   });
 
   app.get('/api/admin/bookings', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    purgeExpiredBookings();
     const bookings = db
       .prepare(`
         SELECT b.*,
@@ -790,6 +792,40 @@ function logAdminAudit(
 
     logAdminAudit(req, 'UPDATE_BOOKING', 'success', `Updated booking ${req.params.id} (Status: ${b.status || 'unchanged'})`);
     res.json({ updated: true });
+  });
+
+  app.delete('/api/admin/bookings/clear-all', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    let deletedCount = 0;
+    db.transaction(() => {
+      deletedCount = (db.prepare(`SELECT COUNT(*) AS c FROM bookings`).get() as { c: number }).c;
+      db.prepare(`UPDATE wallet_transactions SET booking_id = NULL WHERE booking_id IS NOT NULL`).run();
+      db.prepare(`DELETE FROM notifications WHERE booking_id IS NOT NULL`).run();
+      db.prepare(`DELETE FROM bookings`).run();
+    })();
+    emitToRole('passenger', 'booking:updated', { clearedAll: true });
+    emitToRole('partner', 'booking:updated', { clearedAll: true });
+    emitToRole('admin', 'booking:updated', { clearedAll: true });
+    logAdminAudit(req, 'CLEAR_ALL_BOOKINGS', 'success', `Cleared ${deletedCount} ride(s) from database.`);
+    res.json({ cleared: true, deletedCount });
+  });
+
+  app.delete('/api/admin/bookings/:id', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const existing = db.prepare('SELECT id, passenger_id, partner_id FROM bookings WHERE id = ?').get(req.params.id) as any;
+    if (!existing) {
+      res.status(404).json({ error: 'Booking not found' });
+      return;
+    }
+    db.transaction(() => {
+      db.prepare(`UPDATE wallet_transactions SET booking_id = NULL WHERE booking_id = ?`).run(req.params.id);
+      db.prepare(`DELETE FROM notifications WHERE booking_id = ?`).run(req.params.id);
+      db.prepare(`DELETE FROM bookings WHERE id = ?`).run(req.params.id);
+    })();
+    emitToUser(existing.passenger_id, 'passenger', 'booking:updated', { bookingId: existing.id, deleted: true });
+    if (existing.partner_id) {
+      emitToUser(existing.partner_id, 'partner', 'booking:updated', { bookingId: existing.id, deleted: true });
+    }
+    logAdminAudit(req, 'DELETE_BOOKING', 'success', `Deleted booking ${req.params.id}`);
+    res.json({ deleted: true });
   });
 
   app.get('/api/admin/settings', requireRole('admin'), (_req: AuthedRequest, res: Response) => {

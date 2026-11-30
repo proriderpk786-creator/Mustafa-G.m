@@ -18,7 +18,7 @@ export default defineConfig(() => {
           short_name: 'PRO RIDER',
           description: 'Travel with Trust — Smart Mobility Platform for Pakistan',
           theme_color: '#0D0D10',
-          background_color: '#FFFFFF',
+          background_color: '#000000',
           display: 'standalone',
           start_url: '/',
           scope: '/',

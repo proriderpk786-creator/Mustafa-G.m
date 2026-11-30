@@ -303,6 +303,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                     }
                     className="hero-image-cover w-full h-full object-cover object-center"
                     loading="eager"
+                    fetchPriority="high"
                     decoding="async"
                   />
                 ) : (
@@ -505,7 +506,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                   : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
               }`}
             >
-              {tr(lang, 'Passenger Login / Register', 'مسافر لاگ ان / رجسٹریشن')}
+              {tr(lang, 'Book a Ride Now', 'ابھی سواری بُک کریں')}
               <ArrowRight className={`w-4 h-4 ${isUr ? 'rotate-180' : ''}`} />
             </button>
           </div>

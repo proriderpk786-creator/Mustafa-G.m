@@ -41,6 +41,7 @@ import {
   testFirestoreConnection,
 } from '../firebase';
 import type { Booking, Language, MonthlyAttendanceDay } from '../types';
+import { isPassengerRideRetentionExpired, isRidePurged } from '../utils/bookingExpiry';
 
 export interface SavedPlaceItem {
   id: string;
@@ -115,6 +116,7 @@ export interface PartnerApplicationCloud {
   verificationStatus: 'incomplete' | 'documents_pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
   adminNotes?: string;
   docsCount?: number;
+  instantEnabled?: boolean;
   submittedAt?: any;
   createdAt?: any;
   updatedAt?: any;
@@ -436,6 +438,7 @@ interface FirebaseContextValue {
     operatingCity: string;
     serviceEligibility?: string[];
     docsCount?: number;
+    instantEnabled?: boolean;
     isSubmit?: boolean;
   }) => Promise<boolean>;
   syncPartnerDocument: (input: {
@@ -531,6 +534,8 @@ interface FirebaseContextValue {
   ) => Promise<boolean>;
   submitAvailableRideRatingInFirestore: (rideId: string, rating: number, comment?: string) => Promise<boolean>;
   cancelAvailableRideInFirestore: (rideId: string) => Promise<boolean>;
+  deleteAvailableRideInFirestore: (rideId: string) => Promise<boolean>;
+  adminClearAllRidesInFirestore: () => Promise<number>;
   boostAvailableRideFareInFirestore: (rideId: string, nextFarePkr: number) => Promise<boolean>;
   fetchAllAvailableRidesForAdmin: () => Promise<AvailableRideCloud[]>;
   adminUpdateRideInFirestore: (
@@ -662,20 +667,50 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
 
+  const isCloudRideValid = useCallback((r: AvailableRideCloud) => {
+    const createdIso =
+      typeof r.createdAt === 'string'
+        ? r.createdAt
+        : typeof r.createdAt?.toDate === 'function'
+        ? r.createdAt.toDate().toISOString()
+        : '';
+    return !isRidePurged({
+      booking_mode: r.bookingMode,
+      status: r.status,
+      partner_id: r.partnerId || null,
+      created_at: createdIso,
+    });
+  }, []);
+
+  const isPassengerCloudRideValid = useCallback((r: AvailableRideCloud) => {
+    const createdIso =
+      typeof r.createdAt === 'string'
+        ? r.createdAt
+        : typeof r.createdAt?.toDate === 'function'
+        ? r.createdAt.toDate().toISOString()
+        : '';
+    return !isPassengerRideRetentionExpired({
+      booking_mode: r.bookingMode,
+      status: r.status,
+      partner_id: r.partnerId || null,
+      created_at: createdIso,
+    });
+  }, []);
+
   const availableRides = React.useMemo(
     () =>
-      availableRidesRaw.map((r) =>
-        myRideAppsMap[r.id] ? { ...r, myApplication: myRideAppsMap[r.id] } : r
-      ),
-    [availableRidesRaw, myRideAppsMap]
+      availableRidesRaw
+        .filter(isCloudRideValid)
+        .map((r) => (myRideAppsMap[r.id] ? { ...r, myApplication: myRideAppsMap[r.id] } : r)),
+    [availableRidesRaw, myRideAppsMap, isCloudRideValid]
   );
 
   const myPassengerRides = React.useMemo(
     () =>
-      myPassengerRidesRaw.map((r) =>
-        passengerRideAppsMap[r.id] ? { ...r, applications: passengerRideAppsMap[r.id] } : r
-      ),
-    [myPassengerRidesRaw, passengerRideAppsMap]
+      myPassengerRidesRaw
+        .filter(isPassengerCloudRideValid)
+        .map((r) => (passengerRideAppsMap[r.id] ? { ...r, applications: passengerRideAppsMap[r.id] } : r)),
+    [myPassengerRidesRaw, passengerRideAppsMap, isPassengerCloudRideValid]
   );
 
   const clearRedirectState = useCallback(() => {
@@ -1533,6 +1568,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       operatingCity: string;
       serviceEligibility?: string[];
       docsCount?: number;
+      instantEnabled?: boolean;
       isSubmit?: boolean;
     }): Promise<boolean> => {
       if (!firebaseUser || !firebaseUser.emailVerified) return false;
@@ -1577,6 +1613,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             : ['pick_and_drop'],
           verificationStatus: nextStatus,
           docsCount: docsTotal,
+          instantEnabled:
+            typeof input.instantEnabled === 'boolean'
+              ? input.instantEnabled
+              : existingData?.instantEnabled ?? true,
           updatedAt: serverTimestamp(),
           createdAt: existingData?.createdAt || serverTimestamp(),
         };
@@ -2317,6 +2357,47 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updateAvailableRideStatusInFirestore]
   );
 
+  const deleteAvailableRideInFirestore = useCallback(
+    async (rideId: string): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const cleanId = sanitizeId(rideId);
+      try {
+        await deleteDoc(doc(db, 'available_rides', cleanId));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const adminClearAllRidesInFirestore = useCallback(async (): Promise<number> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return 0;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'available_rides'), limit(200)));
+      let count = 0;
+      await Promise.all(
+        snap.docs.map(async (d) => {
+          await deleteDoc(d.ref);
+          count += 1;
+        })
+      );
+      setAdminAvailableRides([]);
+      setAvailableRidesRaw([]);
+      setMyPassengerRidesRaw([]);
+      setMyPartnerTrips([]);
+      return count;
+    } catch {
+      return 0;
+    }
+  }, [firebaseUser]);
+
   const boostAvailableRideFareInFirestore = useCallback(
     async (rideId: string, nextFarePkr: number): Promise<boolean> => {
       if (!firebaseUser || !firebaseUser.emailVerified) return false;
@@ -2804,6 +2885,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateAvailableRidePaymentInFirestore,
         submitAvailableRideRatingInFirestore,
         cancelAvailableRideInFirestore,
+        deleteAvailableRideInFirestore,
+        adminClearAllRidesInFirestore,
         boostAvailableRideFareInFirestore,
         fetchAllAvailableRidesForAdmin,
         adminUpdateRideInFirestore,

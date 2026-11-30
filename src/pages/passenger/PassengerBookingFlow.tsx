@@ -61,10 +61,13 @@ import {
   extractShortAreaName,
   getGoogleMapsPinUrl,
   getGoogleMapsRouteUrl,
+  getInstantWindowInfo,
   getScheduledWindowInfo,
+  isBookingActiveOnDashboard,
   OFFICIAL_WHATSAPP_DISPLAY,
   triggerExternalUrl,
 } from '../../utils/bookingExpiry';
+import { isActiveBookingStatus, isPendingBookingStatus } from './PassengerSecondaryViews';
 import { downloadBookingPdf, shareBookingPdf } from '../../utils/pdfGenerator';
 import { enableInAppNotifications } from '../../utils/permissions';
 
@@ -94,6 +97,8 @@ interface PassengerBookingFlowProps {
   passengerId?: string;
   passengerName: string;
   passengerPhone?: string;
+  isAuthenticated?: boolean;
+  onRequireAuth?: () => void;
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
   onRefreshBookings: () => Promise<void>;
   onBookingCreated?: (booking: Booking) => void;
@@ -131,6 +136,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   passengerId,
   passengerName,
   passengerPhone = '',
+  isAuthenticated = true,
+  onRequireAuth,
   livePartnerLocations,
   onRefreshBookings,
   onBookingCreated,
@@ -353,25 +360,47 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }, 220);
   };
 
-  // Active ongoing booking if any
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const [trackedBookingId, setTrackedBookingId] = useState<string | null>(null);
+
+  // Only Active or Pending non-expired rides appear on the main passenger dashboard
+  const dashboardBookings = useMemo(() => {
+    const safeList = Array.isArray(bookings) ? bookings : [];
+    const seen = new Set<string>();
+    const active: Booking[] = [];
+    const pending: Booking[] = [];
+    for (const b of safeList) {
+      if (!b?.id || seen.has(b.id)) continue;
+      seen.add(b.id);
+      if (!isBookingActiveOnDashboard(b, nowMs)) continue;
+      if (isActiveBookingStatus(b.status)) {
+        active.push(b);
+      } else if (isPendingBookingStatus(b.status)) {
+        pending.push(b);
+      }
+    }
+    return [...active, ...pending];
+  }, [bookings, nowMs]);
+
+  // Active ongoing or selected dashboard booking (strictly excluding completed/cancelled/expired)
   const activeBooking = useMemo(
     () =>
-      (Array.isArray(bookings) ? bookings : []).find((b) =>
-        ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
-      ) || null,
-    [bookings]
+      (trackedBookingId && dashboardBookings.find((b) => b.id === trackedBookingId)) ||
+      dashboardBookings.find((b) => isActiveBookingStatus(b.status)) ||
+      dashboardBookings[0] ||
+      null,
+    [dashboardBookings, trackedBookingId]
   );
 
-  // Live non-duplicate pending/new request counters per category
+  // Live non-duplicate pending/new request counters per category (only non-expired pending rides)
   const categoryPendingCounts = useMemo(() => {
-    const safeList = Array.isArray(bookings) ? bookings : [];
-    const seenIds = new Set<string>();
     const counts = { instant: 0, pick_and_drop: 0, ride_sharing: 0, fuel_sharing: 0 };
-    for (const b of safeList) {
-      if (!b?.id || seenIds.has(b.id)) continue;
-      seenIds.add(b.id);
-      const st = String(b.status || '').toLowerCase();
-      if (st !== 'searching' && st !== 'negotiating') continue;
+    for (const b of dashboardBookings) {
+      if (!isPendingBookingStatus(b.status)) continue;
       if (b.booking_mode === 'go_now') {
         counts.instant += 1;
       } else if (b.service_type === 'pick_and_drop') {
@@ -383,7 +412,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       }
     }
     return counts;
-  }, [bookings]);
+  }, [dashboardBookings]);
 
   // Compute road route whenever pickup or dropoff coordinates change
   useEffect(() => {
@@ -596,6 +625,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
   const toast = useToast();
 
+  const pendingConfirmAfterAuthRef = useRef<{ viaWhatsApp?: boolean } | null>(null);
+  const confirmBookingFnRef = useRef<((options?: { viaWhatsApp?: boolean }) => Promise<void>) | null>(null);
+
   // Confirm & Submit Booking
   const handleConfirmBooking = async (options?: { viaWhatsApp?: boolean }) => {
     const launchViaWhatsApp = Boolean(options?.viaWhatsApp);
@@ -603,6 +635,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       const msg = tr(lang, 'Please complete all booking steps.', 'براہ کرم بُکنگ کے تمام مراحل مکمل کریں۔');
       setSubmitError(msg);
       toast.warning(msg);
+      return;
+    }
+    if (isAuthenticated === false && onRequireAuth) {
+      pendingConfirmAfterAuthRef.current = { viaWhatsApp: launchViaWhatsApp };
+      onRequireAuth();
       return;
     }
     setSubmitting(true);
@@ -878,6 +915,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }
   };
 
+  confirmBookingFnRef.current = handleConfirmBooking;
+
+  useEffect(() => {
+    if (isAuthenticated && pendingConfirmAfterAuthRef.current) {
+      const pending = pendingConfirmAfterAuthRef.current;
+      pendingConfirmAfterAuthRef.current = null;
+      void confirmBookingFnRef.current?.(pending);
+    }
+  }, [isAuthenticated]);
+
   const handleShareWhatsApp = () => {
     const booking = confirmedBooking || activeBooking;
     if (!booking) return;
@@ -1087,14 +1134,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             {activeBooking && (
               <button
                 type="button"
-                onClick={() => setViewActiveTripTab(true)}
+                onClick={() => {
+                  setTrackedBookingId(activeBooking.id);
+                  setViewActiveTripTab(true);
+                }}
                 className={`ml-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 border ${
-                  ['searching', 'negotiating'].includes(activeBooking.status)
+                  isPendingBookingStatus(activeBooking.status)
                     ? 'bg-amber-950/80 border-amber-400/60 text-amber-300 hover:bg-amber-900'
                     : 'bg-emerald-950/80 border-emerald-400/60 text-emerald-300 hover:bg-emerald-900'
                 }`}
               >
-                {['searching', 'negotiating'].includes(activeBooking.status)
+                {isPendingBookingStatus(activeBooking.status)
                   ? tr(lang, 'Pending Ride', 'پینڈنگ رائیڈ')
                   : tr(lang, 'Active Ride', 'ایکٹیو رائیڈ')}
               </button>
@@ -1279,30 +1329,74 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       {/* STEP 0: SERVICE SELECTOR HOME SCREEN (Matches MODEL 1 & MODEL 2 Luxury Layout) */}
       {!viewActiveTripTab && currentStep === 0 && (
         <div className={`flex-1 flex flex-col w-full px-4 sm:px-6 py-4 sm:py-6 max-w-md sm:max-w-xl mx-auto space-y-5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-          {/* Active Ride Banner (if any ongoing trip) */}
-          {activeBooking && (
-            <div
-              onClick={() => setViewActiveTripTab(true)}
-              className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 shadow-md ${
-                isDark
-                  ? 'bg-gradient-to-r from-[#181820] to-[#252010] border-[#D4A017]/70 text-white hover:border-[#F4C430]'
-                  : 'bg-[#FFFDF9] border-[#D4A017] text-[#0D0D10] hover:shadow-lg'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[11px] font-mono font-bold text-[#D4A017] uppercase tracking-wider">
-                    {tr(lang, 'Active Trip', 'جاری سفر')} · {activeBooking.id}
+          {/* Active & Pending Rides Only (completed/cancelled/expired stay in Ride History) */}
+          {dashboardBookings.length > 0 && (
+            <div className="space-y-2">
+              {dashboardBookings.slice(0, 3).map((dashRide) => {
+                const isPendingDash = isPendingBookingStatus(dashRide.status);
+                const instantWin = getInstantWindowInfo(dashRide, lang, nowMs);
+                const schedWin = getScheduledWindowInfo(dashRide, lang, nowMs);
+                return (
+                  <div
+                    key={dashRide.id}
+                    onClick={() => {
+                      setTrackedBookingId(dashRide.id);
+                      setViewActiveTripTab(true);
+                    }}
+                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 shadow-md ${
+                      isDark
+                        ? 'bg-gradient-to-r from-[#181820] to-[#252010] border-[#D4A017]/70 text-white hover:border-[#F4C430]'
+                        : 'bg-[#FFFDF9] border-[#D4A017] text-[#0D0D10] hover:shadow-lg'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                          isPendingDash ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500 animate-ping'
+                        }`}
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[11px] font-mono font-bold text-[#D4A017] uppercase tracking-wider">
+                            {isPendingDash
+                              ? tr(lang, 'Pending Ride', 'پینڈنگ رائیڈ')
+                              : tr(lang, 'Active Trip', 'جاری سفر')}{' '}
+                            · {dashRide.id}
+                          </span>
+                          {instantWin.active && (
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-[#D4A017]/15 text-[#D4A017]">
+                              {instantWin.label}
+                            </span>
+                          )}
+                          {schedWin.active && (
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-[#D4A017]/15 text-[#D4A017]">
+                              {schedWin.label}
+                            </span>
+                          )}
+                        </div>
+                        <p className={`text-xs font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                          {extractShortAreaName(dashRide.pickup_address, tr(lang, 'Pickup', 'پِک اپ'))} →{' '}
+                          {extractShortAreaName(dashRide.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'))}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#D4A017] text-[#0D0D10] shrink-0 whitespace-nowrap">
+                      {isPendingDash
+                        ? tr(lang, 'View Status', 'حالت دیکھیں')
+                        : tr(lang, 'Track Live', 'لائیو ٹریک')}
+                    </span>
                   </div>
-                  <p className="text-xs font-semibold truncate text-zinc-300">
-                    {activeBooking.dropoff_address || tr(lang, 'Trip in progress', 'سفر جاری ہے')}
-                  </p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#D4A017] text-[#0D0D10] shrink-0">
-                {tr(lang, 'Track Live', 'لائیو ٹریک')}
-              </span>
+                );
+              })}
+              {dashboardBookings.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => onGoToBookings(isActiveBookingStatus(dashboardBookings[0]?.status) ? 'active' : 'pending')}
+                  className="text-[11px] font-bold text-[#D4A017] hover:underline px-1"
+                >
+                  {tr(lang, `View all ${dashboardBookings.length} active & pending rides →`, `تمام ${dashboardBookings.length} جاری اور پینڈنگ رائیڈز دیکھیں →`)}
+                </button>
+              )}
             </div>
           )}
 
@@ -1585,14 +1679,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             {activeBooking && (
               <button
                 type="button"
-                onClick={() => setViewActiveTripTab(true)}
+                onClick={() => {
+                  setTrackedBookingId(activeBooking.id);
+                  setViewActiveTripTab(true);
+                }}
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                  ['searching', 'negotiating'].includes(activeBooking.status)
+                  isPendingBookingStatus(activeBooking.status)
                     ? 'bg-amber-100 text-amber-900 border border-amber-300'
                     : 'bg-[#0D0D10] text-[#F4C430]'
                 }`}
               >
-                {['searching', 'negotiating'].includes(activeBooking.status)
+                {isPendingBookingStatus(activeBooking.status)
                   ? tr(lang, 'Pending', 'پینڈنگ')
                   : tr(lang, 'Active', 'ایکٹیو')}
               </button>

@@ -5,6 +5,7 @@ import { MotionConfig } from 'motion/react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { OfflineIndicator } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { StartupSplash } from './components/StartupSplash';
 import { DEFAULT_PUBLIC_CONFIG } from './config/defaultConfig';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { notifyToast, ToastProvider } from './contexts/ToastContext';
@@ -19,6 +20,7 @@ import { PublicWebsitePage } from './pages/PublicWebsitePage';
 import { WelcomePage } from './pages/WelcomePage';
 import type { Language, PublicConfig } from './types';
 import { apiRequest } from './utils/api';
+import { runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
 
 function normalizePath(pathname: string): string {
   if (pathname.startsWith('/passenger')) return '/passenger';
@@ -52,6 +54,10 @@ export default function App() {
     setPath(clean);
     window.scrollTo(0, 0);
   };
+
+  useEffect(() => {
+    runOneTimeCleanSlatePurge();
+  }, []);
 
   useEffect(() => {
     document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
@@ -215,6 +221,7 @@ const FirebaseProviderOrChildren: React.FC<{
       {path === '/track' && (
         <PublicTripTrackingPage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
       )}
+      <StartupSplash lang={lang} />
       <AppPermissionsModal lang={lang} activeRoute={path} />
       <OfflineIndicator lang={lang} />
     </ErrorBoundary>

@@ -140,7 +140,49 @@ function notifyAdmins(category: string, title: string, body: string, bookingId?:
   }
 }
 
+export function purgeExpiredBookings(): number {
+  try {
+    const expiredIds = db
+      .prepare(
+        `
+        SELECT id FROM bookings
+        WHERE (
+          booking_mode = 'go_now'
+          AND status NOT IN ('confirmed', 'on_the_way', 'arrived', 'started')
+          AND datetime(created_at) <= datetime('now', '-5 minutes')
+        )
+        OR (
+          booking_mode = 'schedule'
+          AND status NOT IN ('confirmed', 'on_the_way', 'arrived', 'started')
+          AND datetime(created_at) <= datetime('now', '-60 hours')
+        )
+      `
+      )
+      .all() as Array<{ id: string }>;
+
+    if (expiredIds.length === 0) return 0;
+    const ids = expiredIds.map((r) => r.id);
+    const placeholders = ids.map(() => '?').join(',');
+    db.transaction(() => {
+      db.prepare(`UPDATE wallet_transactions SET booking_id = NULL WHERE booking_id IN (${placeholders})`).run(...ids);
+      db.prepare(`DELETE FROM notifications WHERE booking_id IN (${placeholders})`).run(...ids);
+      db.prepare(`DELETE FROM bookings WHERE id IN (${placeholders})`).run(...ids);
+    })();
+    return ids.length;
+  } catch {
+    return 0;
+  }
+}
+
+let purgeTimerStarted = false;
+
 export function registerAppRoutes(app: Express) {
+  purgeExpiredBookings();
+  if (!purgeTimerStarted) {
+    purgeTimerStarted = true;
+    const timer = setInterval(purgeExpiredBookings, 60_000);
+    timer.unref?.();
+  }
   // ===========================================================================
   // PUBLIC CONFIGURATION & MARKETING DATA
   // ===========================================================================
@@ -163,7 +205,7 @@ export function registerAppRoutes(app: Express) {
       supportEmail: getSetting('support_email', 'ProRider.pk786@gmail.com'),
       goNowMinOfferPct: Number(getSetting('go_now_min_offer_pct', '80')),
       goNowMaxOfferPct: Number(getSetting('go_now_max_offer_pct', '135')),
-      minPartnerWalletPkr: Number(getSetting('min_partner_wallet_pkr', '500')),
+      minPartnerWalletPkr: 0,
       instantCommissionPct: Number(getSetting('instant_commission_pct', '15')),
       useGlobalInstantCommission: getSetting('use_global_instant_commission', '0') === '1',
       commissionDeductionRule: getSetting('commission_deduction_mode', 'on_accept'),
@@ -1335,6 +1377,7 @@ export function registerAppRoutes(app: Express) {
   // PASSENGER APPLICATION ROUTES (STRICTLY ROLE = 'passenger')
   // ===========================================================================
   app.get('/api/passenger/bookings', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    purgeExpiredBookings();
     const rows = db
       .prepare(`
         SELECT b.*,
@@ -1568,15 +1611,13 @@ export function registerAppRoutes(app: Express) {
     let priorityDistanceKm: number | null = null;
 
     if (bookingMode === 'go_now') {
-      const minWallet = Math.max(0, Number(getSetting('min_partner_wallet_pkr', '500')));
       const onlinePartners = db
         .prepare(`
           SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.service_eligibility
           FROM partner_profiles pp
           JOIN users u ON u.id = pp.user_id
-          WHERE pp.verification_status = 'approved'
+          WHERE COALESCE(u.status, 'active') != 'suspended'
             AND pp.is_online = 1
-            AND COALESCE(u.status, 'active') != 'suspended'
         `)
         .all() as Array<{
           user_id: string;
@@ -1587,31 +1628,17 @@ export function registerAppRoutes(app: Express) {
         }>;
 
       const scored = onlinePartners
-        .filter((p) => !p.vehicle_category_id || p.vehicle_category_id === fleet.id)
-        .filter((p) => {
-          try {
-            const elig = JSON.parse(p.service_eligibility || '[]') as string[];
-            return elig.length === 0 || elig.includes(serviceType);
-          } catch {
-            return true;
-          }
-        })
         .map((p) => {
           const hasGps = Number.isFinite(Number(p.current_lat)) && Number.isFinite(Number(p.current_lng)) && (Number(p.current_lat) !== 0 || Number(p.current_lng) !== 0);
           const distKm = hasGps
             ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(p.current_lat), Number(p.current_lng)) * 100) / 100
             : 9999;
-          const balance = getPartnerWalletBalance(p.user_id);
           return {
             userId: p.user_id,
             distKm,
-            funded: balance >= minWallet && balance >= estimatedCommissionPkr,
           };
         })
-        .sort((a, b) => {
-          if (a.funded !== b.funded) return a.funded ? -1 : 1;
-          return a.distKm - b.distKm;
-        });
+        .sort((a, b) => a.distKm - b.distKm);
 
       if (scored.length > 0) {
         priorityPartnerId = scored[0].userId;
@@ -1752,17 +1779,7 @@ export function registerAppRoutes(app: Express) {
     const commissionPkr = Math.round((offer.amount_pkr * commissionPct) / 100);
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
-    if (booking.booking_mode === 'go_now') {
-      const minWallet = Math.max(0, Number(getSetting('min_partner_wallet_pkr', '500')));
-      const partnerBalance = getPartnerWalletBalance(offer.partner_id);
-      const requiredBalance = Math.max(minWallet, deductionMode === 'on_accept' ? commissionPkr : 0);
-      if (partnerBalance < requiredBalance) {
-        res.status(400).json({
-          error: `Selected Pro Partner's wallet balance (Rs. ${partnerBalance.toLocaleString()}) is below the required minimum (Rs. ${requiredBalance.toLocaleString()}).`,
-        });
-        return;
-      }
-    }
+    const partnerBalanceBefore = getPartnerWalletBalance(offer.partner_id);
 
     let updatedChanges = 0;
     db.transaction(() => {
@@ -1778,7 +1795,7 @@ export function registerAppRoutes(app: Express) {
       db.prepare(`UPDATE booking_offers SET status = 'accepted' WHERE id = ?`).run(offer.id);
       db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND id != ?`).run(bookingId, offer.id);
 
-      if (booking.booking_mode === 'go_now' && deductionMode === 'on_accept') {
+      if (booking.booking_mode === 'go_now' && deductionMode === 'on_accept' && partnerBalanceBefore >= commissionPkr) {
         deductCommissionIfNeeded(
           bookingId,
           offer.partner_id,
@@ -2504,7 +2521,19 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.post('/api/partner/availability', requireRole('partner'), (req: AuthedRequest, res: Response) => {
-    const { isOnline } = req.body || {};
+    const { isOnline, instantBookingEnabled } = req.body || {};
+    if (typeof instantBookingEnabled === 'boolean') {
+      db.prepare(`
+        UPDATE partner_profiles 
+        SET is_online = ?, 
+            instant_booking_enabled = ?,
+            verification_status = CASE WHEN verification_status = 'incomplete' THEN 'under_review' ELSE verification_status END,
+            updated_at = datetime('now') 
+        WHERE user_id = ?
+      `).run(isOnline ? 1 : 0, instantBookingEnabled ? 1 : 0, req.auth!.sub);
+      res.json({ isOnline: Boolean(isOnline), instantBookingEnabled: Boolean(instantBookingEnabled) });
+      return;
+    }
     db.prepare(`
       UPDATE partner_profiles 
       SET is_online = ?, 
@@ -2516,6 +2545,16 @@ export function registerAppRoutes(app: Express) {
       req.auth!.sub
     );
     res.json({ isOnline: Boolean(isOnline) });
+  });
+
+  app.post('/api/partner/instant-opt-in', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const enabled = Boolean(req.body?.enabled);
+    db.prepare(`
+      UPDATE partner_profiles
+      SET instant_booking_enabled = ?, updated_at = datetime('now')
+      WHERE user_id = ?
+    `).run(enabled ? 1 : 0, req.auth!.sub);
+    res.json({ instantBookingEnabled: enabled });
   });
 
   app.post('/api/partner/location', requireRole('partner'), (req: AuthedRequest, res: Response) => {
@@ -2545,6 +2584,7 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.get('/api/partner/requests', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    purgeExpiredBookings();
     const profile = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
     if (profile && profile.verification_status !== 'approved') {
       db.prepare(`UPDATE partner_profiles SET verification_status = 'approved' WHERE user_id = ?`).run(req.auth!.sub);
@@ -2552,12 +2592,12 @@ export function registerAppRoutes(app: Express) {
     const isApproved = true;
     const eligibleServices = profile ? (JSON.parse(profile.service_eligibility || '[]') as string[]) : [];
     const walletBalancePkr = getPartnerWalletBalance(req.auth!.sub);
-    const minRequiredWalletPkr = Number(getSetting('min_partner_wallet_pkr', '500'));
+    const minRequiredWalletPkr = 0;
     const instantCommissionPct = Number(getSetting('instant_commission_pct', '15'));
     const commissionDeductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
-    // Return real open bookings so drivers can preview demand/requests, while keeping Accept/Offer/Online strictly gated until approved.
     // Protect passenger private contact info (do NOT select passenger phone/email here!)
+    // Instant (go_now) requests stay visible for up to 5 minutes with zero vehicle/wallet barriers.
     const rows = db
       .prepare(`
         SELECT b.id, b.booking_mode, b.service_type, b.vehicle_category_id, b.package_id, b.schedule_days_json,
@@ -2576,6 +2616,11 @@ export function registerAppRoutes(app: Express) {
         WHERE b.status IN ('searching', 'negotiating')
           AND b.partner_id IS NULL
           AND b.id NOT IN (SELECT booking_id FROM booking_skips WHERE partner_id = ?)
+          AND (
+            (b.booking_mode = 'go_now' AND datetime(b.created_at) > datetime('now', '-5 minutes'))
+            OR
+            (b.booking_mode = 'schedule' AND datetime(b.created_at) > datetime('now', '-60 hours'))
+          )
         ORDER BY b.created_at DESC
       `)
       .all(req.auth!.sub) as any[];
@@ -2600,8 +2645,18 @@ export function registerAppRoutes(app: Express) {
       (Number(profile.current_lat) !== 0 || Number(profile.current_lng) !== 0);
 
     const filtered = rows
-      .filter((r) => !isApproved || !profile?.vehicle_category_id || r.vehicle_category_id === profile.vehicle_category_id)
-      .filter((r) => !isApproved || eligibleServices.length === 0 || eligibleServices.includes(r.service_type))
+      .filter(
+        (r) =>
+          r.booking_mode === 'go_now' ||
+          !profile?.vehicle_category_id ||
+          r.vehicle_category_id === profile.vehicle_category_id
+      )
+      .filter(
+        (r) =>
+          r.booking_mode === 'go_now' ||
+          eligibleServices.length === 0 ||
+          eligibleServices.includes(r.service_type)
+      )
       .map((r) => {
         const commPct = Number(r.booking_commission_pct) > 0
           ? Number(r.booking_commission_pct)
@@ -2626,6 +2681,7 @@ export function registerAppRoutes(app: Express) {
     res.json({
       approved: isApproved,
       verificationStatus: profile?.verification_status || 'not_registered',
+      instantBookingEnabled: profile?.instant_booking_enabled !== 0,
       walletBalancePkr,
       minRequiredWalletPkr,
       instantCommissionPct,
@@ -2658,23 +2714,9 @@ export function registerAppRoutes(app: Express) {
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
     // =========================================================================
-    // CASE A: INSTANT BOOKING (go_now) -> Direct Driver Acceptance + Wallet Gate
+    // CASE A: INSTANT BOOKING (go_now) -> Unrestricted Direct Driver Acceptance
     // =========================================================================
     if (booking.booking_mode === 'go_now') {
-      const minWallet = Math.max(0, Number(getSetting('min_partner_wallet_pkr', '500')));
-      const requiredWalletPkr = Math.max(minWallet, deductionMode === 'on_accept' ? commissionPkr : 0);
-
-      if (availableBalancePkr < requiredWalletPkr) {
-        res.status(400).json({
-          code: 'INSUFFICIENT_WALLET',
-          error: `Wallet balance (Rs. ${availableBalancePkr.toLocaleString()}) is below the required Rs. ${requiredWalletPkr.toLocaleString()} (Min Rs. ${minWallet.toLocaleString()} / Commission Rs. ${commissionPkr.toLocaleString()}) to accept Instant rides.`,
-          availableBalancePkr,
-          requiredWalletPkr,
-          commissionPkr,
-        });
-        return;
-      }
-
       let updatedChanges = 0;
       let deducted = false;
       db.transaction(() => {
@@ -2689,7 +2731,7 @@ export function registerAppRoutes(app: Express) {
 
         db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND status = 'pending'`).run(booking.id);
 
-        if (deductionMode === 'on_accept') {
+        if (deductionMode === 'on_accept' && availableBalancePkr >= commissionPkr) {
           deducted = deductCommissionIfNeeded(
             booking.id,
             req.auth!.sub,
@@ -2881,6 +2923,7 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.get('/api/partner/trips', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    purgeExpiredBookings();
     const trips = db
       .prepare(`
         SELECT b.*,
@@ -3028,7 +3071,7 @@ export function registerAppRoutes(app: Express) {
       totalCommission,
       netEarnings,
       availableBalancePkr: Math.max(0, confirmedCredits - confirmedDebits - pendingWithdrawals),
-      minRequiredWalletPkr: Number(getSetting('min_partner_wallet_pkr', '500')),
+      minRequiredWalletPkr: 0,
       instantCommissionPct: Number(getSetting('instant_commission_pct', '15')),
       commissionDeductionMode: getSetting('commission_deduction_mode', 'on_accept'),
       pendingSettlementsPkr: pendingWithdrawals,

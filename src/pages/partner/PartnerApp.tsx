@@ -61,7 +61,7 @@ import {
   sendRideBrowserNotification,
   type RideBellSoundId,
 } from '../../utils/rideBell';
-import { isScheduledPendingExpired } from '../../utils/bookingExpiry';
+import { isInstantBookingExpired, isRidePurged, isScheduledPendingExpired } from '../../utils/bookingExpiry';
 import { enableInAppNotifications, requestAppPermission } from '../../utils/permissions';
 import { NotificationsView, SupportView } from '../passenger/PassengerSecondaryViews';
 import { PartnerAuth, PartnerVerificationAndVehicleView } from './PartnerAuthAndDocs';
@@ -303,7 +303,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     totalCommission: 0,
     netEarnings: 0,
     availableBalancePkr: 0,
-    minRequiredWalletPkr: 500,
+    minRequiredWalletPkr: 0,
     instantCommissionPct: 15,
     commissionDeductionMode: 'on_accept',
     pendingSettlementsPkr: 0,
@@ -657,6 +657,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         }),
         apiRequest<{
           approved: boolean;
+          instantBookingEnabled?: boolean;
           walletBalancePkr?: number;
           minRequiredWalletPkr?: number;
           instantCommissionPct?: number;
@@ -691,9 +692,23 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           ? {
               ...profRes.partnerProfile,
               verification_status: 'approved',
+              instant_booking_enabled:
+                typeof reqRes?.instantBookingEnabled === 'boolean'
+                  ? reqRes.instantBookingEnabled
+                    ? 1
+                    : 0
+                  : profRes.partnerProfile.instant_booking_enabled ?? 1,
               admin_notes: myPartnerAppCloud?.adminNotes || profRes.partnerProfile.admin_notes || '',
             }
-          : profRes.partnerProfile;
+          : {
+              ...profRes.partnerProfile,
+              instant_booking_enabled:
+                typeof reqRes?.instantBookingEnabled === 'boolean'
+                  ? reqRes.instantBookingEnabled
+                    ? 1
+                    : 0
+                  : profRes.partnerProfile.instant_booking_enabled ?? 1,
+            };
         setProfile(mergedProf);
         writeStoredPartnerProfile(storageUid, mergedProf);
       }
@@ -710,17 +725,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
         .map(mapAvailableRideToBooking)
-        .filter((cb) => ['searching', 'negotiating'].includes(cb.status) && !cb.partner_id && !isScheduledPendingExpired(cb));
+        .filter((cb) => ['searching', 'negotiating'].includes(cb.status) && !cb.partner_id && !isRidePurged(cb));
       const mergedMap = new Map<string, Booking>();
       for (const b of apiRequestsList) {
-        if (b?.id) mergedMap.set(b.id, b);
+        if (b?.id && !isRidePurged(b)) mergedMap.set(b.id, b);
       }
       for (const cb of cloudBookings) {
         mergedMap.set(cb.id, cb);
       }
       setRequests(
         Array.from(mergedMap.values()).filter(
-          (b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isScheduledPendingExpired(b)
+          (b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isRidePurged(b)
         )
       );
 
@@ -728,10 +743,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const cloudTrips = myPartnerTrips.map(mapAvailableRideToBooking);
       const mergedTripsMap = new Map<string, Booking>();
       for (const tItem of apiTripsList) {
-        if (tItem?.id) mergedTripsMap.set(tItem.id, tItem);
+        if (tItem?.id && !isRidePurged(tItem)) mergedTripsMap.set(tItem.id, tItem);
       }
       for (const ct of cloudTrips) {
-        if (ct?.id) {
+        if (ct?.id && !isRidePurged(ct)) {
           const existing = mergedTripsMap.get(ct.id);
           mergedTripsMap.set(ct.id, existing ? { ...existing, ...ct } : ct);
         }
@@ -746,7 +761,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           totalCommission: earnRes.totalCommission || 0,
           netEarnings: earnRes.netEarnings || 0,
           availableBalancePkr: Math.max(baseBal, cloudBal),
-          minRequiredWalletPkr: earnRes.minRequiredWalletPkr ?? reqRes?.minRequiredWalletPkr ?? config?.minPartnerWalletPkr ?? 500,
+          minRequiredWalletPkr: 0,
           instantCommissionPct: earnRes.instantCommissionPct ?? reqRes?.instantCommissionPct ?? config?.instantCommissionPct ?? 15,
           commissionDeductionMode: earnRes.commissionDeductionMode ?? reqRes?.commissionDeductionMode ?? 'on_accept',
           pendingSettlementsPkr: earnRes.pendingSettlementsPkr || 0,
@@ -843,6 +858,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 ['incomplete', 'documents_pending', 'under_review'].includes(app.verificationStatus)
                   ? 'approved'
                   : app.verificationStatus || localProfile?.verification_status || 'incomplete',
+              instant_booking_enabled:
+                typeof app.instantEnabled === 'boolean'
+                  ? app.instantEnabled
+                    ? 1
+                    : 0
+                  : localProfile?.instant_booking_enabled ?? 1,
               admin_notes: app.adminNotes ?? localProfile?.admin_notes ?? '',
             };
             writeStoredPartnerProfile(storageUid || localProfile.user_id, localProfile);
@@ -896,17 +917,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               (b) =>
                 ['searching', 'negotiating'].includes(b.status) &&
                 !b.partner_id &&
-                !isScheduledPendingExpired(b)
+                !isRidePurged(b)
             )
         );
-        setTrips(myPartnerTrips.map(mapAvailableRideToBooking));
+        setTrips(myPartnerTrips.map(mapAvailableRideToBooking).filter((tItem) => !isRidePurged(tItem)));
         setEarnings((prev) => ({
           ...prev,
           availableBalancePkr:
             myWalletCloud && myWalletCloud.role === 'partner'
               ? Number(myWalletCloud.balancePkr || 0)
               : prev.availableBalancePkr,
-          minRequiredWalletPkr: config?.minPartnerWalletPkr ?? prev.minRequiredWalletPkr,
+          minRequiredWalletPkr: 0,
           instantCommissionPct: config?.instantCommissionPct ?? prev.instantCommissionPct,
           transactions: mergeWalletTransactions(prev.transactions, myTopupRequestsCloud, 'partner'),
         }));
@@ -954,7 +975,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     return () => clearInterval(timer);
   }, [token, loadDemand]);
 
-  // Trigger audible Ride Bell + browser notification when new passenger requests arrive
+  // Periodically prune expired 5-min instant & 60h schedule bookings from partner view
+  useEffect(() => {
+    if (!token) return;
+    const pruneTimer = setInterval(() => {
+      const now = Date.now();
+      setRequests((prev) => prev.filter((r) => !isRidePurged(r, now)));
+      setTrips((prev) => prev.filter((tItem) => !isRidePurged(tItem, now)));
+      setIncomingRideNotice((prev) => (prev && isRidePurged(prev, now) ? null : prev));
+    }, 10000);
+    return () => clearInterval(pruneTimer);
+  }, [token]);
+
+  // Trigger audible Ride Bell + browser notification when new passenger requests arrive (only when Instant Opt-In + Online)
   useEffect(() => {
     if (!token) {
       seenRequestIdsRef.current = null;
@@ -964,10 +997,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       seenRequestIdsRef.current = new Set(requests.map((r) => r.id));
       return;
     }
-    const newlyArrived = requests.filter((r) => !seenRequestIdsRef.current!.has(r.id));
+    const newlyArrived = requests.filter((r) => !seenRequestIdsRef.current!.has(r.id) && !isRidePurged(r));
     if (newlyArrived.length > 0) {
       newlyArrived.forEach((r) => seenRequestIdsRef.current!.add(r.id));
       const latest = newlyArrived[0];
+      const instantAllowed = profileRef.current?.instant_booking_enabled !== 0;
+      const isInstant = latest.booking_mode === 'go_now';
+      if (isInstant && (!instantAllowed || profileRef.current?.is_online !== 1)) {
+        return;
+      }
       setIncomingRideNotice(latest);
       playRideBell(bellSoundRef.current);
       sendRideBrowserNotification(
@@ -978,20 +1016,26 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   }, [requests, token]);
 
   const wsRef = useRoleWebSocket('partner', token, (event) => {
+    const canRingInstant =
+      profileRef.current?.is_online === 1 && profileRef.current?.instant_booking_enabled !== 0;
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'booking:priority') {
-      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');
-      sendRideBrowserNotification(
-        tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
-        tr(lang, 'You are the nearest eligible Pro Partner! Tap to accept directly.', 'آپ سب سے قریبی ڈرائیور ہیں! فوری قبول کرنے کے لیے کھولیں۔')
-      );
+      if (canRingInstant) {
+        playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');
+        sendRideBrowserNotification(
+          tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
+          tr(lang, 'You are the nearest eligible Pro Partner! Tap to accept directly.', 'آپ سب سے قریبی ڈرائیور ہیں! فوری قبول کرنے کے لیے کھولیں۔')
+        );
+      }
     } else if (event === 'booking:created') {
-      playRideBell(bellSoundRef.current);
-      sendRideBrowserNotification(
-        tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
-        tr(lang, 'Open PRO RIDER Driver Home to view ride details.', 'تفصیل دیکھنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔')
-      );
+      if (canRingInstant) {
+        playRideBell(bellSoundRef.current);
+        sendRideBrowserNotification(
+          tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
+          tr(lang, 'Open PRO RIDER Driver Home to view ride details.', 'تفصیل دیکھنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔')
+        );
+      }
     }
     if (
       ['booking:priority', 'booking:created', 'booking:offer', 'booking:updated', 'partner:verification_updated', 'notification:new'].includes(
@@ -1086,11 +1130,56 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       await apiRequest('/api/partner/availability', {
         method: 'POST',
         role: 'partner',
-        body: { isOnline: nextOnline },
+        body: { isOnline: nextOnline, instantBookingEnabled: profile.instant_booking_enabled !== 0 },
       });
       await loadAll();
     } catch {
       // Optimistic local state already applied successfully
+    }
+  };
+
+  const handleToggleInstantOptIn = async (desiredEnabled?: boolean) => {
+    if (!profile) return;
+    const currentEnabled = profile.instant_booking_enabled !== 0;
+    const nextEnabled = typeof desiredEnabled === 'boolean' ? desiredEnabled : !currentEnabled;
+    const updatedProfile: PartnerProfile = { ...profile, instant_booking_enabled: nextEnabled ? 1 : 0 };
+    const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id);
+    setProfile(updatedProfile);
+    writeStoredPartnerProfile(storageUid, updatedProfile);
+    if (!nextEnabled) {
+      setIncomingRideNotice(null);
+    }
+
+    try {
+      await apiRequest('/api/partner/instant-opt-in', {
+        method: 'POST',
+        role: 'partner',
+        body: { enabled: nextEnabled },
+      });
+    } catch {
+      // Offline / static fallback already updated optimistically
+    }
+
+    if (user) {
+      void syncPartnerApplication({
+        fullName: user.full_name,
+        email: user.email,
+        phone: user.phone,
+        referencePhone: profile.reference_phone,
+        cnicNumber: profile.cnic_number,
+        cnicExpiry: profile.cnic_expiry,
+        licenceNumber: profile.licence_number,
+        licenceExpiry: profile.licence_expiry,
+        vehicleCategoryId: profile.vehicle_category_id,
+        vehicleName: profile.vehicle_name,
+        vehicleNumber: profile.vehicle_number,
+        seatingCapacity: profile.seating_capacity,
+        fuelType: profile.fuel_type,
+        operatingCity: profile.operating_city || user.city || 'Islamabad',
+        serviceEligibility: profile.service_eligibility,
+        docsCount: documents.length,
+        instantEnabled: nextEnabled,
+      }).catch(() => {});
     }
   };
 
@@ -1670,6 +1759,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onOpenVehicle={() => setTab('vehicle')}
               onOpenNotifications={() => setTab('notifications')}
               unreadNotifications={unreadCount}
+              instantOptIn={profile.instant_booking_enabled !== 0}
+              onToggleInstantOptIn={handleToggleInstantOptIn}
               onToggleOnline={handleToggleOnline}
               onChangeLang={onChangeLang}
               onLogout={handleLogout}

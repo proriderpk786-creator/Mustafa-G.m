@@ -1,9 +1,40 @@
 import type { Booking, Language } from '../types';
 
+export const INSTANT_VALIDITY_MINUTES = 5;
+export const INSTANT_VALIDITY_MS = INSTANT_VALIDITY_MINUTES * 60 * 1000;
 export const SCHEDULED_VALIDITY_HOURS = 60;
 export const SCHEDULED_VALIDITY_MS = SCHEDULED_VALIDITY_HOURS * 60 * 60 * 1000;
+export const CLEAN_SLATE_STORAGE_FLAG = 'pr_clean_slate_20261130_r3';
 export const OFFICIAL_WHATSAPP_E164 = '923125007782';
 export const OFFICIAL_WHATSAPP_DISPLAY = '03125007782';
+
+export function parseBookingCreatedMs(createdAt?: string | null): number {
+  if (!createdAt) return NaN;
+  const raw = String(createdAt).trim();
+  if (!raw) return NaN;
+  // Handle SQLite UTC format "YYYY-MM-DD HH:MM:SS" cleanly
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+    ? `${raw.replace(' ', 'T')}Z`
+    : raw;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) && ms > 0 ? ms : NaN;
+}
+
+export function isInstantBookingExpired(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!booking || booking.booking_mode !== 'go_now') return false;
+  const status = String(booking.status || '').toLowerCase();
+  const isOngoingTrip =
+    Boolean(booking.partner_id) &&
+    ['confirmed', 'on_the_way', 'arrived', 'started', 'in_progress'].includes(status);
+  if (isOngoingTrip) return false;
+
+  const createdMs = parseBookingCreatedMs(booking.created_at);
+  if (!Number.isFinite(createdMs)) return false;
+  return nowMs - createdMs >= INSTANT_VALIDITY_MS;
+}
 
 export function isScheduledPendingExpired(
   booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
@@ -15,9 +46,187 @@ export function isScheduledPendingExpired(
   const status = String(booking.status || '').toLowerCase();
   if (!['searching', 'negotiating', 'pending'].includes(status)) return false;
 
-  const createdMs = booking.created_at ? Date.parse(booking.created_at) : NaN;
-  if (!Number.isFinite(createdMs) || createdMs <= 0) return false;
+  const createdMs = parseBookingCreatedMs(booking.created_at);
+  if (!Number.isFinite(createdMs)) return false;
   return nowMs - createdMs >= SCHEDULED_VALIDITY_MS;
+}
+
+export function isScheduledHistoryPurged(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!booking || booking.booking_mode !== 'schedule') return false;
+  const status = String(booking.status || '').toLowerCase();
+  const isOngoingMonthly =
+    Boolean(booking.partner_id) &&
+    ['confirmed', 'on_the_way', 'arrived', 'started', 'in_progress'].includes(status);
+  if (isOngoingMonthly) return false;
+
+  const createdMs = parseBookingCreatedMs(booking.created_at);
+  if (!Number.isFinite(createdMs)) return false;
+  return nowMs - createdMs >= SCHEDULED_VALIDITY_MS;
+}
+
+export function isRidePurged(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!booking) return true;
+  if (booking.booking_mode === 'go_now') {
+    return isInstantBookingExpired(booking, nowMs);
+  }
+  return isScheduledPendingExpired(booking, nowMs) || isScheduledHistoryPurged(booking, nowMs);
+}
+
+export function isBookingCompleted(
+  booking: Pick<Booking, 'status'> | null | undefined
+): boolean {
+  if (!booking) return false;
+  return String(booking.status || '').toLowerCase() === 'completed';
+}
+
+export function isPassengerRideRetentionExpired(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!booking) return true;
+  // Preserve completed trips so passengers can review them & download invoices in Ride History
+  if (isBookingCompleted(booking)) return false;
+  return isRidePurged(booking, nowMs);
+}
+
+export function isBookingCancelledOrExpired(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!booking) return false;
+  const status = String(booking.status || '').toLowerCase();
+  return (
+    status === 'cancelled' ||
+    isScheduledPendingExpired(booking, nowMs) ||
+    isInstantBookingExpired(booking, nowMs)
+  );
+}
+
+export function isBookingHistorical(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  return isBookingCompleted(booking) || isBookingCancelledOrExpired(booking, nowMs);
+}
+
+export function isBookingActiveOnDashboard(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!booking || isRidePurged(booking, nowMs) || isBookingHistorical(booking, nowMs)) return false;
+  const status = String(booking.status || '').toLowerCase();
+  return [
+    'searching',
+    'negotiating',
+    'pending',
+    'confirmed',
+    'accepted',
+    'assigned',
+    'on_the_way',
+    'arrived',
+    'started',
+    'in_progress',
+  ].includes(status);
+}
+
+export function partitionBookingsByActiveAndHistory<T extends Booking>(
+  bookings: T[],
+  nowMs: number = Date.now()
+): {
+  activeDashboardBookings: T[];
+  historyBookings: T[];
+  completedBookings: T[];
+  cancelledOrExpiredBookings: T[];
+} {
+  const activeDashboardBookings: T[] = [];
+  const historyBookings: T[] = [];
+  const completedBookings: T[] = [];
+  const cancelledOrExpiredBookings: T[] = [];
+
+  for (const b of bookings || []) {
+    if (!b?.id) continue;
+    // Purge expired instant rides (>5m) and expired/old schedule rides (>60h), while keeping completed rides for Ride History
+    if (isPassengerRideRetentionExpired(b, nowMs)) continue;
+
+    if (isBookingCompleted(b)) {
+      completedBookings.push(b);
+      historyBookings.push(b);
+    } else if (isBookingCancelledOrExpired(b, nowMs)) {
+      cancelledOrExpiredBookings.push(b);
+      historyBookings.push(b);
+    } else if (isBookingActiveOnDashboard(b, nowMs)) {
+      activeDashboardBookings.push(b);
+    }
+  }
+
+  return {
+    activeDashboardBookings,
+    historyBookings,
+    completedBookings,
+    cancelledOrExpiredBookings,
+  };
+}
+
+export function getInstantWindowInfo(
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  lang: Language = 'en',
+  nowMs: number = Date.now()
+): {
+  active: boolean;
+  expired: boolean;
+  secondsLeft: number;
+  progressPct: number;
+  label: string;
+} {
+  if (!booking || booking.booking_mode !== 'go_now') {
+    return { active: false, expired: false, secondsLeft: 0, progressPct: 0, label: '' };
+  }
+  const status = String(booking.status || '').toLowerCase();
+  if (booking.partner_id || !['searching', 'negotiating', 'pending'].includes(status)) {
+    return { active: false, expired: false, secondsLeft: 0, progressPct: 0, label: '' };
+  }
+
+  const createdMs = parseBookingCreatedMs(booking.created_at);
+  if (!Number.isFinite(createdMs)) {
+    return {
+      active: true,
+      expired: false,
+      secondsLeft: INSTANT_VALIDITY_MINUTES * 60,
+      progressPct: 100,
+      label: lang === 'ur' ? '05:00 منٹ باقی' : '05:00 left',
+    };
+  }
+
+  const remainingMs = INSTANT_VALIDITY_MS - (nowMs - createdMs);
+  if (remainingMs <= 0) {
+    return {
+      active: false,
+      expired: true,
+      secondsLeft: 0,
+      progressPct: 0,
+      label: lang === 'ur' ? '5 منٹ کا وقت ختم' : 'Expired (5m limit)',
+    };
+  }
+
+  const secondsLeft = Math.max(1, Math.ceil(remainingMs / 1000));
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+  const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const progressPct = Math.max(0, Math.min(100, (remainingMs / INSTANT_VALIDITY_MS) * 100));
+
+  return {
+    active: true,
+    expired: false,
+    secondsLeft,
+    progressPct,
+    label: lang === 'ur' ? `${formatted} باقی` : `${formatted} left`,
+  };
 }
 
 export function getScheduledWindowInfo(
@@ -39,8 +248,8 @@ export function getScheduledWindowInfo(
     return { active: false, expired: false, hoursLeft: 0, minutesLeft: 0, label: '' };
   }
 
-  const createdMs = booking.created_at ? Date.parse(booking.created_at) : NaN;
-  if (!Number.isFinite(createdMs) || createdMs <= 0) {
+  const createdMs = parseBookingCreatedMs(booking.created_at);
+  if (!Number.isFinite(createdMs)) {
     return {
       active: true,
       expired: false,
@@ -76,6 +285,74 @@ export function getScheduledWindowInfo(
     minutesLeft,
     label,
   };
+}
+
+export function purgeAllLocalRidesCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k) continue;
+      if (
+        k.startsWith('pr_local_bookings_') ||
+        k.startsWith('pr_trips_partner_') ||
+        k.startsWith('pr_attendance_') ||
+        k.startsWith('pr_active_booking_') ||
+        (k.startsWith('pr_clean_slate_') && k !== CLEAN_SLATE_STORAGE_FLAG)
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  try {
+    const draftKeys = [
+      'pr_initial_service',
+      'pr_initial_mode',
+      'pr_initial_package_days',
+      'pr_initial_vehicle',
+    ];
+    for (const k of draftKeys) {
+      window.sessionStorage.removeItem(k);
+    }
+  } catch {
+    // ignore sessionStorage access issues
+  }
+  try {
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      void window.caches
+        .keys()
+        .then((names) =>
+          Promise.all(
+            names
+              .filter((name) => /api|runtime/i.test(name))
+              .map((name) => window.caches.delete(name))
+          )
+        )
+        .catch(() => {});
+    }
+  } catch {
+    // ignore CacheStorage access issues
+  }
+}
+
+export function runOneTimeCleanSlatePurge(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.localStorage.getItem(CLEAN_SLATE_STORAGE_FLAG) === '1') {
+      return false;
+    }
+    purgeAllLocalRidesCache();
+    window.localStorage.setItem(CLEAN_SLATE_STORAGE_FLAG, '1');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function extractShortAreaName(address?: string, fallback = 'Selected Location'): string {

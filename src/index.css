@@ -27,17 +27,19 @@ html[data-theme="classic-ivory"] {
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 80% 10%, rgba(212, 160, 23, 0.12), transparent 55%);
 
-  /* 3D Extruded Light Mode Tokens (Black + Golden Edges) */
-  --pr-3d-edge-gold: rgba(218, 165, 32, 0.94);
-  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.55);
-  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.85);
-  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.24);
-  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.32);
-  --pr-3d-lip-color: rgba(13, 13, 16, 0.76);
-  --pr-3d-side-shine-l: rgba(244, 196, 48, 0.42);
-  --pr-3d-side-shine-r: rgba(13, 13, 16, 0.16);
-  --pr-3d-shadow-black: rgba(13, 13, 16, 0.22);
-  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.34);
+  /* 3D Refined Glossy Light Mode Tokens (50% softer extrusion, glossy sheen, balanced gold rim) */
+  --pr-3d-edge-gold: rgba(212, 160, 23, 0.68);
+  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.32);
+  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.65);
+  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.12);
+  --pr-3d-edge-contrast-outline: rgba(212, 160, 23, 0.22);
+  --pr-3d-lip-color: transparent;
+  --pr-3d-side-shine-l: transparent;
+  --pr-3d-side-shine-r: transparent;
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.90);
+  --pr-3d-shadow-black: rgba(13, 13, 16, 0.08);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.16);
+  --pr-3d-shadow-ambient: rgba(13, 13, 16, 0.07);
 }
 
 html[data-theme="obsidian-gold"] {
@@ -52,26 +54,28 @@ html[data-theme="obsidian-gold"] {
   --pr-accent: #d4a017;
   --pr-accent-bright: #f4c430;
   --pr-accent-deep: #b8860b;
-  --pr-btn-primary-bg: linear-gradient(135deg, #c6931e 0%, #f4c430 50%, #b8860b 100%);
-  --pr-btn-primary-text: #0d0d10;
-  --pr-btn-gold-bg: linear-gradient(135deg, #c6931e 0%, #f4c430 50%, #b8860b 100%);
+  --pr-btn-primary-bg: linear-gradient(180deg, #1f2026 0%, #111216 100%);
+  --pr-btn-primary-text: #ffffff;
+  --pr-btn-gold-bg: linear-gradient(180deg, #FDE68A 0%, #F59E0B 48%, #D97706 100%);
   --pr-btn-gold-text: #0d0d10;
   --pr-header-bg: rgba(13, 13, 17, 0.95);
   --pr-sidebar-bg: #050507;
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 75% 15%, rgba(212, 160, 23, 0.16), transparent 60%);
 
-  /* 3D Extruded Dark Mode Tokens (White + Golden Edges) */
-  --pr-3d-edge-gold: rgba(244, 196, 48, 0.95);
-  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.6);
-  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.86);
-  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.32);
-  --pr-3d-edge-contrast-outline: rgba(255, 255, 255, 0.36);
-  --pr-3d-lip-color: rgba(255, 255, 255, 0.62);
-  --pr-3d-side-shine-l: rgba(255, 255, 255, 0.32);
-  --pr-3d-side-shine-r: rgba(244, 196, 48, 0.42);
-  --pr-3d-shadow-black: rgba(0, 0, 0, 0.78);
-  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.38);
+  /* 3D Refined Glossy Dark Mode Tokens */
+  --pr-3d-edge-gold: rgba(244, 196, 48, 0.72);
+  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.34);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.65);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.16);
+  --pr-3d-edge-contrast-outline: rgba(244, 196, 48, 0.24);
+  --pr-3d-lip-color: transparent;
+  --pr-3d-side-shine-l: transparent;
+  --pr-3d-side-shine-r: transparent;
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.24);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.55);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.20);
+  --pr-3d-shadow-ambient: rgba(0, 0, 0, 0.55);
 }
 
 html[data-theme="royal-navy"] {
@@ -86,26 +90,28 @@ html[data-theme="royal-navy"] {
   --pr-accent: #d4a017;
   --pr-accent-bright: #f4c430;
   --pr-accent-deep: #b8860b;
-  --pr-btn-primary-bg: linear-gradient(135deg, #102a60 0%, #16377a 100%);
+  --pr-btn-primary-bg: linear-gradient(180deg, #142a58 0%, #0c1834 100%);
   --pr-btn-primary-text: #f4c430;
-  --pr-btn-gold-bg: linear-gradient(135deg, #c6931e 0%, #f4c430 50%, #b8860b 100%);
+  --pr-btn-gold-bg: linear-gradient(180deg, #FDE68A 0%, #F59E0B 48%, #D97706 100%);
   --pr-btn-gold-text: #050e22;
   --pr-header-bg: rgba(5, 14, 34, 0.95);
   --pr-sidebar-bg: #030918;
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 70% 10%, rgba(244, 196, 48, 0.16), transparent 60%);
 
-  /* 3D Extruded Dark Mode Tokens (White + Golden Edges) */
-  --pr-3d-edge-gold: rgba(244, 196, 48, 0.95);
-  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.62);
-  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.88);
-  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.34);
-  --pr-3d-edge-contrast-outline: rgba(255, 255, 255, 0.38);
-  --pr-3d-lip-color: rgba(255, 255, 255, 0.64);
-  --pr-3d-side-shine-l: rgba(255, 255, 255, 0.34);
-  --pr-3d-side-shine-r: rgba(244, 196, 48, 0.44);
-  --pr-3d-shadow-black: rgba(0, 0, 0, 0.82);
-  --pr-3d-shadow-gold: rgba(244, 196, 48, 0.36);
+  /* 3D Refined Glossy Royal Navy Tokens */
+  --pr-3d-edge-gold: rgba(244, 196, 48, 0.72);
+  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.35);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.70);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.18);
+  --pr-3d-edge-contrast-outline: rgba(244, 196, 48, 0.25);
+  --pr-3d-lip-color: transparent;
+  --pr-3d-side-shine-l: transparent;
+  --pr-3d-side-shine-r: transparent;
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.25);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.60);
+  --pr-3d-shadow-gold: rgba(244, 196, 48, 0.20);
+  --pr-3d-shadow-ambient: rgba(0, 0, 0, 0.60);
 }
 
 html[data-theme="pearl-marble"] {
@@ -120,26 +126,28 @@ html[data-theme="pearl-marble"] {
   --pr-accent: #c8941d;
   --pr-accent-bright: #e5be53;
   --pr-accent-deep: #9e7210;
-  --pr-btn-primary-bg: linear-gradient(135deg, #b8860b 0%, #e5be53 50%, #c6931e 100%);
+  --pr-btn-primary-bg: linear-gradient(180deg, #FFFFFF 0%, #F5E8C9 100%);
   --pr-btn-primary-text: #120f0a;
-  --pr-btn-gold-bg: linear-gradient(135deg, #b8860b 0%, #e5be53 50%, #c6931e 100%);
+  --pr-btn-gold-bg: linear-gradient(180deg, #FDE68A 0%, #E5BE53 50%, #C6931E 100%);
   --pr-btn-gold-text: #120f0a;
   --pr-header-bg: rgba(255, 249, 236, 0.96);
   --pr-sidebar-bg: #1e1911;
   --pr-sidebar-text: #fff9eb;
   --pr-hero-glow: radial-gradient(circle at 80% 10%, rgba(200, 148, 29, 0.2), transparent 55%);
 
-  /* 3D Extruded Light Mode Tokens (Black + Golden Edges) */
-  --pr-3d-edge-gold: rgba(200, 148, 29, 0.96);
-  --pr-3d-edge-gold-soft: rgba(184, 134, 11, 0.6);
-  --pr-3d-edge-contrast: rgba(22, 17, 10, 0.86);
-  --pr-3d-edge-contrast-soft: rgba(22, 17, 10, 0.26);
-  --pr-3d-edge-contrast-outline: rgba(22, 17, 10, 0.32);
-  --pr-3d-lip-color: rgba(22, 17, 10, 0.74);
-  --pr-3d-side-shine-l: rgba(244, 196, 48, 0.46);
-  --pr-3d-side-shine-r: rgba(22, 17, 10, 0.18);
-  --pr-3d-shadow-black: rgba(22, 17, 10, 0.24);
-  --pr-3d-shadow-gold: rgba(200, 148, 29, 0.36);
+  /* 3D Refined Glossy Pearl Marble Tokens */
+  --pr-3d-edge-gold: rgba(200, 148, 29, 0.70);
+  --pr-3d-edge-gold-soft: rgba(184, 134, 11, 0.35);
+  --pr-3d-edge-contrast: rgba(22, 17, 10, 0.65);
+  --pr-3d-edge-contrast-soft: rgba(22, 17, 10, 0.14);
+  --pr-3d-edge-contrast-outline: rgba(200, 148, 29, 0.22);
+  --pr-3d-lip-color: transparent;
+  --pr-3d-side-shine-l: transparent;
+  --pr-3d-side-shine-r: transparent;
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.92);
+  --pr-3d-shadow-black: rgba(22, 17, 10, 0.08);
+  --pr-3d-shadow-gold: rgba(200, 148, 29, 0.18);
+  --pr-3d-shadow-ambient: rgba(22, 17, 10, 0.08);
 }
 
 html[data-theme="sovereign-noir"] {
@@ -154,26 +162,28 @@ html[data-theme="sovereign-noir"] {
   --pr-accent: #e8b931;
   --pr-accent-bright: #ffd86b;
   --pr-accent-deep: #b8860b;
-  --pr-btn-primary-bg: linear-gradient(135deg, #c89614 0%, #ffd86b 50%, #c89614 100%);
-  --pr-btn-primary-text: #080705;
-  --pr-btn-gold-bg: linear-gradient(135deg, #c89614 0%, #ffd86b 50%, #c89614 100%);
+  --pr-btn-primary-bg: linear-gradient(180deg, #1C1811 0%, #0F0D09 100%);
+  --pr-btn-primary-text: #ffd86b;
+  --pr-btn-gold-bg: linear-gradient(180deg, #FFE896 0%, #E8B931 50%, #B8860B 100%);
   --pr-btn-gold-text: #080705;
   --pr-header-bg: rgba(12, 10, 7, 0.95);
   --pr-sidebar-bg: #040302;
   --pr-sidebar-text: #fff9eb;
   --pr-hero-glow: radial-gradient(circle at 50% 0%, rgba(244, 196, 48, 0.22), transparent 62%);
 
-  /* 3D Extruded Dark Mode Tokens (White + Golden Edges) */
-  --pr-3d-edge-gold: rgba(255, 216, 107, 0.96);
-  --pr-3d-edge-gold-soft: rgba(232, 185, 49, 0.62);
-  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.88);
-  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.32);
-  --pr-3d-edge-contrast-outline: rgba(255, 255, 255, 0.38);
-  --pr-3d-lip-color: rgba(255, 255, 255, 0.64);
-  --pr-3d-side-shine-l: rgba(255, 255, 255, 0.34);
-  --pr-3d-side-shine-r: rgba(255, 216, 107, 0.45);
-  --pr-3d-shadow-black: rgba(0, 0, 0, 0.84);
-  --pr-3d-shadow-gold: rgba(232, 185, 49, 0.4);
+  /* 3D Refined Glossy Sovereign Noir Tokens */
+  --pr-3d-edge-gold: rgba(255, 216, 107, 0.72);
+  --pr-3d-edge-gold-soft: rgba(232, 185, 49, 0.36);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.70);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.16);
+  --pr-3d-edge-contrast-outline: rgba(255, 216, 107, 0.25);
+  --pr-3d-lip-color: transparent;
+  --pr-3d-side-shine-l: transparent;
+  --pr-3d-side-shine-r: transparent;
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.25);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.65);
+  --pr-3d-shadow-gold: rgba(232, 185, 49, 0.20);
+  --pr-3d-shadow-ambient: rgba(0, 0, 0, 0.65);
 }
 
 @layer base {
@@ -274,23 +284,29 @@ html[data-theme="sovereign-noir"] {
 .pr-gold-cta {
   background: var(--pr-btn-gold-bg);
   color: var(--pr-btn-gold-text) !important;
-  box-shadow: 0 8px 24px -6px rgba(212, 160, 23, 0.45);
+  border: 1.5px solid rgba(254, 240, 138, 0.75) !important;
+  box-shadow:
+    inset 0 1.2px 1.2px rgba(255, 255, 255, 0.75),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 4px 14px -2px rgba(212, 160, 23, 0.35) !important;
 }
 
 /* Explicit protection for intentionally light surfaces inside dark themes */
 .pr-preserve-light {
   background-color: #ffffff;
   color: #0d0d10 !important;
-  --pr-3d-edge-gold: rgba(218, 165, 32, 0.94);
-  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.55);
-  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.85);
-  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.24);
-  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.32);
-  --pr-3d-lip-color: rgba(13, 13, 16, 0.76);
-  --pr-3d-side-shine-l: rgba(244, 196, 48, 0.42);
-  --pr-3d-side-shine-r: rgba(13, 13, 16, 0.16);
-  --pr-3d-shadow-black: rgba(13, 13, 16, 0.22);
-  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.34);
+  --pr-3d-edge-gold: rgba(212, 160, 23, 0.68);
+  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.32);
+  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.65);
+  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.12);
+  --pr-3d-edge-contrast-outline: rgba(212, 160, 23, 0.22);
+  --pr-3d-lip-color: transparent;
+  --pr-3d-side-shine-l: transparent;
+  --pr-3d-side-shine-r: transparent;
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.90);
+  --pr-3d-shadow-black: rgba(13, 13, 16, 0.08);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.16);
+  --pr-3d-shadow-ambient: rgba(13, 13, 16, 0.07);
 }
 
 .pr-preserve-light :is(.text-\[\#0D0D10\], .text-zinc-900, .text-zinc-800) {
@@ -612,12 +628,14 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
 }
 
 /* ==========================================================================
-   PRO RIDER AI — Subtle 3D Raised / Extruded Premium Chrome
-   White/Light modes: Black + Golden bevel edges, soft Black+Gold drop shadow
-   Dark modes: White + Golden bevel edges, deep Black+Gold drop shadow
+   PRO RIDER AI — Luxury 3D Gold UI System (Matching Reference Design)
+   - 50% reduced extrusion for eye comfort and tactile elegance
+   - Specular top glass reflection (glossy sheen) without harsh side glares
+   - Thin polished metallic gold perimeter bevel
+   - Identical luxury aesthetic for both White Theme & Dark Theme
    ========================================================================== */
 
-/* 1. Elevated 3D Buttons & Interactive Action Anchors */
+/* 1. Refined 3D Glossy Buttons (Primary, Action & Secondary) */
 :is(
   button[class*="rounded-"]:is([class*="border"], [class*="bg-"], [class*="px-"], .pr-gold-cta, .pr-3d-btn),
   a[class*="rounded-"]:is([class*="border"], [class*="bg-"], .pr-gold-cta, .pr-3d-btn),
@@ -626,18 +644,15 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
 ):not(.pr-no-3d):not([class*="leaflet-"]):not(nav.fixed.bottom-0 button) {
   border-color: var(--pr-3d-edge-gold-soft);
   box-shadow:
-    inset 0 1.5px 0 var(--pr-3d-edge-gold),
-    inset 1.5px 0 0 var(--pr-3d-edge-gold-soft),
-    inset 5px 0 10px -4px var(--pr-3d-side-shine-l),
-    inset -5px 0 10px -4px var(--pr-3d-side-shine-r),
-    inset 0 -1.5px 0 var(--pr-3d-edge-contrast-soft),
-    0 2px 0 0 var(--pr-3d-lip-color),
-    0 6px 14px -4px var(--pr-3d-shadow-black),
-    0 4px 12px -3px var(--pr-3d-shadow-gold) !important;
+    inset 0 1px 1px 0 var(--pr-3d-top-shine),
+    0 1px 2px 0 var(--pr-3d-shadow-ambient),
+    0 3px 8px -2px var(--pr-3d-shadow-ambient),
+    0 2px 6px -2px var(--pr-3d-shadow-gold) !important;
   transition:
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms ease;
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
 :is(
@@ -649,14 +664,10 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   transform: translateY(-1px);
   border-color: var(--pr-3d-edge-gold);
   box-shadow:
-    inset 0 1.5px 0 var(--pr-3d-edge-gold),
-    inset 2px 0 0 var(--pr-3d-edge-gold),
-    inset 6px 0 12px -4px var(--pr-3d-side-shine-l),
-    inset -6px 0 12px -4px var(--pr-3d-side-shine-r),
-    inset 0 -1.5px 0 var(--pr-3d-edge-contrast),
-    0 3px 0 0 var(--pr-3d-lip-color),
-    0 9px 18px -4px var(--pr-3d-shadow-black),
-    0 6px 16px -2px var(--pr-3d-shadow-gold) !important;
+    inset 0 1.2px 1.2px 0 var(--pr-3d-top-shine),
+    0 2px 5px 0 var(--pr-3d-shadow-ambient),
+    0 5px 12px -2px var(--pr-3d-shadow-ambient),
+    0 3px 8px -2px var(--pr-3d-shadow-gold) !important;
 }
 
 :is(
@@ -665,18 +676,13 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   .gsi-material-button,
   .pr-3d-btn
 ):not(.pr-no-3d):not([class*="leaflet-"]):not(nav.fixed.bottom-0 button):not(:disabled):active {
-  transform: translateY(1px);
+  transform: translateY(0.5px);
   box-shadow:
-    inset 0 1px 0 var(--pr-3d-edge-gold),
-    inset 3px 0 8px -3px var(--pr-3d-side-shine-l),
-    inset -3px 0 8px -3px var(--pr-3d-side-shine-r),
-    inset 0 -1px 0 var(--pr-3d-edge-contrast),
-    0 1px 0 0 var(--pr-3d-lip-color),
-    0 3px 8px -2px var(--pr-3d-shadow-black),
-    0 2px 8px -2px var(--pr-3d-shadow-gold) !important;
+    inset 0 1px 2px 0 rgba(0, 0, 0, 0.2),
+    0 1px 2px 0 var(--pr-3d-shadow-ambient) !important;
 }
 
-/* 2. Elevated 3D Cards, Panels & Sheet Containers */
+/* 2. Refined 3D Cards, Panels & Sheet Containers */
 :is(
   div[class*="rounded-2xl"][class*="border"],
   div[class*="rounded-3xl"][class*="border"],
@@ -687,19 +693,27 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   div[class*="rounded-xl"][class*="border"][class*="p-"],
   .pr-3d-card
 ):not(.inset-0):not(.pr-no-3d):not([class*="leaflet-"]) {
+  border-color: var(--pr-3d-edge-gold-soft);
   box-shadow:
-    inset 0 1.5px 0 var(--pr-3d-edge-gold),
-    inset 1.5px 0 0 var(--pr-3d-edge-gold-soft),
-    inset 6px 0 14px -6px var(--pr-3d-side-shine-l),
-    inset -6px 0 14px -6px var(--pr-3d-side-shine-r),
-    inset 0 -1.5px 0 var(--pr-3d-edge-contrast-soft),
-    0 0 0 1px var(--pr-3d-edge-contrast-outline),
-    0 2.5px 0 0 var(--pr-3d-lip-color),
-    0 10px 22px -6px var(--pr-3d-shadow-black),
-    0 6px 16px -4px var(--pr-3d-shadow-gold);
+    inset 0 1px 1px 0 var(--pr-3d-top-shine),
+    0 2px 8px -2px var(--pr-3d-shadow-ambient),
+    0 4px 14px -3px var(--pr-3d-shadow-gold);
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 160ms ease;
 }
 
-/* 3. Elevated 3D Menus, Headers, Sidebars & Floating Popovers */
+:is(
+  div[class*="rounded-2xl"][class*="border"],
+  div[class*="rounded-3xl"][class*="border"],
+  article[class*="rounded-2xl"][class*="border"],
+  article[class*="rounded-3xl"][class*="border"]
+):hover:not(.inset-0):not(.pr-no-3d):not([class*="leaflet-"]) {
+  border-color: var(--pr-3d-edge-gold);
+}
+
+/* 3. Refined 3D Menus, Headers, Sidebars & Floating Popovers */
 :is(
   header[class*="border"],
   header.sticky,
@@ -709,29 +723,20 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   div[class*="z-50"][class*="rounded"][class*="border"]:not(.inset-0),
   .pr-3d-menu
 ):not(.pr-no-3d) {
+  border-color: var(--pr-3d-edge-gold-soft);
   box-shadow:
-    inset 0 1.5px 0 var(--pr-3d-edge-gold),
-    inset 1.5px 0 0 var(--pr-3d-edge-gold-soft),
-    inset 6px 0 12px -5px var(--pr-3d-side-shine-l),
-    inset -6px 0 12px -5px var(--pr-3d-side-shine-r),
-    inset 0 -1.5px 0 var(--pr-3d-edge-contrast-soft),
-    0 0 0 1px var(--pr-3d-edge-contrast-outline),
-    0 2.5px 0 0 var(--pr-3d-lip-color),
-    0 12px 26px -6px var(--pr-3d-shadow-black),
-    0 6px 18px -4px var(--pr-3d-shadow-gold);
+    inset 0 1px 1px 0 var(--pr-3d-top-shine),
+    0 6px 18px -4px var(--pr-3d-shadow-ambient),
+    0 3px 10px -2px var(--pr-3d-shadow-gold);
 }
 
-/* Bottom Navigation Bar (Upward 3D Golden + Contrast Bevel) */
+/* 4. Bottom Navigation Bar (Polished Upward Gold Rim) */
 nav.fixed.bottom-0:not(.pr-no-3d) {
-  border-top: 1.5px solid var(--pr-3d-edge-gold) !important;
+  border-top: 1.5px solid var(--pr-3d-edge-gold-soft) !important;
   box-shadow:
-    inset 0 1.5px 0 var(--pr-3d-edge-gold),
-    inset 4px 0 10px -4px var(--pr-3d-side-shine-l),
-    inset -4px 0 10px -4px var(--pr-3d-side-shine-r),
-    inset 0 -1px 0 var(--pr-3d-edge-contrast),
-    0 -2px 0 0 var(--pr-3d-edge-contrast-soft),
-    0 -8px 20px -4px var(--pr-3d-shadow-black),
-    0 -5px 14px -3px var(--pr-3d-shadow-gold);
+    inset 0 1px 1px 0 var(--pr-3d-top-shine),
+    0 -4px 14px -2px var(--pr-3d-shadow-ambient),
+    0 -2px 8px -2px var(--pr-3d-shadow-gold);
 }
 
 nav.fixed.bottom-0 button:not(.pr-no-3d) {
@@ -740,7 +745,65 @@ nav.fixed.bottom-0 button:not(.pr-no-3d) {
 }
 
 nav.fixed.bottom-0 button:not(.pr-no-3d):active {
-  transform: translateY(1px);
+  transform: translateY(0.5px);
+}
+
+/* 5. Reference Component Utility Classes (Directly from User Design Reference) */
+.pr-ref-primary-btn {
+  background: linear-gradient(180deg, #1C1D22 0%, #101115 100%) !important;
+  color: #ffffff !important;
+  border: 1.5px solid rgba(212, 160, 23, 0.72) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 3px 10px -2px rgba(212, 160, 23, 0.22) !important;
+}
+
+.pr-ref-secondary-btn {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F6F5F2 100%) !important;
+  color: #0d0d10 !important;
+  border: 1.5px solid rgba(212, 160, 23, 0.65) !important;
+  box-shadow:
+    inset 0 1.2px 1.2px rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    0 3px 10px -2px rgba(212, 160, 23, 0.16) !important;
+}
+
+.pr-ref-gold-btn {
+  background: linear-gradient(180deg, #FDE68A 0%, #F59E0B 48%, #D97706 100%) !important;
+  color: #0d0d10 !important;
+  border: 1.5px solid rgba(254, 240, 138, 0.82) !important;
+  box-shadow:
+    inset 0 1.2px 1.2px rgba(255, 255, 255, 0.8),
+    0 1px 2px rgba(0, 0, 0, 0.1),
+    0 4px 14px -2px rgba(217, 119, 6, 0.42) !important;
+}
+
+.pr-ref-vehicle-card {
+  border-radius: 1.25rem;
+  border: 1.5px solid var(--pr-3d-edge-gold-soft);
+  box-shadow:
+    inset 0 1px 1px var(--pr-3d-top-shine),
+    0 2px 8px -2px var(--pr-3d-shadow-ambient),
+    0 3px 12px -3px var(--pr-3d-shadow-gold);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.pr-ref-vehicle-card:hover {
+  transform: translateY(-1.5px);
+  border-color: var(--pr-3d-edge-gold);
+  box-shadow:
+    inset 0 1.2px 1.2px var(--pr-3d-top-shine),
+    0 4px 14px -2px var(--pr-3d-shadow-ambient),
+    0 5px 16px -3px var(--pr-3d-shadow-gold);
+}
+
+.pr-ref-toggle-pill {
+  border-radius: 9999px;
+  border: 1.5px solid var(--pr-3d-edge-gold-soft);
+  box-shadow:
+    inset 0 1px 1.5px rgba(0, 0, 0, 0.12),
+    0 1px 2px var(--pr-3d-shadow-ambient);
 }
 
 @media (prefers-reduced-motion: reduce) {

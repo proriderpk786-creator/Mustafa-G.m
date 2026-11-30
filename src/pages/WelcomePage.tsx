@@ -153,6 +153,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
           }}
           className="hero-image-cover absolute inset-0 w-full h-full object-cover object-center"
           loading="eager"
+          fetchPriority="high"
           decoding="async"
         />
       ) : (
@@ -208,6 +209,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                 }}
                 className="w-full h-full object-cover object-[50%_10%] lg:object-[50%_16%] block pointer-events-none select-none"
                 loading="eager"
+                fetchPriority="high"
                 decoding="async"
               />
             ) : (
@@ -702,6 +704,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                     }}
                     className="hero-image-cover absolute inset-0 w-full h-full object-cover object-center"
                     loading="eager"
+                    fetchPriority="high"
                     decoding="async"
                   />
                 ) : (

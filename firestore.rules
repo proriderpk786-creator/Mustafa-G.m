@@ -705,26 +705,20 @@ service cloud.firestore {
                 ])
               ) ||
               (
-                exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
-                && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved'
-                && (
-                  (
-                    existing().status in ['searching', 'negotiating']
-                    && existing().bookingMode == 'go_now'
-                    && (!('partnerId' in existing()) || existing().partnerId == null)
-                    && incoming().partnerId == request.auth.uid
-                    && incoming().status in ['confirmed', 'on_the_way', 'negotiating']
-                    && incoming().diff(existing()).affectedKeys().hasOnly([
-                      'status', 'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
-                      'agreedFarePkr', 'updatedAt'
-                    ])
-                  ) ||
-                  (
-                    existing().partnerId == request.auth.uid
-                    && incoming().partnerId == existing().partnerId
-                    && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
-                  )
-                )
+                existing().status in ['searching', 'negotiating']
+                && existing().bookingMode == 'go_now'
+                && (!('partnerId' in existing()) || existing().partnerId == null)
+                && incoming().partnerId == request.auth.uid
+                && incoming().status in ['confirmed', 'on_the_way', 'negotiating']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
+                  'agreedFarePkr', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().partnerId == request.auth.uid
+                && incoming().partnerId == existing().partnerId
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
               )
             )
           ) ||
@@ -806,9 +800,7 @@ service cloud.firestore {
           && parentAvailableRideExists(rideId)
           && get(/databases/$(database)/documents/available_rides/$(rideId)).data.bookingMode == 'go_now'
           && get(/databases/$(database)/documents/available_rides/$(rideId)).data.status in ['searching', 'negotiating']
-          && incoming().passengerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId
-          && exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
-          && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved';
+          && incoming().passengerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId;
         allow update: if isValidId(rideId) && isValidId(partnerId) && isVerifiedUser()
           && isValidInstantOffer(incoming(), rideId, partnerId)
           && incoming().id == existing().id

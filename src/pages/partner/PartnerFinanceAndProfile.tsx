@@ -84,9 +84,9 @@ export const PartnerFinanceView: React.FC<{
   const [accountDetails, setAccountDetails] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const minReq = earnings.minRequiredWalletPkr ?? 500;
+  const minReq = earnings.minRequiredWalletPkr ?? 0;
   const commPct = earnings.instantCommissionPct ?? 15;
-  const eligibleInstant = earnings.availableBalancePkr >= minReq;
+  const eligibleInstant = minReq <= 0 || earnings.availableBalancePkr >= minReq;
 
   const handleSelectProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -258,8 +258,10 @@ export const PartnerFinanceView: React.FC<{
           <div className="flex items-center justify-center gap-2 text-xs text-zinc-400 font-semibold">
             <span>{tr(lang, 'Available Wallet Balance', 'دستیاب والیٹ بیلنس')}</span>
             <span>·</span>
-            <span className={eligibleInstant ? 'text-emerald-400' : 'text-amber-400'}>
-              {eligibleInstant
+            <span className="text-emerald-400">
+              {minReq <= 0
+                ? tr(lang, 'Free Instant Access (No Top-Up Required)', 'انسٹنٹ بکنگ بالکل مفت (ٹاپ اپ کی ضرورت نہیں)')
+                : eligibleInstant
                 ? tr(lang, `Ready (${commPct}% comm.)`, `فعال (${commPct}% کمیشن)`)
                 : tr(lang, `Min Rs. ${minReq.toLocaleString()} required`, `کم از کم Rs. ${minReq.toLocaleString()} درکار`)}
             </span>
@@ -316,16 +318,24 @@ export const PartnerFinanceView: React.FC<{
                 <WalletIcon className="w-4 h-4 text-[#D4A017]" />
                 {tr(lang, 'Top Up Partner Wallet', 'والیٹ ریچارج (ٹاپ اپ)')}
               </h3>
-              <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/40">
-                Min Rs. {minReq.toLocaleString()}
+              <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-lg bg-[#0D0D10] text-emerald-400 border border-emerald-500/40">
+                {minReq <= 0
+                  ? tr(lang, 'Optional', 'اختیاری')
+                  : `Min Rs. ${minReq.toLocaleString()}`}
               </span>
             </div>
             <p className={`text-[11px] leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-700'}`}>
-              {tr(
-                lang,
-                `Instant Booking acceptance requires at least Rs. ${minReq.toLocaleString()} balance. Admin commission (${commPct}%) deducts automatically upon confirmation.`,
-                `فوری بکنگ قبول کرنے کے لیے کم از کم ${minReq.toLocaleString()} روپے بیلنس لازمی ہے۔ کمیشن (${commPct}%) خودکار کٹوتی ہوگا۔`
-              )}
+              {minReq <= 0
+                ? tr(
+                    lang,
+                    'Instant Booking is currently 100% free for Pro Partners — you can accept rides directly without any wallet top-up. Wallet top-ups are completely optional.',
+                    'ابھی تمام پرو پارٹنرز کے لیے انسٹنٹ بکنگ بالکل مفت ہے — آپ بغیر کسی والیٹ ٹاپ اپ کے براہِ راست رائیڈ قبول کر سکتے ہیں۔ والیٹ ریچارج مکمل طور پر اختیاری ہے۔'
+                  )
+                : tr(
+                    lang,
+                    `Instant Booking acceptance requires at least Rs. ${minReq.toLocaleString()} balance. Admin commission (${commPct}%) deducts automatically upon confirmation.`,
+                    `فوری بکنگ قبول کرنے کے لیے کم از کم ${minReq.toLocaleString()} روپے بیلنس لازمی ہے۔ کمیشن (${commPct}%) خودکار کٹوتی ہوگا۔`
+                  )}
             </p>
             <div className="grid grid-cols-4 gap-1.5">
               {[500, 1000, 2000, 5000].map((amt) => (

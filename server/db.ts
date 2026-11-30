@@ -113,6 +113,7 @@ export function initDatabase() {
       operating_city TEXT DEFAULT 'Islamabad',
       service_eligibility TEXT NOT NULL DEFAULT '["pick_and_drop"]',
       is_online INTEGER NOT NULL DEFAULT 0,
+      instant_booking_enabled INTEGER NOT NULL DEFAULT 1,
       current_lat REAL,
       current_lng REAL,
       last_location_at TEXT,
@@ -374,6 +375,7 @@ export function initDatabase() {
     ['profile_template', `ALTER TABLE partner_profiles ADD COLUMN profile_template TEXT DEFAULT 'clean_light'`],
     ['showcase_gallery', `ALTER TABLE partner_profiles ADD COLUMN showcase_gallery TEXT NOT NULL DEFAULT '[]'`],
     ['reference_phone', `ALTER TABLE partner_profiles ADD COLUMN reference_phone TEXT DEFAULT ''`],
+    ['instant_booking_enabled', `ALTER TABLE partner_profiles ADD COLUMN instant_booking_enabled INTEGER NOT NULL DEFAULT 1`],
   ];
   for (const [col, sql] of profileMigrations) {
     if (!profileCols.has(col)) db.exec(sql);
@@ -839,55 +841,4 @@ function seedInitialData() {
   upsertSetting.run('theme_updated_at', '0');
   db.prepare("UPDATE platform_settings SET value = 'obsidian-gold' WHERE key = 'app_theme'").run();
   db.prepare("UPDATE platform_settings SET value = 'sovereign' WHERE key = 'home_layout'").run();
-
-  // 6. Seed Demo Pro Partner & Sample Active Trip (If No Bookings Exist)
-  const bookingsCount = (db.prepare('SELECT COUNT(*) as c FROM bookings').get() as { c: number }).c;
-  if (bookingsCount === 0) {
-    const demoPartnerId = 'PRT-DEMO-01';
-    db.prepare(`
-      INSERT OR IGNORE INTO users (id, role, full_name, phone, whatsapp, email, password_hash, city, operating_area, phone_verified)
-      VALUES (?, 'partner', 'Tariq Mehmood', '03001234567', '03001234567', 'tariq.prorider@gmail.com', ?, 'Islamabad', 'F-10 / Blue Area', 1)
-    `).run(demoPartnerId, hashPassword('Tariq@78600'));
-
-    db.prepare(`
-      INSERT OR REPLACE INTO partner_profiles (
-        user_id, verification_status, cnic_number, cnic_expiry, licence_number, licence_expiry,
-        vehicle_category_id, vehicle_name, vehicle_number, seating_capacity, fuel_type, operating_city,
-        service_eligibility, is_online, current_lat, current_lng, last_location_at, admin_notes
-      ) VALUES (
-        ?, 'approved', '61101-1234567-1', '2030-12-31', 'ISB-DL-9821', '2028-06-30',
-        'fleet-sedan', 'White Toyota Corolla Altis', 'ICT-LE-482', 4, 'petrol', 'Islamabad',
-        ?, 1, 33.7025, 73.0310, datetime('now'), 'Verified Executive Partner'
-      )
-    `).run(demoPartnerId, JSON.stringify(['pick_and_drop', 'ride_sharing', 'fuel_sharing']));
-
-    const passengerRow = db.prepare('SELECT id FROM users WHERE role = ? LIMIT 1').get('passenger') as
-      | { id: string }
-      | undefined;
-    const passengerId = passengerRow ? passengerRow.id : 'PSG-SAMPLE-01';
-
-    if (!passengerRow) {
-      db.prepare(`
-        INSERT OR IGNORE INTO users (id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified)
-        VALUES (?, 'passenger', 'Hamza Khan', '03120000000', '03120000000', 'hamza@prorider.pk', ?, 'Islamabad', 1)
-      `).run(passengerId, hashPassword('Passenger@123'));
-    }
-
-    const sampleBookingId = 'BK-8942-ISB';
-    db.prepare(`
-      INSERT OR REPLACE INTO bookings (
-        id, invoice_number, booking_mode, service_type, passenger_id, partner_id, vehicle_category_id,
-        pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
-        distance_km, duration_min, seats_requested, pickup_date, pickup_time,
-        notes, proposed_fare_pkr, agreed_fare_pkr, total_bill_pkr, payment_status, status,
-        confirmed_at, on_the_way_at, created_at, updated_at
-      ) VALUES (
-        ?, 'INV-PR-8942', 'go_now', 'pick_and_drop', ?, ?, 'fleet-sedan',
-        'F-10 Markaz, Islamabad', 33.6968, 73.0125, 'Blue Area, Jinnah Avenue, Islamabad', 33.7077, 73.0501,
-        6.8, 16, 1, date('now'), time('now'),
-        'Near Centaurus entrance. Trip status sharing active.', 650, 650, 650, 'UNPAID', 'on_the_way',
-        datetime('now', '-5 minutes'), datetime('now', '-2 minutes'), datetime('now', '-6 minutes'), datetime('now')
-      )
-    `).run(sampleBookingId, passengerId, demoPartnerId);
-  }
 }

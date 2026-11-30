@@ -52,25 +52,24 @@ export const LuxuryMonogram: React.FC<{
   const effectiveDark = dark ?? isDark;
   const sizeClasses =
     size === 'sm'
-      ? 'w-7 h-7 text-[10px] rounded-lg'
+      ? 'w-8 h-8 rounded-xl'
       : size === 'lg'
-      ? 'w-12 h-12 text-sm rounded-2xl'
-      : 'w-9 h-9 text-xs rounded-xl';
+      ? 'w-12 h-12 rounded-2xl'
+      : 'w-10 h-10 rounded-xl';
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center font-serif font-black tracking-wider border select-none shrink-0 shadow-sm transition-transform active:scale-95 ${sizeClasses} ${
+      className={`relative inline-flex items-center justify-center overflow-hidden border select-none shrink-0 bg-black transition-transform active:scale-95 ${sizeClasses} ${
         effectiveDark
-          ? 'bg-[#121217] border-[#D4A017]/60 text-[#F4C430] shadow-[0_0_12px_rgba(212,160,23,0.18)]'
-          : 'bg-[#FFFDF9] border-[#D4A017]/80 text-[#B8860B] shadow-[0_2px_8px_rgba(212,160,23,0.12)]'
+          ? 'border-[#D4A017]/65 shadow-[0_0_14px_rgba(212,160,23,0.28)]'
+          : 'border-[#D4A017]/80 shadow-[0_4px_12px_rgba(212,160,23,0.22)]'
       } ${className}`}
-      style={{
-        boxShadow: effectiveDark
-          ? 'inset 0 0 0 1px rgba(244,196,48,0.25), 0 2px 8px rgba(0,0,0,0.4)'
-          : 'inset 0 0 0 1px rgba(212,160,23,0.25), 0 2px 8px rgba(212,160,23,0.15)',
-      }}
     >
-      <span className="leading-none pt-0.5">PR</span>
+      <img
+        src="/assets/aistudio/pmg_3_88102afb.png"
+        alt="PRO RIDER AI"
+        className="w-full h-full object-contain p-0.5"
+      />
     </div>
   );
 };
@@ -337,6 +336,8 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
     <img
       src={effectiveSrc}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => {
         if (!failed) setFailed(true);

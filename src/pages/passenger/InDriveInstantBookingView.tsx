@@ -27,6 +27,12 @@ import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import type { Booking, FleetCategory, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
 import { apiRequest, isBackendOfflineError } from '../../utils/api';
+import {
+  getInstantWindowInfo,
+  isBookingActiveOnDashboard,
+  isInstantBookingExpired,
+  triggerExternalUrl,
+} from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import { enableInAppNotifications } from '../../utils/permissions';
 import { AnimatedStatusBadge } from '../../components/BookingMotion';
@@ -38,6 +44,8 @@ interface InDriveInstantBookingViewProps {
   passengerId?: string;
   passengerName: string;
   passengerPhone?: string;
+  isAuthenticated?: boolean;
+  onRequireAuth?: () => void;
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
   onRefreshBookings: () => Promise<void>;
   onBookingCreated?: (booking: Booking) => void;
@@ -66,13 +74,21 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   passengerId,
   passengerName,
   passengerPhone = '',
+  isAuthenticated = true,
+  onRequireAuth,
   livePartnerLocations,
   onRefreshBookings,
   onBookingCreated,
   onBackToServices,
   onGoToBookings,
 }) => {
-  const { firebaseUser, syncBookingSummary, publishAvailableRide } = useFirebase();
+  const {
+    firebaseUser,
+    syncBookingSummary,
+    publishAvailableRide,
+    cancelAvailableRideInFirestore,
+    deleteAvailableRideInFirestore,
+  } = useFirebase();
   const { isDark } = useTheme();
   const toast = useToast();
 
@@ -97,14 +113,16 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   // Fare
   const [offeredFare, setOfferedFare] = useState<number>(450);
 
-  // Active / Confirmed booking
+  // Active / Confirmed booking (skip any completed, cancelled, or expired booking)
   const [activeBooking, setActiveBooking] = useState<Booking | null>(() => {
     return (
       (Array.isArray(bookings) ? bookings : []).find(
-        (b) => b.booking_mode === 'go_now' && ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+        (b) => b.booking_mode === 'go_now' && isBookingActiveOnDashboard(b)
       ) || null
     );
   });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [cancellingRide, setCancellingRide] = useState(false);
 
   // Geocode pin moving state
   const [isMapPinMoving, setIsMapPinMoving] = useState(false);
@@ -126,16 +144,41 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     distanceKm: number;
   }>>([]);
 
+  // 1-second ticker while instant ride is searching/active
+  useEffect(() => {
+    if (instantStep !== 'searching' && !activeBooking) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [instantStep, activeBooking?.id]);
+
+  // Sync activeBooking updates from parent bookings & auto-expire after 5 minutes
+  useEffect(() => {
+    if (!activeBooking) return;
+    const latest = (Array.isArray(bookings) ? bookings : []).find((b) => b.id === activeBooking.id);
+    if (latest && latest.status !== activeBooking.status) {
+      setActiveBooking(latest);
+    }
+  }, [bookings, activeBooking?.id, activeBooking?.status]);
+
   // If there is already an active booking in search/active stage, jump to searching/active
   useEffect(() => {
     if (activeBooking) {
+      if (isInstantBookingExpired(activeBooking, nowMs)) {
+        const expiredId = activeBooking.id;
+        setActiveBooking(null);
+        setInstantStep('fare_offer');
+        void deleteAvailableRideInFirestore(expiredId).catch(() => false);
+        void onRefreshBookings();
+        toast.info(tr(lang, '5-minute instant request expired and cleared.', '5 منٹ کا انسٹنٹ وقت ختم ہونے پر رائیڈ صاف کر دی گئی۔'));
+        return;
+      }
       if (['searching', 'negotiating'].includes(activeBooking.status)) {
         setInstantStep('searching');
       } else if (['confirmed', 'on_the_way', 'arrived', 'started'].includes(activeBooking.status)) {
         setInstantStep('active');
       }
     }
-  }, [activeBooking?.status, activeBooking?.id]);
+  }, [activeBooking?.status, activeBooking?.id, nowMs]);
 
   // Compute route when pickup or dropoff changes
   useEffect(() => {
@@ -273,10 +316,18 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     return () => clearTimeout(timer);
   }, [instantStep, activeBooking?.id, offeredFare]);
 
+  const pendingFindDriverRef = useRef(false);
+  const findDriverFnRef = useRef<(() => Promise<void>) | null>(null);
+
   // Create Instant Booking & enter InDrive searching mode
   const handleFindDriver = async () => {
     if (!pickup || !dropoff) {
       toast.warning(tr(lang, 'Please select pickup and drop-off locations.', 'براہ کرم پِک اپ اور ڈراپ آف مقام منتخب کریں۔'));
+      return;
+    }
+    if (isAuthenticated === false && onRequireAuth) {
+      pendingFindDriverRef.current = true;
+      onRequireAuth();
       return;
     }
     const pickupLbl = pickup.label || 'Pickup Pin';
@@ -367,6 +418,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     toast.success(tr(lang, 'Instant ride broadcasted to nearby Pro Partners!', 'انسٹنٹ رائیڈ قریبی پرو پارٹنرز کو بھیج دی گئی!'));
     await onRefreshBookings();
   };
+
+  findDriverFnRef.current = handleFindDriver;
+
+  useEffect(() => {
+    if (isAuthenticated && pendingFindDriverRef.current) {
+      pendingFindDriverRef.current = false;
+      void findDriverFnRef.current?.();
+    }
+  }, [isAuthenticated]);
 
   // Accept a driver offer
   const handleAcceptDriverOffer = async (driver: typeof simulatedDriverOffers[0]) => {
@@ -682,33 +742,82 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             )}
 
             {/* 4. SEARCHING & DRIVER BIDDING STEP (InDrive Exact Radar & Offers UI) */}
-            {instantStep === 'searching' && (
+            {instantStep === 'searching' && (() => {
+              const instantWindow = getInstantWindowInfo(activeBooking, lang, nowMs);
+              return (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[#F4C430]/20 border border-[#F4C430] flex items-center justify-center animate-spin">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[#F4C430]/20 border border-[#F4C430] flex items-center justify-center animate-spin shrink-0">
                       <Loader2 className="w-5 h-5 text-[#F4C430]" />
                     </div>
-                    <div>
-                      <h3 className="font-display font-bold text-sm sm:text-base text-[#F4C430]">
-                        {tr(lang, 'Searching for Pro Partners...', 'پرو پارٹنرز کی تلاش جاری ہے...')}
-                      </h3>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-display font-bold text-sm sm:text-base text-[#F4C430]">
+                          {tr(lang, 'Searching for Pro Partners...', 'پرو پارٹنرز کی تلاش جاری ہے...')}
+                        </h3>
+                        {instantWindow.active && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#F4C430]/15 border border-[#D4A017]/60 text-[#F4C430] font-mono text-[10px] font-bold">
+                            {instantWindow.label}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-zinc-400">
-                        {tr(lang, `Your offered fare: Rs ${offeredFare} · Radar active`, `آپ کا آفر کردہ کرایہ: Rs ${offeredFare} · ریڈار فعال`)}
+                        {tr(lang, `Your offered fare: Rs ${offeredFare} · 5m live radar`, `آپ کا آفر کردہ کرایہ: Rs ${offeredFare} · 5 منٹ لائیو ریڈار`)}
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setInstantStep('fare_offer');
-                      setActiveBooking(null);
+                    disabled={cancellingRide}
+                    onClick={async () => {
+                      const targetId = activeBooking?.id;
+                      setCancellingRide(true);
+                      try {
+                        if (targetId) {
+                          await apiRequest(`/api/passenger/bookings/${targetId}/cancel`, {
+                            method: 'POST',
+                            role: 'passenger',
+                          }).catch(() => null);
+                          await cancelAvailableRideInFirestore(targetId).catch(() => false);
+                          await deleteAvailableRideInFirestore(targetId).catch(() => false);
+                          try {
+                            for (let i = 0; i < localStorage.length; i++) {
+                              const k = localStorage.key(i);
+                              if (k && k.startsWith('pr_local_bookings_passenger_')) {
+                                const raw = localStorage.getItem(k);
+                                if (raw) {
+                                  const list = JSON.parse(raw) as Booking[];
+                                  if (Array.isArray(list)) {
+                                    localStorage.setItem(k, JSON.stringify(list.filter((item) => item?.id !== targetId)));
+                                  }
+                                }
+                              }
+                            }
+                          } catch {}
+                        }
+                        setActiveBooking(null);
+                        setInstantStep('fare_offer');
+                        toast.info(tr(lang, 'Instant ride cancelled and cleared.', 'انسٹنٹ رائیڈ منسوخ کر دی گئی۔'));
+                        await onRefreshBookings();
+                      } finally {
+                        setCancellingRide(false);
+                      }
                     }}
-                    className="px-3 py-1.5 rounded-xl border border-red-500/50 text-red-400 text-xs font-semibold hover:bg-red-500/10"
+                    className="px-3 py-1.5 rounded-xl border border-red-500/50 text-red-400 text-xs font-semibold hover:bg-red-500/10 shrink-0 disabled:opacity-50"
                   >
-                    {tr(lang, 'Cancel Ride', 'رادھ کریں')}
+                    {tr(lang, 'Cancel Ride', 'منسوخ کریں')}
                   </button>
                 </div>
+
+                {instantWindow.active && (
+                  <div className="w-full h-1.5 rounded-full bg-zinc-800/80 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#D4A017] to-[#F4C430] transition-all duration-700"
+                      style={{ width: `${Math.max(4, instantWindow.progressPct)}%` }}
+                    />
+                  </div>
+                )}
 
                 {/* Incoming Driver Bids / Offers List */}
                 <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
@@ -776,7 +885,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* 5. ACTIVE TRIP CONFIRMED STEP */}
             {instantStep === 'active' && activeBooking && (
@@ -824,7 +934,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     type="button"
                     onClick={() => {
                       const url = `https://wa.me/923125007782?text=${encodeURIComponent(`PRO RIDER AI Instant Trip #${activeBooking.id}: ${activeBooking.pickup_address} -> ${activeBooking.dropoff_address} (Rs. ${activeBooking.agreed_fare_pkr})`)}`;
-                      window.open(url, '_blank');
+                      triggerExternalUrl(url);
                     }}
                     className="py-3 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5"
                   >

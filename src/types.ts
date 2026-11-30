@@ -64,6 +64,7 @@ export interface PartnerProfile {
   operating_city: string;
   service_eligibility: ServiceType[];
   is_online: number;
+  instant_booking_enabled?: number;
   current_lat: number | null;
   current_lng: number | null;
   last_location_at: string | null;

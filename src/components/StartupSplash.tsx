@@ -1,0 +1,87 @@
+import React, { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { tr } from '../i18n/translations';
+import type { Language } from '../types';
+
+export const StartupSplash: React.FC<{ lang?: Language }> = ({ lang = 'en' }) => {
+  const [visible, setVisible] = useState(true);
+  const [fadingOut, setFadingOut] = useState(false);
+
+  useEffect(() => {
+    // Begin smooth exit at 1.45s so the splash finishes transitioning cleanly within 2 seconds
+    const fadeTimer = window.setTimeout(() => {
+      setFadingOut(true);
+    }, 1450);
+
+    const hideTimer = window.setTimeout(() => {
+      setVisible(false);
+    }, 1900);
+
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, []);
+
+  return (
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          key="pr-startup-splash"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: fadingOut ? 0 : 1, scale: fadingOut ? 1.03 : 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          onClick={() => {
+            setFadingOut(true);
+            window.setTimeout(() => setVisible(false), 260);
+          }}
+          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#000000] select-none overflow-hidden cursor-pointer"
+          aria-label="PRO RIDER AI Loading"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.86, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="relative flex flex-col items-center text-center px-6"
+          >
+            {/* Official Circular Winged Crest Icon */}
+            <div className="relative flex items-center justify-center w-36 h-36 sm:w-40 sm:h-40 rounded-full bg-[#000000]">
+              <img
+                src="/assets/aistudio/pmg_3_88102afb.png"
+                alt="PRO RIDER AI"
+                fetchPriority="high"
+                decoding="sync"
+                className="relative z-10 w-36 h-36 sm:w-40 sm:h-40 object-contain"
+              />
+            </div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.22, duration: 0.45 }}
+              className="mt-5"
+            >
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                PRO RIDER <span className="text-[#F4C430]">AI</span>
+              </h1>
+              <p className="mt-1.5 text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase text-[#D4A017]">
+                {tr(lang, 'Travel with Trust', 'اعتماد کے ساتھ سفر کریں')}
+              </p>
+            </motion.div>
+
+            {/* Sleek 1.5s gold loading bar */}
+            <div className="mt-7 w-40 h-1 rounded-full bg-zinc-900 overflow-hidden border border-[#D4A017]/25">
+              <motion.div
+                initial={{ width: '0%' }}
+                animate={{ width: '100%' }}
+                transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }}
+                className="h-full rounded-full bg-gradient-to-r from-[#B8860B] via-[#F4C430] to-[#FFF2B2]"
+              />
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

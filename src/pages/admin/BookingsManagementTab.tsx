@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Star,
+  Trash2,
   Users,
   Wallet,
   X,
@@ -23,7 +24,13 @@ import { useFirebase } from '../../contexts/FirebaseContext';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, isNotFoundOrOfflineError } from '../../utils/api';
-import { getScheduledWindowInfo, isScheduledPendingExpired } from '../../utils/bookingExpiry';
+import {
+  getInstantWindowInfo,
+  getScheduledWindowInfo,
+  isRidePurged,
+  isScheduledPendingExpired,
+  purgeAllLocalRidesCache,
+} from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import type { Booking, BookingApplication, Language } from '../../types';
 
@@ -31,6 +38,7 @@ interface BookingsManagementTabProps {
   bookings: Booking[];
   lang?: Language;
   onReload: () => Promise<void>;
+  onClearAllRides?: () => Promise<void>;
   onShowToast: (msg: string, type?: ToastType) => void;
 }
 
@@ -46,12 +54,14 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   bookings,
   lang = 'en',
   onReload,
+  onClearAllRides,
   onShowToast,
 }) => {
   const {
     adminUpdateRideInFirestore,
     adminApproveMonthlyPartnerInFirestore,
     adminRejectMonthlyApplicationInFirestore,
+    adminClearAllRidesInFirestore,
   } = useFirebase();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -59,29 +69,39 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const visibleBookings = bookings.filter((b) => b?.id && !isRidePurged(b, nowMs));
 
   const activeSelectedBooking = selectedBooking
-    ? bookings.find((b) => b.id === selectedBooking.id) || selectedBooking
+    ? visibleBookings.find((b) => b.id === selectedBooking.id) || selectedBooking
     : null;
 
   const categoryCounts = {
-    all: bookings.length,
-    go_now: bookings.filter((b) => b.booking_mode === 'go_now').length,
-    pick_and_drop: bookings.filter((b) => b.booking_mode === 'schedule' && b.service_type === 'pick_and_drop').length,
-    ride_sharing: bookings.filter((b) => b.booking_mode === 'schedule' && b.service_type === 'ride_sharing').length,
-    fuel_sharing: bookings.filter((b) => b.booking_mode === 'schedule' && b.service_type === 'fuel_sharing').length,
-    monthly_applicants: bookings.filter(
+    all: visibleBookings.length,
+    go_now: visibleBookings.filter((b) => b.booking_mode === 'go_now').length,
+    pick_and_drop: visibleBookings.filter((b) => b.booking_mode === 'schedule' && b.service_type === 'pick_and_drop').length,
+    ride_sharing: visibleBookings.filter((b) => b.booking_mode === 'schedule' && b.service_type === 'ride_sharing').length,
+    fuel_sharing: visibleBookings.filter((b) => b.booking_mode === 'schedule' && b.service_type === 'fuel_sharing').length,
+    monthly_applicants: visibleBookings.filter(
       (b) =>
         b.booking_mode === 'schedule' &&
         !b.partner_id &&
         ['searching', 'negotiating'].includes(b.status) &&
-        !isScheduledPendingExpired(b) &&
+        !isScheduledPendingExpired(b, nowMs) &&
         ((b.total_applicants_count || 0) > 0 ||
           (b.applications || []).some((a) => a.status === 'pending'))
     ).length,
   };
 
-  const filteredBookings = bookings.filter((b) => {
+  const filteredBookings = visibleBookings.filter((b) => {
     const q = searchQuery.toLowerCase();
     const matchesSearch =
       b.id.toLowerCase().includes(q) ||
@@ -372,14 +392,70 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onReload()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 shrink-0"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          {tr(lang, 'Refresh Bookings', 'بکنگز تازہ کریں')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onReload()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            {tr(lang, 'Refresh Bookings', 'بکنگز تازہ کریں')}
+          </button>
+
+          {!confirmClearAll ? (
+            <button
+              type="button"
+              disabled={clearingAll}
+              onClick={() => setConfirmClearAll(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {tr(lang, 'Clear All Rides', 'تمام رائیڈز صاف کریں')}
+            </button>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-300 bg-red-50">
+              <span className="text-[11px] font-bold text-red-800 px-1">
+                {tr(lang, 'Wipe all rides?', 'سب صاف کریں؟')}
+              </span>
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={async () => {
+                  setClearingAll(true);
+                  try {
+                    if (onClearAllRides) {
+                      await onClearAllRides();
+                    } else {
+                      await apiRequest('/api/admin/bookings/clear-all', { method: 'DELETE', role: 'admin' }).catch(() => null);
+                      await adminClearAllRidesInFirestore().catch(() => 0);
+                      purgeAllLocalRidesCache();
+                      await onReload();
+                    }
+                    setSelectedBooking(null);
+                    setConfirmClearAll(false);
+                    onShowToast(
+                      tr(lang, 'All rides cleared from database, cloud, and cache.', 'تمام رائیڈز ڈیٹابیس اور کلاؤڈ سے صاف کر دی گئیں۔'),
+                      'success'
+                    );
+                  } finally {
+                    setClearingAll(false);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-700 disabled:opacity-50"
+              >
+                {clearingAll ? '...' : tr(lang, 'Confirm', 'ہاں، صاف کریں')}
+              </button>
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={() => setConfirmClearAll(false)}
+                className="px-2 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 text-[11px] font-semibold"
+              >
+                {tr(lang, 'Cancel', 'نہیں')}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Category Filter Strip with Live Counters */}
@@ -520,12 +596,17 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             {trService(lang, b.service_type || '')} ·{' '}
                             {b.created_at ? new Date(b.created_at).toLocaleDateString() : ''}
                           </span>
-                          {getScheduledWindowInfo(b, lang).active && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[9px]">
-                              {getScheduledWindowInfo(b, lang).label}
+                          {getInstantWindowInfo(b, lang, nowMs).active && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-bold text-[9px]">
+                              {getInstantWindowInfo(b, lang, nowMs).label}
                             </span>
                           )}
-                          {isScheduledPendingExpired(b) && (
+                          {getScheduledWindowInfo(b, lang, nowMs).active && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[9px]">
+                              {getScheduledWindowInfo(b, lang, nowMs).label}
+                            </span>
+                          )}
+                          {isScheduledPendingExpired(b, nowMs) && (
                             <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-bold text-[9px]">
                               {tr(lang, 'EXPIRED (60H)', 'مدت ختم (60h)')}
                             </span>
