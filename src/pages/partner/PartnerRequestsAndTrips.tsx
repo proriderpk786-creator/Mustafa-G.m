@@ -1295,7 +1295,7 @@ export const PartnerRequestsView: React.FC<{
                           )}
                         </div>
 
-                        <div className={`font-display text-lg sm:text-xl font-black tracking-tight tabular-nums ${
+                        <div className={`font-display text-lg sm:text-xl font-black tracking-tight tabular-nums whitespace-nowrap shrink-0 ${
                           isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'
                         }`}>
                           Rs. {Number(ride.proposed_fare_pkr).toLocaleString()}
@@ -1343,68 +1343,68 @@ export const PartnerRequestsView: React.FC<{
                       </div>
 
                       {/* Bottom Row: Decline | View Details | Accept */}
-                      <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                         <button
                           type="button"
                           disabled={busyId === ride.id}
                           onClick={() => handleCancelDecline(ride.id)}
-                          className={`min-h-[42px] py-2 px-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 disabled:opacity-60 transition-all whitespace-nowrap ${
+                          className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden disabled:opacity-60 transition-all whitespace-nowrap ${
                             isDark
                               ? 'border-zinc-800 bg-[#181820] hover:bg-rose-950/30 text-zinc-200 hover:border-rose-500/40'
                               : 'border-[#E5DECD] bg-white hover:bg-red-50 text-[#0D0D10]'
                           }`}
                         >
                           <X className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                          <span>{lang === 'ur' ? 'رد کریں' : 'Decline'}</span>
+                          <span className="truncate">{lang === 'ur' ? 'رد کریں' : 'Decline'}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => setDetailsRequest(ride)}
-                          className={`min-h-[42px] py-2 px-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
+                          className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden transition-all whitespace-nowrap ${
                             isDark
                               ? 'border-[#D4A017]/50 bg-[#18150D] hover:bg-[#231D0E] text-[#F4C430]'
                               : 'border-[#D4A017] bg-[#FAF6EC] hover:bg-[#F5EDD9] text-[#0D0D10]'
                           }`}
                         >
                           <FileText className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />
-                          <span>{lang === 'ur' ? 'مکمل تفصیل' : 'View Details'}</span>
+                          <span className="truncate">{lang === 'ur' ? 'مکمل تفصیل' : 'View Details'}</span>
                         </button>
 
                         {alreadyApplied ? (
                           <button
                             type="button"
                             disabled
-                            className="min-h-[42px] py-2 px-2.5 rounded-xl bg-amber-500/20 text-[#D4A017] border border-[#D4A017]/50 text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap"
+                            className="col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3 rounded-xl bg-amber-500/20 text-[#D4A017] border border-[#D4A017]/50 text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden whitespace-nowrap"
                           >
                             <Check className="w-3.5 h-3.5 shrink-0" />
-                            <span>{lang === 'ur' ? 'ایڈمن کو بھیجا گیا' : 'Sent to Admin'}</span>
+                            <span className="truncate">{lang === 'ur' ? 'ایڈمن کو بھیجا گیا' : 'Sent to Admin'}</span>
                           </button>
                         ) : wasRejected ? (
                           <button
                             type="button"
                             disabled
-                            className="min-h-[42px] py-2 px-2.5 rounded-xl bg-zinc-500/15 text-zinc-400 border border-zinc-700/40 text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap"
+                            className="col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3 rounded-xl bg-zinc-500/15 text-zinc-400 border border-zinc-700/40 text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden whitespace-nowrap"
                           >
                             <X className="w-3.5 h-3.5 shrink-0" />
-                            <span>{lang === 'ur' ? 'منتخب نہیں' : 'Not Selected'}</span>
+                            <span className="truncate">{lang === 'ur' ? 'منتخب نہیں' : 'Not Selected'}</span>
                           </button>
                         ) : (
                           <button
                             type="button"
                             disabled={busyId === ride.id}
                             onClick={() => handleAccept(ride.id)}
-                            className={`pr-no-recolor min-h-[42px] py-2 px-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 shadow-xs disabled:opacity-60 transition-all whitespace-nowrap ${
+                            className={`pr-no-recolor col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden shadow-xs disabled:opacity-60 transition-all whitespace-nowrap ${
                               isDark
                                 ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] hover:brightness-105'
                                 : 'bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] hover:brightness-110'
                             }`}
                           >
                             <Check className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-[#0D0D10]' : 'text-emerald-400'}`} />
-                            <span>
+                            <span className="truncate">
                               {isMonthly
                                 ? lang === 'ur'
-                                  ? 'قبول · ایڈمن'
+                                  ? 'قبول کریں · ایڈمن'
                                   : 'Accept → Admin'
                                 : lang === 'ur'
                                 ? 'قبول کریں'
