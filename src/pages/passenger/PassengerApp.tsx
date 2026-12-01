@@ -820,6 +820,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   type="button"
                   onClick={() => {
                     if (item.id === 'profile') setProfileSection('overview');
+                    if (item.id === 'bookings') setBookingsSubTab(undefined);
                     setTab(item.id);
                   }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
@@ -1461,6 +1462,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               type="button"
               onClick={() => {
                 if (item.id === 'profile') setProfileSection('overview');
+                if (item.id === 'bookings') setBookingsSubTab(undefined);
                 setTab(item.id);
               }}
               className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-all ${

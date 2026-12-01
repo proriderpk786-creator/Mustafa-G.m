@@ -238,9 +238,37 @@ export function initDatabase() {
       cancelled_at TEXT,
       partner_lat REAL,
       partner_lng REAL,
+      escrow_balance_pkr REAL NOT NULL DEFAULT 0,
+      escrow_released_pkr REAL NOT NULL DEFAULT 0,
+      escrow_commission_pkr REAL NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS monthly_duty_logs (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+      day_number INTEGER NOT NULL,
+      passenger_id TEXT NOT NULL,
+      partner_id TEXT,
+      driver_completed INTEGER NOT NULL DEFAULT 0,
+      driver_completed_at TEXT,
+      passenger_confirmed INTEGER NOT NULL DEFAULT 0,
+      passenger_confirmed_at TEXT,
+      admin_verified INTEGER NOT NULL DEFAULT 0,
+      admin_verified_at TEXT,
+      payout_released INTEGER NOT NULL DEFAULT 0,
+      payout_tx_ref TEXT DEFAULT '',
+      gross_day_pkr REAL NOT NULL DEFAULT 0,
+      commission_day_pkr REAL NOT NULL DEFAULT 0,
+      net_driver_day_pkr REAL NOT NULL DEFAULT 0,
+      released_at TEXT,
+      note TEXT DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(booking_id, day_number)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_monthly_duty_booking ON monthly_duty_logs(booking_id, day_number);
 
     CREATE TABLE IF NOT EXISTS booking_offers (
       id TEXT PRIMARY KEY,
@@ -353,6 +381,9 @@ export function initDatabase() {
     ['commission_deducted', `ALTER TABLE bookings ADD COLUMN commission_deducted INTEGER NOT NULL DEFAULT 0`],
     ['partner_lat', `ALTER TABLE bookings ADD COLUMN partner_lat REAL`],
     ['partner_lng', `ALTER TABLE bookings ADD COLUMN partner_lng REAL`],
+    ['escrow_balance_pkr', `ALTER TABLE bookings ADD COLUMN escrow_balance_pkr REAL NOT NULL DEFAULT 0`],
+    ['escrow_released_pkr', `ALTER TABLE bookings ADD COLUMN escrow_released_pkr REAL NOT NULL DEFAULT 0`],
+    ['escrow_commission_pkr', `ALTER TABLE bookings ADD COLUMN escrow_commission_pkr REAL NOT NULL DEFAULT 0`],
   ];
   for (const [col, sql] of bookingMigrations) {
     if (!bookingCols.has(col)) db.exec(sql);
@@ -835,6 +866,9 @@ function seedInitialData() {
   insertSetting.run('use_global_instant_commission', '0');
   insertSetting.run('commission_deduction_mode', 'on_accept');
   insertSetting.run('min_monthly_partner_wallet_pkr', '0');
+  insertSetting.run('monthly_commission_pct', '10');
+  insertSetting.run('monthly_escrow_mode', 'per_duty_release');
+  insertSetting.run('monthly_request_expiry_hours', '24');
   insertSetting.run('require_driver_proximity_for_arrived', '0');
 
   // Global Theme & Layout Studio defaults

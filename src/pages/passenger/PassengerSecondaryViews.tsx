@@ -67,6 +67,7 @@ import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../compon
 import { LuxuryMonogram } from '../../components/BrandMark';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { StreetMap } from '../../components/StreetMap';
+import { ThemePickerModal } from '../../components/ThemeSwitcher';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -167,10 +168,10 @@ export const PassengerBookingsView: React.FC<{
   }, [initialTab]);
 
   useEffect(() => {
-    if (!manualTabSelectedRef.current && activeList.length > 0 && pendingList.length === 0) {
+    if (!manualTabSelectedRef.current && activeList.length > 0) {
       setTab('active');
     }
-  }, [activeList.length, pendingList.length]);
+  }, [activeList.length]);
 
   useEffect(() => {
     const nextMap = new Map<string, string>();
@@ -272,6 +273,39 @@ export const PassengerBookingsView: React.FC<{
       toast.success(tr(lang, 'Offer accepted! Your ride is now Active.', 'آفر قبول کر لی گئی! آپ کی رائیڈ اب ایکٹیو ٹیب میں ہے۔'));
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Unable to accept offer.', 'آفر قبول نہیں ہو سکی۔'));
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleDepositToEscrow = async (bookingId: string) => {
+    setActionBusyId(`escrow-${bookingId}`);
+    try {
+      const res = await apiRequest<{ txRef?: string; escrowHeld?: boolean }>(
+        `/api/passenger/bookings/${bookingId}/pay`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { method: 'wallet' },
+        }
+      );
+      toast.success(
+        tr(
+          lang,
+          `Monthly fare secured in App Escrow (${res?.txRef || 'Escrow'})! Daily 90% releases only on verified duty.`,
+          `ماہانہ کرایہ ایپ ایسکرو (${res?.txRef || 'محفوظ'}) میں جمع ہو گیا! روزانہ 90% صرف تصدیق شدہ ڈیوٹی پر ڈرائیور کو ملے گا۔`
+        )
+      );
+      await onRefresh();
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          tr(
+            lang,
+            'Top up your Passenger Wallet first to deposit Monthly Escrow.',
+            'ماہانہ ایسکرو جمع کرنے کے لیے پہلے اپنا والیٹ ریچارج کریں۔'
+          )
+      );
     } finally {
       setActionBusyId(null);
     }
@@ -403,7 +437,7 @@ export const PassengerBookingsView: React.FC<{
       {/* Luxury Segmented Pill Tab Bar (Matching Screen 2) */}
       <div className={`p-1 rounded-full border ${isDark ? 'bg-[#121217] border-zinc-800/80' : 'bg-stone-100/90 border-stone-200'}`}>
         <div className="grid grid-cols-4 gap-1">
-          {(['pending', 'active', 'completed', 'cancelled'] as const).map((tb) => {
+          {(['active', 'pending', 'completed', 'cancelled'] as const).map((tb) => {
             const count = counts[tb];
             const isSelected = tab === tb;
             return (
@@ -710,11 +744,47 @@ export const PassengerBookingsView: React.FC<{
                                 `${applicantsCount} کیپٹن قبول کر چکے · ایڈمن پینل منظوری کا انتظار`
                               )
                             : b.booking_mode === 'schedule'
-                            ? tr(lang, 'Open 60h · Searching Captains -> Admin', '60 گھنٹے فعال · کیپٹن تلاش جاری')
+                            ? tr(lang, 'Open 24h · Searching Captains -> Admin', '24 گھنٹے فعال · کیپٹن تلاش جاری')
                             : tr(lang, 'Waiting for Pro Partner', 'ڈرائیور کی تصدیق کا انتظار')}
                         </span>
                       ) : null}
                     </div>
+
+                    {b.booking_mode === 'schedule' && (
+                      <div
+                        className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                          isDark
+                            ? 'bg-[#171611] border-[#D4A017]/30 text-zinc-200'
+                            : 'bg-amber-50/70 border-[#D4A017]/35 text-[#0D0D10]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 font-mono">
+                          <span className="inline-flex items-center gap-1 font-bold text-[#D4A017]">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            {tr(lang, 'App Escrow:', 'ایپ ایسکرو:')} Rs. {Number(b.escrow_balance_pkr || 0).toLocaleString()}
+                          </span>
+                          <span className="opacity-60">·</span>
+                          <span className="text-emerald-500 font-bold">
+                            {tr(lang, 'Released:', 'ادا شدہ:')} Rs. {Number(b.escrow_released_pkr || 0).toLocaleString()}
+                          </span>
+                        </div>
+                        {isActive && b.payment_status !== 'PAID' && (
+                          <button
+                            type="button"
+                            disabled={actionBusyId === `escrow-${b.id}`}
+                            onClick={() => void handleDepositToEscrow(b.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4A017] text-[#0D0D10] font-extrabold text-[11px] hover:brightness-105 disabled:opacity-50"
+                          >
+                            <WalletIcon className="w-3 h-3" />
+                            <span>
+                              {actionBusyId === `escrow-${b.id}`
+                                ? '...'
+                                : tr(lang, 'Deposit to Escrow', 'ایسکرو میں جمع کریں')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {/* Incoming Pro Partner Fare Offers on Pending Requests */}
                     {isPending && pendingOffers.length > 0 && (
@@ -942,6 +1012,7 @@ export const PassengerBookingsView: React.FC<{
                               booking={b}
                               role="passenger"
                               lang={lang}
+                              onScheduleChanged={onRefresh}
                               onClose={() => setExpandedCalendarId(null)}
                             />
                           </motion.div>
@@ -1658,7 +1729,9 @@ export const PassengerWalletView: React.FC<{
                       onClick={() => handlePayBooking(b.id, 'wallet')}
                       className="px-3 py-1.5 rounded-lg bg-[#E5B83B] text-black text-xs font-bold hover:bg-[#F4C430]"
                     >
-                      {tr(lang, 'Pay via Wallet', 'والیٹ سے ادا کریں')}
+                      {b.booking_mode === 'schedule'
+                        ? tr(lang, 'Deposit to App Escrow', 'ایپ ایسکرو میں جمع کریں')
+                        : tr(lang, 'Pay via Wallet', 'والیٹ سے ادا کریں')}
                     </button>
                   </div>
                 </div>
@@ -2273,7 +2346,8 @@ export const PassengerProfileView: React.FC<{
   onUpdated,
   onLogout,
 }) => {
-  const { isDark, themeId, setThemeId } = useTheme();
+  const { isDark, themeMeta } = useTheme();
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
   const { submitAvailableRideRatingInFirestore } = useFirebase();
   const toast = useToast();
   const [profileScreen, setProfileScreen] = useState<'overview' | 'ride_history'>(initialSection);
@@ -2931,11 +3005,7 @@ export const PassengerProfileView: React.FC<{
             {/* Themes & Appearance */}
             <button
               type="button"
-              onClick={() => {
-                const nextTheme = isDark ? 'classic-ivory' : 'obsidian-gold';
-                setThemeId(nextTheme);
-                toast.info(tr(lang, `Theme switched to ${nextTheme === 'obsidian-gold' ? 'Dark · Gold' : 'Cream · Gold'}`, `تھیم تبدیل ہو گئی`));
-              }}
+              onClick={() => setThemeModalOpen(true)}
               className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
                 isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'
               }`}
@@ -2945,10 +3015,16 @@ export const PassengerProfileView: React.FC<{
                 <span className="text-xs font-semibold">{tr(lang, 'Themes & Appearance', 'تھیم اور انداز')}</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-semibold text-[#D4A017]">
-                  {isDark ? 'Dark · Gold' : 'Cream · Gold'}
+                <span
+                  className="w-3 h-3 rounded-full border border-zinc-400/60 shrink-0"
+                  style={{
+                    background: `linear-gradient(135deg, ${themeMeta.bgHex} 0%, ${themeMeta.accentHex} 100%)`,
+                  }}
+                />
+                <span className="text-[11px] font-semibold text-[#D4A017] truncate max-w-[130px]">
+                  {lang === 'ur' ? themeMeta.nameUr : themeMeta.nameEn}
                 </span>
-                <ChevronRight className="w-4 h-4 text-zinc-500" />
+                <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </div>
             </button>
 
@@ -3190,6 +3266,8 @@ export const PassengerProfileView: React.FC<{
           <span>{tr(lang, 'Log Out of Passenger Account', 'اکاؤنٹ سے لاگ آؤٹ کریں')}</span>
         </button>
       </div>
+
+      <ThemePickerModal open={themeModalOpen} onClose={() => setThemeModalOpen(false)} lang={lang} />
 
       {/* Edit Profile Modal */}
       <AnimatePresence>

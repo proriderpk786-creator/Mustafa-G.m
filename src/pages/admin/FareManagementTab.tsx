@@ -72,6 +72,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     instant_commission_pct: settings.instant_commission_pct || '15',
     use_global_instant_commission: settings.use_global_instant_commission || '0',
     commission_deduction_mode: settings.commission_deduction_mode || 'on_accept',
+    monthly_commission_pct: settings.monthly_commission_pct || '10',
+    monthly_escrow_mode: settings.monthly_escrow_mode || 'per_duty_release',
+    monthly_request_expiry_hours: settings.monthly_request_expiry_hours || '24',
     require_driver_proximity_for_arrived: settings.require_driver_proximity_for_arrived || '0',
   }));
   const [savingSettings, setSavingSettings] = useState(false);
@@ -87,6 +90,10 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       use_global_instant_commission:
         settings.use_global_instant_commission || prev.use_global_instant_commission || '0',
       commission_deduction_mode: settings.commission_deduction_mode || prev.commission_deduction_mode || 'on_accept',
+      monthly_commission_pct: settings.monthly_commission_pct || prev.monthly_commission_pct || '10',
+      monthly_escrow_mode: settings.monthly_escrow_mode || prev.monthly_escrow_mode || 'per_duty_release',
+      monthly_request_expiry_hours:
+        settings.monthly_request_expiry_hours || prev.monthly_request_expiry_hours || '24',
       require_driver_proximity_for_arrived:
         settings.require_driver_proximity_for_arrived || prev.require_driver_proximity_for_arrived || '0',
     }));
@@ -417,6 +424,63 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 />
                 <span className="text-[10px] text-zinc-400 mt-1 block">
                   {tr(lang, '0 = no balance gate on Monthly apply', '0 = ماہانہ درخواست پر کوئی حد نہیں')}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1">
+                  {tr(lang, 'Monthly App Commission (%)', 'ماہانہ ایپ کمیشن (%)')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={localSettings.monthly_commission_pct}
+                  onChange={(e) =>
+                    setLocalSettings((s) => ({ ...s, monthly_commission_pct: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-[#F4C430] font-mono font-bold text-xs"
+                />
+                <span className="text-[10px] text-zinc-400 mt-1 block">
+                  {tr(lang, 'Default: 10% App Fee · 90% to Driver per duty day', 'ڈیفالٹ: 10% ایپ کمیشن · 90% روزانہ ڈرائیور کو')}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1">
+                  {tr(lang, 'Monthly Escrow Mode', 'ماہانہ ایسکرو موڈ')}
+                </label>
+                <select
+                  value={localSettings.monthly_escrow_mode}
+                  onChange={(e) =>
+                    setLocalSettings((s) => ({ ...s, monthly_escrow_mode: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-semibold text-xs"
+                >
+                  <option value="per_duty_release">{tr(lang, 'Per-Duty Daily Release (Escrow Hold)', 'روزانہ ڈیوٹی تصدیق پر ادائیگی (ایسکرو)')}</option>
+                  <option value="manual_admin">{tr(lang, 'Admin Manual Release', 'ایڈمن دستی ریلیز')}</option>
+                </select>
+                <span className="text-[10px] text-zinc-400 mt-1 block">
+                  {tr(lang, 'Unworked day funds remain safely in App Escrow', 'غیر حاضر دن کی رقم ایپ میں محفوظ رہتی ہے')}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1">
+                  {tr(lang, 'Monthly Request Expiry (Hours)', 'ماہانہ درخواست ختم ہونے کی مدت (گھنٹے)')}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={72}
+                  value={localSettings.monthly_request_expiry_hours}
+                  onChange={(e) =>
+                    setLocalSettings((s) => ({ ...s, monthly_request_expiry_hours: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
+                />
+                <span className="text-[10px] text-zinc-400 mt-1 block">
+                  {tr(lang, 'Default: 24h auto-purge for unassigned idle rides', 'ڈیفالٹ: 24 گھنٹے بعد غیر تفویض شدہ رائیڈز ختم')}
                 </span>
               </div>
 

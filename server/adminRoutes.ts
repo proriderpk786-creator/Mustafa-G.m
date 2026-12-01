@@ -3,7 +3,12 @@ import type { Express, Response } from 'express';
 import { db } from './db.ts';
 import { requireRole, type AuthedRequest } from './auth.ts';
 import { emitToAll, emitToRole, emitToUser } from './ws.ts';
-import { purgeExpiredBookings } from './routes.ts';
+import {
+  buildMonthlySchedulePayload,
+  purgeExpiredBookings,
+  resolveMonthlyCommissionRate,
+  settleVerifiedMonthlyDays,
+} from './routes.ts';
 
 function genId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
@@ -29,7 +34,17 @@ export function registerAdminRoutes(app: Express) {
       `).get() as any
     ).c;
     const revenueRow = db
-      .prepare(`SELECT COALESCE(SUM(total_bill_pkr), 0) AS gmv, COALESCE(SUM(commission_pkr), 0) AS commission FROM bookings WHERE status = 'completed'`)
+      .prepare(`
+        SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN total_bill_pkr ELSE 0 END), 0) AS gmv,
+               COALESCE(SUM(
+                 CASE
+                   WHEN booking_mode = 'schedule' AND COALESCE(escrow_commission_pkr, 0) > 0 THEN escrow_commission_pkr
+                   WHEN status = 'completed' THEN commission_pkr
+                   ELSE 0
+                 END
+               ), 0) AS commission
+        FROM bookings
+      `)
       .get() as { gmv: number; commission: number };
 
     const onlinePartners = db
@@ -318,7 +333,9 @@ export function registerAdminRoutes(app: Express) {
     const useGlobal = db.prepare(`SELECT value FROM platform_settings WHERE key = 'use_global_instant_commission'`).get() as any;
     const globalPctRow = db.prepare(`SELECT value FROM platform_settings WHERE key = 'instant_commission_pct'`).get() as any;
     const commPct =
-      useGlobal?.value === '1' && Number.isFinite(Number(globalPctRow?.value))
+      booking.booking_mode === 'schedule'
+        ? resolveMonthlyCommissionRate()
+        : useGlobal?.value === '1' && Number.isFinite(Number(globalPctRow?.value))
         ? Number(globalPctRow.value)
         : Number(booking.commission_pct || fleet?.commission_pct || 15);
 
@@ -338,6 +355,12 @@ export function registerAdminRoutes(app: Express) {
             status = 'confirmed', confirmed_at = COALESCE(confirmed_at, datetime('now')), updated_at = datetime('now')
         WHERE id = ?
       `).run(targetPartnerId, agreed, agreed, commPct, commissionPkr, bookingId);
+
+      db.prepare(`
+        UPDATE monthly_duty_logs
+        SET partner_id = ?, updated_at = datetime('now')
+        WHERE booking_id = ?
+      `).run(targetPartnerId, bookingId);
 
       db.prepare(`
         UPDATE booking_applications
@@ -792,6 +815,114 @@ function logAdminAudit(
 
     logAdminAudit(req, 'UPDATE_BOOKING', 'success', `Updated booking ${req.params.id} (Status: ${b.status || 'unchanged'})`);
     res.json({ updated: true });
+  });
+
+  app.post('/api/admin/bookings/:id/record-escrow-deposit', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const bookingId = req.params.id;
+    const { amountPkr, method, note } = req.body || {};
+    const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    if (booking.booking_mode !== 'schedule') {
+      res.status(400).json({ error: 'Escrow deposits are only applicable to monthly schedule bookings.' });
+      return;
+    }
+    if (booking.status === 'cancelled') {
+      res.status(400).json({ error: 'Cannot deposit escrow for a cancelled booking.' });
+      return;
+    }
+
+    const totalBill = Math.max(0, Number(booking.agreed_fare_pkr || booking.total_bill_pkr || booking.proposed_fare_pkr || 0));
+    const currentPaid = Math.max(0, Number(booking.amount_paid_pkr || 0));
+    const maxAllowed = Math.max(0, totalBill - currentPaid);
+    const depositAmt = Math.round(Number(amountPkr));
+
+    if (!Number.isFinite(depositAmt) || depositAmt <= 0 || depositAmt > Math.max(maxAllowed, 500000)) {
+      res.status(400).json({ error: `Deposit amount must be between Rs. 1 and Rs. ${Math.max(maxAllowed, 500000).toLocaleString()}.` });
+      return;
+    }
+
+    const allowedMethods = ['jazzcash', 'easypaisa', 'bank_transfer', 'admin_adjustment', 'wallet'];
+    const pm = allowedMethods.includes(String(method)) ? String(method) : 'admin_adjustment';
+    const cleanNote = String(note || '').trim().slice(0, 200);
+    const txRef = `ESC-${crypto.randomInt(100000, 999999)}`;
+    const nextPaid = currentPaid + depositAmt;
+    const nextPaymentStatus = nextPaid >= totalBill && totalBill > 0 ? 'PAID' : 'PARTIALLY_PAID';
+
+    db.transaction(() => {
+      db.prepare(`
+        INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+        VALUES (?, ?, ?, 'passenger', ?, 'debit', ?, ?, 'confirmed', ?)
+      `).run(
+        genId('WTX'),
+        txRef,
+        booking.passenger_id,
+        booking.id,
+        depositAmt,
+        pm,
+        cleanNote
+          ? `Admin Escrow Deposit (${txRef}) for ${booking.id} — ${cleanNote}`
+          : `Admin Escrow Deposit (${txRef}) for ${booking.id}`
+      );
+
+      db.prepare(`
+        UPDATE bookings
+        SET amount_paid_pkr = ?,
+            payment_status = ?,
+            escrow_balance_pkr = COALESCE(escrow_balance_pkr, 0) + ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(nextPaid, nextPaymentStatus, depositAmt, booking.id);
+    })();
+
+    const settledNow = settleVerifiedMonthlyDays(booking.id);
+    const commPct = resolveMonthlyCommissionRate();
+
+    db.prepare(`
+      INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+      VALUES (?, ?, 'passenger', 'Invoice Notifications', ?, ?, ?)
+    `).run(
+      genId('NTF'),
+      booking.passenger_id,
+      `Monthly Escrow Funded (${txRef})`,
+      `Admin recorded Rs. ${depositAmt.toLocaleString()} into App Escrow for ${booking.id}. Funds release daily (${100 - commPct}% driver / ${commPct}% app fee) only on verified duty days.`,
+      booking.id
+    );
+
+    if (booking.partner_id) {
+      db.prepare(`
+        INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+        VALUES (?, ?, 'partner', 'Wallet Settlements', ?, ?, ?)
+      `).run(
+        genId('NTF'),
+        booking.partner_id,
+        `Monthly Escrow Funded (${booking.id})`,
+        `Rs. ${depositAmt.toLocaleString()} is secured in App Escrow for ${booking.id}. Complete each scheduled day on your calendar to receive ${100 - commPct}% automatically into your wallet.`,
+        booking.id
+      );
+      emitToUser(booking.partner_id, 'partner', 'booking:updated', { bookingId: booking.id });
+    }
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id });
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id });
+
+    logAdminAudit(req, 'MONTHLY_ESCROW_DEPOSIT', 'success', `Deposited Rs. ${depositAmt} (${txRef}) into App Escrow for ${booking.id}`);
+    const updatedBooking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(booking.id) as any;
+    res.json({
+      ...buildMonthlySchedulePayload(updatedBooking),
+      txRef,
+      settledNow,
+    });
+  });
+
+  app.post('/api/admin/bookings/purge-expired', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const purgedCount = purgeExpiredBookings();
+    emitToRole('passenger', 'booking:updated', { purgedExpired: true });
+    emitToRole('partner', 'booking:updated', { purgedExpired: true });
+    emitToRole('admin', 'booking:updated', { purgedExpired: true });
+    logAdminAudit(req, 'PURGE_EXPIRED_BOOKINGS', 'success', `Purged ${purgedCount} expired idle booking(s).`);
+    res.json({ ok: true, purgedCount });
   });
 
   app.delete('/api/admin/bookings/clear-all', requireRole('admin'), (req: AuthedRequest, res: Response) => {

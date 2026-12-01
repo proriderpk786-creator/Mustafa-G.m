@@ -186,6 +186,9 @@ export interface PublicConfig {
   useGlobalInstantCommission?: boolean;
   commissionDeductionRule?: string;
   minMonthlyPartnerWalletPkr?: number;
+  monthlyCommissionPct?: number;
+  monthlyEscrowMode?: string;
+  monthlyRequestExpiryHours?: number;
   scheduleDefaults: {
     pickupTime: string;
     dropTime: string;
@@ -315,9 +318,35 @@ export interface MonthlyAttendanceDay {
   passengerConfirmed: boolean;
   passengerConfirmedAt?: string | null;
   adminVerified?: boolean;
+  payoutReleased?: boolean;
+  payoutTxRef?: string;
+  grossDayPkr?: number;
+  commissionDayPkr?: number;
+  netDriverDayPkr?: number;
+  releasedAt?: string | null;
   note?: string;
   updatedByRole: 'passenger' | 'partner' | 'admin';
   updatedAt?: string;
+}
+
+export interface MonthlyScheduleSummary {
+  bookingId: string;
+  totalDays: 22 | 26;
+  totalFarePkr: number;
+  commissionPct: number;
+  driverSharePct: number;
+  dailyGrossPkr: number;
+  dailyCommissionPkr: number;
+  dailyDriverNetPkr: number;
+  escrowPaidTotalPkr: number;
+  escrowHeldPkr: number;
+  escrowReleasedToDriverPkr: number;
+  escrowCommissionDeductedPkr: number;
+  driverDoneCount: number;
+  passengerDoneCount: number;
+  verifiedCount: number;
+  paidDaysCount: number;
+  remainingDaysCount: number;
 }
 
 export interface Booking {
@@ -357,6 +386,9 @@ export interface Booking {
   amount_paid_pkr: number;
   commission_pkr: number;
   commission_deducted?: number;
+  escrow_balance_pkr?: number;
+  escrow_released_pkr?: number;
+  escrow_commission_pkr?: number;
   payment_status: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
   status: BookingStatus;
   partner_name?: string;

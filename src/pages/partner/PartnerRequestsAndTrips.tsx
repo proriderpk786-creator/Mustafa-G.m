@@ -17,6 +17,7 @@ import {
   Moon,
   MoreVertical,
   Navigation,
+  Phone,
   PhoneIncoming,
   PhoneOff,
   Power,
@@ -50,6 +51,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, getRoleToken, isNotFoundOrOfflineError } from '../../utils/api';
 import {
+  getGoogleMapsRouteUrl,
   getInstantWindowInfo,
   getScheduledWindowInfo,
   isInstantBookingExpired,
@@ -252,6 +254,7 @@ export const PartnerRequestsView: React.FC<{
   partnerEmail?: string;
   profile: PartnerProfile;
   requests: Booking[];
+  activeMonthlyTrips?: Booking[];
   walletBalancePkr?: number;
   minRequiredWalletPkr?: number;
   instantCommissionPct?: number;
@@ -265,6 +268,7 @@ export const PartnerRequestsView: React.FC<{
   onRefresh: () => Promise<void>;
   onGoToDocs: () => void;
   onGoToWallet?: () => void;
+  onOpenScheduleTab?: () => void;
   onOpenVehicle?: () => void;
   onOpenNotifications?: () => void;
   unreadNotifications?: number;
@@ -282,6 +286,7 @@ export const PartnerRequestsView: React.FC<{
   partnerEmail,
   profile,
   requests,
+  activeMonthlyTrips = [],
   walletBalancePkr = 0,
   instantCommissionPct = 15,
   demandData = null,
@@ -294,6 +299,7 @@ export const PartnerRequestsView: React.FC<{
   onRefresh,
   onGoToDocs,
   onGoToWallet,
+  onOpenScheduleTab,
   onOpenVehicle,
   onOpenNotifications,
   unreadNotifications = 0,
@@ -1124,6 +1130,52 @@ export const PartnerRequestsView: React.FC<{
           </div>
         </div>
       </div>
+
+      {/* Active Monthly Schedule Quick Card on Driver Home */}
+      {activeMonthlyTrips.length > 0 && onOpenScheduleTab && (() => {
+        const primary = activeMonthlyTrips[0];
+        const totalEscrowHeld = activeMonthlyTrips.reduce((s, b) => s + Number(b.escrow_balance_pkr || 0), 0);
+        const totalReleased = activeMonthlyTrips.reduce((s, b) => s + Number(b.escrow_released_pkr || 0), 0);
+        return (
+          <div
+            className={`rounded-2xl border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 ${
+              isDark
+                ? 'bg-gradient-to-r from-[#1A160B] via-[#14141B] to-[#121217] border-[#D4A017]/50 text-white'
+                : 'bg-gradient-to-r from-[#FAF4E1] to-[#FFFDF8] border-[#D4A017]/55 text-[#0D0D10]'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/50 flex items-center justify-center shrink-0">
+                <CalendarDays className="w-5 h-5 text-[#D4A017]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#D4A017]">
+                    {tr(lang, 'Active Monthly Schedule', 'فعال ماہانہ شیڈول')} ({activeMonthlyTrips.length})
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-bold">
+                    90% Driver · 10% App
+                  </span>
+                </div>
+                <p className="text-xs font-bold truncate mt-0.5">
+                  {primary.pickup_time || '09:00 AM'} → {primary.expected_dropoff_time || '06:00 PM'} · {primary.passenger_name || primary.id}
+                </p>
+                <p className={`text-[11px] font-mono mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Escrow Held:', 'محفوظ ایسکرو:')} Rs. {totalEscrowHeld.toLocaleString()} · {tr(lang, 'Wallet Paid:', 'والیٹ ادا شدہ:')} Rs. {totalReleased.toLocaleString()}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenScheduleTab}
+              className="pr-no-recolor px-3.5 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 shrink-0"
+            >
+              <span>{tr(lang, 'Open Schedule', 'شیڈول کھولیں')}</span>
+              <ChevronRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+        );
+      })()}
 
       {/* 2. Clean Section Heading + Instant Booking Opt-In Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -2193,24 +2245,38 @@ export const PartnerRequestsView: React.FC<{
   );
 };
 
-// Screens 22 & 23: Driver My Trips & Strict Sequential Trip Management
+// Screens 22 & 23: Driver My Trips, Monthly Schedule & Strict Sequential Trip Management
 export const PartnerTripsView: React.FC<{
   lang?: Language;
   trips: Booking[];
+  initialTab?: 'active' | 'schedule' | 'completed' | 'cancelled';
   gpsSharing: boolean;
   onToggleGpsSharing: () => void;
   onRefresh: () => Promise<void>;
-}> = ({ lang = 'en', trips, gpsSharing, onToggleGpsSharing, onRefresh }) => {
+}> = ({ lang = 'en', trips, initialTab, gpsSharing, onToggleGpsSharing, onRefresh }) => {
   const { isDark } = useTheme();
   const toast = useToast();
   const { updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore } = useFirebase();
-  const [tab, setTab] = useState<'active' | 'upcoming' | 'completed' | 'cancelled'>('active');
+  const hasScheduleTrips = trips.some(
+    (tItem) =>
+      tItem.booking_mode === 'schedule' &&
+      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+  );
+  const [tab, setTab] = useState<'schedule' | 'active' | 'completed' | 'cancelled'>(() =>
+    initialTab || (hasScheduleTrips ? 'schedule' : 'active')
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
   const [transitionEvent, setTransitionEvent] = useState<BookingTransitionEvent | null>(null);
   const [highlightedTripId, setHighlightedTripId] = useState<string | null>(null);
   const prevTripStatusMapRef = useRef<Map<string, string> | null>(null);
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
 
   useEffect(() => {
     const nextMap = new Map<string, string>();
@@ -2249,7 +2315,12 @@ export const PartnerTripsView: React.FC<{
 
   const filtered = trips.filter((tItem) => {
     if (isRidePurged(tItem)) return false;
-    if (tab === 'upcoming') return tItem.booking_mode === 'schedule' && tItem.status === 'confirmed';
+    if (tab === 'schedule') {
+      return (
+        tItem.booking_mode === 'schedule' &&
+        ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+      );
+    }
     if (tab === 'active') return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status);
     if (tab === 'completed') return tItem.status === 'completed';
     return tItem.status === 'cancelled';
@@ -2274,9 +2345,9 @@ export const PartnerTripsView: React.FC<{
     },
   };
 
-  const tabLabels: Record<'active' | 'upcoming' | 'completed' | 'cancelled', string> = {
+  const tabLabels: Record<'schedule' | 'active' | 'completed' | 'cancelled', string> = {
+    schedule: tr(lang, 'Schedule', 'ماہانہ شیڈول'),
     active: tr(lang, 'Active', 'جاری'),
-    upcoming: tr(lang, 'Upcoming', 'آنے والے'),
     completed: tr(lang, 'Completed', 'مکمل'),
     cancelled: tr(lang, 'Cancelled', 'منسوخ'),
   };
@@ -2374,9 +2445,15 @@ export const PartnerTripsView: React.FC<{
 
         <div className={`w-full border-b ${isDark ? 'border-zinc-800' : 'border-[#E5DECD]'}`}>
           <div className="grid grid-cols-4 gap-1">
-            {(['active', 'upcoming', 'completed', 'cancelled'] as const).map((tb) => {
+            {(['schedule', 'active', 'completed', 'cancelled'] as const).map((tb) => {
               const count = trips.filter((tItem) => {
-                if (tb === 'upcoming') return tItem.booking_mode === 'schedule' && tItem.status === 'confirmed';
+                if (isRidePurged(tItem)) return false;
+                if (tb === 'schedule') {
+                  return (
+                    tItem.booking_mode === 'schedule' &&
+                    ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+                  );
+                }
                 if (tb === 'active') return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status);
                 if (tb === 'completed') return tItem.status === 'completed';
                 return tItem.status === 'cancelled';
@@ -2490,28 +2567,63 @@ export const PartnerTripsView: React.FC<{
                       }`}
                     >
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className={`flex flex-wrap items-center gap-2 text-xs font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                           <span className={`font-bold ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>{trip.id}</span>
                           <span aria-hidden="true">·</span>
                           <span>{tr(lang, 'Passenger:', 'مسافر:')} {trip.passenger_name}</span>
+                          {trip.passenger_phone && (
+                            <a
+                              href={`tel:${trip.passenger_phone}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700"
+                            >
+                              <Phone className="w-2.5 h-2.5" />
+                              {tr(lang, 'Call', 'کال')}
+                            </a>
+                          )}
                           <span aria-hidden="true">·</span>
                           <AnimatedStatusBadge status={trip.status} lang={lang} />
                         </div>
                         <p className={`text-sm font-semibold mt-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                           {trip.pickup_address} → {trip.dropoff_address}
                         </p>
-                        <p className={`text-xs mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          {trip.pickup_date} {trip.pickup_time} · {trip.distance_km} km
-                        </p>
+                        <div className={`flex flex-wrap items-center gap-2 text-xs mt-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          <span>
+                            {trip.pickup_date} · {trip.pickup_time}
+                            {trip.expected_dropoff_time ? ` → ${trip.expected_dropoff_time}` : ''} · {trip.distance_km} km
+                          </span>
+                          {trip.booking_mode === 'schedule' && Array.isArray(trip.schedule_days) && trip.schedule_days.length > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#D4A017]/15 text-[#D4A017] font-bold text-[10px]">
+                              {trip.schedule_days.join(', ')}
+                            </span>
+                          )}
+                          <a
+                            href={getGoogleMapsRouteUrl(
+                              trip.pickup_lat,
+                              trip.pickup_lng,
+                              trip.dropoff_lat,
+                              trip.dropoff_lng,
+                              trip.pickup_address,
+                              trip.dropoff_address
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-bold text-emerald-500 hover:underline"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>{tr(lang, 'Route Map', 'روٹ میپ')}</span>
+                          </a>
+                        </div>
                       </div>
 
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <div className={`font-mono text-lg font-bold tabular-nums ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>
                           Rs. {Number(trip.agreed_fare_pkr || trip.total_bill_pkr).toLocaleString()}
                         </div>
                         <div className={`text-[11px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          {tr(lang, 'Commission:', 'کمیشن:')} Rs. {Number(trip.commission_pkr).toLocaleString()} ·{' '}
+                          {trip.booking_mode === 'schedule'
+                            ? `${trip.commission_pct ?? 10}% ${tr(lang, 'App Fee', 'ایپ کمیشن')} · `
+                            : `${tr(lang, 'Commission:', 'کمیشن:')} Rs. ${Number(trip.commission_pkr).toLocaleString()} · `}
                           {trPaymentStatus(lang, trip.payment_status)}
                         </div>
                       </div>
@@ -2565,7 +2677,7 @@ export const PartnerTripsView: React.FC<{
                         <Download className="w-3.5 h-3.5 text-[#D4A017]" />
                         {tr(lang, 'Trip PDF Invoice', 'ٹرپ پی ڈی ایف بل')}
                       </button>
-                      {trip.booking_mode === 'schedule' && (
+                      {trip.booking_mode === 'schedule' && tab !== 'schedule' && (
                         <button
                           type="button"
                           onClick={() => setExpandedCalendarId((prev) => (prev === trip.id ? null : trip.id))}
@@ -2580,15 +2692,15 @@ export const PartnerTripsView: React.FC<{
                           <CalendarDays className="w-3.5 h-3.5" />
                           {tr(
                             lang,
-                            `Attendance (${resolvePackageTotalDays(trip)}d)`,
-                            `حاضری کیلنڈر (${resolvePackageTotalDays(trip)} دن)`
+                            `Schedule (${resolvePackageTotalDays(trip)}d)`,
+                            `شیڈول کیلنڈر (${resolvePackageTotalDays(trip)} دن)`
                           )}
                         </button>
                       )}
                     </div>
 
                     <AnimatePresence initial={false}>
-                      {trip.booking_mode === 'schedule' && expandedCalendarId === trip.id && (
+                      {trip.booking_mode === 'schedule' && (tab === 'schedule' || expandedCalendarId === trip.id) && (
                         <motion.div
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: 'auto' }}
@@ -2600,7 +2712,8 @@ export const PartnerTripsView: React.FC<{
                             booking={trip}
                             role="partner"
                             lang={lang}
-                            onClose={() => setExpandedCalendarId(null)}
+                            onScheduleChanged={onRefresh}
+                            onClose={tab === 'schedule' ? undefined : () => setExpandedCalendarId(null)}
                           />
                         </motion.div>
                       )}

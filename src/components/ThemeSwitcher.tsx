@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronRight, LayoutTemplate, Palette, RefreshCw, ShieldCheck, Smartphone, Sparkles, X } from 'lucide-react';
 import {
   APP_THEMES,
@@ -137,6 +138,155 @@ export const ThemeQuickToggle: React.FC<{
         </div>
       )}
     </div>
+  );
+};
+
+export const ThemePickerModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  lang: Language;
+}> = ({ open, onClose, lang }) => {
+  const { themeId, themeMeta, setThemeId, resetToAdminDefault, hasLocalOverride } = useTheme();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  const isDark = themeMeta.isDark;
+
+  return createPortal(
+    <div
+      dir={lang === 'ur' ? 'rtl' : 'ltr'}
+      onClick={onClose}
+      className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-sm rounded-3xl border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 ${
+          isDark
+            ? 'bg-[#121318] border-[#D4A017]/50 text-white'
+            : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+        }`}
+      >
+        <div
+          className={`px-4 py-3.5 border-b flex items-center justify-between gap-2 ${
+            isDark ? 'border-zinc-800 bg-[#0D0D10]' : 'border-zinc-100 bg-[#FAF7F0]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Palette className="w-4 h-4 text-[#D4A017] shrink-0" />
+            <div className="min-w-0">
+              <h3 className="font-display text-sm font-bold truncate">
+                {tr(lang, 'Choose Theme & Color', 'تھیم اور کلر منتخب کریں')}
+              </h3>
+              <p className={`text-[10px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                {tr(lang, 'Tap any style to apply immediately', 'کسی بھی کلر پر ٹیپ کریں')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tr(lang, 'Close themes', 'بند کریں')}
+            className={`p-1.5 rounded-xl transition-colors shrink-0 ${
+              isDark ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white' : 'text-zinc-500 hover:bg-zinc-200/70 text-[#0D0D10]'
+            }`}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3 space-y-2 max-h-[70vh] overflow-y-auto">
+          {APP_THEMES.map((item) => {
+            const selected = themeId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setThemeId(item.id);
+                  onClose();
+                }}
+                className={`w-full p-3 rounded-2xl border text-start transition-all flex items-center justify-between gap-3 ${
+                  selected
+                    ? 'border-[#D4A017] bg-[#D4A017]/15 ring-1 ring-[#D4A017]/60'
+                    : isDark
+                    ? 'border-zinc-800 bg-[#181920] hover:border-zinc-600'
+                    : 'border-zinc-200 bg-white hover:border-[#D4A017]/60'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex -space-x-1.5 shrink-0">
+                    <span
+                      className="w-6 h-6 rounded-full border-2 border-white/70 shadow-xs"
+                      style={{ backgroundColor: item.bgHex }}
+                    />
+                    <span
+                      className="w-6 h-6 rounded-full border-2 border-white/80 shadow-xs"
+                      style={{ backgroundColor: item.accentHex }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold truncate">
+                        {lang === 'ur' ? item.nameUr : item.nameEn}
+                      </span>
+                      <span
+                        className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                          item.isDark
+                            ? 'bg-zinc-800 text-zinc-300'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {item.isDark ? tr(lang, 'Dark', 'ڈارک') : tr(lang, 'Light', 'لائٹ')}
+                      </span>
+                    </div>
+                    <p className={`text-[10.5px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {lang === 'ur' ? item.descUr : item.descEn}
+                    </p>
+                  </div>
+                </div>
+                {selected ? (
+                  <span className="w-6 h-6 rounded-full bg-[#D4A017] text-[#0D0D10] flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  </span>
+                ) : (
+                  <ChevronRight className={`w-4 h-4 shrink-0 opacity-40 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {hasLocalOverride && (
+          <div className={`px-3 py-2.5 border-t flex justify-end ${isDark ? 'border-zinc-800' : 'border-zinc-100'}`}>
+            <button
+              type="button"
+              onClick={() => {
+                resetToAdminDefault();
+                onClose();
+              }}
+              className={`w-full py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                isDark
+                  ? 'border-zinc-700 text-zinc-300 hover:border-[#D4A017] hover:text-white'
+                  : 'border-zinc-200 text-zinc-700 hover:border-[#D4A017]'
+              }`}
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-[#D4A017]" />
+              {tr(lang, 'Use Admin Default Theme', 'ایڈمن کی طے شدہ تھیم لگائیں')}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
   );
 };
 

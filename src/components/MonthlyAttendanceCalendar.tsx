@@ -1,10 +1,26 @@
-import React, { useEffect, useState } from 'react';
-import { CalendarDays, Check, CheckCheck, ShieldCheck, UserCheck, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CalendarDays,
+  Check,
+  CheckCheck,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
 import { tr } from '../i18n/translations';
-import type { Booking, Language, MonthlyAttendanceDay } from '../types';
+import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
+import type {
+  Booking,
+  Language,
+  MonthlyAttendanceDay,
+  MonthlyScheduleSummary,
+} from '../types';
 
 export function resolvePackageTotalDays(booking: Booking): 22 | 26 {
   const pkg = String(booking.package_id || '').toLowerCase();
@@ -17,6 +33,7 @@ interface MonthlyAttendanceCalendarProps {
   role: 'passenger' | 'partner' | 'admin';
   lang?: Language;
   onClose?: () => void;
+  onScheduleChanged?: () => Promise<void> | void;
 }
 
 export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps> = ({
@@ -24,31 +41,68 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
   role,
   lang = 'en',
   onClose,
+  onScheduleChanged,
 }) => {
   const { isDark: themeIsDark } = useTheme();
   const isDark = role === 'admin' ? false : themeIsDark;
   const toast = useToast();
   const { subscribeRideAttendance, toggleRideAttendanceDay } = useFirebase();
   const [days, setDays] = useState<MonthlyAttendanceDay[]>([]);
+  const [serverSummary, setServerSummary] = useState<MonthlyScheduleSummary | null>(null);
+  const [usingBackend, setUsingBackend] = useState(true);
   const [busyDay, setBusyDay] = useState<number | null>(null);
   const [adminActionField, setAdminActionField] = useState<
     'adminVerified' | 'driverCompleted' | 'passengerConfirmed'
   >('adminVerified');
 
-  const totalDays = resolvePackageTotalDays(booking);
+  const totalDays = serverSummary?.totalDays || resolvePackageTotalDays(booking);
+
+  const loadScheduleFromServer = useCallback(async () => {
+    if (!booking?.id) return;
+    try {
+      const res = await apiRequest<{
+        summary: MonthlyScheduleSummary;
+        days: MonthlyAttendanceDay[];
+      }>(`/api/bookings/${booking.id}/monthly-schedule`, { role });
+      if (res && Array.isArray(res.days)) {
+        setUsingBackend(true);
+        setServerSummary(res.summary || null);
+        setDays(res.days);
+      }
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        setUsingBackend(false);
+      }
+    }
+  }, [
+    booking?.id,
+    booking?.escrow_balance_pkr,
+    booking?.escrow_released_pkr,
+    booking?.amount_paid_pkr,
+    booking?.status,
+    booking?.partner_id,
+    role,
+  ]);
 
   useEffect(() => {
-    if (!booking?.id) return;
+    void loadScheduleFromServer();
+  }, [loadScheduleFromServer]);
+
+  useEffect(() => {
+    if (!booking?.id || usingBackend) return;
     const unsub = subscribeRideAttendance(booking.id, role, (nextDays) => {
       setDays(nextDays);
     });
     return () => unsub();
-  }, [booking?.id, role, subscribeRideAttendance]);
+  }, [booking?.id, role, usingBackend, subscribeRideAttendance]);
 
-  const dayMap = new Map<number, MonthlyAttendanceDay>();
-  for (const item of days) {
-    dayMap.set(Number(item.dayNumber), item);
-  }
+  const dayMap = useMemo(() => {
+    const map = new Map<number, MonthlyAttendanceDay>();
+    for (const item of days) {
+      map.set(Number(item.dayNumber), item);
+    }
+    return map;
+  }, [days]);
 
   const driverDoneCount = Array.from({ length: totalDays }, (_, idx) => idx + 1).filter(
     (n) => dayMap.get(n)?.driverCompleted
@@ -60,9 +114,58 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
     const entry = dayMap.get(n);
     return (entry?.driverCompleted && entry?.passengerConfirmed) || entry?.adminVerified;
   }).length;
+  const paidDaysCount =
+    serverSummary?.paidDaysCount ??
+    Array.from({ length: totalDays }, (_, idx) => idx + 1).filter(
+      (n) => dayMap.get(n)?.payoutReleased
+    ).length;
+
+  const totalFarePkr =
+    serverSummary?.totalFarePkr ??
+    Math.max(0, Number(booking.agreed_fare_pkr || booking.total_bill_pkr || booking.proposed_fare_pkr || 0));
+  const commissionPct =
+    serverSummary?.commissionPct ??
+    (Number(booking.commission_pct) > 0 && Number(booking.commission_pct) <= 50
+      ? Number(booking.commission_pct)
+      : 10);
+  const driverSharePct = serverSummary?.driverSharePct ?? Math.max(0, 100 - commissionPct);
+  const dailyGrossPkr =
+    serverSummary?.dailyGrossPkr ?? (totalDays > 0 ? Math.round(totalFarePkr / totalDays) : 0);
+  const dailyCommissionPkr =
+    serverSummary?.dailyCommissionPkr ?? Math.round((dailyGrossPkr * commissionPct) / 100);
+  const dailyDriverNetPkr =
+    serverSummary?.dailyDriverNetPkr ?? Math.max(0, dailyGrossPkr - dailyCommissionPkr);
+
+  const escrowHeldPkr =
+    serverSummary?.escrowHeldPkr ?? Math.max(0, Number(booking.escrow_balance_pkr || 0));
+  const escrowReleasedToDriverPkr =
+    serverSummary?.escrowReleasedToDriverPkr ??
+    Math.max(0, Number(booking.escrow_released_pkr || 0));
+  const escrowCommissionDeductedPkr =
+    serverSummary?.escrowCommissionDeductedPkr ??
+    Math.max(0, Number(booking.escrow_commission_pkr || 0));
+
+  const nextDriverIncompleteDay = useMemo(() => {
+    for (let n = 1; n <= totalDays; n++) {
+      if (!dayMap.get(n)?.driverCompleted) return n;
+    }
+    return null;
+  }, [dayMap, totalDays]);
+
+  const nextPassengerConfirmDay = useMemo(() => {
+    for (let n = 1; n <= totalDays; n++) {
+      const entry = dayMap.get(n);
+      if (entry?.driverCompleted && !entry?.passengerConfirmed && !entry?.adminVerified) return n;
+    }
+    return null;
+  }, [dayMap, totalDays]);
 
   const completedRatio = Math.round(
-    ((role === 'partner' ? driverDoneCount : role === 'passenger' ? passengerDoneCount : Math.max(driverDoneCount, passengerDoneCount)) /
+    ((role === 'partner'
+      ? driverDoneCount
+      : role === 'passenger'
+      ? passengerDoneCount
+      : Math.max(driverDoneCount, verifiedBothCount)) /
       totalDays) *
       100
   );
@@ -78,28 +181,100 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
       );
       return;
     }
+
+    const existingEntry = dayMap.get(dayNumber);
+    if (existingEntry?.payoutReleased && role !== 'admin') {
+      toast.info(
+        tr(
+          lang,
+          `Day ${dayNumber} is already verified & settled into Driver Wallet (${existingEntry.payoutTxRef || 'Paid'}).`,
+          `دن ${dayNumber} کی تصدیق اور ڈرائیور والیٹ ادائیگی مکمل ہو چکی ہے۔`
+        )
+      );
+      return;
+    }
+
     setBusyDay(dayNumber);
     try {
-      const updated = await toggleRideAttendanceDay(
-        booking,
-        dayNumber,
+      const res = await apiRequest<{
+        summary: MonthlyScheduleSummary;
+        days: MonthlyAttendanceDay[];
+        settledNow?: {
+          settledDays: number[];
+          releasedNetPkr: number;
+          commissionDeductedPkr: number;
+        };
+      }>(`/api/bookings/${booking.id}/monthly-schedule/day`, {
+        method: 'POST',
         role,
-        role === 'admin' ? adminActionField : undefined
-      );
-      setDays(updated);
-      const item = updated.find((d) => Number(d.dayNumber) === dayNumber);
-      if (role === 'partner') {
+        body: {
+          dayNumber,
+          field: role === 'admin' ? adminActionField : undefined,
+        },
+      });
+      setUsingBackend(true);
+      setServerSummary(res.summary || null);
+      setDays(res.days || []);
+      const item = (res.days || []).find((d) => Number(d.dayNumber) === dayNumber);
+      const released = res.settledNow?.releasedNetPkr || 0;
+
+      if (released > 0) {
+        toast.success(
+          tr(
+            lang,
+            `Day ${dayNumber} verified! Rs. ${released.toLocaleString()} (${driverSharePct}%) transferred to Driver Wallet (App fee ${commissionPct}%).`,
+            `دن ${dayNumber} کی تصدیق ہو گئی! Rs. ${released.toLocaleString()} (${driverSharePct}%) ڈرائیور والیٹ میں منتقل ہو گئے (ایپ کمیشن ${commissionPct}%)۔`
+          )
+        );
+      } else if (role === 'partner') {
         toast.success(
           item?.driverCompleted
-            ? tr(lang, `Day ${dayNumber} marked completed!`, `دن ${dayNumber} مکمل درج کر دیا گیا!`)
+            ? tr(
+                lang,
+                `Day ${dayNumber} duty marked complete! Awaiting passenger confirmation to release Rs. ${dailyDriverNetPkr.toLocaleString()}.`,
+                `دن ${dayNumber} کی ڈیوٹی مکمل درج ہو گئی! مسافر کی تصدیق پر Rs. ${dailyDriverNetPkr.toLocaleString()} والیٹ میں آ جائیں گے۔`
+              )
             : tr(lang, `Day ${dayNumber} unmarked.`, `دن ${dayNumber} کا نشان ہٹا دیا گیا۔`)
         );
       } else if (role === 'passenger') {
         toast.success(
           item?.passengerConfirmed
-            ? tr(lang, `Day ${dayNumber} attendance recorded!`, `دن ${dayNumber} کی حاضری محفوظ ہو گئی!`)
+            ? tr(lang, `Day ${dayNumber} attendance confirmed!`, `دن ${dayNumber} کی حاضری تصدیق ہو گئی!`)
             : tr(lang, `Day ${dayNumber} confirmation removed.`, `دن ${dayNumber} کی تصدیق ہٹا دی گئی۔`)
         );
+      } else {
+        toast.success(tr(lang, `Day ${dayNumber} updated by Admin.`, `ایڈمن نے دن ${dayNumber} اپڈیٹ کر دیا۔`));
+      }
+
+      if (onScheduleChanged) {
+        await onScheduleChanged();
+      }
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        setUsingBackend(false);
+        const updated = await toggleRideAttendanceDay(
+          booking,
+          dayNumber,
+          role,
+          role === 'admin' ? adminActionField : undefined
+        );
+        setDays(updated);
+        const item = updated.find((d) => Number(d.dayNumber) === dayNumber);
+        if (role === 'partner') {
+          toast.success(
+            item?.driverCompleted
+              ? tr(lang, `Day ${dayNumber} marked completed!`, `دن ${dayNumber} مکمل درج کر دیا گیا!`)
+              : tr(lang, `Day ${dayNumber} unmarked.`, `دن ${dayNumber} کا نشان ہٹا دیا گیا۔`)
+          );
+        } else if (role === 'passenger') {
+          toast.success(
+            item?.passengerConfirmed
+              ? tr(lang, `Day ${dayNumber} attendance recorded!`, `دن ${dayNumber} کی حاضری محفوظ ہو گئی!`)
+              : tr(lang, `Day ${dayNumber} confirmation removed.`, `دن ${dayNumber} کی تصدیق ہٹا دی گئی۔`)
+          );
+        }
+      } else {
+        toast.error(err?.message || tr(lang, 'Could not update schedule day.', 'شیڈول دن اپڈیٹ نہیں ہو سکا۔'));
       }
     } finally {
       setBusyDay(null);
@@ -108,10 +283,10 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
 
   return (
     <div
-      className={`rounded-2xl border p-4 space-y-3.5 ${
+      className={`rounded-2xl border p-3.5 sm:p-4 space-y-3.5 ${
         isDark
-          ? 'bg-[#16171F] border-[#D4A017]/35 text-zinc-100'
-          : 'bg-[#FFFDF8] border-[#D4A017]/40 text-[#0D0D10]'
+          ? 'bg-[#16171F] border-[#D4A017]/40 text-zinc-100'
+          : 'bg-[#FFFDF8] border-[#D4A017]/45 text-[#0D0D10]'
       }`}
     >
       {/* Top Header */}
@@ -124,16 +299,28 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
             <h4 className="font-display font-bold text-xs sm:text-sm truncate">
               {tr(
                 lang,
-                `${totalDays}-Day Monthly Commute Calendar`,
-                `${totalDays} دن کا ماہانہ حاضری کیلنڈر`
+                `${totalDays}-Day Schedule & Auto-Escrow Ledger`,
+                `${totalDays} دن کا ماہانہ شیڈول اور خودکار حساب`
               )}
             </h4>
             <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
               {role === 'partner'
-                ? tr(lang, 'Tap a day when daily ride completes', 'روزانہ رائیڈ مکمل ہونے پر دن پر ٹک لگائیں')
+                ? tr(
+                    lang,
+                    'Complete daily duty -> Passenger/Admin confirms -> 90% auto-credits to Wallet',
+                    'روزانہ ڈیوٹی مکمل کریں → تصدیق پر 90% خودکار والیٹ میں منتقل'
+                  )
                 : role === 'passenger'
-                ? tr(lang, 'Tap any day to confirm your ride attendance', 'اپنی رائیڈ حاضری درج کرنے کے لیے دن پر کلک کریں')
-                : tr(lang, 'Live Driver & Passenger attendance audit', 'ڈرائیور اور مسافر کی لائیو حاضری کا ریکارڈ')}
+                ? tr(
+                    lang,
+                    'Tap a day to verify duty & release daily fare from App Escrow',
+                    'ڈیوٹی کی تصدیق کے لیے دن پر کلک کریں، ادائیگی ایپ سے خودکار ریلیز ہوگی'
+                  )
+                : tr(
+                    lang,
+                    'Verify duty days to release daily escrow payout (90% Driver / 10% App)',
+                    'ڈیوٹی کی تصدیق کریں تاکہ روزانہ 90% ڈرائیور اور 10% ایپ کمیشن تقسیم ہو'
+                  )}
             </p>
           </div>
         </div>
@@ -148,6 +335,115 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
           </button>
         )}
       </div>
+
+      {/* Auto-Calculated Escrow & Commission Ledger */}
+      <div
+        className={`rounded-xl border p-3 space-y-2.5 ${
+          isDark ? 'bg-[#101118] border-[#D4A017]/30' : 'bg-[#FAF5E8] border-[#D4A017]/40'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-bold text-[#D4A017]">
+            <Wallet className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {tr(
+                lang,
+                `Rs. ${dailyGrossPkr.toLocaleString()}/day · ${driverSharePct}% Driver (Rs. ${dailyDriverNetPkr.toLocaleString()}) · ${commissionPct}% App Fee`,
+                `روزانہ Rs. ${dailyGrossPkr.toLocaleString()} · ڈرائیور ${driverSharePct}% (Rs. ${dailyDriverNetPkr.toLocaleString()}) · ایپ کمیشن ${commissionPct}%`
+              )}
+            </span>
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+              escrowHeldPkr > 0
+                ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                : isDark
+                ? 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                : 'bg-white text-zinc-600 border-zinc-300'
+            }`}
+          >
+            {escrowHeldPkr > 0
+              ? tr(lang, 'Escrow Funded', 'ایسکرو فنڈڈ')
+              : tr(lang, 'Awaiting Escrow Deposit', 'ایسکرو ڈپازٹ درکار')}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div
+            className={`rounded-lg border px-2 py-1.5 ${
+              isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-[#E5DECD]'
+            }`}
+          >
+            <div className="text-[10px] font-semibold text-zinc-400 truncate">
+              {tr(lang, 'Held in App', 'ایپ میں محفوظ')}
+            </div>
+            <div className="font-mono text-xs sm:text-sm font-black text-[#D4A017] tabular-nums">
+              Rs. {escrowHeldPkr.toLocaleString()}
+            </div>
+          </div>
+          <div
+            className={`rounded-lg border px-2 py-1.5 ${
+              isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-[#E5DECD]'
+            }`}
+          >
+            <div className="text-[10px] font-semibold text-zinc-400 truncate">
+              {tr(lang, `Driver Wallet (${driverSharePct}%)`, `ڈرائیور والیٹ (${driverSharePct}%)`)}
+            </div>
+            <div className="font-mono text-xs sm:text-sm font-black text-emerald-500 tabular-nums">
+              Rs. {escrowReleasedToDriverPkr.toLocaleString()}
+            </div>
+          </div>
+          <div
+            className={`rounded-lg border px-2 py-1.5 ${
+              isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-[#E5DECD]'
+            }`}
+          >
+            <div className="text-[10px] font-semibold text-zinc-400 truncate">
+              {tr(lang, `App Fee (${commissionPct}%)`, `ایپ کمیشن (${commissionPct}%)`)}
+            </div>
+            <div className="font-mono text-xs sm:text-sm font-black text-sky-500 tabular-nums">
+              Rs. {escrowCommissionDeductedPkr.toLocaleString()}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Quick Action Button */}
+      {role === 'partner' && nextDriverIncompleteDay !== null && booking.partner_id && (
+        <button
+          type="button"
+          disabled={busyDay === nextDriverIncompleteDay}
+          onClick={() => void handleDayClick(nextDriverIncompleteDay)}
+          className="pr-no-recolor w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm hover:brightness-105 disabled:opacity-60 transition-all"
+        >
+          <Sparkles className="w-4 h-4 shrink-0" />
+          <span>
+            {tr(
+              lang,
+              `Complete Duty Day ${nextDriverIncompleteDay}/${totalDays} (+Rs. ${dailyDriverNetPkr.toLocaleString()} Net)`,
+              `آج کی ڈیوٹی مکمل کریں: دن ${nextDriverIncompleteDay}/${totalDays} (+Rs. ${dailyDriverNetPkr.toLocaleString()})`
+            )}
+          </span>
+        </button>
+      )}
+
+      {role === 'passenger' && nextPassengerConfirmDay !== null && (
+        <button
+          type="button"
+          disabled={busyDay === nextPassengerConfirmDay}
+          onClick={() => void handleDayClick(nextPassengerConfirmDay)}
+          className="pr-no-recolor w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 transition-all"
+        >
+          <CheckCheck className="w-4 h-4 shrink-0" />
+          <span>
+            {tr(
+              lang,
+              `Confirm Duty Day ${nextPassengerConfirmDay}/${totalDays} & Release Rs. ${dailyDriverNetPkr.toLocaleString()}`,
+              `دن ${nextPassengerConfirmDay}/${totalDays} کی تصدیق کریں اور Rs. ${dailyDriverNetPkr.toLocaleString()} جاری کریں`
+            )}
+          </span>
+        </button>
+      )}
 
       {/* Live Progress Counters */}
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -181,10 +477,10 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
           }`}
         >
           <div className="text-[10px] font-semibold text-zinc-400">
-            {tr(lang, 'Matched', 'تصدیق شدہ')}
+            {tr(lang, 'Settled / Paid', 'والیٹ منتقل')}
           </div>
           <div className="font-mono text-xs sm:text-sm font-extrabold text-emerald-500 tabular-nums">
-            {verifiedBothCount} / {totalDays}
+            {paidDaysCount} / {verifiedBothCount} {tr(lang, 'd', 'دن')}
           </div>
         </div>
       </div>
@@ -207,7 +503,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
           </span>
           {(
             [
-              { id: 'adminVerified', label: tr(lang, 'Admin Verify', 'ایڈمن تصدیق') },
+              { id: 'adminVerified', label: tr(lang, 'Admin Verify & Release', 'ایڈمن تصدیق و ریلیز') },
               { id: 'driverCompleted', label: tr(lang, 'Toggle Driver', 'ڈرائیور ٹک') },
               { id: 'passengerConfirmed', label: tr(lang, 'Toggle Passenger', 'مسافر ٹک') },
             ] as const
@@ -235,6 +531,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
           const driverDone = Boolean(entry?.driverCompleted);
           const passengerDone = Boolean(entry?.passengerConfirmed);
           const adminDone = Boolean(entry?.adminVerified);
+          const payoutReleased = Boolean(entry?.payoutReleased);
           const bothDone = (driverDone && passengerDone) || adminDone;
           const myTicked =
             role === 'partner' ? driverDone : role === 'passenger' ? passengerDone : bothDone;
@@ -250,7 +547,8 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                 `Day ${dayNum}` +
                 (driverDone ? ' · Driver Completed' : '') +
                 (passengerDone ? ' · Passenger Confirmed' : '') +
-                (adminDone ? ' · Admin Verified' : '')
+                (adminDone ? ' · Admin Verified' : '') +
+                (payoutReleased ? ` · Paid Rs. ${entry?.netDriverDayPkr || dailyDriverNetPkr}` : '')
               }
               className={`relative rounded-xl border p-2 flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
                 bothDone
@@ -270,9 +568,20 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                   : 'bg-white border-zinc-200 text-zinc-700 hover:border-[#D4A017]'
               } ${isBusy ? 'opacity-60' : ''}`}
             >
+              {payoutReleased && (
+                <span
+                  title={tr(lang, 'Settled to Driver Wallet', 'والیٹ میں ادائیگی ہو چکی')}
+                  className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500"
+                />
+              )}
               <span className="font-mono text-xs font-extrabold leading-none">D{dayNum}</span>
               <div className="flex items-center gap-0.5 text-[9px] font-bold leading-none">
-                {bothDone ? (
+                {payoutReleased ? (
+                  <span className="inline-flex items-center gap-0.5 text-emerald-500">
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>Paid</span>
+                  </span>
+                ) : bothDone ? (
                   <CheckCheck className="w-3.5 h-3.5 text-emerald-500" />
                 ) : driverDone ? (
                   <span className="inline-flex items-center gap-0.5 text-amber-500">
@@ -294,16 +603,20 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
       {/* Legend */}
       <div className={`flex flex-wrap items-center gap-3 pt-1 text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
         <span className="inline-flex items-center gap-1">
+          <Lock className="w-3 h-3 text-emerald-500" />
+          {tr(lang, 'Paid = Settled to Wallet', 'Paid = والیٹ میں منتقل')}
+        </span>
+        <span className="inline-flex items-center gap-1">
           <CheckCheck className="w-3 h-3 text-emerald-500" />
-          {tr(lang, 'Both / Verified', 'دونوں کی تصدیق')}
+          {tr(lang, 'Both Verified', 'دونوں تصدیق')}
         </span>
         <span className="inline-flex items-center gap-1">
           <UserCheck className="w-3 h-3 text-amber-500" />
-          {tr(lang, 'D = Driver Completed', 'D = ڈرائیور مکمل')}
+          {tr(lang, 'D = Driver', 'D = ڈرائیور')}
         </span>
         <span className="inline-flex items-center gap-1">
           <ShieldCheck className="w-3 h-3 text-sky-500" />
-          {tr(lang, 'P = Passenger Confirmed', 'P = مسافر تصدیق')}
+          {tr(lang, 'P = Passenger', 'P = مسافر')}
         </span>
       </div>
     </div>

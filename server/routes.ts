@@ -104,6 +104,215 @@ function resolveCommissionRate(fleetCommissionPct: number): number {
   return Number.isFinite(fleetPct) && fleetPct >= 0 ? fleetPct : (Number.isFinite(globalPct) ? globalPct : 15);
 }
 
+export function resolveMonthlyCommissionRate(): number {
+  const raw = Number(getSetting('monthly_commission_pct', '10'));
+  if (!Number.isFinite(raw) || raw < 0) return 10;
+  return Math.min(50, Math.max(0, raw));
+}
+
+export function resolveMonthlyExpiryHours(): number {
+  const raw = Number(getSetting('monthly_request_expiry_hours', '24'));
+  if (!Number.isFinite(raw) || raw < 1) return 24;
+  return Math.min(72, Math.max(1, Math.round(raw)));
+}
+
+export function resolveBookingTotalDays(packageId?: string | null): 22 | 26 {
+  const pkg = String(packageId || '').toLowerCase();
+  return pkg.includes('26') ? 26 : 22;
+}
+
+export function settleVerifiedMonthlyDays(bookingId: string): {
+  settledDays: number[];
+  releasedNetPkr: number;
+  commissionDeductedPkr: number;
+} {
+  const settledDays: number[] = [];
+  let releasedNetPkr = 0;
+  let commissionDeductedPkr = 0;
+
+  const booking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(bookingId) as any;
+  if (!booking || booking.booking_mode !== 'schedule' || !booking.partner_id) {
+    return { settledDays, releasedNetPkr, commissionDeductedPkr };
+  }
+
+  const totalDays = resolveBookingTotalDays(booking.package_id);
+  const totalFare = Math.max(0, Number(booking.agreed_fare_pkr || booking.total_bill_pkr || booking.proposed_fare_pkr || 0));
+  const commPct =
+    Number(booking.commission_pct) > 0 && Number(booking.commission_pct) <= 50
+      ? Number(booking.commission_pct)
+      : resolveMonthlyCommissionRate();
+  const dailyGrossBase = totalDays > 0 ? Math.round(totalFare / totalDays) : 0;
+
+  const partnerId = String(booking.partner_id);
+  const passengerId = String(booking.passenger_id);
+
+  db.transaction(() => {
+    const verifiedRows = db
+      .prepare(
+        `
+        SELECT * FROM monthly_duty_logs
+        WHERE booking_id = ?
+          AND payout_released = 0
+          AND ((driver_completed = 1 AND passenger_confirmed = 1) OR admin_verified = 1)
+        ORDER BY day_number ASC
+      `
+      )
+      .all(bookingId) as any[];
+
+    if (verifiedRows.length === 0) return;
+
+    const freshBooking = db.prepare(`SELECT escrow_balance_pkr FROM bookings WHERE id = ?`).get(bookingId) as any;
+    let remainingEscrow = Math.max(0, Number(freshBooking?.escrow_balance_pkr || 0));
+    if (remainingEscrow <= 0) return;
+
+    for (const row of verifiedRows) {
+      if (remainingEscrow <= 0 || dailyGrossBase <= 0) break;
+      const grossDay = Math.min(remainingEscrow, dailyGrossBase);
+      if (grossDay <= 0) break;
+
+      const commDay = Math.round((grossDay * commPct) / 100);
+      const netDriverDay = Math.max(0, grossDay - commDay);
+      const txRef = `DUTY-${crypto.randomInt(100000, 999999)}`;
+
+      if (netDriverDay > 0) {
+        db.prepare(`
+          INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+          VALUES (?, ?, ?, 'partner', ?, 'settlement', ?, 'wallet', 'confirmed', ?)
+        `).run(
+          genId('WTX'),
+          txRef,
+          partnerId,
+          bookingId,
+          netDriverDay,
+          `Day ${row.day_number}/${totalDays} duty completed (${100 - commPct}% net after ${commPct}% app fee) for ${bookingId}`
+        );
+      }
+
+      db.prepare(`
+        UPDATE monthly_duty_logs
+        SET payout_released = 1,
+            payout_tx_ref = ?,
+            gross_day_pkr = ?,
+            commission_day_pkr = ?,
+            net_driver_day_pkr = ?,
+            partner_id = COALESCE(partner_id, ?),
+            released_at = datetime('now'),
+            updated_at = datetime('now')
+        WHERE id = ? AND payout_released = 0
+      `).run(txRef, grossDay, commDay, netDriverDay, partnerId, row.id);
+
+      remainingEscrow = Math.max(0, remainingEscrow - grossDay);
+
+      db.prepare(`
+        UPDATE bookings
+        SET escrow_balance_pkr = MAX(0, COALESCE(escrow_balance_pkr, 0) - ?),
+            escrow_released_pkr = COALESCE(escrow_released_pkr, 0) + ?,
+            escrow_commission_pkr = COALESCE(escrow_commission_pkr, 0) + ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(grossDay, netDriverDay, commDay, bookingId);
+
+      settledDays.push(Number(row.day_number));
+      releasedNetPkr += netDriverDay;
+      commissionDeductedPkr += commDay;
+    }
+  })();
+
+  if (settledDays.length > 0) {
+    createNotification(
+      partnerId,
+      'partner',
+      'Wallet Settlements',
+      `Monthly Duty Payout (+Rs. ${releasedNetPkr.toLocaleString()})`,
+      `Day ${settledDays.join(', ')} of ${bookingId} verified. Rs. ${releasedNetPkr.toLocaleString()} (${100 - commPct}%) credited to your wallet (App fee ${commPct}%: Rs. ${commissionDeductedPkr.toLocaleString()}).`,
+      bookingId
+    );
+    createNotification(
+      passengerId,
+      'passenger',
+      'Booking Updates',
+      `Duty Day ${settledDays.join(', ')} Settled (${bookingId})`,
+      `Rs. ${releasedNetPkr.toLocaleString()} released from App Escrow to your driver for verified duty day(s).`,
+      bookingId
+    );
+    emitToUser(partnerId, 'partner', 'wallet:updated', { bookingId, releasedNetPkr, settledDays });
+    emitToUser(passengerId, 'passenger', 'booking:updated', { bookingId, settledDays });
+  }
+
+  return { settledDays, releasedNetPkr, commissionDeductedPkr };
+}
+
+export function buildMonthlySchedulePayload(booking: any) {
+  const totalDays = resolveBookingTotalDays(booking.package_id);
+  const totalFarePkr = Math.max(0, Number(booking.agreed_fare_pkr || booking.total_bill_pkr || booking.proposed_fare_pkr || 0));
+  const commissionPct =
+    Number(booking.commission_pct) > 0 && Number(booking.commission_pct) <= 50
+      ? Number(booking.commission_pct)
+      : resolveMonthlyCommissionRate();
+  const dailyGrossPkr = totalDays > 0 ? Math.round(totalFarePkr / totalDays) : 0;
+  const dailyCommissionPkr = Math.round((dailyGrossPkr * commissionPct) / 100);
+  const dailyDriverNetPkr = Math.max(0, dailyGrossPkr - dailyCommissionPkr);
+
+  const logs = db
+    .prepare(`SELECT * FROM monthly_duty_logs WHERE booking_id = ? ORDER BY day_number ASC`)
+    .all(booking.id) as any[];
+  const byDay = new Map<number, any>(logs.map((r) => [Number(r.day_number), r]));
+
+  const days = Array.from({ length: totalDays }, (_, idx) => {
+    const dayNum = idx + 1;
+    const row = byDay.get(dayNum);
+    return {
+      id: row?.id || `day-${String(dayNum).padStart(2, '0')}`,
+      rideId: booking.id,
+      dayNumber: dayNum,
+      passengerId: row?.passenger_id || booking.passenger_id,
+      partnerId: row?.partner_id || booking.partner_id || null,
+      driverCompleted: Boolean(row?.driver_completed),
+      driverCompletedAt: row?.driver_completed_at || null,
+      passengerConfirmed: Boolean(row?.passenger_confirmed),
+      passengerConfirmedAt: row?.passenger_confirmed_at || null,
+      adminVerified: Boolean(row?.admin_verified),
+      payoutReleased: Boolean(row?.payout_released),
+      payoutTxRef: row?.payout_tx_ref || '',
+      grossDayPkr: Number(row?.gross_day_pkr || dailyGrossPkr),
+      commissionDayPkr: Number(row?.commission_day_pkr || dailyCommissionPkr),
+      netDriverDayPkr: Number(row?.net_driver_day_pkr || dailyDriverNetPkr),
+      releasedAt: row?.released_at || null,
+      note: row?.note || '',
+      updatedByRole: 'partner' as const,
+      updatedAt: row?.updated_at || undefined,
+    };
+  });
+
+  const driverDoneCount = days.filter((d) => d.driverCompleted).length;
+  const passengerDoneCount = days.filter((d) => d.passengerConfirmed).length;
+  const verifiedCount = days.filter((d) => (d.driverCompleted && d.passengerConfirmed) || d.adminVerified).length;
+  const paidDaysCount = days.filter((d) => d.payoutReleased).length;
+
+  return {
+    summary: {
+      bookingId: booking.id,
+      totalDays,
+      totalFarePkr,
+      commissionPct,
+      driverSharePct: Math.max(0, 100 - commissionPct),
+      dailyGrossPkr,
+      dailyCommissionPkr,
+      dailyDriverNetPkr,
+      escrowPaidTotalPkr: Number(booking.amount_paid_pkr || 0),
+      escrowHeldPkr: Number(booking.escrow_balance_pkr || 0),
+      escrowReleasedToDriverPkr: Number(booking.escrow_released_pkr || 0),
+      escrowCommissionDeductedPkr: Number(booking.escrow_commission_pkr || 0),
+      driverDoneCount,
+      passengerDoneCount,
+      verifiedCount,
+      paidDaysCount,
+      remainingDaysCount: Math.max(0, totalDays - verifiedCount),
+    },
+    days,
+  };
+}
+
 function deductCommissionIfNeeded(
   bookingId: string,
   partnerId: string,
@@ -142,23 +351,25 @@ function notifyAdmins(category: string, title: string, body: string, bookingId?:
 
 export function purgeExpiredBookings(): number {
   try {
+    const expiryHours = resolveMonthlyExpiryHours();
     const expiredIds = db
       .prepare(
         `
         SELECT id FROM bookings
         WHERE (
           booking_mode = 'go_now'
-          AND status NOT IN ('confirmed', 'on_the_way', 'arrived', 'started')
+          AND status NOT IN ('confirmed', 'on_the_way', 'arrived', 'started', 'completed')
           AND datetime(created_at) <= datetime('now', '-5 minutes')
         )
         OR (
           booking_mode = 'schedule'
-          AND status NOT IN ('confirmed', 'on_the_way', 'arrived', 'started')
-          AND datetime(created_at) <= datetime('now', '-60 hours')
+          AND partner_id IS NULL
+          AND status IN ('searching', 'negotiating')
+          AND datetime(created_at) <= datetime('now', ?)
         )
       `
       )
-      .all() as Array<{ id: string }>;
+      .all(`-${expiryHours} hours`) as Array<{ id: string }>;
 
     if (expiredIds.length === 0) return 0;
     const ids = expiredIds.map((r) => r.id);
@@ -210,6 +421,9 @@ export function registerAppRoutes(app: Express) {
       useGlobalInstantCommission: getSetting('use_global_instant_commission', '0') === '1',
       commissionDeductionRule: getSetting('commission_deduction_mode', 'on_accept'),
       minMonthlyPartnerWalletPkr: Number(getSetting('min_monthly_partner_wallet_pkr', '0')),
+      monthlyCommissionPct: resolveMonthlyCommissionRate(),
+      monthlyEscrowMode: getSetting('monthly_escrow_mode', 'per_duty_release'),
+      monthlyRequestExpiryHours: resolveMonthlyExpiryHours(),
       requireDriverProximityForArrived: getSetting('require_driver_proximity_for_arrived', '0') === '1',
       scheduleDefaults: {
         pickupTime: getSetting('schedule_default_pickup', '08:00 AM'),
@@ -1657,7 +1871,11 @@ export function registerAppRoutes(app: Express) {
     }
 
     // Compute nearest eligible online Pro Partner for Instant priority dispatch
-    const commissionPct = resolveCommissionRate(Number(fleet.commission_pct || 15));
+    // Monthly (schedule) rides default to 10% app commission; Instant rides follow fleet/global instant commission.
+    const commissionPct =
+      bookingMode === 'schedule'
+        ? resolveMonthlyCommissionRate()
+        : resolveCommissionRate(Number(fleet.commission_pct || 15));
     const estimatedCommissionPkr = Math.round((proposed * commissionPct) / 100);
     let priorityPartnerId: string | null = null;
     let priorityDistanceKm: number | null = null;
@@ -2073,34 +2291,77 @@ export function registerAppRoutes(app: Express) {
       db.prepare(`
         INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
         VALUES (?, ?, ?, 'passenger', ?, 'debit', ?, ?, 'confirmed', ?)
-      `).run(genId('WTX'), txRef, req.auth!.sub, booking.id, payAmt, pm, `Payment for Booking ${booking.id}`);
-
-      db.prepare(`UPDATE bookings SET amount_paid_pkr = ?, payment_status = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        newPaid,
-        newStatus,
-        booking.id
+      `).run(
+        genId('WTX'),
+        txRef,
+        req.auth!.sub,
+        booking.id,
+        payAmt,
+        pm,
+        booking.booking_mode === 'schedule' && pm !== 'cash'
+          ? `Monthly App Escrow Hold for ${booking.id}`
+          : `Payment for Booking ${booking.id}`
       );
 
-      // Credit partner earnings when digital payment settles via platform
-      if (booking.partner_id && pm !== 'cash') {
-        const partnerShare = Math.max(0, payAmt - Math.round((payAmt * Number(booking.commission_pkr)) / Math.max(1, Number(booking.total_bill_pkr))));
+      if (booking.booking_mode === 'schedule' && pm !== 'cash') {
+        // Hold monthly funds inside App Escrow until each day's duty is completed!
         db.prepare(`
-          INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
-          VALUES (?, ?, ?, 'partner', ?, 'credit', ?, ?, 'confirmed', ?)
-        `).run(genId('WTX'), `${txRef}-P`, booking.partner_id, booking.id, partnerShare, pm, `Net fare credited for ${booking.id}`);
+          UPDATE bookings
+          SET amount_paid_pkr = ?,
+              payment_status = ?,
+              escrow_balance_pkr = COALESCE(escrow_balance_pkr, 0) + ?,
+              updated_at = datetime('now')
+          WHERE id = ?
+        `).run(newPaid, newStatus, payAmt, booking.id);
+      } else {
+        db.prepare(`UPDATE bookings SET amount_paid_pkr = ?, payment_status = ?, updated_at = datetime('now') WHERE id = ?`).run(
+          newPaid,
+          newStatus,
+          booking.id
+        );
+
+        // Credit partner earnings when non-monthly digital payment settles via platform
+        if (booking.partner_id && pm !== 'cash') {
+          const partnerShare = Math.max(0, payAmt - Math.round((payAmt * Number(booking.commission_pkr)) / Math.max(1, Number(booking.total_bill_pkr))));
+          db.prepare(`
+            INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+            VALUES (?, ?, ?, 'partner', ?, 'credit', ?, ?, 'confirmed', ?)
+          `).run(genId('WTX'), `${txRef}-P`, booking.partner_id, booking.id, partnerShare, pm, `Net fare credited for ${booking.id}`);
+        }
       }
     })();
+
+    const settledNow =
+      booking.booking_mode === 'schedule' && pm !== 'cash'
+        ? settleVerifiedMonthlyDays(booking.id)
+        : { settledDays: [], releasedNetPkr: 0, commissionDeductedPkr: 0 };
 
     createNotification(
       req.auth!.sub,
       'passenger',
       'Invoice Notifications',
-      `Payment Confirmed (${txRef})`,
-      `Rs. ${payAmt.toLocaleString()} paid for ${booking.id}. Status: ${newStatus}.`,
+      booking.booking_mode === 'schedule' && pm !== 'cash'
+        ? `Escrow Deposit Secured (${txRef})`
+        : `Payment Confirmed (${txRef})`,
+      booking.booking_mode === 'schedule' && pm !== 'cash'
+        ? `Rs. ${payAmt.toLocaleString()} held safely in App Escrow for ${booking.id}. Funds release daily (${100 - resolveMonthlyCommissionRate()}% driver / ${resolveMonthlyCommissionRate()}% app fee) only on verified duty days.`
+        : `Rs. ${payAmt.toLocaleString()} paid for ${booking.id}. Status: ${newStatus}.`,
       booking.id
     );
 
-    res.json({ txRef, amountPaidPkr: newPaid, paymentStatus: newStatus });
+    if (booking.booking_mode === 'schedule' && pm !== 'cash' && booking.partner_id) {
+      createNotification(
+        booking.partner_id,
+        'partner',
+        'Wallet Settlements',
+        `Monthly Escrow Funded (${booking.id})`,
+        `Passenger deposited Rs. ${payAmt.toLocaleString()} into App Escrow. Complete each scheduled day on your 22-day calendar to receive ${100 - resolveMonthlyCommissionRate()}% automatically into your wallet.`,
+        booking.id
+      );
+      emitToUser(booking.partner_id, 'partner', 'booking:updated', { bookingId: booking.id });
+    }
+
+    res.json({ txRef, amountPaidPkr: newPaid, paymentStatus: newStatus, settledNow });
   });
 
   app.get('/api/passenger/notifications', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -2655,6 +2916,7 @@ export function registerAppRoutes(app: Express) {
 
     // Protect passenger private contact info (do NOT select passenger phone/email here!)
     // Instant (go_now) requests stay visible for up to 5 minutes with zero vehicle/wallet barriers.
+    const expiryHours = resolveMonthlyExpiryHours();
     const rows = db
       .prepare(`
         SELECT b.id, b.booking_mode, b.service_type, b.vehicle_category_id, b.package_id, b.schedule_days_json,
@@ -2676,11 +2938,11 @@ export function registerAppRoutes(app: Express) {
           AND (
             (b.booking_mode = 'go_now' AND datetime(b.created_at) > datetime('now', '-5 minutes'))
             OR
-            (b.booking_mode = 'schedule' AND datetime(b.created_at) > datetime('now', '-60 hours'))
+            (b.booking_mode = 'schedule' AND datetime(b.created_at) > datetime('now', ?))
           )
         ORDER BY b.created_at DESC
       `)
-      .all(req.auth!.sub) as any[];
+      .all(req.auth!.sub, `-${expiryHours} hours`) as any[];
 
     const offersStmt = db.prepare(`
       SELECT id, sender_role, amount_pkr, message, status, created_at
@@ -2715,9 +2977,14 @@ export function registerAppRoutes(app: Express) {
           eligibleServices.includes(r.service_type)
       )
       .map((r) => {
-        const commPct = Number(r.booking_commission_pct) > 0
-          ? Number(r.booking_commission_pct)
-          : resolveCommissionRate(Number(r.fleet_commission_pct || instantCommissionPct));
+        const commPct =
+          r.booking_mode === 'schedule'
+            ? Number(r.booking_commission_pct) > 0
+              ? Number(r.booking_commission_pct)
+              : resolveMonthlyCommissionRate()
+            : Number(r.booking_commission_pct) > 0
+            ? Number(r.booking_commission_pct)
+            : resolveCommissionRate(Number(r.fleet_commission_pct || instantCommissionPct));
         const commPkr = Math.round((Number(r.proposed_fare_pkr || 0) * commPct) / 100);
         const distKm =
           hasPartnerGps && Number.isFinite(Number(r.pickup_lat)) && Number.isFinite(Number(r.pickup_lng))
@@ -2725,6 +2992,7 @@ export function registerAppRoutes(app: Express) {
             : null;
         return {
           ...r,
+          schedule_days: JSON.parse(r.schedule_days_json || '[]'),
           commission_pct: commPct,
           commission_pkr: commPkr,
           is_priority_for_me: r.priority_partner_id === req.auth!.sub,
@@ -2981,11 +3249,12 @@ export function registerAppRoutes(app: Express) {
 
   app.get('/api/partner/trips', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     purgeExpiredBookings();
-    const trips = db
+    const rows = db
       .prepare(`
         SELECT b.*,
                fc.name AS vehicle_category_name,
                u.full_name AS passenger_name,
+               u.phone AS passenger_phone,
                br.rating AS trip_rating,
                br.comment AS trip_rating_comment
         FROM bookings b
@@ -2995,8 +3264,185 @@ export function registerAppRoutes(app: Express) {
         WHERE b.partner_id = ?
         ORDER BY b.updated_at DESC
       `)
-      .all(req.auth!.sub);
+      .all(req.auth!.sub) as any[];
+    const trips = rows.map((r) => ({
+      ...r,
+      schedule_days: JSON.parse(r.schedule_days_json || '[]'),
+    }));
     res.json({ trips });
+  });
+
+  // ===========================================================================
+  // MONTHLY 22 / 26-DAY SCHEDULE & ESCROW DUTY SETTLEMENT ENGINE
+  // ===========================================================================
+  app.get('/api/bookings/:id/monthly-schedule', requireAuth, (req: AuthedRequest, res: Response) => {
+    const booking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(req.params.id) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    const role = req.auth!.role;
+    const userId = req.auth!.sub;
+    const allowed =
+      role === 'admin' ||
+      (role === 'passenger' && booking.passenger_id === userId) ||
+      (role === 'partner' && booking.partner_id === userId);
+    if (!allowed) {
+      res.status(403).json({ error: 'Forbidden: you do not have access to this monthly schedule.' });
+      return;
+    }
+
+    res.json(buildMonthlySchedulePayload(booking));
+  });
+
+  app.post('/api/bookings/:id/monthly-schedule/day', requireAuth, (req: AuthedRequest, res: Response) => {
+    const booking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(req.params.id) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    const role = req.auth!.role;
+    const userId = req.auth!.sub;
+    const allowed =
+      role === 'admin' ||
+      (role === 'passenger' && booking.passenger_id === userId) ||
+      (role === 'partner' && booking.partner_id === userId);
+    if (!allowed) {
+      res.status(403).json({ error: 'Forbidden: you cannot update attendance on this booking.' });
+      return;
+    }
+    if (role === 'partner' && !booking.partner_id) {
+      res.status(400).json({ error: 'Calendar activates once Admin assigns you to this scheduled ride.' });
+      return;
+    }
+
+    const totalDays = resolveBookingTotalDays(booking.package_id);
+    const dayNumber = Math.trunc(Number(req.body?.dayNumber));
+    if (!Number.isFinite(dayNumber) || dayNumber < 1 || dayNumber > totalDays) {
+      res.status(400).json({ error: `dayNumber must be between 1 and ${totalDays}.` });
+      return;
+    }
+
+    const existing = db
+      .prepare(`SELECT * FROM monthly_duty_logs WHERE booking_id = ? AND day_number = ?`)
+      .get(booking.id, dayNumber) as any;
+
+    const requestedField = req.body?.targetField as 'driverCompleted' | 'passengerConfirmed' | 'adminVerified' | undefined;
+    const resolvedField: 'driverCompleted' | 'passengerConfirmed' | 'adminVerified' =
+      role === 'admin' && requestedField && ['driverCompleted', 'passengerConfirmed', 'adminVerified'].includes(requestedField)
+        ? requestedField
+        : role === 'partner'
+        ? 'driverCompleted'
+        : role === 'passenger'
+        ? 'passengerConfirmed'
+        : 'adminVerified';
+
+    if (existing?.payout_released === 1 && role !== 'admin') {
+      res.status(400).json({ error: `Day ${dayNumber} payout is already settled to Driver Wallet and locked.` });
+      return;
+    }
+
+    const forceSet = typeof req.body?.value === 'boolean' ? req.body.value : undefined;
+    const cleanNote = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : existing?.note || '';
+
+    const nextDriver =
+      resolvedField === 'driverCompleted'
+        ? forceSet !== undefined
+          ? forceSet
+          : !Boolean(existing?.driver_completed)
+        : Boolean(existing?.driver_completed);
+    const nextPassenger =
+      resolvedField === 'passengerConfirmed'
+        ? forceSet !== undefined
+          ? forceSet
+          : !Boolean(existing?.passenger_confirmed)
+        : Boolean(existing?.passenger_confirmed);
+    const nextAdmin =
+      resolvedField === 'adminVerified'
+        ? forceSet !== undefined
+          ? forceSet
+          : !Boolean(existing?.admin_verified)
+        : Boolean(existing?.admin_verified);
+
+    const nowIso = new Date().toISOString();
+    const rowId = existing?.id || genId('DUTY');
+
+    if (!existing) {
+      db.prepare(`
+        INSERT INTO monthly_duty_logs (
+          id, booking_id, day_number, passenger_id, partner_id,
+          driver_completed, driver_completed_at,
+          passenger_confirmed, passenger_confirmed_at,
+          admin_verified, admin_verified_at,
+          note, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      `).run(
+        rowId,
+        booking.id,
+        dayNumber,
+        booking.passenger_id,
+        booking.partner_id || null,
+        nextDriver ? 1 : 0,
+        nextDriver ? nowIso : null,
+        nextPassenger ? 1 : 0,
+        nextPassenger ? nowIso : null,
+        nextAdmin ? 1 : 0,
+        nextAdmin ? nowIso : null,
+        cleanNote
+      );
+    } else {
+      db.prepare(`
+        UPDATE monthly_duty_logs
+        SET partner_id = COALESCE(?, partner_id),
+            driver_completed = ?,
+            driver_completed_at = ?,
+            passenger_confirmed = ?,
+            passenger_confirmed_at = ?,
+            admin_verified = ?,
+            admin_verified_at = ?,
+            note = ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(
+        booking.partner_id || null,
+        nextDriver ? 1 : 0,
+        resolvedField === 'driverCompleted' ? (nextDriver ? nowIso : null) : existing.driver_completed_at,
+        nextPassenger ? 1 : 0,
+        resolvedField === 'passengerConfirmed' ? (nextPassenger ? nowIso : null) : existing.passenger_confirmed_at,
+        nextAdmin ? 1 : 0,
+        resolvedField === 'adminVerified' ? (nextAdmin ? nowIso : null) : existing.admin_verified_at,
+        cleanNote,
+        existing.id
+      );
+    }
+
+    // Attempt escrow payout release if day is verified (Driver+Passenger OR Admin) and escrow holds funds
+    const settled = settleVerifiedMonthlyDays(booking.id);
+
+    if (role === 'partner' && nextDriver && settled.settledDays.length === 0) {
+      createNotification(
+        booking.passenger_id,
+        'passenger',
+        'Booking Updates',
+        `Driver Completed Day ${dayNumber}/${totalDays}`,
+        `Your driver marked Day ${dayNumber} duty completed on ${booking.id}. Confirm Day ${dayNumber} in your Schedule Calendar to release daily fare from App Escrow.`,
+        booking.id
+      );
+    }
+
+    const updatedBooking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(booking.id) as any;
+    const payload = buildMonthlySchedulePayload(updatedBooking);
+
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, dayNumber });
+    if (booking.partner_id) {
+      emitToUser(booking.partner_id, 'partner', 'booking:updated', { bookingId: booking.id, dayNumber });
+    }
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id, dayNumber });
+
+    res.json({
+      ...payload,
+      settledNow: settled,
+    });
   });
 
   // Strict server-side trip state machine!

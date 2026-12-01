@@ -31,7 +31,7 @@ import {
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
-import { ThemeQuickToggle } from '../../components/ThemeSwitcher';
+import { ThemePickerModal } from '../../components/ThemeSwitcher';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -673,7 +673,7 @@ export const PartnerProfileView: React.FC<{
   onRefresh,
   onLogout,
 }) => {
-  const { isDark, setThemeId } = useTheme();
+  const { isDark, themeMeta } = useTheme();
   const { firebaseUser, syncPartnerDocument } = useFirebase();
   const toast = useToast();
 
@@ -711,6 +711,7 @@ export const PartnerProfileView: React.FC<{
   const [editingOpen, setEditingOpen] = useState(false);
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
   const [activeDocType, setActiveDocType] = useState<PartnerDocument['doc_type'] | null>(null);
   const [activeMediaBox, setActiveMediaBox] = useState<
     { kind: 'cover' } | { kind: 'gallery'; item: ShowcaseGalleryItem } | null
@@ -1189,27 +1190,31 @@ export const PartnerProfileView: React.FC<{
               </button>
             )}
 
-            {/* Themes & Appearance (Zero nested buttons) */}
-            <div
-              className={`w-full p-3.5 flex items-center justify-between gap-2 transition-colors ${
+            {/* Themes & Appearance (Opens Full Theme Color List Overlay) */}
+            <button
+              type="button"
+              onClick={() => setThemeModalOpen(true)}
+              className={`w-full p-3.5 flex items-center justify-between gap-2 text-start transition-colors ${
                 isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => setThemeId(isDark ? 'classic-ivory' : 'obsidian-gold')}
-                className="flex-1 flex items-center justify-between gap-2 text-start min-w-0"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {isDark ? <Moon className="w-4 h-4 text-[#D4A017] shrink-0" /> : <Sun className="w-4 h-4 text-[#D4A017] shrink-0" />}
-                  <span className="text-xs font-semibold truncate">{tr(lang, 'Themes & Appearance', 'تھیم اور انداز')}</span>
-                </div>
-                <span className="text-[11px] font-semibold text-[#D4A017] shrink-0">
-                  {isDark ? 'Dark · Gold' : 'Cream · Gold'}
+              <div className="flex items-center gap-3 min-w-0">
+                {isDark ? <Moon className="w-4 h-4 text-[#D4A017] shrink-0" /> : <Sun className="w-4 h-4 text-[#D4A017] shrink-0" />}
+                <span className="text-xs font-semibold truncate">{tr(lang, 'Themes & Appearance', 'تھیم اور انداز')}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className="w-3 h-3 rounded-full border border-zinc-400/60 shrink-0"
+                  style={{
+                    background: `linear-gradient(135deg, ${themeMeta.bgHex} 0%, ${themeMeta.accentHex} 100%)`,
+                  }}
+                />
+                <span className="text-[11px] font-semibold text-[#D4A017] truncate max-w-[130px]">
+                  {lang === 'ur' ? themeMeta.nameUr : themeMeta.nameEn}
                 </span>
-              </button>
-              <ThemeQuickToggle lang={lang} dark={isDark} />
-            </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </div>
+            </button>
           </div>
         </div>
 
@@ -2043,6 +2048,8 @@ export const PartnerProfileView: React.FC<{
           </div>
         </div>
       )}
+
+      <ThemePickerModal open={themeModalOpen} onClose={() => setThemeModalOpen(false)} lang={lang} />
     </div>
   );
 };

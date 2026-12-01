@@ -60,7 +60,6 @@ import {
   extractShortAreaName,
   getGoogleMapsPinUrl,
   getGoogleMapsRouteUrl,
-  getInstantWindowInfo,
   getScheduledWindowInfo,
   isBookingActiveOnDashboard,
   OFFICIAL_WHATSAPP_DISPLAY,
@@ -1370,77 +1369,6 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       {/* STEP 0: SERVICE SELECTOR HOME SCREEN (Matches MODEL 1 & MODEL 2 Luxury Layout) */}
       {!viewActiveTripTab && currentStep === 0 && (
         <div className={`flex-1 flex flex-col w-full px-4 sm:px-6 py-4 sm:py-6 max-w-md sm:max-w-xl mx-auto space-y-5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-          {/* Active & Pending Rides Only (completed/cancelled/expired stay in Ride History) */}
-          {dashboardBookings.length > 0 && (
-            <div className="space-y-2">
-              {dashboardBookings.slice(0, 3).map((dashRide) => {
-                const isPendingDash = isPendingBookingStatus(dashRide.status);
-                const instantWin = getInstantWindowInfo(dashRide, lang, nowMs);
-                const schedWin = getScheduledWindowInfo(dashRide, lang, nowMs);
-                return (
-                  <div
-                    key={dashRide.id}
-                    onClick={() => {
-                      setTrackedBookingId(dashRide.id);
-                      setViewActiveTripTab(true);
-                    }}
-                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 shadow-md ${
-                      isDark
-                        ? 'bg-gradient-to-r from-[#181820] to-[#252010] border-[#D4A017]/70 text-white hover:border-[#F4C430]'
-                        : 'bg-[#FFFDF9] border-[#D4A017] text-[#0D0D10] hover:shadow-lg'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          isPendingDash ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500 animate-ping'
-                        }`}
-                      />
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-mono font-bold text-[#D4A017] uppercase tracking-wider">
-                            {isPendingDash
-                              ? tr(lang, 'Pending Ride', 'پینڈنگ رائیڈ')
-                              : tr(lang, 'Active Trip', 'جاری سفر')}{' '}
-                            · {dashRide.id}
-                          </span>
-                          {instantWin.active && (
-                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-[#D4A017]/15 text-[#D4A017]">
-                              {instantWin.label}
-                            </span>
-                          )}
-                          {schedWin.active && (
-                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-[#D4A017]/15 text-[#D4A017]">
-                              {schedWin.label}
-                            </span>
-                          )}
-                        </div>
-                        <p className={`text-xs font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                          {extractShortAreaName(dashRide.pickup_address, tr(lang, 'Pickup', 'پِک اپ'))} →{' '}
-                          {extractShortAreaName(dashRide.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'))}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#D4A017] text-[#0D0D10] shrink-0 whitespace-nowrap">
-                      {isPendingDash
-                        ? tr(lang, 'View Status', 'حالت دیکھیں')
-                        : tr(lang, 'Track Live', 'لائیو ٹریک')}
-                    </span>
-                  </div>
-                );
-              })}
-              {dashboardBookings.length > 3 && (
-                <button
-                  type="button"
-                  onClick={() => onGoToBookings(isActiveBookingStatus(dashboardBookings[0]?.status) ? 'active' : 'pending')}
-                  className="text-[11px] font-bold text-[#D4A017] hover:underline px-1"
-                >
-                  {tr(lang, `View all ${dashboardBookings.length} active & pending rides →`, `تمام ${dashboardBookings.length} جاری اور پینڈنگ رائیڈز دیکھیں →`)}
-                </button>
-              )}
-            </div>
-          )}
-
           {/* Luxury Greeting Header */}
           <div className="space-y-0.5 pt-1">
             <p className={`text-xs font-medium tracking-wide ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
@@ -1489,7 +1417,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </h2>
               <button
                 type="button"
-                onClick={() => onGoToBookings('pending')}
+                onClick={() =>
+                  onGoToBookings(isActiveBookingStatus(dashboardBookings[0]?.status) ? 'active' : 'pending')
+                }
                 className="text-xs font-semibold text-[#D4A017] hover:underline"
               >
                 {tr(lang, 'View all', 'تمام دیکھیں')}

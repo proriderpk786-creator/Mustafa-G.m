@@ -282,6 +282,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     readStoredPartnerDocs(initialStorageUid)
   );
   const [tab, setTab] = useState<PartnerTab>('requests');
+  const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(undefined);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
 
   const [requests, setRequests] = useState<Booking[]>([]);
@@ -1816,6 +1817,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               partnerEmail={user.email}
               profile={profile}
               requests={Array.isArray(requests) ? requests : []}
+              activeMonthlyTrips={(Array.isArray(trips) ? trips : []).filter(
+                (tItem) =>
+                  tItem.booking_mode === 'schedule' &&
+                  ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+              )}
               walletBalancePkr={earnings.availableBalancePkr}
               minRequiredWalletPkr={earnings.minRequiredWalletPkr}
               instantCommissionPct={earnings.instantCommissionPct}
@@ -1833,6 +1839,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onRefresh={loadAll}
               onGoToDocs={() => setTab('documents')}
               onGoToWallet={() => setTab('wallet')}
+              onOpenScheduleTab={() => {
+                setTripsInitialTab('schedule');
+                setTab('trips');
+              }}
               onOpenVehicle={() => setTab('vehicle')}
               onOpenNotifications={() => setTab('notifications')}
               unreadNotifications={unreadCount}
@@ -1847,6 +1857,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <PartnerTripsView
               lang={lang}
               trips={Array.isArray(trips) ? trips : []}
+              initialTab={tripsInitialTab}
               gpsSharing={gpsSharing}
               onToggleGpsSharing={() => setGpsSharing((v) => !v)}
               onRefresh={loadAll}

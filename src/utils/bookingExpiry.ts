@@ -2,7 +2,7 @@ import type { Booking, Language } from '../types';
 
 export const INSTANT_VALIDITY_MINUTES = 2;
 export const INSTANT_VALIDITY_MS = INSTANT_VALIDITY_MINUTES * 60 * 1000;
-export const SCHEDULED_VALIDITY_HOURS = 60;
+export const SCHEDULED_VALIDITY_HOURS = 24;
 export const SCHEDULED_VALIDITY_MS = SCHEDULED_VALIDITY_HOURS * 60 * 60 * 1000;
 export const CLEAN_SLATE_STORAGE_FLAG = 'pr_clean_slate_20261130_r3';
 export const OFFICIAL_WHATSAPP_E164 = '923125007782';
@@ -38,7 +38,8 @@ export function isInstantBookingExpired(
 
 export function isScheduledPendingExpired(
   booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  expiryHours: number = SCHEDULED_VALIDITY_HOURS
 ): boolean {
   if (!booking) return false;
   if (booking.booking_mode !== 'schedule') return false;
@@ -48,12 +49,14 @@ export function isScheduledPendingExpired(
 
   const createdMs = parseBookingCreatedMs(booking.created_at);
   if (!Number.isFinite(createdMs)) return false;
-  return nowMs - createdMs >= SCHEDULED_VALIDITY_MS;
+  const windowMs = Math.max(1, expiryHours) * 60 * 60 * 1000;
+  return nowMs - createdMs >= windowMs;
 }
 
 export function isScheduledHistoryPurged(
   booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  expiryHours: number = SCHEDULED_VALIDITY_HOURS
 ): boolean {
   if (!booking || booking.booking_mode !== 'schedule') return false;
   const status = String(booking.status || '').toLowerCase();
@@ -64,7 +67,8 @@ export function isScheduledHistoryPurged(
 
   const createdMs = parseBookingCreatedMs(booking.created_at);
   if (!Number.isFinite(createdMs)) return false;
-  return nowMs - createdMs >= SCHEDULED_VALIDITY_MS;
+  const windowMs = Math.max(1, expiryHours) * 60 * 60 * 1000;
+  return nowMs - createdMs >= windowMs;
 }
 
 export function isRidePurged(
@@ -232,7 +236,8 @@ export function getInstantWindowInfo(
 export function getScheduledWindowInfo(
   booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
   lang: Language = 'en',
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  expiryHours: number = SCHEDULED_VALIDITY_HOURS
 ): {
   active: boolean;
   expired: boolean;
@@ -248,25 +253,27 @@ export function getScheduledWindowInfo(
     return { active: false, expired: false, hoursLeft: 0, minutesLeft: 0, label: '' };
   }
 
+  const hours = Math.max(1, Math.round(expiryHours));
+  const windowMs = hours * 60 * 60 * 1000;
   const createdMs = parseBookingCreatedMs(booking.created_at);
   if (!Number.isFinite(createdMs)) {
     return {
       active: true,
       expired: false,
-      hoursLeft: SCHEDULED_VALIDITY_HOURS,
+      hoursLeft: hours,
       minutesLeft: 0,
-      label: lang === 'ur' ? '60 گھنٹے تک فعال' : '60h validity',
+      label: lang === 'ur' ? `${hours} گھنٹے تک فعال` : `${hours}h validity`,
     };
   }
 
-  const remainingMs = SCHEDULED_VALIDITY_MS - (nowMs - createdMs);
+  const remainingMs = windowMs - (nowMs - createdMs);
   if (remainingMs <= 0) {
     return {
       active: false,
       expired: true,
       hoursLeft: 0,
       minutesLeft: 0,
-      label: lang === 'ur' ? '60 گھنٹے کی مدت ختم' : 'Expired (60h limit)',
+      label: lang === 'ur' ? `${hours} گھنٹے کی مدت ختم` : `Expired (${hours}h limit)`,
     };
   }
 
@@ -275,8 +282,8 @@ export function getScheduledWindowInfo(
   const minutesLeft = totalMinutes % 60;
   const label =
     lang === 'ur'
-      ? `${hoursLeft} گھنٹے ${minutesLeft} منٹ باقی (60h)`
-      : `${hoursLeft}h ${minutesLeft}m left · 60h`;
+      ? `${hoursLeft} گھنٹے ${minutesLeft} منٹ باقی (${hours}h)`
+      : `${hoursLeft}h ${minutesLeft}m left · ${hours}h`;
 
   return {
     active: true,

@@ -71,6 +71,10 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
+  const [purgingExpired, setPurgingExpired] = useState(false);
+  const [escrowAmountInput, setEscrowAmountInput] = useState<string>('');
+  const [escrowMethod, setEscrowMethod] = useState<string>('jazzcash');
+  const [escrowBusy, setEscrowBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   React.useEffect(() => {
@@ -402,6 +406,37 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             {tr(lang, 'Refresh Bookings', 'بکنگز تازہ کریں')}
           </button>
 
+          <button
+            type="button"
+            disabled={purgingExpired}
+            onClick={async () => {
+              setPurgingExpired(true);
+              try {
+                const res = await apiRequest<{ purgedCount?: number }>('/api/admin/bookings/purge-expired', {
+                  method: 'POST',
+                  role: 'admin',
+                });
+                onShowToast(
+                  tr(
+                    lang,
+                    `Purged ${res?.purgedCount ?? 0} expired idle ride(s).`,
+                    `${res?.purgedCount ?? 0} زائد المیعاد غیر فعال رائیڈز صاف کر دی گئیں۔`
+                  ),
+                  'success'
+                );
+                await onReload();
+              } catch (err: any) {
+                onShowToast(err?.message || tr(lang, 'Could not purge expired rides.', 'زائد المیعاد رائیڈز صاف نہیں ہو سکیں۔'), 'error');
+              } finally {
+                setPurgingExpired(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-[#8F6400] hover:bg-amber-100 disabled:opacity-50"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            {purgingExpired ? '...' : tr(lang, 'Purge Expired', 'پرانی رائیڈز صاف کریں')}
+          </button>
+
           {!confirmClearAll ? (
             <button
               type="button"
@@ -608,7 +643,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           )}
                           {isScheduledPendingExpired(b, nowMs) && (
                             <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-bold text-[9px]">
-                              {tr(lang, 'EXPIRED (60H)', 'مدت ختم (60h)')}
+                              {tr(lang, 'EXPIRED (24H)', 'مدت ختم (24h)')}
                             </span>
                           )}
                         </div>
@@ -817,8 +852,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     <strong className="text-zinc-800">
                       {activeSelectedBooking.booking_mode === 'schedule'
                         ? activeSelectedBooking.return_journey
-                          ? tr(lang, '2-Way · 60h', 'دو طرفہ · 60h')
-                          : tr(lang, '1-Way · 60h', 'یک طرفہ · 60h')
+                          ? tr(lang, '2-Way · 24h Window', 'دو طرفہ · 24h')
+                          : tr(lang, '1-Way · 24h Window', 'یک طرفہ · 24h')
                         : tr(lang, 'Instant Live', 'فوری لائیو')}
                     </strong>
                   </div>
@@ -836,9 +871,123 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 )}
               </div>
 
+              {/* Monthly App Escrow Deposit & 90/10 Settlement Control */}
+              {activeSelectedBooking.booking_mode === 'schedule' && (
+                <div className="rounded-2xl border border-[#D4A017]/50 bg-[#FAF6EC] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Wallet className="w-4 h-4 text-[#B8860B]" />
+                      <h4 className="font-display font-bold text-sm text-[#0D0D10]">
+                        {tr(lang, 'Monthly App Escrow & Daily Payout (90% / 10%)', 'ماہانہ ایپ ایسکرو اور روزانہ تقسیم (90% / 10%)')}
+                      </h4>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-amber-300 font-mono text-[10px] font-bold text-[#8F6400]">
+                      {tr(lang, 'App Fee:', 'ایپ کمیشن:')} {activeSelectedBooking.commission_pct ?? 10}%
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-[10px] text-zinc-500 block">{tr(lang, 'Held in Escrow', 'ایپ میں محفوظ')}</span>
+                      <strong className="font-mono text-xs text-[#8F6400]">
+                        Rs. {Number(activeSelectedBooking.escrow_balance_pkr || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-[10px] text-zinc-500 block">{tr(lang, 'Released to Driver', 'ڈرائیور والیٹ ادا شدہ')}</span>
+                      <strong className="font-mono text-xs text-emerald-700">
+                        Rs. {Number(activeSelectedBooking.escrow_released_pkr || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-[10px] text-zinc-500 block">{tr(lang, 'App Commission Earned', 'ایپ کمیشن وصول')}</span>
+                      <strong className="font-mono text-xs text-sky-700">
+                        Rs. {Number(activeSelectedBooking.escrow_commission_pkr || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder={String(
+                        Math.max(
+                          0,
+                          Number(activeSelectedBooking.total_bill_pkr || 0) -
+                            Number(activeSelectedBooking.amount_paid_pkr || 0)
+                        ) || activeSelectedBooking.total_bill_pkr || 10000
+                      )}
+                      value={escrowAmountInput}
+                      onChange={(e) => setEscrowAmountInput(e.target.value)}
+                      className="flex-1 min-w-[120px] px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono font-bold text-xs"
+                    />
+                    <select
+                      value={escrowMethod}
+                      onChange={(e) => setEscrowMethod(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-zinc-300 bg-white font-semibold text-xs"
+                    >
+                      <option value="jazzcash">JazzCash</option>
+                      <option value="easypaisa">Easypaisa</option>
+                      <option value="bank_transfer">Bank Transfer</option>
+                      <option value="admin_adjustment">Admin Deposit</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={escrowBusy}
+                      onClick={async () => {
+                        const fallbackRem = Math.max(
+                          0,
+                          Number(activeSelectedBooking.total_bill_pkr || 0) -
+                            Number(activeSelectedBooking.amount_paid_pkr || 0)
+                        );
+                        const amt = Math.round(Number(escrowAmountInput || fallbackRem || activeSelectedBooking.total_bill_pkr));
+                        if (!Number.isFinite(amt) || amt <= 0) {
+                          onShowToast(tr(lang, 'Enter a valid escrow deposit amount.', 'درست ایسکرو رقم درج کریں۔'), 'warning');
+                          return;
+                        }
+                        setEscrowBusy(true);
+                        try {
+                          const res = await apiRequest<{ txRef?: string }>(
+                            `/api/admin/bookings/${activeSelectedBooking.id}/record-escrow-deposit`,
+                            {
+                              method: 'POST',
+                              role: 'admin',
+                              body: { amountPkr: amt, method: escrowMethod },
+                            }
+                          );
+                          setEscrowAmountInput('');
+                          onShowToast(
+                            tr(
+                              lang,
+                              `Deposited Rs. ${amt.toLocaleString()} into App Escrow (${res?.txRef || 'ESC'}).`,
+                              `Rs. ${amt.toLocaleString()} کامیابی سے ایپ ایسکرو (${res?.txRef || 'ESC'}) میں جمع کر دیے گئے۔`
+                            ),
+                            'success'
+                          );
+                          await onReload();
+                        } catch (err: any) {
+                          onShowToast(err?.message || tr(lang, 'Could not deposit escrow.', 'ایسکرو ڈپازٹ نہیں ہو سکا۔'), 'error');
+                        } finally {
+                          setEscrowBusy(false);
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] font-bold text-xs hover:bg-zinc-800 disabled:opacity-50"
+                    >
+                      {escrowBusy ? '...' : tr(lang, 'Deposit into Escrow', 'ایسکرو میں جمع کریں')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Live 22 / 26-Day Monthly Attendance Calendar (Passenger + Driver + Admin Sync) */}
               {activeSelectedBooking.booking_mode === 'schedule' && (
-                <MonthlyAttendanceCalendar booking={activeSelectedBooking} role="admin" lang={lang} />
+                <MonthlyAttendanceCalendar
+                  booking={activeSelectedBooking}
+                  role="admin"
+                  lang={lang}
+                  onScheduleChanged={onReload}
+                />
               )}
 
               {/* Monthly Driver Applicants Section */}
