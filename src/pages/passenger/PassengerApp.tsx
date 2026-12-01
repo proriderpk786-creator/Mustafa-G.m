@@ -248,6 +248,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     ridesSyncReady,
     myWalletCloud,
     myTopupRequestsCloud,
+    onlinePartnersMap,
     publishAvailableRide,
     deleteAvailableRideInFirestore,
     signOutFirebase,
@@ -764,6 +765,28 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const safeBookings = Array.isArray(bookings) ? bookings : [];
+
+  const mergedLivePartnerLocations = useMemo(() => {
+    const map: Record<string, { lat: number; lng: number }> = { ...livePartnerLocations };
+    for (const [uid, op] of Object.entries(onlinePartnersMap || {})) {
+      if (op && Number.isFinite(Number(op.lat)) && Number.isFinite(Number(op.lng))) {
+        map[uid] = { lat: Number(op.lat), lng: Number(op.lng) };
+      }
+    }
+    for (const b of safeBookings) {
+      if (!b?.id) continue;
+      if (b.partner_id && map[b.partner_id]) {
+        map[b.id] = map[b.partner_id];
+      } else if (Number.isFinite(Number(b.partner_lat)) && Number.isFinite(Number(b.partner_lng))) {
+        map[b.id] = { lat: Number(b.partner_lat), lng: Number(b.partner_lng) };
+        if (b.partner_id) {
+          map[b.partner_id] = { lat: Number(b.partner_lat), lng: Number(b.partner_lng) };
+        }
+      }
+    }
+    return map;
+  }, [livePartnerLocations, onlinePartnersMap, safeBookings]);
+
   const unreadCount = safeNotifications.filter((n) => n.is_read === 0).length;
   const openBookingsCount = safeBookings.filter((b) => isBookingActiveOnDashboard(b)).length;
 
@@ -1235,7 +1258,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   )
                 )
               }
-              livePartnerLocations={livePartnerLocations}
+              livePartnerLocations={mergedLivePartnerLocations}
               onRefreshBookings={loadAll}
               onBookingCreated={handleBookingCreated}
               onFullScreenChange={setBookingFullScreen}
@@ -1253,6 +1276,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 bookings={safeBookings}
                 passengerName={effectiveUser.full_name}
                 initialTab={bookingsSubTab}
+                livePartnerLocations={mergedLivePartnerLocations}
                 onRefresh={loadAll}
                 onOpenSupport={(bkId) => {
                   setSupportBookingId(bkId);

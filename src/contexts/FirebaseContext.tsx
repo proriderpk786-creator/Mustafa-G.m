@@ -155,6 +155,8 @@ export interface AvailableRideCloud {
   partnerPhone?: string | null;
   partnerVehicleName?: string | null;
   partnerVehicleNumber?: string | null;
+  partnerLat?: number | null;
+  partnerLng?: number | null;
   bookingMode: 'go_now' | 'schedule';
   serviceType: 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing';
   pickupAddress: string;
@@ -220,6 +222,20 @@ export interface WalletTopupRequestCloud {
   updatedAt?: any;
 }
 
+export interface OnlinePartnerCloud {
+  uid: string;
+  displayName: string;
+  vehicleName?: string;
+  vehicleCategoryId?: string;
+  city?: string;
+  lat: number;
+  lng: number;
+  isOnline: boolean;
+  instantEnabled: boolean;
+  isBusy: boolean;
+  updatedAt?: any;
+}
+
 function toIsoTimestamp(val: any): string {
   if (typeof val === 'string' && val) return val;
   if (typeof val?.toDate === 'function') return val.toDate().toISOString();
@@ -268,6 +284,8 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
     partner_phone: cr.partnerPhone || undefined,
     partner_vehicle_name: cr.partnerVehicleName || undefined,
     partner_vehicle_number: cr.partnerVehicleNumber || undefined,
+    partner_lat: typeof cr.partnerLat === 'number' ? cr.partnerLat : undefined,
+    partner_lng: typeof cr.partnerLng === 'number' ? cr.partnerLng : undefined,
     booking_mode: cr.bookingMode || 'go_now',
     service_type: cr.serviceType || 'pick_and_drop',
     status: cr.status || 'searching',
@@ -567,6 +585,20 @@ interface FirebaseContextValue {
     actorRole: 'passenger' | 'partner' | 'admin',
     targetField?: 'driverCompleted' | 'passengerConfirmed' | 'adminVerified'
   ) => Promise<MonthlyAttendanceDay[]>;
+  onlinePartners: OnlinePartnerCloud[];
+  onlinePartnersMap: Record<string, OnlinePartnerCloud>;
+  updateOnlinePartnerLocationInFirestore: (input: {
+    displayName: string;
+    vehicleName?: string;
+    vehicleCategoryId?: string;
+    city?: string;
+    lat: number;
+    lng: number;
+    isOnline: boolean;
+    instantEnabled: boolean;
+    isBusy: boolean;
+  }) => Promise<boolean>;
+  clearOnlinePartnerInFirestore: () => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -663,9 +695,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [myPartnerDocsCloud, setMyPartnerDocsCloud] = useState<PartnerApplicationDocCloud[]>([]);
   const [myWalletCloud, setMyWalletCloud] = useState<WalletBalanceCloud | null>(null);
   const [myTopupRequestsCloud, setMyTopupRequestsCloud] = useState<WalletTopupRequestCloud[]>([]);
+  const [onlinePartners, setOnlinePartners] = useState<OnlinePartnerCloud[]>([]);
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
+
+  const onlinePartnersMap = React.useMemo(() => {
+    const map: Record<string, OnlinePartnerCloud> = {};
+    for (const op of onlinePartners) {
+      if (op?.uid) map[op.uid] = op;
+    }
+    return map;
+  }, [onlinePartners]);
 
   const isCloudRideValid = useCallback((r: AvailableRideCloud) => {
     const createdIso =
@@ -1176,11 +1217,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     );
 
+    const unsubOnlinePartners = onSnapshot(
+      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(100)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as OnlinePartnerCloud), uid: d.data().uid || d.id }))
+          .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+        setOnlinePartners(list);
+      },
+      () => {
+        // Ignore offline errors
+      }
+    );
+
     return () => {
       unsubWallet();
       unsubTopups();
       unsubPartnerApp();
       unsubPartnerDocs();
+      unsubOnlinePartners();
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
 
@@ -2829,6 +2884,56 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const updateOnlinePartnerLocationInFirestore = useCallback(
+    async (input: {
+      displayName: string;
+      vehicleName?: string;
+      vehicleCategoryId?: string;
+      city?: string;
+      lat: number;
+      lng: number;
+      isOnline: boolean;
+      instantEnabled: boolean;
+      isBusy: boolean;
+    }): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const latNum = Number(input.lat);
+      const lngNum = Number(input.lng);
+      if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return false;
+      const uid = sanitizeId(firebaseUser.uid);
+      const payload: Record<string, any> = {
+        uid,
+        displayName: (input.displayName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+        lat: Math.max(-90, Math.min(90, latNum)),
+        lng: Math.max(-180, Math.min(180, lngNum)),
+        isOnline: Boolean(input.isOnline),
+        instantEnabled: Boolean(input.instantEnabled),
+        isBusy: Boolean(input.isBusy),
+        updatedAt: serverTimestamp(),
+      };
+      if (input.vehicleName?.trim()) payload.vehicleName = input.vehicleName.trim().slice(0, 120);
+      if (input.vehicleCategoryId?.trim()) payload.vehicleCategoryId = input.vehicleCategoryId.trim().slice(0, 64);
+      if (input.city?.trim()) payload.city = input.city.trim().slice(0, 80);
+      try {
+        await setDoc(doc(db, 'online_partners', uid), payload);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const clearOnlinePartnerInFirestore = useCallback(async (): Promise<void> => {
+    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    const uid = sanitizeId(firebaseUser.uid);
+    try {
+      await deleteDoc(doc(db, 'online_partners', uid));
+    } catch {
+      // Ignore offline or missing document errors
+    }
+  }, [firebaseUser]);
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -2894,6 +2999,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         adminRejectMonthlyApplicationInFirestore,
         subscribeRideAttendance,
         toggleRideAttendanceDay,
+        onlinePartners,
+        onlinePartnersMap,
+        updateOnlinePartnerLocationInFirestore,
+        clearOnlinePartnerInFirestore,
       }}
     >
       {children}

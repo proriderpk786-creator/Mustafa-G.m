@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MapFocusTarget, StreetMap } from '../../components/StreetMap';
+import { useFirebase } from '../../contexts/FirebaseContext';
 import { tr, trService } from '../../i18n/translations';
 import type { Booking, Language, MapPoint, RouteResult } from '../../types';
 import { apiRequest } from '../../utils/api';
@@ -61,6 +62,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   onDismissOrBack,
   onRefreshBookings,
 }) => {
+  const { onlinePartners } = useFirebase();
   const [partnerMarkers, setPartnerMarkers] = useState<NearbyDriver[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_SEARCH_SECONDS);
   const [isTimedOut, setIsTimedOut] = useState(false);
@@ -133,6 +135,27 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     window.addEventListener('pr:live-driver-location', handleDriverLocation);
     return () => window.removeEventListener('pr:live-driver-location', handleDriverLocation);
   }, []);
+
+  const mergedPartnerMarkers = React.useMemo(() => {
+    const map = new Map<string, NearbyDriver>();
+    for (const op of onlinePartners || []) {
+      if (!op?.uid || !op.isOnline || op.isBusy) continue;
+      if (!Number.isFinite(Number(op.lat)) || !Number.isFinite(Number(op.lng))) continue;
+      map.set(op.uid, {
+        id: op.uid,
+        name: op.displayName || 'Pro Partner',
+        lat: Number(op.lat),
+        lng: Number(op.lng),
+        vehicle: op.vehicleName || 'Vehicle',
+      });
+    }
+    for (const pm of partnerMarkers) {
+      if (pm?.id && Number.isFinite(pm.lat) && Number.isFinite(pm.lng)) {
+        map.set(pm.id, pm);
+      }
+    }
+    return Array.from(map.values());
+  }, [onlinePartners, partnerMarkers]);
 
   // Sync latest booking fare if changed externally
   useEffect(() => {
@@ -237,7 +260,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           pickup={{ label: booking.pickup_address || pickup.label, lat: pickup.lat, lng: pickup.lng }}
           dropoff={{ label: booking.dropoff_address || dropoff.label, lat: dropoff.lat, lng: dropoff.lng }}
           route={route}
-          partnerMarkers={partnerMarkers}
+          partnerMarkers={mergedPartnerMarkers}
           focusTarget={focusTarget}
           showDemandLayer={false}
           hideMapControls
@@ -275,11 +298,11 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
               <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
             </span>
             <span>
-              {partnerMarkers.length > 0
+              {mergedPartnerMarkers.length > 0
                 ? tr(
                     lang,
-                    `${partnerMarkers.length} Captain${partnerMarkers.length > 1 ? 's' : ''} Online`,
-                    `${partnerMarkers.length} کیپٹن آن لائن`
+                    `${mergedPartnerMarkers.length} Captain${mergedPartnerMarkers.length > 1 ? 's' : ''} Online`,
+                    `${mergedPartnerMarkers.length} کیپٹن آن لائن`
                   )
                 : tr(lang, 'Broadcasting...', 'براڈکاسٹ جاری')}
             </span>

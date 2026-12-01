@@ -133,7 +133,7 @@ export async function runAiChat(params: {
     const config: Record<string, any> = { systemInstruction };
     if (modelName === 'gemini-4-hydrogen') {
       config.thinkingConfig = {
-        thinkingLevel: depth === 'deep' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM,
+        thinkingLevel: depth === 'deep' ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
       };
     }
     const chat = ai.chats.create({
@@ -150,12 +150,20 @@ export async function runAiChat(params: {
   };
 
   try {
+    if (primaryModel === 'gemini-4-hydrogen' && depth === 'general') {
+      return await Promise.race([
+        sendWithModel(primaryModel),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('503 primary model latency timeout')), 12000)
+        ),
+      ]);
+    }
     return await sendWithModel(primaryModel);
   } catch (err: any) {
     if (!isTransientDemandError(err)) {
       throw err;
     }
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 300));
     const fallbackModel = primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
     return await sendWithModel(fallbackModel);
   }
@@ -197,7 +205,9 @@ export async function runMapsGrounding(params: {
       config,
     });
   } catch (err: any) {
-    if (isTransientDemandError(err)) {
+    const raw = String(err?.message || '').toLowerCase();
+    const shouldRetry = raw.includes('503') || raw.includes('unavailable') || raw.includes('overloaded') || raw.includes('404');
+    if (shouldRetry) {
       response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: params.query,
@@ -254,7 +264,9 @@ export async function runSearchGrounding(params: {
       config,
     });
   } catch (err: any) {
-    if (isTransientDemandError(err)) {
+    const raw = String(err?.message || '').toLowerCase();
+    const shouldRetry = raw.includes('503') || raw.includes('unavailable') || raw.includes('overloaded') || raw.includes('404');
+    if (shouldRetry) {
       response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: params.query,

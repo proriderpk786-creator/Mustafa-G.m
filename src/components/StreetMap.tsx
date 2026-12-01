@@ -740,14 +740,27 @@ const LeafletFallbackMap: React.FC<{
     }
 
     if (livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) {
-      L.circleMarker([livePartner.lat, livePartner.lng], {
-        radius: 9,
-        color: '#D4A017',
-        weight: 3,
-        fillColor: '#0D0D10',
-        fillOpacity: 1,
-      })
-        .bindPopup(livePartner.label || 'Pro Partner Live')
+      const liveCarIcon = L.divIcon({
+        className: 'pr-live-partner-icon',
+        html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
+          <div style="position:absolute;top:-4px;left:50%;transform:translateX(-50%);width:42px;height:42px;background:rgba(212,160,23,0.3);border-radius:50%;animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+          <div style="width:36px;height:36px;border-radius:12px;background:#0D0D10;border:2.5px solid #F4C430;display:flex;align-items:center;justify-content:center;color:#F4C430;box-shadow:0 6px 16px rgba(0,0,0,0.6);position:relative;z-index:2;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+              <circle cx="7" cy="17" r="2"/>
+              <path d="M9 17h6"/>
+              <circle cx="17" cy="17" r="2"/>
+            </svg>
+          </div>
+          <div style="margin-top:2px;background:#0D0D10;color:#F4C430;border:1px solid #F4C430;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.5);position:relative;z-index:2;">
+            ${livePartner.label || 'Captain Live'}
+          </div>
+        </div>`,
+        iconSize: [44, 52],
+        iconAnchor: [22, 26],
+      });
+      L.marker([livePartner.lat, livePartner.lng], { icon: liveCarIcon, zIndexOffset: 2000 })
+        .bindPopup(`<b>${livePartner.label || 'Pro Captain'}</b><br/>Live GPS Vehicle Tracking`)
         .addTo(group);
       boundsPts.push([livePartner.lat, livePartner.lng]);
     }

@@ -210,6 +210,7 @@ export function registerAppRoutes(app: Express) {
       useGlobalInstantCommission: getSetting('use_global_instant_commission', '0') === '1',
       commissionDeductionRule: getSetting('commission_deduction_mode', 'on_accept'),
       minMonthlyPartnerWalletPkr: Number(getSetting('min_monthly_partner_wallet_pkr', '0')),
+      requireDriverProximityForArrived: getSetting('require_driver_proximity_for_arrived', '0') === '1',
       scheduleDefaults: {
         pickupTime: getSetting('schedule_default_pickup', '08:00 AM'),
         dropTime: getSetting('schedule_default_drop', '05:30 PM'),
@@ -254,8 +255,8 @@ export function registerAppRoutes(app: Express) {
                u_part.full_name AS partner_name,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
-               pp.current_lat AS partner_lat,
-               pp.current_lng AS partner_lng,
+               COALESCE(b.partner_lat, pp.current_lat) AS partner_lat,
+               COALESCE(b.partner_lng, pp.current_lng) AS partner_lng,
                pp.last_location_at AS partner_location_at,
                u_pass.full_name AS passenger_full_name
         FROM bookings b
@@ -1434,10 +1435,11 @@ export function registerAppRoutes(app: Express) {
                fc.name AS vehicle_category_name,
                fc.image_url AS vehicle_image_url,
                u.full_name AS partner_name,
+               COALESCE(u.phone, '') AS partner_phone,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
-               pp.current_lat AS partner_lat,
-               pp.current_lng AS partner_lng,
+               COALESCE(b.partner_lat, pp.current_lat) AS partner_lat,
+               COALESCE(b.partner_lng, pp.current_lng) AS partner_lng,
                br.rating AS my_rating,
                br.comment AS my_rating_comment,
                (SELECT COUNT(*) FROM booking_applications ba WHERE ba.booking_id = b.id AND ba.status = 'pending') AS total_applicants_count
@@ -2618,6 +2620,11 @@ export function registerAppRoutes(app: Express) {
       UPDATE partner_profiles SET current_lat = ?, current_lng = ?, last_location_at = datetime('now') WHERE user_id = ?
     `).run(lat, lng, req.auth!.sub);
 
+    db.prepare(`
+      UPDATE bookings SET partner_lat = ?, partner_lng = ?, updated_at = datetime('now')
+      WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+    `).run(lat, lng, req.auth!.sub);
+
     const activeTrips = db
       .prepare(`SELECT id, passenger_id FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`)
       .all(req.auth!.sub) as Array<{ id: string; passenger_id: string }>;
@@ -3015,6 +3022,26 @@ export function registerAppRoutes(app: Express) {
         error: `Invalid trip transition from "${booking.status}" to "${nextStatus}". Trips must follow sequential workflow steps.`,
       });
       return;
+    }
+
+    if (nextStatus === 'arrived') {
+      const requireProximity = getSetting('require_driver_proximity_for_arrived', '0') === '1';
+      if (requireProximity) {
+        const partnerProfile = db.prepare('SELECT current_lat, current_lng FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
+        const driverLat = Number(partnerProfile?.current_lat);
+        const driverLng = Number(partnerProfile?.current_lng);
+        const pickupLat = Number(booking.pickup_lat);
+        const pickupLng = Number(booking.pickup_lng);
+        if (Number.isFinite(driverLat) && Number.isFinite(driverLng) && Number.isFinite(pickupLat) && Number.isFinite(pickupLng)) {
+          const distKm = haversineDistanceKm(driverLat, driverLng, pickupLat, pickupLng);
+          if (distKm > 0.5) {
+            res.status(400).json({
+              error: `You are approximately ${distKm.toFixed(1)} km away from pickup. Please reach within 500 meters of the pickup point before marking arrived.`,
+            });
+            return;
+          }
+        }
+      }
     }
 
     const tsFieldMap: Record<string, string> = {
@@ -3474,26 +3501,8 @@ If a field is not present in this specific image, return empty string "" for tha
       return;
     }
     const safeLang = lang === 'ur' ? 'ur' : 'en';
-    const query = String(message).toLowerCase();
 
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        let text = safeLang === 'ur' 
-          ? 'پرو رائیڈر اے آئی (PRO RIDER AI) میں خوش آمدید! آپ کا سفر محفوظ اور آرام دہ بنانے کے لیے ہم حاضر ہیں۔ پک اینڈ ڈراپ، رائیڈ شیئرنگ یا ماہانہ پیکجز کے بارے میں کوئی بھی سوال پوچھیں۔'
-          : 'Welcome to PRO RIDER AI! Travel with Trust across Islamabad, Rawalpindi, Lahore, and Karachi. How can I assist with your ride, fare calculation, or Pro Partner documents today?';
-        if (query.includes('fare') || query.includes('price') || query.includes('کرایہ')) {
-          text = safeLang === 'ur'
-            ? 'ہمارا کرایہ انتہائی مناسب ہے: موٹرسائیکل (Rs. 100 بیس)، اکانومی سیڈن (Rs. 200 بیس)، اور لگژری وین (Rs. 400 بیس)۔ مسافروں کی تعداد بڑھنے سے کرایہ خودکار طور پر اسکیل ہوتا ہے۔'
-            : 'Fares are optimized for Pakistan: Motorcycle (Rs. 100 base), Economy Sedan (Rs. 200 base), Executive Sedan (Rs. 350 base), and 7-Seater Van (Rs. 400 base). Fares scale automatically with passenger count.';
-        } else if (query.includes('partner') || query.includes('driver') || query.includes('ڈرائیور')) {
-          text = safeLang === 'ur'
-            ? 'پرو پارٹنر (ڈرائیور) کے لیے رجسٹریشن اب بالکل آسان ہے: لائیو سیلفی، شناختی کارڈ (فرنٹ و بیک) بمع AI OCR اسکیننگ، ڈرائیونگ لائسنس، اور گاڑی کی بک اپ لوڈ کریں۔ ایڈمن پینل سے فوری منظوری ہوتی ہے۔'
-            : 'Pro Partner registration is streamlined into 6 easy steps: Selfie, CNIC Front & Back with AI OCR auto-scan, Driving Licence, Vehicle Book, Exterior Photos, and Basic Info. Admin approval is verified instantly from the Admin Panel.';
-        }
-        res.json({ text, modelUsed: 'prorider-smart-fallback', depth: depth || 'general' });
-        return;
-      }
-
       const safeDepth: ChatDepth = ['fast', 'general', 'deep'].includes(depth) ? depth : 'general';
       const safePersona: AiPersona = ['passenger', 'partner', 'general'].includes(persona) ? persona : 'general';
       const result = await runAiChat({
@@ -3505,10 +3514,9 @@ If a field is not present in this specific image, return empty string "" for tha
       });
       res.json(result);
     } catch (err: any) {
-      const fallbackText = safeLang === 'ur'
-        ? 'پرو رائیڈر اے آئی اسسٹنٹ اس وقت سروس میں ہے۔ آپ اپنی رائیڈ بک کریں یا پارٹنر ڈاکومنٹس اپ لوڈ کریں۔'
-        : 'PRO RIDER AI Assistant is online. You can book your ride, compare Pakistan fares, or upload partner verification documents.';
-      res.json({ text: fallbackText, modelUsed: 'prorider-error-fallback', depth: 'general' });
+      console.error('[AI Chat Error]', err?.message || err);
+      const formatted = formatGeminiError(err, 'AI chat service failed.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -3520,17 +3528,6 @@ If a field is not present in this specific image, return empty string "" for tha
       return;
     }
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        res.json({
-          text: safeLang === 'ur' ? 'اسلام آباد، راولپنڈی، لاہور اور کراچی کے اہم مقامات اور اسپاٹس دستیاب ہیں۔' : 'Verified Pakistan mobility hotspots and landmark locations loaded successfully.',
-          places: [
-            { id: 'p1', title: 'Centaurus Mall Islamabad', address: 'Jinnah Avenue, Islamabad', lat: 33.7087, lng: 73.0531 },
-            { id: 'p2', title: 'Sadrawan Rawalpindi', address: 'Murree Road, Rawalpindi', lat: 33.6007, lng: 73.0679 },
-            { id: 'p3', title: 'Liberty Market Lahore', address: 'Gulberg III, Lahore', lat: 31.5101, lng: 74.3487 },
-          ],
-        });
-        return;
-      }
       const result = await runMapsGrounding({
         query: String(query).slice(0, 1000),
         lat: Number.isFinite(Number(req.body?.lat)) ? Number(req.body.lat) : undefined,
@@ -3539,10 +3536,9 @@ If a field is not present in this specific image, return empty string "" for tha
       });
       res.json(result);
     } catch (err: any) {
-      res.json({
-        text: safeLang === 'ur' ? 'گوگل میپس لوکیشن رزلٹس تیار ہیں۔' : 'Here are the matching location results:',
-        places: [{ id: 'fallback', title: String(query), address: 'Pakistan', lat: 33.6844, lng: 73.0479 }],
-      });
+      console.error('[AI Maps Grounding Error]', err?.message || err);
+      const formatted = formatGeminiError(err, 'Google Maps grounding failed.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -3554,26 +3550,15 @@ If a field is not present in this specific image, return empty string "" for tha
       return;
     }
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        res.json({
-          text: safeLang === 'ur' ? 'آج کے پاکستان فیول ریٹس اور ٹریفک اپ ڈیٹس:' : 'Live Pakistan fuel rates and traffic updates:',
-          sources: [
-            { title: 'Pakistan Oil & Gas Regulatory Authority (OGRA)', uri: 'https://www.ogra.gov.pk' },
-            { title: 'National Highway Authority Pakistan', uri: 'https://nha.gov.pk' },
-          ],
-        });
-        return;
-      }
       const result = await runSearchGrounding({
         query: String(query).slice(0, 1000),
         lang: safeLang,
       });
       res.json(result);
     } catch (err: any) {
-      res.json({
-        text: safeLang === 'ur' ? 'گوگل سرچ نتائج تیار ہیں۔' : 'Google Search grounding results:',
-        sources: [{ title: 'PRO RIDER AI Knowledge Base', uri: 'https://prorider.pk' }],
-      });
+      console.error('[AI Search Grounding Error]', err?.message || err);
+      const formatted = formatGeminiError(err, 'Google Search grounding failed.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

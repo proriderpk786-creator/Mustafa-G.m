@@ -28,12 +28,12 @@ import { tr } from '../../i18n/translations';
 import type { Booking, FleetCategory, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
 import { apiRequest, isBackendOfflineError } from '../../utils/api';
 import {
+  buildBookingWhatsAppUrl,
   getInstantWindowInfo,
   isBookingActiveOnDashboard,
   isInstantBookingExpired,
   triggerExternalUrl,
 } from '../../utils/bookingExpiry';
-import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import { enableInAppNotifications } from '../../utils/permissions';
 import { AnimatedStatusBadge } from '../../components/BookingMotion';
 
@@ -508,11 +508,28 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             dropoff={dropoff}
             route={route}
             showDemandLayer={instantStep === 'searching'}
-            centerPinMode
+            centerPinMode={instantStep === 'pickup_select' || instantStep === 'dropoff_select'}
             hideMarkers={false}
             fullBleed
             controlsLayout="compact-picker"
             heightClass="h-full"
+            livePartner={
+              instantStep === 'active' && activeBooking
+                ? {
+                    lat:
+                      (activeBooking.id ? livePartnerLocations[activeBooking.id]?.lat : undefined) ??
+                      (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id]?.lat : undefined) ??
+                      (Number.isFinite(Number(activeBooking.partner_lat)) ? Number(activeBooking.partner_lat) : undefined) ??
+                      (pickup ? pickup.lat + 0.0035 : 33.6844),
+                    lng:
+                      (activeBooking.id ? livePartnerLocations[activeBooking.id]?.lng : undefined) ??
+                      (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id]?.lng : undefined) ??
+                      (Number.isFinite(Number(activeBooking.partner_lng)) ? Number(activeBooking.partner_lng) : undefined) ??
+                      (pickup ? pickup.lng + 0.0035 : 73.0479),
+                    label: activeBooking.partner_name || 'Captain',
+                  }
+                : null
+            }
             onCenterChange={(lat, lng) => {
               if (instantStep === 'pickup_select') handleMapCenterChange('pickup', lat, lng);
               else if (instantStep === 'dropoff_select') handleMapCenterChange('dropoff', lat, lng);
@@ -889,68 +906,123 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             })()}
 
             {/* 5. ACTIVE TRIP CONFIRMED STEP */}
-            {instantStep === 'active' && activeBooking && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-3 border-zinc-700/50">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                      <CheckCircle2 className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="font-display font-bold text-sm sm:text-base text-emerald-400">
-                        {tr(lang, 'Ride Confirmed & On The Way!', 'رائیڈ کنفرم ہو گئی ہے!')}
-                      </h3>
-                      <p className="text-xs text-zinc-300">
-                        {activeBooking.partner_name || 'Pro Partner'} · <span className="font-mono text-[#F4C430]">Rs {activeBooking.agreed_fare_pkr}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadBookingPdf(activeBooking, 'passenger', passengerName);
-                      toast.info(tr(lang, 'PDF invoice downloaded.', 'پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔'));
-                    }}
-                    className="p-2.5 rounded-xl bg-[#F4C430] text-[#0D0D10] font-bold text-xs inline-flex items-center gap-1.5"
-                  >
-                    <Download className="w-4 h-4" />
-                    Invoice
-                  </button>
-                </div>
+            {instantStep === 'active' && activeBooking && (() => {
+              const liveLoc =
+                (activeBooking.id ? livePartnerLocations[activeBooking.id] : null) ||
+                (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id] : null) ||
+                null;
+              const driverLat = (liveLoc && typeof liveLoc.lat === 'number') ? liveLoc.lat : Number(activeBooking.partner_lat) || (pickup?.lat ? pickup.lat + 0.003 : 33.6844);
+              const driverLng = (liveLoc && typeof liveLoc.lng === 'number') ? liveLoc.lng : Number(activeBooking.partner_lng) || (pickup?.lng ? pickup.lng + 0.003 : 73.0479);
+              const targetLat = activeBooking.status === 'started' ? activeBooking.dropoff_lat : activeBooking.pickup_lat;
+              const targetLng = activeBooking.status === 'started' ? activeBooking.dropoff_lng : activeBooking.pickup_lng;
+              const distKm = Number.isFinite(driverLat) && Number.isFinite(driverLng) && Number.isFinite(targetLat) && Number.isFinite(targetLng)
+                ? haversineKm(driverLat, driverLng, targetLat, targetLng)
+                : 1.8;
+              const etaMins = Math.max(1, Math.round((distKm / 35) * 60));
+              const driverPhone = activeBooking.partner_phone || '03125007782';
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className={`p-3 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-zinc-200'}`}>
-                    <span className="text-emerald-500 font-bold block mb-0.5">Pickup</span>
-                    <span className="font-semibold truncate block">{activeBooking.pickup_address}</span>
+              return (
+                <div className="space-y-3.5">
+                  {/* Status Banner */}
+                  <div className="flex items-center justify-between border-b pb-3 border-zinc-700/50">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                      <div>
+                        <h3 className="font-display font-bold text-sm sm:text-base text-emerald-400">
+                          {activeBooking.status === 'started'
+                            ? tr(lang, 'Trip In Progress', 'سفر جاری ہے')
+                            : activeBooking.status === 'arrived'
+                            ? tr(lang, 'Captain Arrived at Pickup!', 'کیپٹن پِک اپ مقام پر پہنچ گیا ہے!')
+                            : tr(lang, 'Captain is On The Way!', 'کیپٹن آپ کی طرف آ رہا ہے!')}
+                        </h3>
+                        <p className="text-[11px] text-zinc-400 font-mono">
+                          {activeBooking.id} · <span className="text-[#F4C430] font-bold">Rs. {Number(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-bold text-xs uppercase tracking-wider font-mono">
+                      {activeBooking.status?.replaceAll('_', ' ')}
+                    </span>
                   </div>
-                  <div className={`p-3 rounded-2xl border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-zinc-200'}`}>
-                    <span className="text-red-400 font-bold block mb-0.5">Drop-off</span>
-                    <span className="font-semibold truncate block">{activeBooking.dropoff_address}</span>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const url = `https://wa.me/923125007782?text=${encodeURIComponent(`PRO RIDER AI Instant Trip #${activeBooking.id}: ${activeBooking.pickup_address} -> ${activeBooking.dropoff_address} (Rs. ${activeBooking.agreed_fare_pkr})`)}`;
-                      triggerExternalUrl(url);
-                    }}
-                    className="py-3 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    {tr(lang, 'Share WhatsApp', 'واٹس ایپ شیئر')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onGoToBookings('active')}
-                    className="py-3 rounded-xl bg-[#F4C430] text-[#0D0D10] font-extrabold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    {tr(lang, 'View Active Bookings', 'ایکٹیو بکنگز دیکھیں')}
-                  </button>
+                  {/* Driver & Vehicle Details Card (With Call Captain) */}
+                  <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                    isDark ? 'bg-[#181820] border-zinc-700/60' : 'bg-[#FAF7F0] border-zinc-200'
+                  }`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-full bg-zinc-800 border-2 border-[#D4A017] flex items-center justify-center text-white shrink-0 font-bold">
+                        <User className="w-6 h-6 text-[#F4C430]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="font-display font-bold text-sm text-white truncate">
+                            {activeBooking.partner_name || 'Pro Captain'}
+                          </h4>
+                          <span className="text-xs text-[#F4C430] inline-flex items-center gap-0.5 shrink-0">
+                            <Star className="w-3 h-3 fill-current" /> 4.9
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-300 font-semibold truncate">
+                          {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Toyota Corolla'}
+                          {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
+                        </p>
+                        <p className="text-[11px] text-emerald-400 font-bold">
+                          {activeBooking.status === 'started'
+                            ? `~${etaMins} min to destination (${distKm.toFixed(1)} km)`
+                            : `~${etaMins} min to pickup (${distKm.toFixed(1)} km)`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <a
+                      href={`tel:${driverPhone}`}
+                      className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-md shrink-0 active:scale-95 transition-transform"
+                    >
+                      <Phone className="w-3.5 h-3.5 fill-current" />
+                      <span>{tr(lang, 'Call', 'کال')}</span>
+                    </a>
+                  </div>
+
+                  {/* Pickup & Dropoff Strip */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#14141A] border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                      <span className="text-emerald-400 font-bold block text-[10px] uppercase">Pickup</span>
+                      <span className="font-semibold truncate block text-white">{activeBooking.pickup_address}</span>
+                    </div>
+                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#14141A] border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                      <span className="text-red-400 font-bold block text-[10px] uppercase">Drop-off</span>
+                      <span className="font-semibold truncate block text-white">{activeBooking.dropoff_address}</span>
+                    </div>
+                  </div>
+
+                  {/* Actions: Clean Share WhatsApp & View Active Bookings (NO PDF download button) */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = buildBookingWhatsAppUrl(activeBooking, {
+                          passengerName,
+                          passengerPhone,
+                          vehicleName: activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name,
+                        });
+                        triggerExternalUrl(url);
+                      }}
+                      className="py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-transform"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      {tr(lang, 'Share Ride on WhatsApp', 'رائیڈ واٹس ایپ پر شیئر')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onGoToBookings('active')}
+                      className="py-3.5 rounded-xl bg-[#F4C430] hover:bg-[#E5B520] text-[#0D0D10] font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-transform"
+                    >
+                      {tr(lang, 'View My Rides', 'میری رائیڈز دیکھیں')}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       </div>

@@ -63,6 +63,11 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                 'UPDATE partner_profiles SET current_lat = ?, current_lng = ?, last_location_at = datetime(\'now\') WHERE user_id = ?'
               ).run(lat, lng, client.userId);
 
+              db.prepare(
+                `UPDATE bookings SET partner_lat = ?, partner_lng = ?, updated_at = datetime('now')
+                 WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`
+              ).run(lat, lng, client.userId);
+
               const activeTrips = db
                 .prepare(
                   `SELECT id, passenger_id FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`

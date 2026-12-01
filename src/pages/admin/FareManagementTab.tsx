@@ -72,6 +72,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     instant_commission_pct: settings.instant_commission_pct || '15',
     use_global_instant_commission: settings.use_global_instant_commission || '0',
     commission_deduction_mode: settings.commission_deduction_mode || 'on_accept',
+    require_driver_proximity_for_arrived: settings.require_driver_proximity_for_arrived || '0',
   }));
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -86,6 +87,8 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       use_global_instant_commission:
         settings.use_global_instant_commission || prev.use_global_instant_commission || '0',
       commission_deduction_mode: settings.commission_deduction_mode || prev.commission_deduction_mode || 'on_accept',
+      require_driver_proximity_for_arrived:
+        settings.require_driver_proximity_for_arrived || prev.require_driver_proximity_for_arrived || '0',
     }));
   }, [settings]);
 
@@ -414,6 +417,25 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 />
                 <span className="text-[10px] text-zinc-400 mt-1 block">
                   {tr(lang, '0 = no balance gate on Monthly apply', '0 = ماہانہ درخواست پر کوئی حد نہیں')}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-zinc-300 font-semibold mb-1">
+                  {tr(lang, 'Driver Proximity Verification (Mark Arrived)', 'ڈرائیور پِک اپ پر پہنچنے کی تصدیق (Arrived)')}
+                </label>
+                <select
+                  value={localSettings.require_driver_proximity_for_arrived}
+                  onChange={(e) =>
+                    setLocalSettings((s) => ({ ...s, require_driver_proximity_for_arrived: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
+                >
+                  <option value="0">{tr(lang, 'Disabled (Free testing / instant arrival allowed - Default)', 'غیر فعال (ٹیسٹنگ کے لیے فوری ارائیوڈ کی اجازت - ڈیفالٹ)')}</option>
+                  <option value="1">{tr(lang, 'Enabled (Requires driver GPS within 500m of pickup)', 'فعال (ڈرائیور کا پِک اپ سے 500 میٹر کے اندر ہونا لازمی)')}</option>
+                </select>
+                <span className="text-[10px] text-zinc-400 mt-1 block">
+                  {tr(lang, 'Keep Disabled during test phase so trips are never blocked.', 'ٹیسٹنگ کے دوران غیر فعال رکھیں تاکہ رائیڈز میں کوئی رکاوٹ نہ آئے۔')}
                 </span>
               </div>
             </div>

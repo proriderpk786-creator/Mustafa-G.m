@@ -236,6 +236,8 @@ export function initDatabase() {
       started_at TEXT,
       completed_at TEXT,
       cancelled_at TEXT,
+      partner_lat REAL,
+      partner_lng REAL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -349,6 +351,8 @@ export function initDatabase() {
     ['priority_partner_id', `ALTER TABLE bookings ADD COLUMN priority_partner_id TEXT DEFAULT ''`],
     ['commission_pct', `ALTER TABLE bookings ADD COLUMN commission_pct REAL NOT NULL DEFAULT 15`],
     ['commission_deducted', `ALTER TABLE bookings ADD COLUMN commission_deducted INTEGER NOT NULL DEFAULT 0`],
+    ['partner_lat', `ALTER TABLE bookings ADD COLUMN partner_lat REAL`],
+    ['partner_lng', `ALTER TABLE bookings ADD COLUMN partner_lng REAL`],
   ];
   for (const [col, sql] of bookingMigrations) {
     if (!bookingCols.has(col)) db.exec(sql);
@@ -831,6 +835,7 @@ function seedInitialData() {
   insertSetting.run('use_global_instant_commission', '0');
   insertSetting.run('commission_deduction_mode', 'on_accept');
   insertSetting.run('min_monthly_partner_wallet_pkr', '0');
+  insertSetting.run('require_driver_proximity_for_arrived', '0');
 
   // Global Theme & Layout Studio defaults
   const upsertSetting = db.prepare('INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)');

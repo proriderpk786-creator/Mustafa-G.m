@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
-  Download,
   Edit2,
   FileText,
   Loader2,
@@ -68,7 +67,6 @@ import {
   triggerExternalUrl,
 } from '../../utils/bookingExpiry';
 import { isActiveBookingStatus, isPendingBookingStatus } from './PassengerSecondaryViews';
-import { downloadBookingPdf, shareBookingPdf } from '../../utils/pdfGenerator';
 import { enableInAppNotifications } from '../../utils/permissions';
 
 const getLocalPassengerBookingsKey = (userId?: string) => `pr_local_bookings_passenger_${userId || 'guest'}`;
@@ -697,7 +695,6 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         setCurrentStep(7);
         onBookingCreated?.(createdBooking);
         if (launchViaWhatsApp && bookingMode === 'schedule') {
-          downloadBookingPdf(createdBooking, 'passenger', passengerName);
           const waUrl = buildBookingWhatsAppUrl(createdBooking, {
             packageDays: selectedPackageDays,
             travelDays,
@@ -710,8 +707,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           toast.info(
             tr(
               lang,
-              'Clean PDF downloaded! Attach the PDF in WhatsApp if needed — area names & Google Maps links are already included.',
-              'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر پی ڈی ایف اٹیچ کر سکتے ہیں — ایریا کے نام اور گوگل میپس لنکس ساتھ شامل کر دیے گئے ہیں۔'
+              'Ride summary & Google Maps route shared to WhatsApp!',
+              'رائیڈ کی تفصیلات اور گوگل میپس روٹ واٹس ایپ پر شیئر کر دیا گیا!'
             )
           );
         } else {
@@ -851,7 +848,6 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         setShowReviewModal(false);
         setCurrentStep(7);
         if (launchViaWhatsApp && bookingMode === 'schedule') {
-          downloadBookingPdf(localBooking, 'passenger', passengerName);
           const waUrl = buildBookingWhatsAppUrl(localBooking, {
             packageDays: selectedPackageDays,
             travelDays,
@@ -864,8 +860,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           toast.info(
             tr(
               lang,
-              'Clean PDF downloaded! Attach the PDF in WhatsApp if needed — area names & Google Maps links are already included.',
-              'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر پی ڈی ایف اٹیچ کر سکتے ہیں — ایریا کے نام اور گوگل میپس لنکس ساتھ شامل کر دیے گئے ہیں۔'
+              'Ride summary & Google Maps route shared to WhatsApp!',
+              'رائیڈ کی تفصیلات اور گوگل میپس روٹ واٹس ایپ پر شیئر کر دیا گیا!'
             )
           );
         } else {
@@ -1057,6 +1053,22 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const liveConfirmedForStep7 =
     (confirmedBooking && bookings.find((b) => b.id === confirmedBooking.id)) || confirmedBooking;
   const currentLiveStage = resolveBookingStageBucket(liveConfirmedForStep7?.status || 'searching');
+  const autoOpenedActiveIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      currentStep === 7 &&
+      liveConfirmedForStep7?.id &&
+      currentLiveStage === 'active' &&
+      (liveConfirmedForStep7.booking_mode || bookingMode) === 'go_now' &&
+      autoOpenedActiveIdRef.current !== liveConfirmedForStep7.id
+    ) {
+      autoOpenedActiveIdRef.current = liveConfirmedForStep7.id;
+      setTrackedBookingId(liveConfirmedForStep7.id);
+      setViewActiveTripTab(true);
+    }
+  }, [currentStep, liveConfirmedForStep7?.id, currentLiveStage, bookingMode]);
+
   const isFullMapStep =
     Boolean(viewActiveTripTab && activeBooking) ||
     currentStep === 1 ||
@@ -1169,7 +1181,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               <StreetMap
                 pickup={{ label: activeBooking.pickup_address, lat: activeBooking.pickup_lat, lng: activeBooking.pickup_lng }}
                 dropoff={{ label: activeBooking.dropoff_address, lat: activeBooking.dropoff_lat, lng: activeBooking.dropoff_lng }}
-                livePartner={livePartnerLocations[activeBooking.id] || null}
+                livePartner={
+                  (activeBooking.id && livePartnerLocations[activeBooking.id]
+                    ? { ...livePartnerLocations[activeBooking.id], label: activeBooking.partner_name || 'Captain' }
+                    : null) ||
+                  (activeBooking.partner_id && livePartnerLocations[activeBooking.partner_id]
+                    ? { ...livePartnerLocations[activeBooking.partner_id], label: activeBooking.partner_name || 'Captain' }
+                    : null) ||
+                  (Number.isFinite(Number(activeBooking.partner_lat)) && Number.isFinite(Number(activeBooking.partner_lng))
+                    ? { lat: Number(activeBooking.partner_lat), lng: Number(activeBooking.partner_lng), label: activeBooking.partner_name || 'Captain' }
+                    : null)
+                }
                 showDemandLayer={false}
                 hideMapControls
                 controlsLayout="compact-picker"
@@ -1181,7 +1203,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
                 <button
                   type="button"
-                  onClick={() => setViewActiveTripTab(false)}
+                  onClick={() => {
+                    setViewActiveTripTab(false);
+                    if (currentStep === 7) setCurrentStep(0);
+                  }}
                   className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border shadow-md text-xs font-bold backdrop-blur-md transition-colors ${
                     isDark ? 'bg-[#0D0D10]/90 border-zinc-700 text-white hover:border-[#C89211]' : 'bg-white/95 border-zinc-200 text-[#0D0D10]'
                   }`}
@@ -1217,7 +1242,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
               {/* Animated Real-Time ETA Indicator */}
               {(() => {
-                const livePartnerLoc = livePartnerLocations[activeBooking.id];
+                const livePartnerLoc =
+                  (activeBooking.id ? livePartnerLocations[activeBooking.id] : undefined) ||
+                  (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id] : undefined) ||
+                  (Number.isFinite(Number(activeBooking.partner_lat)) && Number.isFinite(Number(activeBooking.partner_lng))
+                    ? { lat: Number(activeBooking.partner_lat), lng: Number(activeBooking.partner_lng) }
+                    : undefined);
                 const pLat = livePartnerLoc?.lat || activeBooking.pickup_lat;
                 const pLng = livePartnerLoc?.lng || activeBooking.pickup_lng;
                 const destLat = activeBooking.status === 'started' ? activeBooking.dropoff_lat : activeBooking.pickup_lat;
@@ -1252,32 +1282,39 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                             : tr(lang, 'DRIVER ARRIVING IN (ETA)', 'ڈرائیور کی آمد کا وقت (ETA)')}
                         </span>
                         <span className="text-sm font-extrabold tabular-nums">
-                          ~{etaMins} {tr(lang, 'min', 'منٹ')} · {distKm.toFixed(1)} km
+                          {livePartnerLoc
+                            ? `~${etaMins} ${tr(lang, 'min', 'منٹ')} · ${distKm.toFixed(1)} km`
+                            : tr(lang, 'Captain GPS connecting...', 'کیپٹن لوکیشن کنیکٹ ہو رہی ہے...')}
                         </span>
                       </div>
                     </div>
-                    <span className="px-2 py-1 rounded-md text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 shrink-0 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                      {tr(lang, 'Live GPS', 'لائیو')}
+                    <span className={`px-2 py-1 rounded-md text-[10px] font-bold border shrink-0 flex items-center gap-1 ${
+                      livePartnerLoc
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-amber-500/15 border-amber-500/40 text-amber-500'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${livePartnerLoc ? 'bg-emerald-500 animate-ping' : 'bg-amber-500 animate-pulse'}`} />
+                      {livePartnerLoc ? tr(lang, 'Live GPS', 'لائیو') : tr(lang, 'Syncing', 'سنک')}
                     </span>
                   </motion.div>
                 );
               })()}
 
-              {/* Driver Contact + Route Summary */}
+              {/* Driver Contact + Vehicle Summary */}
               {activeBooking.partner_name && (
-                <div className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                <div className={`px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
                   isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
                 }`}>
                   <div className="min-w-0">
-                    <span className="font-bold truncate block">{activeBooking.partner_name}</span>
-                    <span className="text-[11px] text-zinc-500 truncate block">
-                      {activeBooking.vehicle_category_name || 'Verified Captain'}
+                    <span className="font-bold truncate block text-sm">{activeBooking.partner_name}</span>
+                    <span className="text-[11px] text-zinc-400 truncate block">
+                      {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Verified Captain'}
+                      {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
                     </span>
                   </div>
-                  {activeBooking.partner_phone && (
+                  {(activeBooking.partner_phone || true) && (
                     <a
-                      href={`tel:${activeBooking.partner_phone}`}
+                      href={`tel:${activeBooking.partner_phone || '03125007782'}`}
                       className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5 shrink-0"
                     >
                       <Phone className="w-3.5 h-3.5" />
@@ -1312,13 +1349,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    downloadBookingPdf(activeBooking, 'passenger', passengerName);
-                    toast.info(tr(lang, 'PDF invoice downloaded.', 'پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔'));
+                    const url = buildBookingWhatsAppUrl(activeBooking, {
+                      passengerName,
+                      passengerPhone,
+                      vehicleName: activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name,
+                    });
+                    triggerExternalUrl(url);
                   }}
-                  className="pr-no-recolor py-3 px-3 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                  className="pr-no-recolor py-3 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-transform"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  {tr(lang, 'Download PDF', 'پی ڈی ایف بل')}
+                  <Share2 className="w-3.5 h-3.5" />
+                  {tr(lang, 'Share Ride on WhatsApp', 'رائیڈ واٹس ایپ پر شیئر')}
                 </button>
               </div>
             </div>
@@ -3392,6 +3433,46 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 );
               })()}
 
+              {liveConfirmed && liveStage === 'active' && (
+                <div className="space-y-3 text-left">
+                  <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
+                    isDark ? 'bg-[#181820] border-emerald-500/40 text-white' : 'bg-emerald-50/60 border-emerald-200 text-[#0D0D10]'
+                  }`}>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                        {tr(lang, 'Assigned Captain', 'مقرر کردہ کیپٹن')}
+                      </p>
+                      <p className="font-display font-bold text-sm truncate">
+                        {liveConfirmed.partner_name || tr(lang, 'Verified Pro Captain', 'تصدیق شدہ پرو کیپٹن')}
+                      </p>
+                      <p className="text-[11px] opacity-75 truncate">
+                        {liveConfirmed.partner_vehicle_name || liveConfirmed.vehicle_category_name || 'Vehicle'}
+                        {liveConfirmed.partner_vehicle_number ? ` · ${liveConfirmed.partner_vehicle_number}` : ''}
+                      </p>
+                    </div>
+                    <a
+                      href={`tel:${liveConfirmed.partner_phone || '03125007782'}`}
+                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{tr(lang, 'Call', 'کال')}</span>
+                    </a>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrackedBookingId(liveConfirmed.id);
+                      setViewActiveTripTab(true);
+                    }}
+                    className="pr-no-recolor w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-md flex items-center justify-center gap-2 hover:brightness-105 transition-all"
+                  >
+                    <MapPin className="w-4 h-4" />
+                    {tr(lang, 'Track Driver Live on Map', 'نقشے پر ڈرائیور لائیو ٹریک کریں')}
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -3420,43 +3501,28 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </button>
 
               {liveConfirmed && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const res = await shareBookingPdf(liveConfirmed, 'passenger', passengerName);
-                      if (res === 'shared') {
-                        toast.success(
-                          tr(
-                            lang,
-                            'Clean PDF & Google Maps links shared!',
-                            'صاف پی ڈی ایف اور گوگل میپس لنکس شیئر کر دیے گئے!'
-                          )
-                        );
-                      } else {
-                        triggerExternalUrl(directWaUrl);
-                        toast.info(
-                          tr(
-                            lang,
-                            'Clean PDF downloaded! Attach it in WhatsApp (03125007782).',
-                            'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی! واٹس ایپ پر اٹیچ کر کے بھیجیں۔'
-                          )
-                        );
-                      }
-                    } catch {
-                      downloadBookingPdf(liveConfirmed, 'passenger', passengerName);
-                      triggerExternalUrl(directWaUrl);
-                    }
-                  }}
-                  className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Share2 className="w-4 h-4" />
-                  {tr(
-                    lang,
-                    'Send Clean PDF + Google Links to WhatsApp',
-                    'صاف پی ڈی ایف + گوگل لنکس واٹس ایپ پر بھیجیں'
-                  )}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => triggerExternalUrl(directWaUrl)}
+                    className="py-3.5 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShareModalBooking(liveConfirmed)}
+                    className={`py-3.5 px-3 rounded-2xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-colors ${
+                      isDark
+                        ? 'border-[#D4A017]/50 bg-[#181820] text-[#F4C430] hover:bg-zinc-900'
+                        : 'border-[#D4A017]/50 bg-amber-50 text-[#0D0D10] hover:bg-amber-100'
+                    }`}
+                  >
+                    <MapPin className="w-4 h-4 text-[#D4A017]" />
+                    {tr(lang, 'Share Ride', 'رائیڈ شیئر کریں')}
+                  </button>
+                </div>
               )}
 
               <a
@@ -3478,31 +3544,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </a>
 
               {liveConfirmed && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceModalBooking(liveConfirmed)}
-                    className={`w-full py-3.5 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-colors ${
-                      isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#D4A017]' : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:bg-zinc-50'
-                    }`}
-                  >
-                    <FileText className="w-4 h-4 text-[#D4A017]" />
-                    {tr(lang, 'View & Print Invoice', 'انوائس دیکھیں / پرنٹ')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadBookingPdf(liveConfirmed, 'passenger', passengerName);
-                      toast.info(tr(lang, 'Clean PDF downloaded.', 'صاف پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
-                    }}
-                    className={`w-full py-3.5 rounded-2xl border font-semibold text-xs flex items-center justify-center gap-2 transition-colors ${
-                      isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
-                    }`}
-                  >
-                    <Download className="w-4 h-4 text-[#D4A017]" />
-                    {tr(lang, 'Download Clean PDF', 'صاف پی ڈی ایف ڈاؤن لوڈ')}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceModalBooking(liveConfirmed)}
+                  className={`w-full py-3.5 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-colors ${
+                    isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#D4A017]' : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:bg-zinc-50'
+                  }`}
+                >
+                  <FileText className="w-4 h-4 text-[#D4A017]" />
+                  {tr(lang, 'View & Print Digital Invoice', 'ڈیجیٹل انوائس دیکھیں / پرنٹ')}
+                </button>
               )}
 
               <button

@@ -481,6 +481,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         }).catch(() => {});
       }
     } catch (err: any) {
+      const rawMsg = String(err?.message || '');
+      const isQuota = (err?.status === 429) || rawMsg.toLowerCase().includes('quota') || rawMsg.includes('429');
       setChatError(
         isNotFoundOrOfflineError(err)
           ? tr(
@@ -488,7 +490,13 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               'AI Help server endpoint (/api/ai) is unreachable (404/offline). Ensure your live server or deployment has API routes and GEMINI_API_KEY active.',
               'اے آئی ہیلپ سرور تک رسائی نہیں ہو سکی (404/آف لائن)۔ براہِ کرم انٹرنیٹ کنکشن اور لائیو سرور پر GEMINI_API_KEY کی دستیابی چیک کریں۔'
             )
-          : err?.message || tr(lang, 'AI service temporarily unavailable.', 'اے آئی سروس عارضی طور پر دستیاب نہیں ہے، براہِ کرم دوبارہ کوشش کریں۔')
+          : isQuota && effectiveTool !== 'chat'
+          ? tr(
+              lang,
+              'Google Maps/Search Grounding quota is limited on the current key. Tap "Use AI Chat" for instant AI help.',
+              'موجودہ اے آئی کی (Key) پر گوگل سرچ/میپس گراؤنڈنگ کی حد پوری ہو چکی ہے — فوری جواب کے لیے "اے آئی چیٹ استعمال کریں" دبائیں۔'
+            )
+          : rawMsg || tr(lang, 'AI service temporarily unavailable.', 'اے آئی سروس عارضی طور پر دستیاب نہیں ہے، براہِ کرم دوبارہ کوشش کریں۔')
       );
     } finally {
       setSending(false);

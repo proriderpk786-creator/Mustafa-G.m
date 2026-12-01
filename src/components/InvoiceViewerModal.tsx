@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   CheckCircle2,
   Clock,
-  Download,
   ExternalLink,
   PhoneCall,
   Printer,
@@ -10,7 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { useToast } from '../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../i18n/translations';
 import type { Booking, Language } from '../types';
 import {
@@ -19,12 +17,11 @@ import {
   getGoogleMapsPinUrl,
   getGoogleMapsRouteUrl,
   OFFICIAL_WHATSAPP_DISPLAY,
+  triggerExternalUrl,
 } from '../utils/bookingExpiry';
 import {
-  downloadBookingPdf,
   formatPkr,
   getInvoiceFinancialBreakdown,
-  shareBookingPdf,
 } from '../utils/pdfGenerator';
 
 interface InvoiceViewerModalProps {
@@ -54,8 +51,6 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
   onClose,
 }) => {
   const { isDark } = useTheme();
-  const toast = useToast();
-  const [sharing, setSharing] = useState(false);
 
   if (!booking) return null;
 
@@ -76,23 +71,6 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
     booking.pickup_address,
     booking.dropoff_address
   );
-
-  const handleShare = async () => {
-    setSharing(true);
-    try {
-      const result = await shareBookingPdf(booking, viewerRole, passengerName);
-      toast.success(
-        result === 'shared'
-          ? tr(lang, 'Invoice shared successfully.', 'انوائس شیئر کر دی گئی۔')
-          : tr(lang, 'PDF invoice downloaded for sharing.', 'شیئر کرنے کے لیے پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔')
-      );
-    } catch {
-      downloadBookingPdf(booking, viewerRole, passengerName);
-      toast.info(tr(lang, 'PDF invoice downloaded.', 'پی ڈی ایف انوائس ڈاؤن لوڈ ہو گئی۔'));
-    } finally {
-      setSharing(false);
-    }
-  };
 
   return (
     <div
@@ -476,20 +454,14 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={sharing}
-            onClick={() => void handleShare()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+            onClick={() => {
+              const text = buildBookingWhatsAppUrl(booking, { passengerName });
+              triggerExternalUrl(text);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700"
           >
             <Share2 className="w-3.5 h-3.5" />
-            {tr(lang, 'Share PDF (WhatsApp)', 'پی ڈی ایف واٹس ایپ / شیئر')}
-          </button>
-          <button
-            type="button"
-            onClick={() => downloadBookingPdf(booking, viewerRole, passengerName)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl pr-gold-cta text-xs font-extrabold shadow-xs"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {tr(lang, 'Download Clean PDF', 'صاف پی ڈی ایف ڈاؤن لوڈ')}
+            {tr(lang, 'Share Ride on WhatsApp', 'واٹس ایپ پر رائیڈ شیئر کریں')}
           </button>
         </div>
       </div>

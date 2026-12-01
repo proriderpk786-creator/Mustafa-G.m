@@ -1,6 +1,6 @@
 import type { Booking, Language } from '../types';
 
-export const INSTANT_VALIDITY_MINUTES = 5;
+export const INSTANT_VALIDITY_MINUTES = 2;
 export const INSTANT_VALIDITY_MS = INSTANT_VALIDITY_MINUTES * 60 * 1000;
 export const SCHEDULED_VALIDITY_HOURS = 60;
 export const SCHEDULED_VALIDITY_MS = SCHEDULED_VALIDITY_HOURS * 60 * 60 * 1000;
@@ -199,7 +199,7 @@ export function getInstantWindowInfo(
       expired: false,
       secondsLeft: INSTANT_VALIDITY_MINUTES * 60,
       progressPct: 100,
-      label: lang === 'ur' ? '05:00 منٹ باقی' : '05:00 left',
+      label: lang === 'ur' ? '02:00 منٹ باقی' : '02:00 left',
     };
   }
 
@@ -210,7 +210,7 @@ export function getInstantWindowInfo(
       expired: true,
       secondsLeft: 0,
       progressPct: 0,
-      label: lang === 'ur' ? '5 منٹ کا وقت ختم' : 'Expired (5m limit)',
+      label: lang === 'ur' ? '2 منٹ کا وقت ختم' : 'Expired (2m limit)',
     };
   }
 

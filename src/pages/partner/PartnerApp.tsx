@@ -268,6 +268,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     myTopupRequestsCloud,
     availableRides,
     myPartnerTrips,
+    ridesSyncReady,
+    updateOnlinePartnerLocationInFirestore,
+    clearOnlinePartnerInFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('partner'));
   const [user, setUser] = useState<User | null>(() => getStoredRoleUser<User>('partner'));
@@ -320,12 +323,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [incomingRideNotice, setIncomingRideNotice] = useState<Booking | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
+  const seenCloudRideIdsRef = useRef<Set<string>>(new Set());
+  const lastCloudLocPushRef = useRef<number>(0);
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
   const userRef = useRef(user);
   userRef.current = user;
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const tripsRef = useRef(trips);
+  tripsRef.current = trips;
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
@@ -382,35 +389,52 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   useEffect(() => {
     if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
 
+    availableRides.forEach((r) => {
+      if (r?.id) seenCloudRideIdsRef.current.add(r.id);
+    });
+    myPartnerTrips.forEach((r) => {
+      if (r?.id) seenCloudRideIdsRef.current.add(r.id);
+    });
+
     const cloudOpenBookings = availableRides
       .map(mapAvailableRideToBooking)
       .filter((b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isScheduledPendingExpired(b));
+    const cloudOpenIds = new Set(cloudOpenBookings.map((cb) => cb.id));
 
     setRequests((prev) => {
+      if (token.startsWith('pr_fb_') && ridesSyncReady) {
+        return cloudOpenBookings.sort((a, b) =>
+          String(b.created_at || '').localeCompare(String(a.created_at || ''))
+        );
+      }
       const merged = new Map<string, Booking>();
       for (const r of prev) {
         if (r?.id && ['searching', 'negotiating'].includes(r.status) && !r.partner_id && !isScheduledPendingExpired(r)) {
-          // Keep server-sourced requests unless superseded or closed in cloud
+          // Remove any ride that was synced via Firestore and is no longer open in Firestore
+          if (seenCloudRideIdsRef.current.has(r.id) && !cloudOpenIds.has(r.id)) {
+            continue;
+          }
           merged.set(r.id, r);
         }
       }
       for (const cb of cloudOpenBookings) {
         merged.set(cb.id, cb);
       }
-      // Remove any stale cloud ride that is no longer searching in Firestore
-      const cloudOpenIds = new Set(cloudOpenBookings.map((cb) => cb.id));
-      const allCloudIds = new Set([
-        ...availableRides.map((r) => r.id),
-        ...myPartnerTrips.map((r) => r.id),
-      ]);
-      for (const [id] of merged) {
-        if (allCloudIds.has(id) && !cloudOpenIds.has(id)) {
-          merged.delete(id);
-        }
-      }
       return Array.from(merged.values()).sort((a, b) =>
         String(b.created_at || '').localeCompare(String(a.created_at || ''))
       );
+    });
+
+    // Immediately dismiss incoming call notice if the ride was accepted by another driver or removed from open rides
+    setIncomingRideNotice((prev) => {
+      if (!prev) return null;
+      if (token.startsWith('pr_fb_') && ridesSyncReady && !cloudOpenIds.has(prev.id)) {
+        return null;
+      }
+      if (seenCloudRideIdsRef.current.has(prev.id) && !cloudOpenIds.has(prev.id)) {
+        return null;
+      }
+      return prev;
     });
 
     const cloudTrips = myPartnerTrips.map(mapAvailableRideToBooking);
@@ -435,7 +459,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       });
     }
-  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, availableRides, myPartnerTrips]);
+  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, availableRides, myPartnerTrips, ridesSyncReady]);
 
   // Real-time Firestore listener sync for Partner Verification Status, Documents, Wallet Balance & Top-Up Requests
   useEffect(() => {
@@ -739,6 +763,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         )
       );
 
+      // Auto-dismiss incoming ride popup if any driver accepts or ride is no longer searching
+      setIncomingRideNotice((prev) => {
+        if (!prev) return null;
+        if (isRidePurged(prev)) return null;
+        const current = mergedMap.get(prev.id);
+        if (!current || current.partner_id || !['searching', 'negotiating'].includes(current.status)) {
+          return null;
+        }
+        return current;
+      });
+
       const apiTripsList = Array.isArray(tripRes?.trips) ? tripRes.trips : [];
       const cloudTrips = myPartnerTrips.map(mapAvailableRideToBooking);
       const mergedTripsMap = new Map<string, Booking>();
@@ -975,7 +1010,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     return () => clearInterval(timer);
   }, [token, loadDemand]);
 
-  // Periodically prune expired 5-min instant & 60h schedule bookings from partner view
+  // Periodically prune expired 2-min instant & 60h schedule bookings from partner view
   useEffect(() => {
     if (!token) return;
     const pruneTimer = setInterval(() => {
@@ -1046,6 +1081,55 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
   });
 
+  const pushPartnerGpsUpdate = useCallback(
+    (lat: number, lng: number, forceCloud = false) => {
+      const payload = { lat, lng };
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ event: 'partner:location', data: payload }));
+      } else {
+        apiRequest('/api/partner/location', { method: 'POST', role: 'partner', body: payload }).catch(() => {});
+      }
+      const now = Date.now();
+      if (forceCloud || now - lastCloudLocPushRef.current >= 4000) {
+        lastCloudLocPushRef.current = now;
+        const prof = profileRef.current;
+        const usr = userRef.current;
+        const hasActiveTrip = (tripsRef.current || []).some((tItem) =>
+          ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+        );
+        void updateOnlinePartnerLocationInFirestore({
+          displayName: usr?.full_name || firebaseUser?.displayName || 'Pro Partner',
+          vehicleName: prof?.vehicle_name || '',
+          vehicleCategoryId: prof?.vehicle_category_id || '',
+          city: prof?.operating_city || usr?.city || 'Islamabad',
+          lat,
+          lng,
+          isOnline: Boolean(prof?.is_online === 1 || hasActiveTrip),
+          instantEnabled: prof?.instant_booking_enabled !== 0,
+          isBusy: hasActiveTrip,
+        });
+      }
+    },
+    [wsRef, updateOnlinePartnerLocationInFirestore, firebaseUser?.displayName]
+  );
+
+  // Auto-resume GPS sharing on mount/reload if already online or on active trip & permission was already granted
+  useEffect(() => {
+    const hasActiveTrip = trips.some((tItem) =>
+      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+    );
+    if (!token || gpsSharing || (!profile?.is_online && !hasActiveTrip)) return;
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((status) => {
+        if (status.state === 'granted') {
+          setGpsSharing(true);
+        }
+      })
+      .catch(() => {});
+  }, [token, gpsSharing, profile?.is_online, trips]);
+
   // Clean up GPS watcher
   useEffect(() => {
     if (!gpsSharing) {
@@ -1061,15 +1145,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        const payload = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ event: 'partner:location', data: payload }));
-        } else {
-          apiRequest('/api/partner/location', { method: 'POST', role: 'partner', body: payload }).catch(() => {});
-        }
+        pushPartnerGpsUpdate(pos.coords.latitude, pos.coords.longitude);
       },
       () => setGpsSharing(false),
-      { enableHighAccuracy: true, maximumAge: 5000 }
+      { enableHighAccuracy: true, maximumAge: 4000 }
     );
     return () => {
       if (watchIdRef.current !== null) {
@@ -1077,7 +1156,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         watchIdRef.current = null;
       }
     };
-  }, [gpsSharing, wsRef]);
+  }, [gpsSharing, pushPartnerGpsUpdate]);
 
   const handleToggleOnline = async (desiredOnline?: boolean) => {
     if (!profile) return;
@@ -1091,10 +1170,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             setGpsSharing(true);
-            const payload = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-            if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-              wsRef.current.send(JSON.stringify({ event: 'partner:location', data: payload }));
-            }
+            pushPartnerGpsUpdate(pos.coords.latitude, pos.coords.longitude, true);
           },
           (err) => {
             if (err.code === err.PERMISSION_DENIED) {
@@ -1119,6 +1195,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
     } else {
       setGpsSharing(false);
+      void clearOnlinePartnerInFirestore();
     }
 
     const updatedProfile = { ...profile, is_online: nextOnline ? 1 : 0 };

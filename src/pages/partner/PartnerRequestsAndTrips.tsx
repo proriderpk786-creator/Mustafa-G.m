@@ -309,6 +309,9 @@ export const PartnerRequestsView: React.FC<{
   const [negotiationRide, setNegotiationRide] = useState<Booking | null>(null);
   const [negotiatedFare, setNegotiatedFare] = useState<number>(500);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const ringedRideIdsRef = useRef<Set<string>>(new Set());
+  const bellSoundRef = useRef(bellSound);
+  bellSoundRef.current = bellSound;
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowMs(Date.now()), 5000);
@@ -322,6 +325,7 @@ export const PartnerRequestsView: React.FC<{
       incomingRideNotice &&
       incomingRideNotice.booking_mode === 'go_now' &&
       !isInstantBookingExpired(incomingRideNotice) &&
+      !ringedRideIdsRef.current.has(incomingRideNotice.id) &&
       (!negotiationRide || negotiationRide.id !== incomingRideNotice.id)
     ) {
       setNegotiationRide(incomingRideNotice);
@@ -329,21 +333,51 @@ export const PartnerRequestsView: React.FC<{
     }
   }, [incomingRideNotice?.id, profile.is_online, instantOptIn]);
 
-  // Continuous phone-call ringing chime while incoming instant ride popup is open
+  // Dismiss incoming call overlay if expired or taken while open
   useEffect(() => {
-    if (!negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
-    if (isInstantBookingExpired(negotiationRide, nowMs)) {
+    if (!negotiationRide) return;
+    if (
+      profile.is_online !== 1 ||
+      !instantOptIn ||
+      isInstantBookingExpired(negotiationRide, nowMs) ||
+      (incomingRideNotice && incomingRideNotice.partner_id)
+    ) {
       setNegotiationRide(null);
       onDismissIncomingNotice?.();
-      return;
     }
-    const ringInterval = window.setInterval(() => {
-      if (bellSound !== 'muted') {
-        playRideBell(bellSound);
+  }, [negotiationRide?.id, profile.is_online, instantOptIn, nowMs, incomingRideNotice, onDismissIncomingNotice]);
+
+  // Strict 10-second ringing chime, then auto-minimize call overlay so ride stays quietly in dashboard for 2m
+  useEffect(() => {
+    if (!negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
+    const activeRideId = negotiationRide.id;
+    if (bellSoundRef.current !== 'muted') {
+      playRideBell(bellSoundRef.current);
+    }
+    const ringTimer = window.setInterval(() => {
+      if (bellSoundRef.current !== 'muted') {
+        playRideBell(bellSoundRef.current);
       }
     }, 3500);
-    return () => window.clearInterval(ringInterval);
-  }, [negotiationRide?.id, profile.is_online, instantOptIn, bellSound, nowMs]);
+
+    const stopRingTimeout = window.setTimeout(() => {
+      window.clearInterval(ringTimer);
+      ringedRideIdsRef.current.add(activeRideId);
+      setNegotiationRide((curr) => (curr?.id === activeRideId ? null : curr));
+      onDismissIncomingNotice?.();
+    }, 10000);
+
+    return () => {
+      window.clearInterval(ringTimer);
+      window.clearTimeout(stopRingTimeout);
+    };
+  }, [negotiationRide?.id, profile.is_online, instantOptIn, onDismissIncomingNotice]);
+
+  useEffect(() => {
+    if (negotiationRide && (!incomingRideNotice || incomingRideNotice.id !== negotiationRide.id || incomingRideNotice.partner_id)) {
+      setNegotiationRide(null);
+    }
+  }, [incomingRideNotice]);
 
   const [instantRideStage, setInstantRideStage] = useState<'on_the_way' | 'arrived' | 'started' | 'completed'>('on_the_way');
   const [instantRating, setInstantRating] = useState<number>(5);
@@ -358,6 +392,7 @@ export const PartnerRequestsView: React.FC<{
     acceptAvailableRideInFirestore,
     applyToMonthlyRideInFirestore,
     updateAvailableRideStatusInFirestore,
+    updateOnlinePartnerLocationInFirestore,
   } = useFirebase();
   const [offerDrafts, setOfferDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -368,6 +403,7 @@ export const PartnerRequestsView: React.FC<{
       ? { lat: profile.current_lat, lng: profile.current_lng }
       : null
   );
+  const lastActiveTripCloudPushRef = useRef<number>(0);
 
   useEffect(() => {
     if (driverGps || typeof navigator === 'undefined' || !navigator.geolocation) return;
@@ -383,6 +419,61 @@ export const PartnerRequestsView: React.FC<{
       }).catch(() => {});
     }
   }, [driverGps]);
+
+  // Dismiss incoming call overlay if another driver accepts or ride is no longer searching
+  useEffect(() => {
+    if (!negotiationRide) return;
+    const match = requests.find((r) => r.id === negotiationRide.id);
+    if (!match || match.partner_id || !['searching', 'negotiating'].includes(match.status)) {
+      setNegotiationRide(null);
+      onDismissIncomingNotice?.();
+    }
+  }, [requests, negotiationRide?.id, onDismissIncomingNotice]);
+
+  // Continually update driver GPS and push to server + Firestore during active instant trip
+  useEffect(() => {
+    if (!activeInstantAcceptedRide || typeof navigator === 'undefined' || !navigator.geolocation) return;
+    const pushLoc = (lat: number, lng: number, forceCloud = false) => {
+      setDriverGps({ lat, lng });
+      void apiRequest('/api/partner/location', {
+        method: 'POST',
+        role: 'partner',
+        body: {
+          lat,
+          lng,
+          bookingId: activeInstantAcceptedRide.id,
+        },
+      }).catch(() => {});
+      const now = Date.now();
+      if (forceCloud || now - lastActiveTripCloudPushRef.current >= 4000) {
+        lastActiveTripCloudPushRef.current = now;
+        void updateOnlinePartnerLocationInFirestore({
+          displayName: partnerName || firebaseUser?.displayName || 'Pro Partner',
+          vehicleName: profile.vehicle_name || '',
+          vehicleCategoryId: profile.vehicle_category_id || '',
+          city: profile.operating_city || 'Islamabad',
+          lat,
+          lng,
+          isOnline: true,
+          instantEnabled: instantOptIn,
+          isBusy: true,
+        });
+      }
+    };
+    navigator.geolocation.getCurrentPosition(
+      (pos) => pushLoc(pos.coords.latitude, pos.coords.longitude, true),
+      () => {},
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => pushLoc(pos.coords.latitude, pos.coords.longitude),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 4000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [activeInstantAcceptedRide?.id, partnerName, firebaseUser?.displayName, profile.vehicle_name, profile.vehicle_category_id, profile.operating_city, instantOptIn, updateOnlinePartnerLocationInFirestore]);
 
   useEffect(() => {
     if (!detailsRequest) {
@@ -501,7 +592,11 @@ export const PartnerRequestsView: React.FC<{
         const cloudStatus = await tryCloudAcceptOrApply();
         if (cloudStatus === 'confirmed') {
           if (targetRide && targetRide.booking_mode === 'go_now') {
-            setActiveInstantAcceptedRide(targetRide);
+            setActiveInstantAcceptedRide({
+              ...targetRide,
+              agreed_fare_pkr: finalFare || targetRide.agreed_fare_pkr,
+              proposed_fare_pkr: finalFare || targetRide.proposed_fare_pkr,
+            });
             setInstantRideStage('on_the_way');
           }
           toast.success(tr(lang, `Instant Booking ${bookingId} confirmed!`, `فوری بُکنگ ${bookingId} کنفرم ہو گئی!`));
@@ -565,7 +660,7 @@ export const PartnerRequestsView: React.FC<{
           partnerPhone: partnerPhone || profile.reference_phone || '',
           partnerVehicleName: profile.vehicle_name,
           partnerVehicleNumber: profile.vehicle_number,
-          agreedFarePkr: targetRide?.proposed_fare_pkr,
+          agreedFarePkr: finalFare,
         }).catch(() => false);
       } else if (res.applied || res.awaitingAdminApproval) {
         await applyToMonthlyRideInFirestore(bookingId, {
@@ -577,7 +672,7 @@ export const PartnerRequestsView: React.FC<{
           partnerVehicleName: profile.vehicle_name,
           partnerVehicleNumber: profile.vehicle_number,
           partnerSeatingCapacity: profile.seating_capacity || 4,
-          proposedFarePkr: targetRide?.proposed_fare_pkr,
+          proposedFarePkr: finalFare,
           walletBalanceSnapshotPkr: walletBalancePkr,
         }).catch(() => ({ ok: false }));
       }
@@ -585,13 +680,17 @@ export const PartnerRequestsView: React.FC<{
       onDismissIncomingNotice?.();
       if (res.confirmed) {
         if (targetRide && targetRide.booking_mode === 'go_now') {
-          setActiveInstantAcceptedRide(targetRide);
+          setActiveInstantAcceptedRide({
+            ...targetRide,
+            agreed_fare_pkr: finalFare || targetRide.agreed_fare_pkr,
+            proposed_fare_pkr: finalFare || targetRide.proposed_fare_pkr,
+          });
           setInstantRideStage('on_the_way');
         }
         toast.success(
           tr(
             lang,
-            `Instant Booking ${bookingId} confirmed! 10% commission Rs. ${(Number(targetRide?.proposed_fare_pkr || 420) * 0.1).toLocaleString()} deducted from wallet. Open Map for navigation.`,
+            `Instant Booking ${bookingId} confirmed! 10% commission Rs. ${(Number(finalFare || 420) * 0.1).toLocaleString()} deducted from wallet. Open Map for navigation.`,
             `فوری رائیڈ ${bookingId} کنفرم ہو گئی! والیٹ سے 10% کمیشن کٹ گیا۔ نیویگیشن کے لیے میپ کھولیں۔`
           )
         );
@@ -610,7 +709,11 @@ export const PartnerRequestsView: React.FC<{
         const cloudStatus = await tryCloudAcceptOrApply();
         if (cloudStatus === 'confirmed') {
           if (targetRide && targetRide.booking_mode === 'go_now') {
-            setActiveInstantAcceptedRide(targetRide);
+            setActiveInstantAcceptedRide({
+              ...targetRide,
+              agreed_fare_pkr: finalFare || targetRide.agreed_fare_pkr,
+              proposed_fare_pkr: finalFare || targetRide.proposed_fare_pkr,
+            });
             setInstantRideStage('on_the_way');
           }
           toast.success(tr(lang, `Instant Booking ${bookingId} confirmed!`, `فوری رائیڈ ${bookingId} کنفرم ہو گئی!`));
@@ -1685,10 +1788,10 @@ export const PartnerRequestsView: React.FC<{
                   {driverPickupKm} km {tr(lang, 'to pickup', 'پِک اپ سے دوری')} · {negotiationRide.distance_km || 5} km {tr(lang, 'trip', 'سفر')}
                 </p>
 
-                {/* 5-Minute Live Window Progress Bar */}
+                {/* 2-Minute Live Window Progress Bar (10s audible ring) */}
                 <div className="mt-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono font-bold">
-                    <span className="text-zinc-400">{tr(lang, 'Auto-expires in 5m', '5 منٹ میں خودکار ختم')}</span>
+                    <span className="text-zinc-400">{tr(lang, '10s Ring · Stays 2m on feed', '10 سیکنڈ بیل · 2 منٹ دستیاب')}</span>
                     <span className="text-emerald-400">{instantTimer.label}</span>
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
@@ -1821,9 +1924,9 @@ export const PartnerRequestsView: React.FC<{
             </button>
           </div>
 
-          <div className="p-4 sm:p-6 space-y-4 max-w-xl mx-auto w-full flex-1 flex flex-col">
-            {/* Embedded Street Map */}
-            <div className="rounded-2xl border-2 border-[#D4A017] overflow-hidden shadow-2xl relative shrink-0">
+          <div className="p-0 sm:px-3 sm:pb-3 max-w-2xl mx-auto w-full flex-1 flex flex-col min-h-0">
+            {/* Embedded Street Map - Edge-to-Edge & Tall */}
+            <div className="relative w-full flex-1 min-h-[380px] sm:min-h-[460px] overflow-hidden sm:rounded-t-2xl border-b-2 border-[#D4A017]/50">
               <StreetMap
                 pickup={{
                   label: activeInstantAcceptedRide.pickup_address,
@@ -1841,11 +1944,12 @@ export const PartnerRequestsView: React.FC<{
                 demandData={demandData}
                 demandAudience="partner"
                 showDemandLayer={false}
-                heightClass="h-[280px] sm:h-[320px]"
+                fullBleed
+                heightClass="h-full min-h-[380px] w-full"
               />
 
               {/* Big Prominent Open Map Button */}
-              <div className="absolute bottom-3 left-3 right-3 z-20">
+              <div className="absolute bottom-5 left-3 right-3 z-20">
                 <button
                   type="button"
                   onClick={() => {
@@ -1858,9 +1962,9 @@ export const PartnerRequestsView: React.FC<{
                       '_blank'
                     );
                   }}
-                  className="w-full py-3.5 px-5 rounded-2xl bg-[#0D0D10] text-[#F4C430] border-2 border-[#D4A017] shadow-xl font-display text-sm font-black flex items-center justify-center gap-2 hover:bg-black active:scale-98 transition-transform"
+                  className="w-full py-3 px-4 rounded-xl bg-[#0D0D10]/95 text-[#F4C430] border-2 border-[#D4A017] shadow-xl font-display text-sm font-black flex items-center justify-center gap-2 hover:bg-black active:scale-98 transition-transform"
                 >
-                  <Navigation className="w-5 h-5 text-emerald-400" />
+                  <Navigation className="w-4 h-4 text-emerald-400" />
                   <span>
                     {instantRideStage === 'on_the_way'
                       ? tr(lang, 'Open Map to Pickup Location', 'پِک اپ لوکیشن کے لیے نقشہ کھولیں')
@@ -1870,144 +1974,175 @@ export const PartnerRequestsView: React.FC<{
               </div>
             </div>
 
-            {/* Passenger Info Card */}
-            <div className="rounded-2xl bg-[#161822] border border-[#D4A017]/30 p-4 space-y-3 shrink-0">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={getPassengerAvatar(activeInstantAcceptedRide.passenger_id || activeInstantAcceptedRide.passenger_name)}
-                    alt={activeInstantAcceptedRide.passenger_name}
-                    className="w-12 h-12 rounded-full object-cover ring-2 ring-[#D4A017]"
-                  />
-                  <div>
-                    <h4 className="font-display text-base font-bold text-white">
-                      {activeInstantAcceptedRide.passenger_name}
-                    </h4>
-                    <span className="inline-flex items-center gap-1 text-xs text-[#F4C430]">
-                      <Star className="w-3.5 h-3.5 fill-current" /> 4.85 · {trService(lang, activeInstantAcceptedRide.service_type)}
-                    </span>
+            {/* UNIFIED PASSENGER DETAILS & ACTION DOCK (Flush-Joined Directly to Map & Action Button) */}
+            <div className="bg-[#141620] border-t-2 border-x sm:border-b border-[#D4A017] rounded-t-2xl sm:rounded-b-2xl -mt-3 relative z-30 shadow-[0_-10px_30px_rgba(0,0,0,0.65)] overflow-hidden shrink-0">
+              {/* Upper Section: Passenger Info, Fare, Pickup & Drop-off */}
+              <div className="px-4 pt-3.5 pb-2.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={getPassengerAvatar(activeInstantAcceptedRide.passenger_id || activeInstantAcceptedRide.passenger_name)}
+                      alt={activeInstantAcceptedRide.passenger_name}
+                      className="w-11 h-11 rounded-full object-cover ring-2 ring-[#D4A017] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <h4 className="font-display text-base font-bold text-white truncate">
+                        {activeInstantAcceptedRide.passenger_name}
+                      </h4>
+                      <span className="inline-flex items-center gap-1 text-xs text-[#F4C430]">
+                        <Star className="w-3.5 h-3.5 fill-current" /> 4.85 · {trService(lang, activeInstantAcceptedRide.service_type)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-right font-mono shrink-0">
+                    <div className="text-xl font-black text-[#F4C430]">
+                      Rs. {Number(activeInstantAcceptedRide.agreed_fare_pkr || activeInstantAcceptedRide.proposed_fare_pkr).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {tr(lang, '10% Commission Applied', '10% کمیشن لاگو')}
+                    </div>
                   </div>
                 </div>
-                <div className="text-right font-mono">
-                  <div className="text-lg font-black text-[#F4C430]">
-                    Rs. {Number(activeInstantAcceptedRide.proposed_fare_pkr).toLocaleString()}
+
+                <div className="space-y-1.5 text-xs pt-2 border-t border-zinc-800/80">
+                  <div className="flex items-start gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase font-bold text-emerald-400 block">
+                        {tr(lang, 'Pickup Location', 'پِک اپ مقام')}
+                      </span>
+                      <span className="font-bold text-white block truncate">{activeInstantAcceptedRide.pickup_address}</span>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-zinc-400">
-                    {tr(lang, '10% Commission Applied', '10% کمیشن لاگو')}
+                  <div className="flex items-start gap-2">
+                    <Navigation className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase font-bold text-red-400 block">
+                        {tr(lang, 'Drop-off Location', 'ڈراپ آف مقام')}
+                      </span>
+                      <span className="font-bold text-white block truncate">{activeInstantAcceptedRide.dropoff_address}</span>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-2 text-xs pt-2 border-t border-zinc-800">
-                <div className="flex items-start gap-2">
-                  <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-emerald-400 block">
-                      {tr(lang, 'Pickup Location', 'پِک اپ مقام')}
-                    </span>
-                    <span className="font-bold text-white">{activeInstantAcceptedRide.pickup_address}</span>
-                  </div>
+              {/* Lower Section: Directly Joined Trip Stage Header & Action Button */}
+              <div className="bg-[#0E1017] border-t border-[#D4A017]/30 px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-zinc-400">{tr(lang, 'Trip Status Stage:', 'سفر کا مرحلہ:')}</span>
+                  <span className="text-[#F4C430] uppercase font-mono tracking-wider font-black">
+                    {instantRideStage.replaceAll('_', ' ')}
+                  </span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <Navigation className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-red-400 block">
-                      {tr(lang, 'Drop-off Location', 'ڈراپ آف مقام')}
-                    </span>
-                    <span className="font-bold text-white">{activeInstantAcceptedRide.dropoff_address}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
 
-            {/* Sequential Lifecycle Progression: On The Way -> Arrived -> Start Ride -> Complete Ride */}
-            <div className="rounded-2xl bg-[#161822] border border-[#D4A017]/30 p-4 space-y-3 shrink-0 mt-auto">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span className="text-zinc-400">{tr(lang, 'Trip Status Stage:', 'سفر کا مرحلہ:')}</span>
-                <span className="text-[#F4C430] uppercase font-mono">{instantRideStage.replaceAll('_', ' ')}</span>
-              </div>
+                {instantRideStage === 'on_the_way' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const rideId = activeInstantAcceptedRide.id;
+                      try {
+                        const cfg = await apiRequest<{ requireDriverProximityForArrived?: boolean }>('/api/config');
+                        if (cfg?.requireDriverProximityForArrived && driverGps) {
+                          const dist = haversineDistanceKm(
+                            driverGps.lat,
+                            driverGps.lng,
+                            activeInstantAcceptedRide.pickup_lat,
+                            activeInstantAcceptedRide.pickup_lng
+                          );
+                          if (dist > 0.5) {
+                            toast.error(
+                              tr(
+                                lang,
+                                `You are ~${dist.toFixed(1)} km away. You must be within 500m of pickup to mark arrived.`,
+                                `آپ ابھی پِک اپ سے ~${dist.toFixed(1)} کلومیٹر دور ہیں۔ پِک اپ کے 500 میٹر قریب پہنچ کر ارائیوڈ مارک کریں۔`
+                              )
+                            );
+                            return;
+                          }
+                        }
+                      } catch {
+                        // ignore config fetch error
+                      }
 
-              {instantRideStage === 'on_the_way' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const rideId = activeInstantAcceptedRide.id;
-                    setInstantRideStage('arrived');
-                    void apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                      method: 'POST',
-                      role: 'partner',
-                      body: { nextStatus: 'arrived' },
-                    }).catch(() => {});
-                    void updateAvailableRideStatusInFirestore(rideId, 'arrived')
-                      .then(() => onRefresh())
-                      .catch(() => {});
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-amber-500 text-[#0D0D10] font-extrabold text-sm hover:bg-amber-400 transition-colors shadow-lg"
-                >
-                  {tr(lang, 'Mark Arrived at Pickup', 'پِک اپ پر پہنچ گئے (Arrived)')}
-                </button>
-              )}
+                      setInstantRideStage('arrived');
+                      void apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                        method: 'POST',
+                        role: 'partner',
+                        body: { nextStatus: 'arrived' },
+                      }).catch((err: any) => {
+                        if (err?.error) toast.error(err.error);
+                      });
+                      void updateAvailableRideStatusInFirestore(rideId, 'arrived')
+                        .then(() => onRefresh())
+                        .catch(() => {});
+                    }}
+                    className="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-[#0D0D10] font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99]"
+                  >
+                    {tr(lang, 'Mark Arrived at Pickup', 'پِک اپ پر پہنچ گئے (Arrived)')}
+                  </button>
+                )}
 
-              {instantRideStage === 'arrived' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const rideId = activeInstantAcceptedRide.id;
-                    setInstantRideStage('started');
-                    void apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                      method: 'POST',
-                      role: 'partner',
-                      body: { nextStatus: 'started' },
-                    }).catch(() => {});
-                    void updateAvailableRideStatusInFirestore(rideId, 'started')
-                      .then(() => onRefresh())
-                      .catch(() => {});
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm hover:bg-emerald-500 transition-colors shadow-lg"
-                >
-                  {tr(lang, 'Start Ride (سفر شروع کریں)', 'سفر شروع کریں (Start Ride)')}
-                </button>
-              )}
-
-              {instantRideStage === 'started' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const rideId = activeInstantAcceptedRide.id;
-                    setInstantRideStage('completed');
-                    setShowRatingModal(true);
-                    void apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                      method: 'POST',
-                      role: 'partner',
-                      body: { nextStatus: 'completed' },
-                    }).catch(() => {});
-                    void updateAvailableRideStatusInFirestore(rideId, 'completed')
-                      .then(() => onRefresh())
-                      .catch(() => {});
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-[#D4A017] text-[#0D0D10] font-extrabold text-sm hover:bg-[#EAB308] transition-colors shadow-lg"
-                >
-                  {tr(lang, 'Complete Ride (سفر مکمل کریں)', 'سفر مکمل کریں (Complete Ride)')}
-                </button>
-              )}
-
-              {instantRideStage === 'completed' && (
-                <div className="space-y-3 text-center py-2">
-                  <p className="text-sm font-bold text-emerald-400">
-                    {tr(lang, 'Trip completed successfully!', 'سفر کامیابی سے مکمل ہو گیا!')}
-                  </p>
+                {instantRideStage === 'arrived' && (
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveInstantAcceptedRide(null);
-                      void onRefresh();
+                      const rideId = activeInstantAcceptedRide.id;
+                      setInstantRideStage('started');
+                      void apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                        method: 'POST',
+                        role: 'partner',
+                        body: { nextStatus: 'started' },
+                      }).catch(() => {});
+                      void updateAvailableRideStatusInFirestore(rideId, 'started')
+                        .then(() => onRefresh())
+                        .catch(() => {});
                     }}
-                    className="w-full py-3 rounded-xl bg-[#0D0D10] text-white border border-[#D4A017] font-bold text-xs"
+                    className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99]"
                   >
-                    {tr(lang, 'Return to Available Rides', 'دوبارہ رائیڈ فیڈ پر جائیں')}
+                    {tr(lang, 'Start Ride (سفر شروع کریں)', 'سفر شروع کریں (Start Ride)')}
                   </button>
-                </div>
-              )}
+                )}
+
+                {instantRideStage === 'started' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rideId = activeInstantAcceptedRide.id;
+                      setInstantRideStage('completed');
+                      setShowRatingModal(true);
+                      void apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                        method: 'POST',
+                        role: 'partner',
+                        body: { nextStatus: 'completed' },
+                      }).catch(() => {});
+                      void updateAvailableRideStatusInFirestore(rideId, 'completed')
+                        .then(() => onRefresh())
+                        .catch(() => {});
+                    }}
+                    className="w-full py-4 rounded-2xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99]"
+                  >
+                    {tr(lang, 'Complete Ride (سفر مکمل کریں)', 'سفر مکمل کریں (Complete Ride)')}
+                  </button>
+                )}
+
+                {instantRideStage === 'completed' && (
+                  <div className="space-y-3 text-center py-2">
+                    <p className="text-sm font-bold text-emerald-400">
+                      {tr(lang, 'Trip completed successfully!', 'سفر کامیابی سے مکمل ہو گیا!')}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveInstantAcceptedRide(null);
+                        void onRefresh();
+                      }}
+                      className="w-full py-3.5 rounded-2xl bg-[#0D0D10] text-white border-2 border-[#D4A017] font-bold text-xs hover:bg-zinc-900"
+                    >
+                      {tr(lang, 'Return to Available Rides', 'دوبارہ رائیڈ فیڈ پر جائیں')}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
