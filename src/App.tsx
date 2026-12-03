@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { AlertTriangle, X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
+import { Analytics } from '@vercel/analytics/react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { OfflineIndicator, PWAInstallBanner } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -225,6 +226,7 @@ const FirebaseProviderOrChildren: React.FC<{
       <AppPermissionsModal lang={lang} activeRoute={path} />
       <PWAInstallBanner lang={lang} routePath={path} />
       <OfflineIndicator lang={lang} />
+      <Analytics />
     </ErrorBoundary>
   </FirebaseProvider>
 );

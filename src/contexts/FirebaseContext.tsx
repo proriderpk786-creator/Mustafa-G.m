@@ -1807,14 +1807,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const path = 'partnerApplications';
     try {
-      const snap = await getDocs(query(collection(db, 'partnerApplications'), limit(100)));
+      const snap = await getDocs(query(collection(db, 'partnerApplications'), limit(30)));
       const apps = await Promise.all(
         snap.docs.map(async (d) => {
           const data = d.data() as PartnerApplicationCloud;
           let documents: PartnerApplicationDocCloud[] = [];
           try {
             const docSnap = await getDocs(
-              query(collection(db, 'partnerApplications', d.id, 'documents'), limit(12))
+              query(collection(db, 'partnerApplications', d.id, 'documents'), limit(6))
             );
             documents = docSnap.docs.map((x) => x.data() as PartnerApplicationDocCloud);
           } catch {
@@ -1824,8 +1824,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         })
       );
       return apps;
-    } catch (err) {
+    } catch (err: any) {
+      const msg = String(err?.message || err || '').toLowerCase();
+      if (msg.includes('quota') || msg.includes('exceeded') || msg.includes('limit') || msg.includes('resource-exhausted')) {
+        return [];
+      }
       handleFirestoreError(err, OperationType.LIST, path);
+      return [];
     }
   }, [firebaseUser]);
 

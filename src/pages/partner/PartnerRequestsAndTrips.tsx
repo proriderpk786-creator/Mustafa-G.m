@@ -1932,13 +1932,23 @@ export const PartnerRequestsView: React.FC<{
                   onClick={async () => {
                     const rideId = negotiationRide.id;
                     const chosenFare = negotiatedFare;
+                    const bFare = negotiationRide.proposed_fare_pkr || 500;
                     setNegotiationRide(null);
-                    await handleAccept(rideId, chosenFare);
+                    if (chosenFare !== bFare) {
+                      // If driver changed fare, treat as counter-offer requiring passenger acceptance
+                      await handleCounter(rideId);
+                    } else {
+                      await handleAccept(rideId, chosenFare);
+                    }
                   }}
                   className="pr-no-recolor py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:brightness-110 text-white font-extrabold text-xs shadow-[0_0_24px_rgba(16,185,129,0.45)] flex items-center justify-center gap-2 transition-transform active:scale-95"
                 >
                   <PhoneIncoming className="w-4 h-4" />
-                  <span>{tr(lang, `Accept Rs. ${negotiatedFare.toLocaleString()}`, `Rs. ${negotiatedFare.toLocaleString()} قبول کریں`)}</span>
+                  <span>
+                    {negotiatedFare !== baseFare
+                      ? tr(lang, `Send Offer Rs. ${negotiatedFare.toLocaleString()}`, `آفر بھیجیں Rs. ${negotiatedFare.toLocaleString()}`)
+                      : tr(lang, `Accept Rs. ${negotiatedFare.toLocaleString()}`, `Rs. ${negotiatedFare.toLocaleString()} قبول کریں`)}
+                  </span>
                 </button>
               </div>
             </div>

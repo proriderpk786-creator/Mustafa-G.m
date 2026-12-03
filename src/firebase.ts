@@ -44,8 +44,19 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const errMsg = error instanceof Error ? error.message : String(error);
+  if (
+    errMsg.toLowerCase().includes('quota') ||
+    errMsg.toLowerCase().includes('resource-exhausted') ||
+    errMsg.toLowerCase().includes('exceeded') ||
+    errMsg.toLowerCase().includes('limit')
+  ) {
+    console.warn('Firestore quota limit reached. Suppressing error reporting.', { operationType, path, error: errMsg });
+    return undefined as never;
+  }
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: errMsg,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,

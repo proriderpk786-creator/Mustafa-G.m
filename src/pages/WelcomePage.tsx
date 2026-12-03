@@ -315,10 +315,10 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                       <CarFront className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
                     <div className="text-start min-w-0">
-                      <div className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-tight text-[#0D0D10] leading-tight">
+                      <div className="font-display text-xs sm:text-sm font-black uppercase tracking-tight text-[#0D0D10] leading-tight">
                         {t(lang, 'asPartner')}
                       </div>
-                      <div className="text-[10px] font-semibold text-zinc-700 leading-tight truncate">
+                      <div className="text-[10.5px] font-bold text-zinc-800 leading-tight truncate">
                         {tr(lang, 'Drive & Earn', 'ڈرائیونگ و کمائی')}
                       </div>
                     </div>

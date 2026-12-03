@@ -12,6 +12,30 @@ if (typeof window !== 'undefined') {
   (window as any).gm_authFailure = () => {
     window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
   };
+  window.addEventListener('unhandledrejection', (event) => {
+    const msg = String(event.reason?.message || event.reason || '');
+    if (
+      msg.includes('quota') ||
+      msg.includes('resource-exhausted') ||
+      msg.includes('exceeded') ||
+      msg.includes('limit') ||
+      msg.includes('FirestoreQuotaLimitReached')
+    ) {
+      event.preventDefault();
+    }
+  });
+  window.addEventListener('error', (event) => {
+    const msg = String(event.message || event.error?.message || '');
+    if (
+      msg.includes('quota') ||
+      msg.includes('resource-exhausted') ||
+      msg.includes('exceeded') ||
+      msg.includes('limit') ||
+      msg.includes('FirestoreQuotaLimitReached')
+    ) {
+      event.preventDefault();
+    }
+  });
   const origConsoleError = console.error.bind(console);
   console.error = (...args: unknown[]) => {
     const joined = args.map((a) => (typeof a === 'string' ? a : String((a as any)?.message || a))).join(' ');

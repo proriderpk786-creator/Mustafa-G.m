@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { MapFocusTarget, StreetMap } from '../../components/StreetMap';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useToast } from '../../contexts/ToastContext';
 import { tr, trService } from '../../i18n/translations';
 import type { Booking, Language, MapPoint, RouteResult } from '../../types';
 import { apiRequest } from '../../utils/api';
@@ -63,6 +64,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   onRefreshBookings,
 }) => {
   const { onlinePartners } = useFirebase();
+  const toast = useToast();
   const [partnerMarkers, setPartnerMarkers] = useState<NearbyDriver[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_SEARCH_SECONDS);
   const [isTimedOut, setIsTimedOut] = useState(false);
@@ -73,6 +75,43 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const [cancelling, setCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
+
+  const pendingOffers = Array.isArray(booking.offers) ? booking.offers.filter((o: any) => o.status === 'pending') : [];
+
+  const handleAcceptOffer = async (offerId: string) => {
+    setOfferBusyId(offerId);
+    try {
+      await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
+        method: 'POST',
+        role: 'passenger',
+        body: { offerId },
+      });
+      toast.success(tr(lang, 'Offer accepted! Your ride is confirmed.', 'آفر قبول کر لی گئی! رائیڈ کنفرم ہو گئی۔'));
+      await onRefreshBookings();
+    } catch (err: any) {
+      toast.error(err.message || tr(lang, 'Could not accept offer.', 'آفر قبول نہیں ہو سکی۔'));
+    } finally {
+      setOfferBusyId(null);
+    }
+  };
+
+  const handleRejectOffer = async (offerId: string) => {
+    setOfferBusyId(offerId);
+    try {
+      await apiRequest(`/api/passenger/bookings/${booking.id}/reject-offer`, {
+        method: 'POST',
+        role: 'passenger',
+        body: { offerId },
+      });
+      toast.info(tr(lang, 'Offer declined.', 'آفر مسترد کر دی گئی۔'));
+      await onRefreshBookings();
+    } catch {
+      // ignore
+    } finally {
+      setOfferBusyId(null);
+    }
+  };
 
   // Dynamic Camera Scanning Cycle: Alternates between pickup focus (zoom 15) and full route view (zoom 12)
   const [cameraPhase, setCameraPhase] = useState<'pickup' | 'route'>('pickup');
@@ -449,6 +488,46 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
               )}
             </AnimatePresence>
           </div>
+
+          {/* Incoming Driver Offers List */}
+          {pendingOffers.length > 0 && (
+            <div className="p-3 rounded-xl border bg-amber-500/10 border-amber-500/30 space-y-2">
+              <p className="text-xs font-bold text-amber-500">
+                {tr(lang, 'Driver Fare Offer(s) Received:', 'ڈرائیور کی جانب سے کرایہ آفر موصول ہوئی:')}
+              </p>
+              {pendingOffers.map((offer: any) => (
+                <div key={offer.id} className="flex items-center justify-between gap-2 p-2.5 rounded-lg border bg-zinc-900 border-zinc-800 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-bold text-white truncate block">
+                      {offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر')}
+                    </span>
+                    <span className="text-[11px] text-zinc-400 block truncate">
+                      {offer.partner_vehicle_name || 'Vehicle'} {offer.partner_vehicle_number ? `· ${offer.partner_vehicle_number}` : ''}
+                    </span>
+                    <strong className="font-mono text-emerald-400 text-sm block mt-0.5">Rs. {Number(offer.amount_pkr).toLocaleString()}</strong>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={offerBusyId === offer.id}
+                      onClick={() => handleAcceptOffer(offer.id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs"
+                    >
+                      {tr(lang, 'Accept', 'قبول')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={offerBusyId === offer.id}
+                      onClick={() => handleRejectOffer(offer.id)}
+                      className="px-2.5 py-1.5 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 font-semibold text-xs"
+                    >
+                      {tr(lang, 'Decline', 'مسترد')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* ACTION BUTTONS: PURE GOLD BOOST & CLEAN CANCEL */}
           <div className="pt-0.5 space-y-2">

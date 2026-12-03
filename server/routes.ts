@@ -920,6 +920,13 @@ export function registerAppRoutes(app: Express) {
     }
 
     if (cleanEmail) {
+      const partnerEmail = db
+        .prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND role = ?')
+        .get(cleanEmail, 'partner');
+      if (partnerEmail) {
+        res.status(409).json({ error: 'This email is already registered as a Driver/Pro Partner and cannot be used for Passenger.' });
+        return;
+      }
       const existingEmail = db
         .prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND role = ?')
         .get(cleanEmail, 'passenger');
@@ -931,6 +938,13 @@ export function registerAppRoutes(app: Express) {
 
     const cleanPhone = rawPhone || `E-${crypto.randomBytes(4).toString('hex')}`;
     if (rawPhone) {
+      const partnerPhone = db
+        .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
+        .get(cleanPhone, 'partner');
+      if (partnerPhone) {
+        res.status(409).json({ error: 'This mobile number is already registered as a Driver/Pro Partner and cannot be used for Passenger.' });
+        return;
+      }
       const existingPhone = db
         .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
         .get(cleanPhone, 'passenger');
@@ -968,6 +982,14 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     const ident = String(identifier).trim();
+    const partnerUser = db
+      .prepare('SELECT id FROM users WHERE role = ? AND (phone = ? OR lower(email) = lower(?))')
+      .get('partner', ident, ident);
+    if (partnerUser) {
+      res.status(401).json({ error: 'This account is registered as a Driver/Pro Partner. Please use the Driver Portal.' });
+      return;
+    }
+
     const user = db
       .prepare('SELECT * FROM users WHERE role = ? AND (phone = ? OR lower(email) = lower(?))')
       .get('passenger', ident, ident) as any;
@@ -1011,6 +1033,13 @@ export function registerAppRoutes(app: Express) {
     const chosenSeats = seatingCapacity ? Number(seatingCapacity) : chosenCategory === 'fleet-van-7' ? 7 : 4;
 
     if (cleanEmail) {
+      const passengerEmail = db
+        .prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND role = ?')
+        .get(cleanEmail, 'passenger');
+      if (passengerEmail) {
+        res.status(409).json({ error: 'This email is already registered as a Passenger and cannot be used for Driver.' });
+        return;
+      }
       const existingEmail = db
         .prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND role = ?')
         .get(cleanEmail, 'partner');
@@ -1022,6 +1051,13 @@ export function registerAppRoutes(app: Express) {
 
     const cleanPhone = rawPhone || `E-${crypto.randomBytes(4).toString('hex')}`;
     if (rawPhone) {
+      const passengerPhone = db
+        .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
+        .get(cleanPhone, 'passenger');
+      if (passengerPhone) {
+        res.status(409).json({ error: 'This mobile number is already registered as a Passenger and cannot be used for Driver.' });
+        return;
+      }
       const existing = db
         .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
         .get(cleanPhone, 'partner');
@@ -1068,6 +1104,14 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     const ident = String(identifier).trim();
+    const passengerUser = db
+      .prepare('SELECT id FROM users WHERE role = ? AND (phone = ? OR lower(email) = lower(?))')
+      .get('passenger', ident, ident);
+    if (passengerUser) {
+      res.status(401).json({ error: 'This account is registered as a Passenger. Please use the Passenger Portal.' });
+      return;
+    }
+
     const user = db
       .prepare('SELECT * FROM users WHERE role = ? AND (phone = ? OR lower(email) = lower(?))')
       .get('partner', ident, ident) as any;
@@ -2927,6 +2971,7 @@ export function registerAppRoutes(app: Express) {
                b.return_journey, b.notes, b.proposed_fare_pkr, b.status, b.created_at,
                b.priority_partner_id, b.commission_pct AS booking_commission_pct,
                fc.name AS vehicle_category_name, fc.commission_pct AS fleet_commission_pct,
+               fc.sort_order AS ride_sort_order,
                u.full_name AS passenger_first_label,
                (SELECT COUNT(*) FROM booking_applications ba WHERE ba.booking_id = b.id AND ba.status IN ('pending', 'approved')) AS total_applicants_count
         FROM bookings b
@@ -2963,12 +3008,13 @@ export function registerAppRoutes(app: Express) {
       Number.isFinite(Number(profile.current_lng)) &&
       (Number(profile.current_lat) !== 0 || Number(profile.current_lng) !== 0);
 
+    const driverCat = db.prepare('SELECT sort_order FROM fleet_categories WHERE id = ?').get(profile?.vehicle_category_id || 'fleet-economy') as any;
+    const driverSortOrder = Number(driverCat?.sort_order || 1);
+
     const filtered = rows
       .filter(
         (r) =>
-          r.booking_mode === 'go_now' ||
-          !profile?.vehicle_category_id ||
-          r.vehicle_category_id === profile.vehicle_category_id
+          Number(r.ride_sort_order || 1) <= driverSortOrder
       )
       .filter(
         (r) =>
