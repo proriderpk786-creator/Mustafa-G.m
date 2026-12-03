@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { initDatabase } from './server/db.ts';
@@ -43,10 +44,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    const indexPath = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(indexPath);
+      });
+    } else {
+      app.get('/', (_req, res) => {
+        res.send('<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h1>PRO RIDER AI Server Running</h1><p>Frontend assets are building or pending build.</p><p><a href="/api/health">Check API Health</a></p></body></html>');
+      });
+    }
   }
 
   httpServer.listen(port, '0.0.0.0', () => {
