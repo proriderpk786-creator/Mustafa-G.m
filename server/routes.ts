@@ -1712,7 +1712,7 @@ export function registerAppRoutes(app: Express) {
       .all(req.auth!.sub);
 
     const offersStmt = db.prepare(`
-      SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number, COALESCE(pp.rating, (SELECT ROUND(AVG(rating), 1) FROM booking_ratings WHERE partner_id = bo.partner_id), 5.0) AS partner_rating, pp.avatar_url AS partner_avatar_url
+      SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number, COALESCE((SELECT ROUND(AVG(rating), 1) FROM booking_ratings WHERE partner_id = bo.partner_id), 5.0) AS partner_rating, pp.avatar_url AS partner_avatar_url
       FROM booking_offers bo
       JOIN users u ON u.id = bo.partner_id
       LEFT JOIN partner_profiles pp ON pp.user_id = bo.partner_id
