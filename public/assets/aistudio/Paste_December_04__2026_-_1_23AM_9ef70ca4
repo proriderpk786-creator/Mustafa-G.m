@@ -1,0 +1,336 @@
+2026-12-03T20:05:17.295315676Z [err]  error: script "start" was terminated by signal SIGTERM (Polite quit request)
+2026-12-03T20:05:18.512571752Z [inf]  Stopping Container
+2026-12-03T20:05:19.332979319Z [err]  $ node server.ts
+2026-12-03T20:05:19.517468931Z [inf]  Mounting volume on: /var/lib/containers/railwayapp/bind-mounts/7c71093b-65ab-4f45-a368-23d3dcbe23a0/vol_xx7gobh8vizakaum
+2026-12-03T20:05:19.517498685Z [inf]  Starting Container
+2026-12-03T20:05:19.567478591Z [inf]  PRO RIDER AI server listening on http://0.0.0.0:8080
+2026-12-03T20:06:59.770301554Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:06:59.770313867Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:06:59.770321710Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:06:59.770328635Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:06:59.770335440Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:06:59.770344064Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:06:59.770350901Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:06:59.770358042Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:06:59.770365210Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:06:59.770372279Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:06:59.770378208Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:07:19.774451440Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:07:19.774458023Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:07:19.774462577Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:07:19.774466827Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:07:19.774471752Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:07:19.774475725Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:07:19.774479745Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:07:19.774483583Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:07:19.774487410Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:07:19.774491618Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:07:19.774495790Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:07:28.267331340Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:07:28.267348536Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:07:28.267359995Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:07:28.267367876Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:07:28.267373997Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:07:28.267380892Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:07:28.267386807Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:07:28.267392893Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:07:28.267398011Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:07:28.267402498Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:07:28.267407315Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:07:48.287728584Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:07:48.287736649Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:07:48.287742379Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:07:48.287748324Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:07:48.287754683Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:07:48.287760498Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:07:48.287767253Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:07:48.287773384Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:07:48.287779164Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:07:48.287785216Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:07:48.287791577Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:08:08.243975136Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:08:08.243979306Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:08:08.243983459Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:08:08.243988820Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:08.243998001Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:08.244002081Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:08:08.244005944Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:08:08.244011404Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:08:08.244015830Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:08.244020413Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:08.244024313Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:08:13.240989056Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:08:13.240999791Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:08:13.241006495Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:08:13.241012059Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:13.241017600Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:13.241024010Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:08:13.241028808Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:08:13.241033611Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:08:13.241038408Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:13.241043879Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:13.241048761Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:08:33.366870488Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:33.366880460Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:33.366886149Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:08:33.366913088Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:08:33.366918083Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:08:33.366922980Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:08:33.366927541Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:33.366936583Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:33.366944512Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:08:33.366949369Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:08:33.366954174Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:08:43.299094814Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:08:43.299100980Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:08:43.299111006Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:08:43.299116986Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:43.299122705Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:43.299129143Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:08:43.299134300Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:08:43.299139298Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:08:43.299144309Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:08:43.299150166Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:08:43.299154760Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:09:03.269040703Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:09:03.269053010Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:09:03.269060653Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:09:03.269067479Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:09:03.269069249Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:03.269074607Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:03.269082022Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:09:03.269083958Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:09:03.269092389Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:09:03.269092702Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:09:03.269100789Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:03.269102022Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:09:03.269107007Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:03.269111372Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:03.269115504Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:09:03.269121467Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:09:03.269125717Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:09:03.269130680Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:03.269135302Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:03.269140055Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:09:03.269955202Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:03.269972192Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:09:03.269979597Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:09:03.269986426Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:09:03.269993229Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:09:03.270000537Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:03.270007571Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:03.270014662Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:09:03.270019501Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:09:03.270024334Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:09:03.270029014Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:03.270033622Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:03.270038169Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:09:23.115923548Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:09:23.115934646Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:09:23.115940547Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:09:23.115947239Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:23.115962087Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:23.115968853Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:09:23.115975716Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:09:23.115982628Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:09:23.115989164Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:09:23.115995759Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:09:23.116002086Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:14:35.865942372Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:14:35.865964565Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:14:35.865969919Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:14:35.865975121Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:14:35.865980200Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:14:35.865987825Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:14:35.865987968Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:14:35.865994446Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:14:35.865999280Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:14:35.866003746Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:14:35.866008474Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:14:55.829389487Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:14:55.829393853Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:14:55.829398955Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:14:55.829403594Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:14:55.829409538Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:14:55.829414437Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:14:55.829418973Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:14:55.829423269Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:14:55.829427312Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:14:55.829430930Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:14:55.829437262Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:03.755823894Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:03.755830697Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:03.755836299Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:03.755842520Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:03.755848522Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:03.755854292Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:03.755859791Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:03.755866344Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:03.755872051Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:03.755878144Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:03.755884272Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:05.579824135Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:05.579833344Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:05.579833937Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:05.579841461Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:05.579844813Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:05.579846080Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:05.579848659Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:05.579852993Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:05.579859550Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:05.579864922Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:05.579871651Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:07.043953138Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:07.043962646Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:07.043972649Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:07.043978219Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:07.043983662Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:07.043990369Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:07.043995338Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:07.044000684Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:07.044005407Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:07.044010108Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:07.044015050Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:26.800632854Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:26.800637660Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:26.800641920Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:26.800648017Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:26.800652546Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:26.800657113Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:26.800661333Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:26.800665927Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:26.800670312Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:26.800674929Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:26.800679600Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:34.533496656Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:34.533512312Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:34.533521561Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:34.533529363Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:34.533560406Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:34.533567850Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:34.533574424Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:34.533581027Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:34.533587512Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:34.533593695Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:34.533599906Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:44.365019306Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:44.365024670Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:44.365029433Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:44.365034393Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:44.365039049Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:44.365044074Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:44.365049224Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:44.365054415Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:44.365059172Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:44.365063946Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:44.365072053Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:44.662672891Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:44.662679646Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:44.662685663Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:44.662694308Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:44.662701287Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:44.662707963Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:44.662714004Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:44.662720341Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:44.662728614Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:44.662734978Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:44.662741209Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:15:44.689033689Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:15:44.689046117Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:15:44.689056908Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:15:44.689063434Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:44.689070464Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:44.689077603Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:15:44.689084094Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:15:44.689089786Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:15:44.689095965Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:15:44.689110631Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:15:44.689117681Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:04.610634554Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:04.610644094Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:04.610651094Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:04.610660459Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:04.610667101Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:04.610674061Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:04.610680592Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:04.610686368Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:04.610692161Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:04.610698746Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:04.610704751Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:04.610710280Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:04.610716007Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:04.610723834Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:04.610730106Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:04.610736011Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:04.610741814Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:04.610748048Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:04.610753822Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:04.610759820Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:04.611384208Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:04.611395602Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:04.611396175Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:04.611404218Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:04.611411027Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:04.611412600Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:04.611421160Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:04.611422590Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:04.611430428Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:04.611437070Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:04.611444354Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:04.611457608Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:04.611464341Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:13.365833581Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:13.365841186Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:13.365846525Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:13.365857779Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:13.365863489Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:13.365868474Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:13.365873495Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:13.365878011Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:13.365884696Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:13.365890853Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:13.365894994Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:15.712658836Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:15.712667341Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:15.712674443Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:15.712680426Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:15.712685224Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:15.712690233Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:15.712695198Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:15.712701786Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:15.712706840Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:15.712712238Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:15.712717577Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:15.770634950Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:15.770642280Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:15.770649847Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:15.770656133Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:15.770662867Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:15.770669898Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:15.770676186Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:15.770682225Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:15.770689012Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:15.770695298Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:15.770701723Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:35.554303537Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:35.554330456Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:35.554335840Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:35.554341273Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:35.554347362Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:35.554352794Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:35.554358975Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:35.554364495Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:35.554369882Z [err]      at file:///app/server/auth.ts:100:5
+2026-12-03T20:16:35.554374541Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:35.554379993Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:42.613731693Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:42.613742350Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:42.613748982Z [err]      at Route.dispatch (/app/node_modules/express/lib/router/route.js:119:3)
+2026-12-03T20:16:42.613761343Z [err]  SqliteError: no such column: pp.rating
+2026-12-03T20:16:42.613765939Z [err]      at Database.prepare (/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21)
+2026-12-03T20:16:42.613770131Z [err]      at file:///app/server/routes.ts:1714:27
+2026-12-03T20:16:42.613774187Z [err]      at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)
+2026-12-03T20:16:42.613778759Z [err]      at next (/app/node_modules/express/lib/router/route.js:149:13)
+2026-12-03T20:16:42.613782879Z [err]      at file:///app/server/auth.ts:112:7
+2026-12-03T20:16:42.613787029Z [err]      at requireAuth (file:///app/server/auth.ts:95:3)
+2026-12-03T20:16:42.613791129Z [err]      at file:///app/server/auth.ts:100:5
