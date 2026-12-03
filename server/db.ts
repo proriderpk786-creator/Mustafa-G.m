@@ -1,8 +1,13 @@
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 
-const DB_PATH = path.resolve(process.cwd(), 'prorider.db');
+const defaultDbDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.cwd();
+const DB_PATH = process.env.DATABASE_PATH
+  ? path.resolve(process.env.DATABASE_PATH)
+  : path.resolve(defaultDbDir, 'prorider.db');
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 export const db = new Database(DB_PATH);
 
 try {
