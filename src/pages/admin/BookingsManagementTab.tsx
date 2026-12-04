@@ -105,18 +105,27 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
     ).length,
   };
 
+  const liveOnTripCount = visibleBookings.filter((b) =>
+    ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+  ).length;
+
   const filteredBookings = visibleBookings.filter((b) => {
     const q = searchQuery.toLowerCase();
     const matchesSearch =
       b.id.toLowerCase().includes(q) ||
       (b.passenger_name || '').toLowerCase().includes(q) ||
       (b.partner_name || '').toLowerCase().includes(q) ||
+      (b.partner_phone || '').toLowerCase().includes(q) ||
+      (b.partner_vehicle_name || '').toLowerCase().includes(q) ||
+      (b.partner_vehicle_number || '').toLowerCase().includes(q) ||
       (b.pickup_address || '').toLowerCase().includes(q) ||
       (b.dropoff_address || '').toLowerCase().includes(q);
 
     const matchesStatus =
       statusFilter === 'all'
         ? true
+        : statusFilter === 'live_on_trip'
+        ? ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
         : statusFilter === 'active'
         ? ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(
             b.status
@@ -557,25 +566,90 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {[
             { id: 'all', label: tr(lang, 'All Trips', 'تمام ٹرپس') },
+            {
+              id: 'live_on_trip',
+              label: tr(lang, `Live On-Trip (${liveOnTripCount})`, `لائیو جاری (${liveOnTripCount})`),
+              highlight: liveOnTripCount > 0,
+            },
             { id: 'active', label: tr(lang, 'Active Trips', 'فعال ٹرپس') },
             { id: 'completed', label: tr(lang, 'Completed', 'مکمل شدہ') },
             { id: 'cancelled', label: tr(lang, 'Cancelled', 'منسوخ شدہ') },
-          ].map((tab) => (
+          ].map((tabItem) => (
             <button
-              key={tab.id}
+              key={tabItem.id}
               type="button"
-              onClick={() => setStatusFilter(tab.id)}
+              onClick={() => setStatusFilter(tabItem.id)}
               className={`px-3 py-1.5 rounded-xl font-bold transition-colors ${
-                statusFilter === tab.id
+                statusFilter === tabItem.id
                   ? 'bg-[#0D0D10] text-white'
+                  : tabItem.highlight
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
                   : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
               }`}
             >
-              {tab.label}
+              {tabItem.label}
             </button>
           ))}
         </div>
       </div>
+
+      {/* Live Accepted & Ongoing Trips Spotlight */}
+      {liveOnTripCount > 0 && statusFilter !== 'live_on_trip' && (
+        <div className="rounded-3xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+              </span>
+              <h2 className="font-display text-sm font-bold text-emerald-950">
+                {tr(
+                  lang,
+                  `Live Accepted & Active Trips (${liveOnTripCount})`,
+                  `لائیو قبول شدہ اور جاری ٹرپس (${liveOnTripCount})`
+                )}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('live_on_trip')}
+              className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800"
+            >
+              {tr(lang, 'Show Only Live Trips', 'صرف لائیو ٹرپس دیکھیں')}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {visibleBookings
+              .filter((b) => ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status))
+              .slice(0, 6)
+              .map((liveRide) => (
+                <button
+                  key={liveRide.id}
+                  type="button"
+                  onClick={() => setSelectedBooking(liveRide)}
+                  className="text-left rounded-2xl bg-white border border-emerald-200 p-3 hover:border-[#D4A017] transition-colors space-y-1.5 shadow-2xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-[11px] text-[#0D0D10]">{liveRide.id}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                      {trBookingStatus(lang, liveRide.status)}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-[#0D0D10] truncate">
+                    {liveRide.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
+                    {liveRide.partner_vehicle_number ? ` · ${liveRide.partner_vehicle_number}` : ''}
+                  </div>
+                  <div className="text-[11px] text-zinc-600 font-mono truncate">
+                    {liveRide.partner_phone || '—'} · {liveRide.partner_vehicle_name || liveRide.vehicle_category_name || ''}
+                  </div>
+                  <div className="text-[11px] text-zinc-500 truncate">
+                    {tr(lang, 'Passenger:', 'مسافر:')} {liveRide.passenger_name} ({liveRide.passenger_phone || '—'})
+                  </div>
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Bookings Table */}
       <div className="bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden">
@@ -655,13 +729,26 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                       </td>
 
                       <td className="px-4 py-4">
-                        {b.partner_name ? (
-                          <>
-                            <div className="font-semibold text-zinc-800">{b.partner_name}</div>
-                            <div className="text-[11px] text-zinc-500 font-mono">
-                              {b.partner_phone} · {b.vehicle_category_name || tr(lang, 'Assigned', 'مقرر شدہ')}
+                        {b.partner_name || b.partner_id ? (
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-zinc-900 flex items-center gap-1.5 flex-wrap">
+                              <span>{b.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}</span>
+                              {typeof b.partner_avg_rating === 'number' && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-600 font-mono">
+                                  <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                  {b.partner_avg_rating}
+                                </span>
+                              )}
                             </div>
-                          </>
+                            <div className="text-[11px] text-zinc-600 font-mono">
+                              {b.partner_phone || '—'}
+                              {b.partner_operating_city ? ` · ${b.partner_operating_city}` : ''}
+                            </div>
+                            <div className="text-[11px] font-semibold text-[#8F6400]">
+                              {b.partner_vehicle_name || b.vehicle_category_name || tr(lang, 'Assigned', 'مقرر شدہ')}
+                              {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
+                            </div>
+                          </div>
                         ) : pendingApplicants > 0 ? (
                           <button
                             type="button"
@@ -802,11 +889,58 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-zinc-400">{tr(lang, 'Assigned Pro Partner', 'مقرر شدہ پرو پارٹنر')}</span>
-                  {activeSelectedBooking.partner_name ? (
-                    <>
-                      <p className="font-bold text-emerald-800">{activeSelectedBooking.partner_name}</p>
-                      <p className="font-mono text-zinc-600">{activeSelectedBooking.partner_phone}</p>
-                    </>
+                  {activeSelectedBooking.partner_name || activeSelectedBooking.partner_id ? (
+                    <div className="space-y-1 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-bold text-emerald-800 text-sm">
+                          {activeSelectedBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
+                        </p>
+                        {typeof activeSelectedBooking.partner_avg_rating === 'number' && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[10px] font-bold">
+                            <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
+                            {activeSelectedBooking.partner_avg_rating}
+                          </span>
+                        )}
+                        {typeof activeSelectedBooking.partner_completed_trips === 'number' && (
+                          <span className="text-[10px] text-zinc-500 font-mono">
+                            ({activeSelectedBooking.partner_completed_trips} {tr(lang, 'trips', 'ٹرپس')})
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-mono text-zinc-700 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {activeSelectedBooking.partner_phone && (
+                          <a href={`tel:${activeSelectedBooking.partner_phone}`} className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline">
+                            <Phone className="w-3 h-3" />
+                            {activeSelectedBooking.partner_phone}
+                          </a>
+                        )}
+                        {activeSelectedBooking.partner_whatsapp &&
+                          activeSelectedBooking.partner_whatsapp !== activeSelectedBooking.partner_phone && (
+                            <span className="text-zinc-500">WA: {activeSelectedBooking.partner_whatsapp}</span>
+                          )}
+                      </p>
+                      {(activeSelectedBooking.partner_vehicle_name || activeSelectedBooking.partner_vehicle_number) && (
+                        <p className="font-semibold text-[#0D0D10] flex items-center gap-1">
+                          <Car className="w-3.5 h-3.5 text-[#D4A017]" />
+                          <span>
+                            {activeSelectedBooking.partner_vehicle_name || activeSelectedBooking.vehicle_category_name || 'Vehicle'}
+                            {activeSelectedBooking.partner_vehicle_number ? ` · ${activeSelectedBooking.partner_vehicle_number}` : ''}
+                          </span>
+                        </p>
+                      )}
+                      {(activeSelectedBooking.partner_operating_city || activeSelectedBooking.partner_email) && (
+                        <p className="text-[11px] text-zinc-500 font-mono truncate">
+                          {[activeSelectedBooking.partner_operating_city, activeSelectedBooking.partner_email].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                      {(activeSelectedBooking.partner_cnic || activeSelectedBooking.partner_licence) && (
+                        <p className="text-[10px] text-zinc-500 font-mono">
+                          {activeSelectedBooking.partner_cnic ? `CNIC: ${activeSelectedBooking.partner_cnic}` : ''}
+                          {activeSelectedBooking.partner_cnic && activeSelectedBooking.partner_licence ? ' · ' : ''}
+                          {activeSelectedBooking.partner_licence ? `Lic: ${activeSelectedBooking.partner_licence}` : ''}
+                        </p>
+                      )}
+                    </div>
                   ) : (
                     <p className="text-amber-700 font-semibold">
                       {activeSelectedBooking.booking_mode === 'schedule'

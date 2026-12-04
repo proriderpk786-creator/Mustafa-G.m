@@ -62,6 +62,7 @@ import {
   type RideBellSoundId,
 } from '../../utils/rideBell';
 import { isInstantBookingExpired, isRidePurged, isScheduledPendingExpired } from '../../utils/bookingExpiry';
+import { isSameFleetCategory } from '../../utils/fleetCategory';
 import { enableInAppNotifications, requestAppPermission } from '../../utils/permissions';
 import { NotificationsView, SupportView } from '../passenger/PassengerSecondaryViews';
 import { PartnerAuth, PartnerVerificationAndVehicleView } from './PartnerAuthAndDocs';
@@ -397,9 +398,20 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       if (r?.id) seenCloudRideIdsRef.current.add(r.id);
     });
 
+    const partnerCatId = profile?.vehicle_category_id;
+    const partnerVehName = profile?.vehicle_name;
+    const matchesMyCategory = (b: Booking) =>
+      isSameFleetCategory(b.vehicle_category_id, b.vehicle_category_name, partnerCatId, partnerVehName);
+
     const cloudOpenBookings = availableRides
       .map(mapAvailableRideToBooking)
-      .filter((b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isScheduledPendingExpired(b));
+      .filter(
+        (b) =>
+          ['searching', 'negotiating'].includes(b.status) &&
+          !b.partner_id &&
+          !isScheduledPendingExpired(b) &&
+          matchesMyCategory(b)
+      );
     const cloudOpenIds = new Set(cloudOpenBookings.map((cb) => cb.id));
 
     setRequests((prev) => {
@@ -410,7 +422,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
       const merged = new Map<string, Booking>();
       for (const r of prev) {
-        if (r?.id && ['searching', 'negotiating'].includes(r.status) && !r.partner_id && !isScheduledPendingExpired(r)) {
+        if (
+          r?.id &&
+          ['searching', 'negotiating'].includes(r.status) &&
+          !r.partner_id &&
+          !isScheduledPendingExpired(r) &&
+          matchesMyCategory(r)
+        ) {
           // Remove any ride that was synced via Firestore and is no longer open in Firestore
           if (seenCloudRideIdsRef.current.has(r.id) && !cloudOpenIds.has(r.id)) {
             continue;
@@ -426,9 +444,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
     });
 
-    // Immediately dismiss incoming call notice if the ride was accepted by another driver or removed from open rides
+    // Immediately dismiss incoming call notice if the ride was accepted, removed, or belongs to a different category
     setIncomingRideNotice((prev) => {
       if (!prev) return null;
+      if (!matchesMyCategory(prev)) return null;
       if (token.startsWith('pr_fb_') && ridesSyncReady && !cloudOpenIds.has(prev.id)) {
         return null;
       }
@@ -460,7 +479,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       });
     }
-  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, availableRides, myPartnerTrips, ridesSyncReady]);
+  }, [
+    token,
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.emailVerified,
+    availableRides,
+    myPartnerTrips,
+    ridesSyncReady,
+    profile?.vehicle_category_id,
+    profile?.vehicle_name,
+  ]);
 
   // Real-time Firestore listener sync for Partner Verification Status, Documents, Wallet Balance & Top-Up Requests
   useEffect(() => {
@@ -712,6 +741,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         ['incomplete', 'documents_pending', 'under_review'].includes(
           profRes?.partnerProfile?.verification_status || ''
         );
+      let resolvedPartnerProf: PartnerProfile | null = profileRef.current;
       if (profRes?.partnerProfile) {
         const mergedProf: PartnerProfile = keepCloudApproved
           ? {
@@ -734,6 +764,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     : 0
                   : profRes.partnerProfile.instant_booking_enabled ?? 1,
             };
+        resolvedPartnerProf = mergedProf;
         setProfile(mergedProf);
         writeStoredPartnerProfile(storageUid, mergedProf);
       }
@@ -747,27 +778,41 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             cloudStatus !== 'rejected' &&
             cloudStatus !== 'suspended')
       );
+      const activeCatId = resolvedPartnerProf?.vehicle_category_id;
+      const activeVehName = resolvedPartnerProf?.vehicle_name;
+      const matchesActiveCat = (b: Booking) =>
+        isSameFleetCategory(b.vehicle_category_id, b.vehicle_category_name, activeCatId, activeVehName);
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
         .map(mapAvailableRideToBooking)
-        .filter((cb) => ['searching', 'negotiating'].includes(cb.status) && !cb.partner_id && !isRidePurged(cb));
+        .filter(
+          (cb) =>
+            ['searching', 'negotiating'].includes(cb.status) &&
+            !cb.partner_id &&
+            !isRidePurged(cb) &&
+            matchesActiveCat(cb)
+        );
       const mergedMap = new Map<string, Booking>();
       for (const b of apiRequestsList) {
-        if (b?.id && !isRidePurged(b)) mergedMap.set(b.id, b);
+        if (b?.id && !isRidePurged(b) && matchesActiveCat(b)) mergedMap.set(b.id, b);
       }
       for (const cb of cloudBookings) {
         mergedMap.set(cb.id, cb);
       }
       setRequests(
         Array.from(mergedMap.values()).filter(
-          (b) => ['searching', 'negotiating'].includes(b.status) && !b.partner_id && !isRidePurged(b)
+          (b) =>
+            ['searching', 'negotiating'].includes(b.status) &&
+            !b.partner_id &&
+            !isRidePurged(b) &&
+            matchesActiveCat(b)
         )
       );
 
-      // Auto-dismiss incoming ride popup if any driver accepts or ride is no longer searching
+      // Auto-dismiss incoming ride popup if any driver accepts, ride expires, or category mismatches
       setIncomingRideNotice((prev) => {
         if (!prev) return null;
-        if (isRidePurged(prev)) return null;
+        if (isRidePurged(prev) || !matchesActiveCat(prev)) return null;
         const current = mergedMap.get(prev.id);
         if (!current || current.partner_id || !['searching', 'negotiating'].includes(current.status)) {
           return null;
@@ -945,7 +990,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (storedDocs.length > 0) setDocuments(storedDocs);
         setApproved(Boolean(localProfile && localProfile.verification_status === 'approved'));
 
-        // Strictly populate from global Firestore cloud listeners (decoupled from device passenger localStorage)
+        // Strictly populate from global Firestore cloud listeners filtered by exact partner vehicle category
         setRequests(
           availableRides
             .map(mapAvailableRideToBooking)
@@ -953,7 +998,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               (b) =>
                 ['searching', 'negotiating'].includes(b.status) &&
                 !b.partner_id &&
-                !isRidePurged(b)
+                !isRidePurged(b) &&
+                isSameFleetCategory(
+                  b.vehicle_category_id,
+                  b.vehicle_category_name,
+                  localProfile?.vehicle_category_id,
+                  localProfile?.vehicle_name
+                )
             )
         );
         setTrips(myPartnerTrips.map(mapAvailableRideToBooking).filter((tItem) => !isRidePurged(tItem)));
@@ -1033,7 +1084,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       seenRequestIdsRef.current = new Set(requests.map((r) => r.id));
       return;
     }
-    const newlyArrived = requests.filter((r) => !seenRequestIdsRef.current!.has(r.id) && !isRidePurged(r));
+    const newlyArrived = requests.filter(
+      (r) =>
+        !seenRequestIdsRef.current!.has(r.id) &&
+        !isRidePurged(r) &&
+        isSameFleetCategory(
+          r.vehicle_category_id,
+          r.vehicle_category_name,
+          profileRef.current?.vehicle_category_id,
+          profileRef.current?.vehicle_name
+        )
+    );
     if (newlyArrived.length > 0) {
       newlyArrived.forEach((r) => seenRequestIdsRef.current!.add(r.id));
       const latest = newlyArrived[0];
@@ -1051,13 +1112,23 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
   }, [requests, token]);
 
-  const wsRef = useRoleWebSocket('partner', token, (event) => {
+  const wsRef = useRoleWebSocket('partner', token, (event, data) => {
     const canRingInstant =
       profileRef.current?.is_online === 1 && profileRef.current?.instant_booking_enabled !== 0;
+    const matchesWsCategory =
+      !data?.vehicle_category_id && !data?.vehicle_category_name
+        ? true
+        : isSameFleetCategory(
+            data?.vehicle_category_id,
+            data?.vehicle_category_name,
+            profileRef.current?.vehicle_category_id,
+            profileRef.current?.vehicle_name
+          );
+
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'booking:priority') {
-      if (canRingInstant) {
+      if (canRingInstant && matchesWsCategory) {
         playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');
         sendRideBrowserNotification(
           tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
@@ -1065,7 +1136,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
     } else if (event === 'booking:created') {
-      if (canRingInstant) {
+      if (canRingInstant && matchesWsCategory) {
         playRideBell(bellSoundRef.current);
         sendRideBrowserNotification(
           tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),

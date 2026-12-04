@@ -395,6 +395,16 @@ export interface Booking {
   partner_name?: string;
   partner_vehicle_name?: string;
   partner_vehicle_number?: string;
+  partner_vehicle_category_id?: string;
+  partner_operating_city?: string;
+  partner_whatsapp?: string;
+  partner_email?: string;
+  partner_cnic?: string;
+  partner_licence?: string;
+  partner_seating_capacity?: number;
+  partner_verification_status?: string;
+  partner_completed_trips?: number;
+  partner_avg_rating?: number | null;
   partner_lat?: number | null;
   partner_lng?: number | null;
   passenger_name?: string;

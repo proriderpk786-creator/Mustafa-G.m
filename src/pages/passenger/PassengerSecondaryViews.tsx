@@ -1185,6 +1185,8 @@ export const PassengerBookingsView: React.FC<{
                         lat: liveLoc.lat,
                         lng: liveLoc.lng,
                         label: liveBooking.partner_name || tr(lang, 'Captain', 'کیپٹن'),
+                        vehicleCategoryId: liveBooking.vehicle_category_id,
+                        vehicle: liveBooking.partner_vehicle_name || liveBooking.vehicle_category_name,
                       }
                     : null
                 }

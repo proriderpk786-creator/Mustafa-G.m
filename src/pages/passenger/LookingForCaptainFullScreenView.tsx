@@ -25,6 +25,7 @@ import { tr, trService } from '../../i18n/translations';
 import type { Booking, Language, MapPoint, RouteResult } from '../../types';
 import { apiRequest } from '../../utils/api';
 import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
+import { getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
 
 interface NearbyDriver {
   id: string;
@@ -32,7 +33,18 @@ interface NearbyDriver {
   lat: number;
   lng: number;
   vehicle?: string;
+  vehicleCategoryId?: string;
   distanceKm?: number;
+}
+
+function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 interface LookingForCaptainFullScreenViewProps {
@@ -123,13 +135,25 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     ts: Date.now(),
   }));
 
-  // Fetch real online drivers within geographic reach (No dummy or fake cars)
+  const requestedCategory = React.useMemo(
+    () => normalizeFleetCategoryId(booking.vehicle_category_id, booking.vehicle_category_name),
+    [booking.vehicle_category_id, booking.vehicle_category_name]
+  );
+  const requestedCategoryLabel = React.useMemo(
+    () => getFleetCategoryShortLabel(booking.vehicle_category_id, booking.vehicle_category_name, lang),
+    [booking.vehicle_category_id, booking.vehicle_category_name, lang]
+  );
+
+  // Fetch real online drivers within geographic reach & matching vehicle family (No dummy or fake cars)
   const fetchNearbyDrivers = useCallback(async () => {
     try {
       const q = new URLSearchParams();
       if (Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)) {
         q.set('lat', String(pickup.lat));
         q.set('lng', String(pickup.lng));
+      }
+      if (booking.vehicle_category_id) {
+        q.set('vehicleCategoryId', booking.vehicle_category_id);
       }
       q.set('radiusKm', '30');
       const res = await apiRequest<{ drivers: NearbyDriver[] }>(`/api/drivers/nearby?${q.toString()}`);
@@ -139,7 +163,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     } catch {
       // Retain existing real drivers on transient network failure
     }
-  }, [pickup.lat, pickup.lng]);
+  }, [pickup.lat, pickup.lng, booking.vehicle_category_id]);
 
   // Initial and periodic polling of online drivers
   useEffect(() => {
@@ -154,11 +178,19 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       const detail = (ev as CustomEvent)?.detail;
       const validCoord = extractValidGpsCoord(detail?.lat, detail?.lng);
       if (!detail?.partnerId || !validCoord) return;
+      const wsCatId = detail.vehicleCategoryId || detail.vehicle_category_id;
+      const wsVehicle = detail.vehicle || detail.vehicleName || detail.vehicle_name;
       setPartnerMarkers((prev) => {
         const idx = prev.findIndex((p) => p.id === detail.partnerId);
         if (idx >= 0) {
           const next = [...prev];
-          next[idx] = { ...next[idx], lat: validCoord.lat, lng: validCoord.lng };
+          next[idx] = {
+            ...next[idx],
+            lat: validCoord.lat,
+            lng: validCoord.lng,
+            ...(wsCatId ? { vehicleCategoryId: wsCatId } : {}),
+            ...(wsVehicle ? { vehicle: wsVehicle } : {}),
+          };
           return next;
         }
         return [
@@ -168,7 +200,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
             name: detail.name || 'Pro Partner',
             lat: validCoord.lat,
             lng: validCoord.lng,
-            vehicle: detail.vehicle || 'Vehicle',
+            vehicle: wsVehicle || 'Vehicle',
+            vehicleCategoryId: wsCatId,
           },
         ];
       });
@@ -189,15 +222,31 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         lat: validCoord.lat,
         lng: validCoord.lng,
         vehicle: op.vehicleName || 'Vehicle',
+        vehicleCategoryId: op.vehicleCategoryId,
       });
     }
     for (const pm of partnerMarkers) {
       if (pm?.id && isValidGpsCoord(pm.lat, pm.lng)) {
-        map.set(pm.id, pm);
+        const prev = map.get(pm.id);
+        map.set(pm.id, {
+          ...prev,
+          ...pm,
+          vehicle: pm.vehicle || prev?.vehicle,
+          vehicleCategoryId: pm.vehicleCategoryId || prev?.vehicleCategoryId,
+        });
       }
     }
-    return Array.from(map.values());
-  }, [onlinePartners, partnerMarkers]);
+    const hasValidPickup = isValidGpsCoord(pickup.lat, pickup.lng);
+    return Array.from(map.values()).filter((pm) => {
+      if (hasValidPickup && haversineDistanceKm(pickup.lat, pickup.lng, pm.lat, pm.lng) > 60) {
+        return false;
+      }
+      if (requestedCategory) {
+        return normalizeFleetCategoryId(pm.vehicleCategoryId, pm.vehicle) === requestedCategory;
+      }
+      return true;
+    });
+  }, [onlinePartners, partnerMarkers, requestedCategory, pickup.lat, pickup.lng]);
 
   // Sync latest booking fare if changed externally
   useEffect(() => {
@@ -343,10 +392,10 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
               {mergedPartnerMarkers.length > 0
                 ? tr(
                     lang,
-                    `${mergedPartnerMarkers.length} Captain${mergedPartnerMarkers.length > 1 ? 's' : ''} Online`,
-                    `${mergedPartnerMarkers.length} کیپٹن آن لائن`
+                    `${mergedPartnerMarkers.length} ${requestedCategoryLabel} Captain${mergedPartnerMarkers.length > 1 ? 's' : ''} Online`,
+                    `${mergedPartnerMarkers.length} ${requestedCategoryLabel} کیپٹن آن لائن`
                   )
-                : tr(lang, 'Broadcasting...', 'براڈکاسٹ جاری')}
+                : tr(lang, `Broadcasting (${requestedCategoryLabel})...`, `براڈکاسٹ جاری (${requestedCategoryLabel})`)}
             </span>
           </div>
         </div>

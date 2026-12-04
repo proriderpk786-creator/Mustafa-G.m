@@ -16,9 +16,30 @@ export interface AuthedRequest extends Request {
   auth?: AuthTokenPayload;
 }
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
-  crypto.createHash('sha256').update(`prorider-ai-${process.cwd()}-secret`).digest('hex');
+let cachedSessionSecret: string | null = null;
+
+function getSessionSecret(): string {
+  const envSecret = String(process.env.SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  if (cachedSessionSecret) return cachedSessionSecret;
+  try {
+    const row = db
+      .prepare("SELECT value FROM platform_settings WHERE key = 'internal_jwt_secret'")
+      .get() as { value?: string } | undefined;
+    if (row?.value) {
+      cachedSessionSecret = row.value;
+      return row.value;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    db.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('internal_jwt_secret', ?)").run(
+      generated
+    );
+    cachedSessionSecret = generated;
+    return generated;
+  } catch {
+    return crypto.createHash('sha256').update(`prorider-ai-${process.cwd()}-secret`).digest('hex');
+  }
+}
 
 export function signAuthToken(payload: Omit<AuthTokenPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
   const fullPayload: AuthTokenPayload = {
@@ -26,7 +47,7 @@ export function signAuthToken(payload: Omit<AuthTokenPayload, 'exp'>, ttlSeconds
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
@@ -35,7 +56,7 @@ export function verifyAuthToken(token: string): AuthTokenPayload | null {
     const parts = token.split('.');
     if (parts.length !== 2) return null;
     const [encoded, sig] = parts;
-    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    const expectedSig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
     const a = Buffer.from(sig);
     const b = Buffer.from(expectedSig);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;

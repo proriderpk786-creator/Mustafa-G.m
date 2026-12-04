@@ -20,6 +20,8 @@ import {
   emitToApprovedOnlinePartners,
   emitToRole,
   emitToUser,
+  isSameFleetCategory,
+  normalizeFleetCategoryId,
 } from './ws.ts';
 import {
   getGeminiClient,
@@ -699,21 +701,35 @@ export function registerAppRoutes(app: Express) {
         AND COALESCE(u.status, 'active') != 'suspended'
     `).all() as any[];
 
+    const reqCat = String(req.query.vehicleCategoryId || '').trim();
+    const requestedCategory = reqCat ? normalizeFleetCategoryId(reqCat, reqCat) : '';
+
     const drivers = rows
       .map((r) => {
         const dist = Number.isFinite(lat) && Number.isFinite(lng) ? haversineKm(lat, lng, r.current_lat, r.current_lng) : 0;
+        const catId = String(r.vehicle_category_id || '').trim();
+        const vehName = String(r.vehicle_name || 'Vehicle');
         return {
           id: r.id,
           name: r.full_name || 'Captain',
           lat: Number(r.current_lat),
           lng: Number(r.current_lng),
-          vehicle: r.vehicle_name || 'Vehicle',
+          vehicle: vehName,
+          vehicleCategoryId: catId,
           vehicleNumber: r.vehicle_number || '',
           distanceKm: Number(dist.toFixed(1)),
           lastLocationAt: r.last_location_at,
+          _normalizedCategory: normalizeFleetCategoryId(catId, vehName),
         };
       })
-      .filter((d) => !Number.isFinite(lat) || !Number.isFinite(lng) || d.distanceKm <= radiusKm);
+      .filter((d) => {
+        if (Number.isFinite(lat) && Number.isFinite(lng) && d.distanceKm > radiusKm) return false;
+        if (requestedCategory) {
+          return d._normalizedCategory === requestedCategory;
+        }
+        return true;
+      })
+      .map(({ _normalizedCategory, ...rest }) => rest);
 
     res.json({ drivers });
   });
@@ -1931,7 +1947,7 @@ export function registerAppRoutes(app: Express) {
     if (bookingMode === 'go_now') {
       const onlinePartners = db
         .prepare(`
-          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.service_eligibility
+          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.service_eligibility
           FROM partner_profiles pp
           JOIN users u ON u.id = pp.user_id
           WHERE COALESCE(u.status, 'active') != 'suspended'
@@ -1942,10 +1958,12 @@ export function registerAppRoutes(app: Express) {
           current_lat: number | null;
           current_lng: number | null;
           vehicle_category_id: string | null;
+          vehicle_name: string | null;
           service_eligibility: string | null;
         }>;
 
       const scored = onlinePartners
+        .filter((p) => isSameFleetCategory(p.vehicle_category_id, p.vehicle_name, fleet.id, fleet.name))
         .map((p) => {
           const hasGps = Number.isFinite(Number(p.current_lat)) && Number.isFinite(Number(p.current_lng)) && (Number(p.current_lat) !== 0 || Number(p.current_lng) !== 0);
           const distKm = hasGps
@@ -2035,10 +2053,14 @@ export function registerAppRoutes(app: Express) {
       });
     }
 
-    emitToApprovedOnlinePartners('booking:created', {
-      ...created,
-      vehicle_category_name: fleet.name,
-    });
+    emitToApprovedOnlinePartners(
+      'booking:created',
+      {
+        ...created,
+        vehicle_category_name: fleet.name,
+      },
+      fleet.id
+    );
     emitToRole('admin', 'booking:created', created);
 
     res.status(201).json({ booking: created });
@@ -2206,8 +2228,8 @@ export function registerAppRoutes(app: Express) {
     }
     const newFare = Number(booking.proposed_fare_pkr) + addAmt;
     db.prepare(`UPDATE bookings SET proposed_fare_pkr = ?, total_bill_pkr = ?, updated_at = datetime('now') WHERE id = ?`).run(newFare, newFare, bookingId);
-    const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
-    emitToApprovedOnlinePartners('booking:updated', updated);
+    const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId) as any;
+    emitToApprovedOnlinePartners('booking:updated', updated, booking.vehicle_category_id);
     emitToRole('admin', 'booking:updated', updated);
     res.json({ ok: true, newFare, booking: updated });
   });
@@ -2940,6 +2962,10 @@ export function registerAppRoutes(app: Express) {
       WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')
     `).run(lat, lng, req.auth!.sub);
 
+    const partnerRow = db
+      .prepare(`SELECT vehicle_category_id, vehicle_name FROM partner_profiles WHERE user_id = ?`)
+      .get(req.auth!.sub) as { vehicle_category_id: string | null; vehicle_name: string | null } | undefined;
+
     const activeTrips = db
       .prepare(`SELECT id, passenger_id FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`)
       .all(req.auth!.sub) as Array<{ id: string; passenger_id: string }>;
@@ -2949,9 +2975,27 @@ export function registerAppRoutes(app: Express) {
         partnerId: req.auth!.sub,
         lat,
         lng,
+        vehicleCategoryId: partnerRow?.vehicle_category_id || '',
+        vehicle: partnerRow?.vehicle_name || '',
         timestamp: new Date().toISOString(),
       });
     }
+    emitToRole('passenger', 'partner:location', {
+      partnerId: req.auth!.sub,
+      lat,
+      lng,
+      vehicleCategoryId: partnerRow?.vehicle_category_id || '',
+      vehicle: partnerRow?.vehicle_name || '',
+      timestamp: new Date().toISOString(),
+    });
+    emitToRole('admin', 'partner:location', {
+      partnerId: req.auth!.sub,
+      lat,
+      lng,
+      vehicleCategoryId: partnerRow?.vehicle_category_id || '',
+      vehicle: partnerRow?.vehicle_name || '',
+      timestamp: new Date().toISOString(),
+    });
     res.json({ ok: true });
   });
 
@@ -3018,13 +3062,13 @@ export function registerAppRoutes(app: Express) {
       Number.isFinite(Number(profile.current_lng)) &&
       (Number(profile.current_lat) !== 0 || Number(profile.current_lng) !== 0);
 
-    const driverCat = db.prepare('SELECT sort_order FROM fleet_categories WHERE id = ?').get(profile?.vehicle_category_id || 'fleet-economy') as any;
-    const driverSortOrder = Number(driverCat?.sort_order || 1);
+    const partnerCategory = normalizeFleetCategoryId(profile?.vehicle_category_id, profile?.vehicle_name);
 
     const filtered = rows
       .filter(
         (r) =>
-          Number(r.ride_sort_order || 1) <= driverSortOrder
+          Boolean(partnerCategory) &&
+          normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name) === partnerCategory
       )
       .filter(
         (r) =>
@@ -3088,6 +3132,13 @@ export function registerAppRoutes(app: Express) {
     }
 
     const fleet = db.prepare('SELECT commission_pct, name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
+    if (!isSameFleetCategory(profile?.vehicle_category_id, profile?.vehicle_name, booking.vehicle_category_id, fleet?.name)) {
+      res.status(403).json({
+        error: `This ride belongs to ${fleet?.name || booking.vehicle_category_id}, which does not match your registered vehicle category.`,
+        code: 'FLEET_CATEGORY_MISMATCH',
+      });
+      return;
+    }
     const agreed = Number(booking.proposed_fare_pkr);
     const commissionPct = resolveCommissionRate(Number(fleet?.commission_pct || 15));
     const commissionPkr = Math.round((agreed * commissionPct) / 100);
@@ -3147,7 +3198,7 @@ export function registerAppRoutes(app: Express) {
       );
 
       emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
-      emitToApprovedOnlinePartners('booking:updated', { bookingId: booking.id, status: 'confirmed' });
+      emitToApprovedOnlinePartners('booking:updated', { bookingId: booking.id, status: 'confirmed' }, booking.vehicle_category_id);
       emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
 
       res.json({
@@ -3264,6 +3315,14 @@ export function registerAppRoutes(app: Express) {
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
     if (!booking || !['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
       res.status(409).json({ error: 'This booking is no longer open for offers.' });
+      return;
+    }
+    const offerFleet = db.prepare('SELECT name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
+    if (!isSameFleetCategory(profile?.vehicle_category_id, profile?.vehicle_name, booking.vehicle_category_id, offerFleet?.name)) {
+      res.status(403).json({
+        error: `This ride belongs to ${offerFleet?.name || booking.vehicle_category_id}, which does not match your registered vehicle category.`,
+        code: 'FLEET_CATEGORY_MISMATCH',
+      });
       return;
     }
 
@@ -3853,12 +3912,12 @@ If a field is not present in this specific image, return empty string "" for tha
   });
 
   // ===========================================================================
-  // FIREBASE GOOGLE SIGN-IN BRIDGE (Strictly Passenger & Partner Only)
+  // FIREBASE GOOGLE SIGN-IN BRIDGE (Passenger, Partner & Allowlisted Super Admin)
   // ===========================================================================
   app.post('/api/auth/google/firebase', async (req: Request, res: Response) => {
     const { idToken, role, city } = req.body || {};
-    if (!idToken || !['passenger', 'partner'].includes(role)) {
-      res.status(400).json({ error: 'Valid Firebase ID token and portal role (passenger or partner) required.' });
+    if (!idToken || !['passenger', 'partner', 'admin'].includes(role)) {
+      res.status(400).json({ error: 'Valid Firebase ID token and portal role required.' });
       return;
     }
 
@@ -3904,7 +3963,52 @@ If a field is not present in this specific image, return empty string "" for tha
       }
 
       const cleanEmail = fbUser.email.trim().toLowerCase();
-      const targetRole = role as 'passenger' | 'partner';
+      const targetRole = role as 'passenger' | 'partner' | 'admin';
+
+      if (targetRole === 'admin') {
+        if (!SUPER_ADMIN_ALLOWLIST.has(cleanEmail)) {
+          res.status(403).json({ error: `Unauthorized Super Admin identity (${cleanEmail}).` });
+          return;
+        }
+        let adminRow = db
+          .prepare("SELECT * FROM users WHERE role = 'admin' AND lower(email) = lower(?)")
+          .get(cleanEmail) as any;
+        if (!adminRow) {
+          adminRow = db.prepare("SELECT * FROM users WHERE role = 'admin' LIMIT 1").get() as any;
+        }
+        if (!adminRow) {
+          const adminId = 'admin-super-01';
+          db.prepare(`
+            INSERT INTO users (id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified, status, admin_setup_completed)
+            VALUES (?, 'admin', ?, '03125007782', '03125007782', ?, ?, 'Islamabad', 1, 'active', 1)
+          `).run(
+            adminId,
+            fbUser.displayName || 'PRO RIDER AI Super Admin',
+            cleanEmail,
+            hashPassword(crypto.randomBytes(24).toString('hex'))
+          );
+          adminRow = db.prepare('SELECT * FROM users WHERE id = ?').get(adminId) as any;
+        } else {
+          db.prepare(`
+            UPDATE users
+            SET admin_setup_completed = 1,
+                status = 'active',
+                email = CASE WHEN lower(email) = lower(?) THEN email ELSE ? END
+            WHERE id = ?
+          `).run(cleanEmail, cleanEmail, adminRow.id);
+          adminRow = db.prepare('SELECT * FROM users WHERE id = ?').get(adminRow.id) as any;
+        }
+        const token = signAuthToken({
+          sub: adminRow.id,
+          role: 'admin',
+          email: cleanEmail,
+          tv: adminRow.token_version ?? 0,
+        });
+        const { password_hash: _ph, recovery_phrase_hash: _rp, recovery_key_hash: _rk, ...safeAdmin } = adminRow;
+        res.json({ token, user: safeAdmin });
+        return;
+      }
+
       let existing = db
         .prepare('SELECT * FROM users WHERE role = ? AND lower(email) = lower(?)')
         .get(targetRole, cleanEmail) as any;

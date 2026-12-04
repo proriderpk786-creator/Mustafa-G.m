@@ -49,7 +49,7 @@ export function registerAdminRoutes(app: Express) {
 
     const onlinePartners = db
       .prepare(`
-        SELECT u.id, u.full_name, u.city, pp.vehicle_name, pp.vehicle_number, pp.current_lat, pp.current_lng, pp.last_location_at
+        SELECT u.id, u.full_name, u.city, pp.vehicle_name, pp.vehicle_number, pp.vehicle_category_id, pp.current_lat, pp.current_lng, pp.last_location_at
         FROM partner_profiles pp
         JOIN users u ON u.id = pp.user_id
         WHERE pp.verification_status = 'approved' AND pp.is_online = 1
@@ -242,11 +242,23 @@ export function registerAdminRoutes(app: Express) {
         SELECT b.*,
                fc.name AS vehicle_category_name,
                p.full_name AS passenger_name, p.phone AS passenger_phone,
-               d.full_name AS partner_name, d.phone AS partner_phone
+               d.full_name AS partner_name, d.phone AS partner_phone,
+               d.whatsapp AS partner_whatsapp, d.email AS partner_email,
+               pp.vehicle_name AS partner_vehicle_name,
+               pp.vehicle_number AS partner_vehicle_number,
+               pp.vehicle_category_id AS partner_vehicle_category_id,
+               pp.operating_city AS partner_operating_city,
+               pp.cnic_number AS partner_cnic,
+               pp.licence_number AS partner_licence,
+               pp.seating_capacity AS partner_seating_capacity,
+               pp.verification_status AS partner_verification_status,
+               (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = b.partner_id AND cb.status = 'completed') AS partner_completed_trips,
+               (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = b.partner_id) AS partner_avg_rating
         FROM bookings b
         LEFT JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
         LEFT JOIN users p ON p.id = b.passenger_id
         LEFT JOIN users d ON d.id = b.partner_id
+        LEFT JOIN partner_profiles pp ON pp.user_id = b.partner_id
         ORDER BY b.created_at DESC
       `)
       .all() as any[];

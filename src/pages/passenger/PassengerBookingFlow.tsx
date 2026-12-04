@@ -24,8 +24,10 @@ import {
   Zap,
   Search,
   SlidersHorizontal,
+  Star,
   Briefcase,
   Home as HomeIcon,
+  X,
 } from 'lucide-react';
 import { AnalogClockPicker } from '../../components/AnalogClockPicker';
 import {
@@ -142,7 +144,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   onFullScreenChange,
   onGoToBookings,
 }) => {
-  const { firebaseUser, syncBookingSummary, publishAvailableRide, cancelAvailableRideInFirestore, boostAvailableRideFareInFirestore } = useFirebase();
+  const {
+    firebaseUser,
+    syncBookingSummary,
+    publishAvailableRide,
+    cancelAvailableRideInFirestore,
+    boostAvailableRideFareInFirestore,
+    submitAvailableRideRatingInFirestore,
+  } = useFirebase();
   const { isDark } = useTheme();
 
   // Initialize booking mode & service type (supports direct launch from home poster buttons)
@@ -261,6 +270,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [shareModalBooking, setShareModalBooking] = useState<Booking | null>(null);
   const [invoiceModalBooking, setInvoiceModalBooking] = useState<Booking | null>(null);
   const [viewActiveTripTab, setViewActiveTripTab] = useState(false);
+
+  // End-of-Ride Rating Modal + Transition Tracking
+  const [completionRatingBooking, setCompletionRatingBooking] = useState<Booking | null>(null);
+  const [completionRatingStars, setCompletionRatingStars] = useState<number>(5);
+  const [completionRatingComment, setCompletionRatingComment] = useState<string>('');
+  const [submittingCompletionRating, setSubmittingCompletionRating] = useState(false);
+  const prevBookingStatusesRef = useRef<Record<string, string>>({});
+  const promptedRatingIdsRef = useRef<Set<string>>(new Set());
 
   // Real-time drag-to-pin geocode state
   const [resolvingAddress, setResolvingAddress] = useState<'pickup' | 'dropoff' | null>(null);
@@ -1081,6 +1098,101 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }
   }, [currentStep, liveConfirmedForStep7?.id, currentLiveStage, bookingMode]);
 
+  // Clean end-of-ride transition: clear active screen back to Home, refresh rides, and open Captain Rating Modal
+  useEffect(() => {
+    const safeList = Array.isArray(bookings) ? bookings : [];
+    const prevMap = prevBookingStatusesRef.current;
+    const nextMap: Record<string, string> = {};
+    let newlyCompleted: Booking | null = null;
+
+    for (const b of safeList) {
+      if (!b?.id) continue;
+      nextMap[b.id] = b.status;
+      const prevStatus = prevMap[b.id];
+      const wasInProgress = Boolean(
+        prevStatus && ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(prevStatus)
+      );
+      if (b.status === 'completed' && wasInProgress) {
+        newlyCompleted = b;
+      }
+    }
+    prevBookingStatusesRef.current = nextMap;
+
+    const currentlyTrackedCompleted =
+      viewActiveTripTab && trackedTripBooking?.status === 'completed' ? trackedTripBooking : null;
+    const step7Completed =
+      currentStep === 7 && liveConfirmedForStep7?.status === 'completed' ? liveConfirmedForStep7 : null;
+    const completedTarget = newlyCompleted || currentlyTrackedCompleted || step7Completed;
+
+    if (completedTarget) {
+      setViewActiveTripTab(false);
+      setTrackedBookingId(null);
+      setConfirmedBooking(null);
+      resetWizardInputs(bookingMode);
+      setCurrentStep(0);
+      void onRefreshBookings();
+
+      const alreadyRated =
+        completedTarget.my_rating != null ||
+        Number((completedTarget as any).passenger_rating || 0) > 0 ||
+        promptedRatingIdsRef.current.has(completedTarget.id);
+      if (!alreadyRated) {
+        promptedRatingIdsRef.current.add(completedTarget.id);
+        setCompletionRatingStars(5);
+        setCompletionRatingComment('');
+        setCompletionRatingBooking(completedTarget);
+      }
+    }
+  }, [
+    bookings,
+    viewActiveTripTab,
+    trackedTripBooking?.id,
+    trackedTripBooking?.status,
+    currentStep,
+    liveConfirmedForStep7?.id,
+    liveConfirmedForStep7?.status,
+    bookingMode,
+    onRefreshBookings,
+  ]);
+
+  const handleSubmitCompletionRating = async () => {
+    if (!completionRatingBooking) return;
+    const targetId = completionRatingBooking.id;
+    setSubmittingCompletionRating(true);
+    try {
+      let saved = false;
+      try {
+        await apiRequest(`/api/passenger/bookings/${targetId}/rate`, {
+          method: 'POST',
+          role: 'passenger',
+          body: { rating: completionRatingStars, comment: completionRatingComment.trim() },
+        });
+        saved = true;
+      } catch (err: any) {
+        if (!isNotFoundOrOfflineError(err)) {
+          throw err;
+        }
+      }
+      const cloudSaved = await submitAvailableRideRatingInFirestore(
+        targetId,
+        completionRatingStars,
+        completionRatingComment.trim()
+      ).catch(() => false);
+      if (!saved && !cloudSaved) {
+        throw new Error(tr(lang, 'Unable to save rating right now.', 'ریٹنگ محفوظ نہیں ہو سکی۔'));
+      }
+      updateLocalBookingEntry(targetId, { my_rating: completionRatingStars });
+      setCompletionRatingBooking(null);
+      setCompletionRatingComment('');
+      toast.success(tr(lang, 'Thank you! Captain rating submitted.', 'شکریہ! کیپٹن کی ریٹنگ محفوظ کر لی گئی ہے۔'));
+      await onRefreshBookings();
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Unable to submit rating.', 'ریٹنگ محفوظ نہیں ہو سکی۔'));
+    } finally {
+      setSubmittingCompletionRating(false);
+    }
+  };
+
   const isFullMapStep =
     Boolean(viewActiveTripTab && trackedTripBooking) ||
     currentStep === 1 ||
@@ -1235,7 +1347,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   dropoff={{ label: tb.dropoff_address, lat: tb.dropoff_lat, lng: tb.dropoff_lng }}
                   livePartner={
                     livePartnerLoc
-                      ? { ...livePartnerLoc, label: tb.partner_name || 'Captain' }
+                      ? {
+                          ...livePartnerLoc,
+                          label: tb.partner_name || 'Captain',
+                          vehicleCategoryId: tb.vehicle_category_id,
+                          vehicle: tb.partner_vehicle_name || tb.vehicle_category_name,
+                        }
                       : null
                   }
                   showDemandLayer={false}
@@ -3604,6 +3721,118 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         lang={lang}
         onClose={() => setInvoiceModalBooking(null)}
       />
+
+      {completionRatingBooking && (
+        <div className="fixed inset-0 z-[9995] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className={`w-full max-w-md rounded-3xl border p-6 space-y-5 shadow-2xl ${
+              isDark ? 'bg-[#121217] border-[#D4A017]/50 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0 shadow-md">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-500 block">
+                    {tr(lang, 'Trip Completed', 'سفر مکمل ہو گیا')}
+                  </span>
+                  <h3 className="font-display text-lg font-extrabold truncate">
+                    {tr(lang, 'Rate Your Captain', 'کیپٹن کو ریٹنگ دیں')}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompletionRatingBooking(null)}
+                aria-label="Close rating dialog"
+                className="p-1.5 rounded-full hover:bg-zinc-500/15 text-zinc-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+              isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'
+            }`}>
+              <div className="min-w-0">
+                <p className="font-bold text-sm truncate">
+                  {completionRatingBooking.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')}
+                </p>
+                <p className="text-xs text-zinc-400 truncate">
+                  {completionRatingBooking.partner_vehicle_name || completionRatingBooking.vehicle_category_name || 'Vehicle'}
+                  {completionRatingBooking.partner_vehicle_number ? ` · ${completionRatingBooking.partner_vehicle_number}` : ''}
+                </p>
+              </div>
+              <span className="font-display font-black text-base text-[#D4A017] shrink-0 tabular-nums">
+                Rs. {Number(completionRatingBooking.agreed_fare_pkr || completionRatingBooking.total_bill_pkr || 0).toLocaleString()}
+              </span>
+            </div>
+
+            <div className="text-center space-y-2">
+              <p className="text-xs font-semibold text-zinc-400">
+                {tr(lang, 'How was your experience?', 'آپ کا سفر کیسا رہا؟')}
+              </p>
+              <div className="flex items-center justify-center gap-2">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setCompletionRatingStars(value)}
+                    aria-label={`${value} stars`}
+                    className="p-1.5 transition-transform hover:scale-110 active:scale-95"
+                  >
+                    <Star
+                      className={`w-9 h-9 transition-colors ${
+                        value <= completionRatingStars
+                          ? 'text-[#F4C430] fill-[#F4C430]'
+                          : isDark
+                          ? 'text-zinc-700'
+                          : 'text-zinc-300'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <textarea
+              rows={2}
+              value={completionRatingComment}
+              onChange={(e) => setCompletionRatingComment(e.target.value)}
+              placeholder={tr(lang, 'Optional feedback for your Captain...', 'کیپٹن کے لیے کوئی رائے (اختیاری)...')}
+              className={`w-full rounded-xl border px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#D4A017] ${
+                isDark ? 'bg-[#181820] border-zinc-800 text-white placeholder:text-zinc-500' : 'bg-white border-zinc-200 text-[#0D0D10]'
+              }`}
+            />
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                disabled={submittingCompletionRating}
+                onClick={() => setCompletionRatingBooking(null)}
+                className={`py-3 rounded-xl border font-bold text-xs ${
+                  isDark ? 'border-zinc-700 bg-zinc-900 text-zinc-300' : 'border-zinc-200 bg-zinc-50 text-zinc-700'
+                }`}
+              >
+                {tr(lang, 'Skip', 'چھوڑیں')}
+              </button>
+              <button
+                type="button"
+                disabled={submittingCompletionRating}
+                onClick={handleSubmitCompletionRating}
+                className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shadow-lg flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                {submittingCompletionRating && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{tr(lang, 'Submit Rating', 'ریٹنگ جمع کروائیں')}</span>
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 };

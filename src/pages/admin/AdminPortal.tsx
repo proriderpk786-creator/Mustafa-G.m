@@ -15,7 +15,9 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MapPin,
   Menu,
+  Navigation,
   Package,
   Palette,
   PhoneCall,
@@ -24,6 +26,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Star,
   Timer,
   Trash2,
   UserCheck,
@@ -224,6 +227,23 @@ function mapCloudAppToAdminPartner(app: PartnerApplicationCloud): any {
   };
 }
 
+function toEpochMs(val: any): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val?.toDate === 'function') {
+    const t = val.toDate().getTime();
+    return Number.isFinite(t) ? t : 0;
+  }
+  const s = String(val).trim();
+  if (!s) return 0;
+  // SQLite datetime('now') produces 'YYYY-MM-DD HH:MM:SS' in UTC without 'T'/'Z'
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)
+    ? `${s.replace(' ', 'T')}Z`
+    : s;
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function mergeDocs(baseDocs: any[], incomingDocs: any[]): any[] {
   const byType = new Map<string, any>();
   for (const d of baseDocs || []) {
@@ -356,7 +376,11 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
     return 4;
   };
 
-  return Array.from(resultMap.values()).sort((a, b) => priority(a.verification_status) - priority(b.verification_status));
+  return Array.from(resultMap.values()).sort((a, b) => {
+    const prioDiff = priority(a.verification_status) - priority(b.verification_status);
+    if (prioDiff !== 0) return prioDiff;
+    return toEpochMs(b.updated_at || b.created_at) - toEpochMs(a.updated_at || a.created_at);
+  });
 }
 
 function mergeWalletTopups(expressTopups: any[], cloudTopups: WalletTopupRequestCloud[]): any[] {
@@ -448,7 +472,7 @@ function mergeWalletTopups(expressTopups: any[], cloudTopups: WalletTopupRequest
   return Array.from(byId.values()).sort((a, b) => {
     if (a.status === 'pending' && b.status !== 'pending') return -1;
     if (b.status === 'pending' && a.status !== 'pending') return 1;
-    return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    return toEpochMs(b.created_at) - toEpochMs(a.created_at);
   });
 }
 
@@ -563,8 +587,20 @@ function mergeAdminBookingLists(
       partner_id: incoming.partner_id || existing.partner_id || null,
       partner_name: incoming.partner_name || existing.partner_name || undefined,
       partner_phone: incoming.partner_phone || existing.partner_phone || undefined,
+      partner_whatsapp: incoming.partner_whatsapp || existing.partner_whatsapp || undefined,
+      partner_email: incoming.partner_email || existing.partner_email || undefined,
       partner_vehicle_name: incoming.partner_vehicle_name || existing.partner_vehicle_name || undefined,
       partner_vehicle_number: incoming.partner_vehicle_number || existing.partner_vehicle_number || undefined,
+      partner_vehicle_category_id:
+        incoming.partner_vehicle_category_id || existing.partner_vehicle_category_id || undefined,
+      partner_operating_city: incoming.partner_operating_city || existing.partner_operating_city || undefined,
+      partner_cnic: incoming.partner_cnic || existing.partner_cnic || undefined,
+      partner_licence: incoming.partner_licence || existing.partner_licence || undefined,
+      partner_seating_capacity: incoming.partner_seating_capacity ?? existing.partner_seating_capacity,
+      partner_verification_status:
+        incoming.partner_verification_status || existing.partner_verification_status || undefined,
+      partner_completed_trips: incoming.partner_completed_trips ?? existing.partner_completed_trips,
+      partner_avg_rating: incoming.partner_avg_rating ?? existing.partner_avg_rating ?? null,
       payment_status:
         existing.payment_status === 'PAID' || incoming.payment_status === 'PAID'
           ? 'PAID'
@@ -589,7 +625,45 @@ function mergeAdminBookingLists(
 
   return Array.from(byId.values())
     .filter((b) => !isRidePurged(b))
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    .sort((a, b) => toEpochMs(b.created_at) - toEpochMs(a.created_at));
+}
+
+function enrichBookingsWithPartnerDetails(bookingList: Booking[], partnerList: any[]): Booking[] {
+  if (!Array.isArray(bookingList) || bookingList.length === 0 || !Array.isArray(partnerList) || partnerList.length === 0) {
+    return bookingList;
+  }
+  const byId = new Map<string, any>();
+  const byPhone = new Map<string, any>();
+  for (const p of partnerList) {
+    if (!p) continue;
+    if (p.user_id) byId.set(String(p.user_id).trim(), p);
+    if (p.cloud_uid) byId.set(String(p.cloud_uid).trim(), p);
+    if (p.phone) {
+      const digits = String(p.phone).replace(/\D/g, '').slice(-10);
+      if (digits.length >= 7) byPhone.set(digits, p);
+    }
+  }
+  return bookingList.map((b) => {
+    const pid = b.partner_id ? String(b.partner_id).trim() : '';
+    const pDigits = b.partner_phone ? String(b.partner_phone).replace(/\D/g, '').slice(-10) : '';
+    const matched = (pid && byId.get(pid)) || (pDigits.length >= 7 && byPhone.get(pDigits)) || null;
+    if (!matched) return b;
+    return {
+      ...b,
+      partner_name: b.partner_name || matched.full_name,
+      partner_phone: b.partner_phone || matched.phone,
+      partner_whatsapp: b.partner_whatsapp || matched.whatsapp || matched.phone,
+      partner_email: b.partner_email || matched.email,
+      partner_vehicle_name: b.partner_vehicle_name || matched.vehicle_name,
+      partner_vehicle_number: b.partner_vehicle_number || matched.vehicle_number,
+      partner_vehicle_category_id: b.partner_vehicle_category_id || matched.vehicle_category_id,
+      partner_operating_city: b.partner_operating_city || matched.operating_city || matched.city,
+      partner_cnic: b.partner_cnic || matched.cnic_number,
+      partner_licence: b.partner_licence || matched.licence_number,
+      partner_seating_capacity: b.partner_seating_capacity ?? matched.seating_capacity,
+      partner_verification_status: b.partner_verification_status || matched.verification_status,
+    };
+  });
 }
 
 function computeAdminBookingMetrics(bookingList: Booking[]) {
@@ -631,6 +705,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     firebaseUser,
     signInAdminWithGooglePopup,
     adminAvailableRides,
+    onlinePartners: cloudOnlinePartners,
     fetchAllAvailableRidesForAdmin,
     fetchAllPartnerApplicationsForAdmin,
     reviewPartnerApplicationInFirestore,
@@ -736,23 +811,90 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   }, [token, loadAdminStatus]);
 
+  const exchangeFirebaseAdminSession = useCallback(
+    async (explicitFbUser?: typeof firebaseUser | null, explicitIdToken?: string): Promise<string | null> => {
+      const targetUser = explicitFbUser || firebaseUser;
+      if (
+        !targetUser ||
+        !targetUser.emailVerified ||
+        targetUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return null;
+      }
+      try {
+        const idToken = explicitIdToken || (await targetUser.getIdToken());
+        const res = await apiRequest<{ token: string; user: User }>('/api/auth/google/firebase', {
+          method: 'POST',
+          body: { idToken, role: 'admin' },
+        });
+        if (res?.token && res?.user) {
+          setRoleToken('admin', res.token, res.user.id);
+          setToken(res.token);
+          setAdminUser(res.user);
+          return res.token;
+        }
+      } catch {
+        // Backend offline or unavailable; caller handles fallback gracefully
+      }
+      return null;
+    },
+    [firebaseUser]
+  );
+
+  const runAdminApi = useCallback(
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
+      const currentToken = getRoleToken('admin');
+      if (currentToken === 'pr_admin_local_token_786') {
+        await exchangeFirebaseAdminSession();
+      }
+      try {
+        return await fn();
+      } catch (err: any) {
+        const isAuthErr =
+          err?.status === 401 ||
+          String(err?.message || '').toLowerCase().includes('invalid or expired session');
+        if (isAuthErr) {
+          const freshToken = await exchangeFirebaseAdminSession();
+          if (freshToken) {
+            return await fn();
+          }
+        }
+        throw err;
+      }
+    },
+    [exchangeFirebaseAdminSession]
+  );
+
   const loadAll = useCallback(async () => {
     if (!token) return;
     try {
-      const [me, ov, prt, bks, flt, zns, pkgs, stg, fin, tkt, sec, psg] = await Promise.all([
-        apiRequest<{ user: User }>('/api/auth/me', { role: 'admin' }),
-        apiRequest('/api/admin/overview', { role: 'admin' }),
-        apiRequest<{ partners: any[] }>('/api/admin/partners', { role: 'admin' }),
-        apiRequest<{ bookings: Booking[] }>('/api/admin/bookings', { role: 'admin' }),
-        apiRequest<{ fleet: FleetCategory[] }>('/api/admin/fleet', { role: 'admin' }),
-        apiRequest<{ zones: ServiceZone[] }>('/api/admin/zones', { role: 'admin' }),
-        apiRequest<{ packages: MonthlyPackage[] }>('/api/admin/packages', { role: 'admin' }),
-        apiRequest<{ settings: Record<string, string> }>('/api/admin/settings', { role: 'admin' }),
-        apiRequest<{ transactions: WalletTransaction[] }>('/api/admin/finance', { role: 'admin' }),
-        apiRequest<{ tickets: SupportTicket[] }>('/api/admin/tickets', { role: 'admin' }),
-        apiRequest<{ logs: any[] }>('/api/admin/security-logs', { role: 'admin' }),
-        apiRequest<{ passengers: PassengerAccount[] }>('/api/admin/passengers', { role: 'admin' }),
-      ]);
+      if (
+        token === 'pr_admin_local_token_786' &&
+        firebaseUser?.emailVerified &&
+        firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
+      ) {
+        const minted = await exchangeFirebaseAdminSession();
+        if (minted) {
+          return;
+        }
+      }
+
+      const [me, ov, prt, bks, flt, zns, pkgs, stg, fin, tkt, sec, psg] = await runAdminApi(() =>
+        Promise.all([
+          apiRequest<{ user: User }>('/api/auth/me', { role: 'admin' }),
+          apiRequest('/api/admin/overview', { role: 'admin' }),
+          apiRequest<{ partners: any[] }>('/api/admin/partners', { role: 'admin' }),
+          apiRequest<{ bookings: Booking[] }>('/api/admin/bookings', { role: 'admin' }),
+          apiRequest<{ fleet: FleetCategory[] }>('/api/admin/fleet', { role: 'admin' }),
+          apiRequest<{ zones: ServiceZone[] }>('/api/admin/zones', { role: 'admin' }),
+          apiRequest<{ packages: MonthlyPackage[] }>('/api/admin/packages', { role: 'admin' }),
+          apiRequest<{ settings: Record<string, string> }>('/api/admin/settings', { role: 'admin' }),
+          apiRequest<{ transactions: WalletTransaction[] }>('/api/admin/finance', { role: 'admin' }),
+          apiRequest<{ tickets: SupportTicket[] }>('/api/admin/tickets', { role: 'admin' }),
+          apiRequest<{ logs: any[] }>('/api/admin/security-logs', { role: 'admin' }),
+          apiRequest<{ passengers: PassengerAccount[] }>('/api/admin/passengers', { role: 'admin' }),
+        ])
+      );
       setAdminUser(me.user);
       const [cloudApps, cloudRides, topupApiRes, cloudTopups, cloudWallets] = await Promise.all([
         fetchAllPartnerApplicationsForAdmin().catch(() => []),
@@ -774,12 +916,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         ['under_review', 'documents_pending'].includes(p.verification_status)
       ).length;
 
-      const cloudBookings = cloudRides.map(mapAvailableRideToBooking);
+      const cloudBookingsMap = new Map<string, Booking>();
+      for (const r of adminAvailableRides || []) {
+        const mapped = mapAvailableRideToBooking(r);
+        if (mapped?.id) cloudBookingsMap.set(mapped.id, mapped);
+      }
+      for (const r of cloudRides || []) {
+        const mapped = mapAvailableRideToBooking(r);
+        if (mapped?.id) cloudBookingsMap.set(mapped.id, mapped);
+      }
+      const cloudBookings = Array.from(cloudBookingsMap.values());
       const localBookings = readAllLocalPassengerBookings();
-      const mergedBookings = mergeAdminBookingLists(
-        Array.isArray(bks?.bookings) ? bks.bookings : [],
-        cloudBookings,
-        localBookings
+      const mergedBookings = enrichBookingsWithPartnerDetails(
+        mergeAdminBookingLists(
+          Array.isArray(bks?.bookings) ? bks.bookings : [],
+          cloudBookings,
+          localBookings
+        ),
+        mergedPartners
       );
       const bkMetrics = computeAdminBookingMetrics(mergedBookings);
 
@@ -801,10 +955,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 gmvPkr: Math.max(Number(safeOv.kpis.gmvPkr || 0), bkMetrics.gmvPkr),
                 commissionPkr: Math.max(Number(safeOv.kpis.commissionPkr || 0), bkMetrics.commissionPkr),
               },
-              mapBookings:
-                Array.isArray(safeOv.mapBookings) && safeOv.mapBookings.length > 0
-                  ? safeOv.mapBookings
-                  : bkMetrics.mapBookings,
+              mapBookings: bkMetrics.mapBookings.length > 0 ? bkMetrics.mapBookings : safeOv.mapBookings || [],
             }
           : {
               kpis: {
@@ -823,7 +974,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       );
       setPartners(mergedPartners);
       setWalletTopups(mergeWalletTopups(Array.isArray(topupApiRes?.topups) ? topupApiRes.topups : [], cloudTopups));
-      setBookings(mergedBookings);
+      setBookings((prev) =>
+        enrichBookingsWithPartnerDetails(mergeAdminBookingLists(prev, mergedBookings, []), mergedPartners)
+      );
       setFleet(Array.isArray(flt?.fleet) ? flt.fleet : []);
       setZones(Array.isArray(zns?.zones) ? zns.zones : []);
       setPackages(Array.isArray(pkgs?.packages) ? pkgs.packages : []);
@@ -874,26 +1027,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           ['under_review', 'documents_pending'].includes(p.verification_status)
         ).length;
 
-        const cloudBookings = cloudRides.map(mapAvailableRideToBooking);
+        const cloudBookings = [...(adminAvailableRides || []), ...(cloudRides || [])].map(
+          mapAvailableRideToBooking
+        );
         const localBookings = readAllLocalPassengerBookings();
-        const mergedBookings = mergeAdminBookingLists([], cloudBookings, localBookings);
-        setBookings(mergedBookings);
-        const bkMetrics = computeAdminBookingMetrics(mergedBookings);
-
-        setOverview((prev: any) => ({
-          kpis: {
-            totalPassengers: prev?.kpis?.totalPassengers ?? 1,
-            totalPartners: mergedPartners.length,
-            pendingPartners: pendingPartnersCount,
-            activeBookings: bkMetrics.activeBookings,
-            completedBookings: bkMetrics.completedBookings,
-            pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
-            gmvPkr: bkMetrics.gmvPkr,
-            commissionPkr: bkMetrics.commissionPkr,
-          },
-          onlinePartners: prev?.onlinePartners ?? [],
-          mapBookings: bkMetrics.mapBookings,
-        }));
+        setBookings((prev) => {
+          const mergedBookings = enrichBookingsWithPartnerDetails(
+            mergeAdminBookingLists(prev, cloudBookings, localBookings),
+            mergedPartners
+          );
+          const bkMetrics = computeAdminBookingMetrics(mergedBookings);
+          setOverview((ovPrev: any) => ({
+            kpis: {
+              totalPassengers: ovPrev?.kpis?.totalPassengers ?? 1,
+              totalPartners: mergedPartners.length,
+              pendingPartners: pendingPartnersCount,
+              activeBookings: bkMetrics.activeBookings,
+              completedBookings: bkMetrics.completedBookings,
+              pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
+              gmvPkr: bkMetrics.gmvPkr,
+              commissionPkr: bkMetrics.commissionPkr,
+            },
+            onlinePartners: ovPrev?.onlinePartners ?? [],
+            mapBookings: bkMetrics.mapBookings,
+          }));
+          return mergedBookings;
+        });
         return;
       }
       setRoleToken('admin', null);
@@ -903,6 +1062,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, [
     token,
     selectedFleetId,
+    firebaseUser,
+    adminAvailableRides,
+    exchangeFirebaseAdminSession,
+    runAdminApi,
     fetchAllAvailableRidesForAdmin,
     fetchAllPartnerApplicationsForAdmin,
     fetchAllWalletTopupsForAdmin,
@@ -925,12 +1088,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     const cloudMapped = (adminAvailableRides || []).map(mapAvailableRideToBooking);
     const localBookings = readAllLocalPassengerBookings();
     setBookings((prev) => {
-      const merged = mergeAdminBookingLists(prev, cloudMapped, localBookings);
+      const merged = enrichBookingsWithPartnerDetails(
+        mergeAdminBookingLists(prev, cloudMapped, localBookings),
+        partners
+      );
       const bkMetrics = computeAdminBookingMetrics(merged);
       setOverview((ovPrev: any) => ({
         kpis: {
           totalPassengers: ovPrev?.kpis?.totalPassengers ?? 1,
-          totalPartners: ovPrev?.kpis?.totalPartners ?? partners.length,
+          totalPartners: Math.max(Number(ovPrev?.kpis?.totalPartners || 0), partners.length),
           pendingPartners: ovPrev?.kpis?.pendingPartners ?? 0,
           activeBookings: bkMetrics.activeBookings,
           completedBookings: bkMetrics.completedBookings,
@@ -943,7 +1109,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }));
       return merged;
     });
-  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, firebaseUser?.email, adminAvailableRides]);
+  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, firebaseUser?.email, adminAvailableRides, partners]);
 
   useEffect(() => {
     if (!token || !['partners', 'finance', 'dashboard', 'bookings'].includes(tab)) return;
@@ -1398,6 +1564,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           );
                           return;
                         }
+                        const exchanged = await exchangeFirebaseAdminSession(res.user, res.idToken);
+                        if (exchanged) {
+                          if (onNavigate) {
+                            onNavigate('/admin');
+                          } else if (window.location.pathname !== '/admin') {
+                            window.history.replaceState({}, '', '/admin');
+                          }
+                          return;
+                        }
                         const cloudAdmin: User = {
                           id: 'admin-super-786',
                           firebase_uid: res.user.uid,
@@ -1798,15 +1973,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   ) => {
     const notes = partnerNotes[partnerId] || '';
     try {
-      await apiRequest(`/api/admin/partners/${partnerId}/review`, {
-        method: 'POST',
-        role: 'admin',
-        body: {
-          verificationStatus: status,
-          adminNotes: notes,
-          approvePendingVehicle,
-        },
-      });
+      await runAdminApi(() =>
+        apiRequest(`/api/admin/partners/${partnerId}/review`, {
+          method: 'POST',
+          role: 'admin',
+          body: {
+            verificationStatus: status,
+            adminNotes: notes,
+            approvePendingVehicle,
+          },
+        })
+      );
     } catch (err) {
       if (!isNotFoundOrOfflineError(err)) {
         toast.error(err instanceof Error ? err.message : tr(lang, 'Review failed.', 'تصدیق محفوظ نہ ہو سکی۔'));
@@ -1895,11 +2072,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     try {
       if (req.hasServer) {
         try {
-          await apiRequest(`/api/admin/wallet-topups/${req.id}/review`, {
-            method: 'POST',
-            role: 'admin',
-            body: { action, adminNote: note },
-          });
+          await runAdminApi(() =>
+            apiRequest(`/api/admin/wallet-topups/${req.id}/review`, {
+              method: 'POST',
+              role: 'admin',
+              body: { action, adminNote: note },
+            })
+          );
         } catch (err: any) {
           if (!isNotFoundOrOfflineError(err)) {
             throw err;
@@ -1989,6 +2168,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           )
         );
       } else {
+        await exchangeFirebaseAdminSession(res.user, res.idToken);
         await loadAll();
         toast.success(
           tr(
@@ -2200,11 +2380,53 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         )}
 
         {/* 1. Dashboard & Full Operational Map */}
-        {tab === 'dashboard' && overview && (
+        {tab === 'dashboard' && overview && (() => {
+          const liveOnTripRides = bookings.filter((b) =>
+            ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+          );
+          const mergedOnlineMapMarkers = (() => {
+            const m = new Map<string, { id: string; name: string; lat: number; lng: number; vehicle: string; vehicleCategoryId?: string }>();
+            for (const cp of cloudOnlinePartners || []) {
+              if (!cp?.isOnline || !cp.lat || !cp.lng) continue;
+              m.set(cp.uid, {
+                id: cp.uid,
+                name: cp.displayName || 'Captain',
+                lat: cp.lat,
+                lng: cp.lng,
+                vehicle: cp.vehicleName || 'Pro Partner',
+                vehicleCategoryId: cp.vehicleCategoryId,
+              });
+            }
+            for (const p of overview.onlinePartners || []) {
+              if (p.current_lat && p.current_lng) {
+                m.set(p.id, {
+                  id: p.id,
+                  name: p.full_name,
+                  lat: p.current_lat,
+                  lng: p.current_lng,
+                  vehicle: `${p.vehicle_name || 'Vehicle'}${p.vehicle_number ? ` (${p.vehicle_number})` : ''}`,
+                  vehicleCategoryId: p.vehicle_category_id,
+                });
+              }
+            }
+            return Array.from(m.values());
+          })();
+
+          return (
           <div className="space-y-6">
-            <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
-              {tr(lang, 'Operations Control Center', 'آپریشنز کنٹرول سینٹر')}
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+                {tr(lang, 'Operations Control Center', 'آپریشنز کنٹرول سینٹر')}
+              </h1>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 shadow-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {tr(lang, 'Refresh Live Data', 'ڈیٹا تازہ کریں')}
+              </button>
+            </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rounded-2xl bg-[#0D0D10] text-white p-5">
@@ -2257,26 +2479,123 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             )}
 
+            {/* Dedicated Live & Active Rides Section (Accepted / On The Way / Arrived / Started) */}
+            <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                  </span>
+                  <h2 className="font-display text-base font-bold text-[#0D0D10]">
+                    {tr(
+                      lang,
+                      `Live Accepted & Ongoing Rides (${liveOnTripRides.length})`,
+                      `لائیو قبول شدہ اور جاری رائیڈز (${liveOnTripRides.length})`
+                    )}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('bookings')}
+                  className="text-xs font-bold text-[#B8860B] hover:underline"
+                >
+                  {tr(lang, 'Open Full Bookings Console →', 'مکمل بکنگز کھولیں ←')}
+                </button>
+              </div>
+
+              {liveOnTripRides.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-6 text-center text-xs text-zinc-500">
+                  {tr(
+                    lang,
+                    'No driver-accepted active trips in progress right now.',
+                    'اس وقت کوئی فعال جاری رائیڈ نہیں ہے۔'
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                  {liveOnTripRides.slice(0, 8).map((ride) => (
+                    <div
+                      key={ride.id}
+                      className="rounded-2xl border border-emerald-200 bg-emerald-50/35 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono font-bold text-xs text-[#0D0D10]">{ride.id}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                            {trBookingStatus(lang, ride.status)}
+                          </span>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#0D0D10]">
+                          Rs. {Number(ride.agreed_fare_pkr || ride.total_bill_pkr || 0).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        <div className="rounded-xl bg-white border border-zinc-200 p-2.5 space-y-0.5">
+                          <span className="text-[10px] uppercase font-bold text-zinc-400 block">
+                            {tr(lang, 'Passenger', 'مسافر')}
+                          </span>
+                          <div className="font-bold text-[#0D0D10] truncate">{ride.passenger_name || 'Passenger'}</div>
+                          <div className="font-mono text-[11px] text-zinc-600">{ride.passenger_phone || '—'}</div>
+                        </div>
+                        <div className="rounded-xl bg-[#0D0D10] text-white border border-[#D4A017]/50 p-2.5 space-y-0.5">
+                          <span className="text-[10px] uppercase font-bold text-[#D4A017] block">
+                            {tr(lang, 'Assigned Captain (Full Info)', 'مقرر شدہ کیپٹن (مکمل تفصیل)')}
+                          </span>
+                          <div className="font-bold truncate flex items-center gap-1.5">
+                            <span>{ride.partner_name || 'Assigned Driver'}</span>
+                            {typeof ride.partner_avg_rating === 'number' && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[#F4C430]">
+                                <Star className="w-3 h-3 fill-current" /> {ride.partner_avg_rating}
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono text-[11px] text-zinc-300 truncate">
+                            {ride.partner_phone || '—'}
+                            {ride.partner_operating_city ? ` · ${ride.partner_operating_city}` : ''}
+                          </div>
+                          <div className="text-[11px] text-[#F4C430] font-semibold truncate">
+                            {ride.partner_vehicle_name || ride.vehicle_category_name || 'Verified Vehicle'}
+                            {ride.partner_vehicle_number ? ` · ${ride.partner_vehicle_number}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-zinc-700 space-y-1 bg-white/80 rounded-xl p-2.5 border border-zinc-200/70">
+                        <div className="flex items-center gap-1.5 truncate">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate font-semibold">{ride.pickup_address}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 truncate">
+                          <Navigation className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                          <span className="truncate">{ride.dropoff_address}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2">
-              <h2 className="font-display text-base font-bold">
-                {tr(lang, 'Live Operational Street Map (Demand Zones & Active Partners)', 'لائیو آپریشنل اسٹریٹ میپ (ڈیمانڈ زونز اور فعال پارٹنرز)')}
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold">
+                  {tr(lang, 'Live Operational Street Map (Demand Zones & Active Partners)', 'لائیو آپریشنل اسٹریٹ میپ (ڈیمانڈ زونز اور فعال پارٹنرز)')}
+                </h2>
+                <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                  {mergedOnlineMapMarkers.length} {tr(lang, 'Online', 'آن لائن')}
+                </span>
+              </div>
               <StreetMap
                 zones={zones}
-                partnerMarkers={(overview.onlinePartners || [])
-                  .filter((p: any) => p.current_lat && p.current_lng)
-                  .map((p: any) => ({
-                    id: p.id,
-                    name: p.full_name,
-                    lat: p.current_lat,
-                    lng: p.current_lng,
-                    vehicle: `${p.vehicle_name} (${p.vehicle_number})`,
-                  }))}
+                partnerMarkers={mergedOnlineMapMarkers}
                 heightClass="h-[460px]"
               />
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Global Theme & Design Studio */}
         {tab === 'theme' && (
@@ -2567,15 +2886,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             type="button"
                             onClick={async () => {
                               try {
-                                await apiRequest(`/api/admin/partners/${p.user_id}/wallet`, {
-                                  method: 'POST',
-                                  role: 'admin',
-                                  body: {
-                                    amountPkr: 1000,
-                                    type: 'credit',
-                                    note: 'Super Admin Partner Wallet Top-Up (+Rs. 1,000)',
-                                  },
-                                });
+                                await runAdminApi(() =>
+                                  apiRequest(`/api/admin/partners/${p.user_id}/wallet`, {
+                                    method: 'POST',
+                                    role: 'admin',
+                                    body: {
+                                      amountPkr: 1000,
+                                      type: 'credit',
+                                      note: 'Super Admin Partner Wallet Top-Up (+Rs. 1,000)',
+                                    },
+                                  })
+                                );
                               } catch (walletErr) {
                                 if (!isNotFoundOrOfflineError(walletErr)) {
                                   toast.error(
@@ -2738,11 +3059,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             onSubmit={async (e) => {
               e.preventDefault();
               try {
-                await apiRequest('/api/admin/settings', {
-                  method: 'PUT',
-                  role: 'admin',
-                  body: settings,
-                });
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/settings', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: settings,
+                  })
+                );
                 toast.success(tr(lang, 'Schedule & Go Now limits updated.', 'شیڈول اور گو ناؤ کی حدود اپڈیٹ ہو گئیں۔'));
               } catch (err: any) {
                 toast.error(err?.message || tr(lang, 'Failed to update schedule limits.', 'سیٹنگز محفوظ نہیں ہو سکیں۔'));
@@ -3437,11 +3760,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   onClick={async () => {
                     setSavingRingSec(true);
                     try {
-                      await apiRequest('/api/admin/settings', {
-                        method: 'PUT',
-                        role: 'admin',
-                        body: { driver_ring_duration_sec: String(ringDraftSec) },
-                      });
+                      await runAdminApi(() =>
+                        apiRequest('/api/admin/settings', {
+                          method: 'PUT',
+                          role: 'admin',
+                          body: { driver_ring_duration_sec: String(ringDraftSec) },
+                        })
+                      );
                       setSettings((prev) => ({ ...prev, driver_ring_duration_sec: String(ringDraftSec) }));
                       onRefreshConfig?.();
                       await loadAll();

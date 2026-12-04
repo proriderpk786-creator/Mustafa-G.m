@@ -15,6 +15,7 @@ import { D3DemandLayer } from './D3DemandLayer';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { DemandHotspot, DemandMapData, DemandPoint, MapPoint, RouteResult, ServiceZone } from '../types';
 import { isValidGpsCoord } from '../utils/bookingExpiry';
+import { normalizeFleetCategoryId } from '../utils/fleetCategory';
 
 interface PartnerMarker {
   id: string;
@@ -22,6 +23,7 @@ interface PartnerMarker {
   lat: number;
   lng: number;
   vehicle?: string;
+  vehicleCategoryId?: string;
 }
 
 export interface MapFocusTarget {
@@ -38,7 +40,13 @@ interface StreetMapProps {
   dropoff?: MapPoint | null;
   route?: RouteResult | null;
   onRouteComputed?: (route: RouteResult | null) => void;
-  livePartner?: { lat: number; lng: number; label?: string } | null;
+  livePartner?: {
+    lat: number;
+    lng: number;
+    label?: string;
+    vehicleCategoryId?: string;
+    vehicle?: string;
+  } | null;
   partnerMarkers?: PartnerMarker[];
   zones?: ServiceZone[];
   demandData?: DemandMapData | null;
@@ -93,13 +101,150 @@ function isQuotaError(err: unknown): boolean {
   );
 }
 
+type VehicleMarkerKind = 'bike' | 'rickshaw' | 'van' | 'coaster' | 'car';
+
+function resolveVehicleIconType(
+  vehicleCategoryId?: string | null,
+  vehicleLabel?: string | null
+): VehicleMarkerKind {
+  const canonical = normalizeFleetCategoryId(vehicleCategoryId, vehicleLabel);
+  if (canonical === 'fleet-bike') return 'bike';
+  if (canonical === 'fleet-rickshaw') return 'rickshaw';
+  if (canonical === 'fleet-coaster') return 'coaster';
+  if (canonical === 'fleet-van-7' || canonical === 'fleet-van-12' || canonical === 'fleet-van-15') {
+    return 'van';
+  }
+  return 'car';
+}
+
+function getVehicleSvgHtml(kind: VehicleMarkerKind, size = 18): string {
+  if (kind === 'bike') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="5.5" cy="17" r="3"/>
+      <circle cx="18.5" cy="17" r="3"/>
+      <path d="M5.5 17L9 10h4l2 3.5h3.5"/>
+      <path d="M12 10l-1.5-3.5H8"/>
+      <path d="M15 6.5h2.5L19 10"/>
+    </svg>`;
+  }
+  if (kind === 'rickshaw') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="6" cy="18" r="2.2"/>
+      <circle cx="18" cy="18" r="2.2"/>
+      <path d="M4 15V9a3 3 0 0 1 3-3h7l3 5v4H4z"/>
+      <path d="M11 6v9"/>
+      <path d="M17 11h2.5"/>
+    </svg>`;
+  }
+  if (kind === 'coaster') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 16V7a2 2 0 0 1 2-2h13a3 3 0 0 1 3 3v8H3z"/>
+      <path d="M3 11h18"/>
+      <path d="M7 5v6"/>
+      <path d="M12 5v6"/>
+      <path d="M16 5v6"/>
+      <circle cx="7" cy="17.5" r="2"/>
+      <circle cx="17" cy="17.5" r="2"/>
+    </svg>`;
+  }
+  if (kind === 'van') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 16V8a2 2 0 0 1 2-2h11l4 4v6H2z"/>
+      <path d="M10 6v5h9"/>
+      <path d="M6 6v5h4"/>
+      <circle cx="7" cy="17" r="2"/>
+      <circle cx="17" cy="17" r="2"/>
+    </svg>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+    <circle cx="7" cy="17" r="2"/>
+    <path d="M9 17h6"/>
+    <circle cx="17" cy="17" r="2"/>
+  </svg>`;
+}
+
+const VehicleGlyph: React.FC<{ kind: VehicleMarkerKind; className?: string }> = ({ kind, className = 'w-4 h-4' }) => {
+  if (kind === 'bike') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <circle cx="5.5" cy="17" r="3" />
+        <circle cx="18.5" cy="17" r="3" />
+        <path d="M5.5 17L9 10h4l2 3.5h3.5" />
+        <path d="M12 10l-1.5-3.5H8" />
+        <path d="M15 6.5h2.5L19 10" />
+      </svg>
+    );
+  }
+  if (kind === 'rickshaw') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <circle cx="6" cy="18" r="2.2" />
+        <circle cx="18" cy="18" r="2.2" />
+        <path d="M4 15V9a3 3 0 0 1 3-3h7l3 5v4H4z" />
+        <path d="M11 6v9" />
+        <path d="M17 11h2.5" />
+      </svg>
+    );
+  }
+  if (kind === 'coaster') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M3 16V7a2 2 0 0 1 2-2h13a3 3 0 0 1 3 3v8H3z" />
+        <path d="M3 11h18" />
+        <path d="M7 5v6" />
+        <path d="M12 5v6" />
+        <path d="M16 5v6" />
+        <circle cx="7" cy="17.5" r="2" />
+        <circle cx="17" cy="17.5" r="2" />
+      </svg>
+    );
+  }
+  if (kind === 'van') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M2 16V8a2 2 0 0 1 2-2h11l4 4v6H2z" />
+        <path d="M10 6v5h9" />
+        <path d="M6 6v5h4" />
+        <circle cx="7" cy="17" r="2" />
+        <circle cx="17" cy="17" r="2" />
+      </svg>
+    );
+  }
+  return <CarFront className={className} />;
+};
+
+function spreadCoincidentMarkers(markers: PartnerMarker[]): PartnerMarker[] {
+  const placed: Array<{ lat: number; lng: number }> = [];
+  return markers.map((pm) => {
+    const baseLat = Number(pm.lat);
+    const baseLng = Number(pm.lng);
+    let collisionCount = 0;
+    for (const prev of placed) {
+      if (Math.abs(prev.lat - baseLat) < 0.00022 && Math.abs(prev.lng - baseLng) < 0.00022) {
+        collisionCount += 1;
+      }
+    }
+    if (collisionCount === 0) {
+      placed.push({ lat: baseLat, lng: baseLng });
+      return { ...pm, lat: baseLat, lng: baseLng };
+    }
+    const angle = collisionCount * 2.39996;
+    const radius = 0.00028 * Math.ceil(collisionCount / 2);
+    const nextLat = baseLat + Math.sin(angle) * radius;
+    const nextLng = baseLng + Math.cos(angle) * radius;
+    placed.push({ lat: nextLat, lng: nextLng });
+    return { ...pm, lat: nextLat, lng: nextLng };
+  });
+}
+
 const MapController: React.FC<{
   center: [number, number];
   pickup?: MapPoint | null;
   dropoff?: MapPoint | null;
   route?: RouteResult | null;
   onRouteComputed?: (route: RouteResult | null) => void;
-  livePartner?: { lat: number; lng: number; label?: string } | null;
+  livePartner?: { lat: number; lng: number; label?: string; vehicleCategoryId?: string; vehicle?: string } | null;
   zones: ServiceZone[];
   d3Active: boolean;
   focusTarget?: MapFocusTarget | null;
@@ -419,7 +564,7 @@ const LeafletFallbackMap: React.FC<{
   pickup?: MapPoint | null;
   dropoff?: MapPoint | null;
   route?: RouteResult | null;
-  livePartner?: { lat: number; lng: number; label?: string } | null;
+  livePartner?: { lat: number; lng: number; label?: string; vehicleCategoryId?: string; vehicle?: string } | null;
   partnerMarkers: PartnerMarker[];
   hotspots: DemandHotspot[];
   demandPoints: DemandPoint[];
@@ -743,17 +888,13 @@ const LeafletFallbackMap: React.FC<{
     }
 
     if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+      const liveKind = resolveVehicleIconType(livePartner.vehicleCategoryId, livePartner.vehicle);
       const liveCarIcon = L.divIcon({
         className: 'pr-live-partner-icon',
         html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
           <div style="position:absolute;top:-4px;left:50%;transform:translateX(-50%);width:42px;height:42px;background:rgba(212,160,23,0.3);border-radius:50%;animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
           <div style="width:36px;height:36px;border-radius:12px;background:#0D0D10;border:2.5px solid #F4C430;display:flex;align-items:center;justify-content:center;color:#F4C430;box-shadow:0 6px 16px rgba(0,0,0,0.6);position:relative;z-index:2;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
-              <circle cx="7" cy="17" r="2"/>
-              <path d="M9 17h6"/>
-              <circle cx="17" cy="17" r="2"/>
-            </svg>
+            ${getVehicleSvgHtml(liveKind, 20)}
           </div>
           <div style="margin-top:2px;background:#0D0D10;color:#F4C430;border:1px solid #F4C430;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.5);position:relative;z-index:2;">
             ${livePartner.label || 'Captain Live'}
@@ -763,23 +904,19 @@ const LeafletFallbackMap: React.FC<{
         iconAnchor: [22, 26],
       });
       L.marker([livePartner.lat, livePartner.lng], { icon: liveCarIcon, zIndexOffset: 2000 })
-        .bindPopup(`<b>${livePartner.label || 'Pro Captain'}</b><br/>Live GPS Vehicle Tracking`)
+        .bindPopup(`<b>${livePartner.label || 'Pro Captain'}</b><br/>${livePartner.vehicle || 'Live GPS Vehicle Tracking'}`)
         .addTo(group);
       boundsPts.push([livePartner.lat, livePartner.lng]);
     }
 
     partnerMarkers.forEach((pm) => {
       if (isValidGpsCoord(pm.lat, pm.lng)) {
+        const pmKind = resolveVehicleIconType(pm.vehicleCategoryId, pm.vehicle);
         const carIcon = L.divIcon({
           className: 'pr-partner-car-icon',
           html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
             <div style="width:32px;height:32px;border-radius:10px;background:#0D0D10;border:2px solid #F4C430;display:flex;align-items:center;justify-content:center;color:#F4C430;box-shadow:0 4px 12px rgba(0,0,0,0.45);">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
-                <circle cx="7" cy="17" r="2"/>
-                <path d="M9 17h6"/>
-                <circle cx="17" cy="17" r="2"/>
-              </svg>
+              ${getVehicleSvgHtml(pmKind, 18)}
             </div>
             <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:rgba(13,13,16,0.92);border:1px solid #D4A017;color:#F4C430;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.3);">
               ${(pm.name || 'Captain').split(' ')[0]}
@@ -882,9 +1019,11 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   );
   const safePartnerMarkers = React.useMemo(
     () =>
-      (partnerMarkers || [])
-        .filter((pm) => pm && isValidGpsCoord(pm.lat, pm.lng))
-        .map((pm) => ({ ...pm, lat: Number(pm.lat), lng: Number(pm.lng) })),
+      spreadCoincidentMarkers(
+        (partnerMarkers || [])
+          .filter((pm) => pm && isValidGpsCoord(pm.lat, pm.lng))
+          .map((pm) => ({ ...pm, lat: Number(pm.lat), lng: Number(pm.lng) }))
+      ),
     [partnerMarkers]
   );
   const safeFocusTarget = React.useMemo(
@@ -1128,14 +1267,22 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   onClick={() =>
                     setActiveInfo({
                       title: safeLivePartner.label || 'Pro Partner',
-                      subtitle: 'Live verified Pro Partner location',
+                      subtitle: safeLivePartner.vehicle || 'Live verified Pro Partner location',
                       lat: safeLivePartner.lat,
                       lng: safeLivePartner.lng,
                     })
                   }
                 >
-                  <div className="px-2 py-1 rounded-lg bg-[#0D0D10] text-[#D4A017] text-[10px] font-extrabold border-2 border-[#D4A017] shadow-lg">
-                    PR LIVE
+                  <div className="flex flex-col items-center pointer-events-auto">
+                    <div className="w-9 h-9 rounded-xl bg-[#0D0D10] border-2 border-[#F4C430] flex items-center justify-center text-[#F4C430] shadow-xl">
+                      <VehicleGlyph
+                        kind={resolveVehicleIconType(safeLivePartner.vehicleCategoryId, safeLivePartner.vehicle)}
+                        className="w-5 h-5"
+                      />
+                    </div>
+                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] text-[9px] font-extrabold border border-[#D4A017] whitespace-nowrap shadow-md">
+                      {safeLivePartner.label || 'PR LIVE'}
+                    </span>
                   </div>
                 </AdvancedMarker>
               )}
@@ -1157,7 +1304,10 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                     >
                       <div className="flex flex-col items-center pointer-events-auto">
                         <div className="w-8 h-8 rounded-xl bg-[#0D0D10] border-2 border-[#F4C430] flex items-center justify-center text-[#F4C430] shadow-xl">
-                          <CarFront className="w-4 h-4 stroke-[2.2]" />
+                          <VehicleGlyph
+                            kind={resolveVehicleIconType(pm.vehicleCategoryId, pm.vehicle)}
+                            className="w-4 h-4 stroke-[2.2]"
+                          />
                         </div>
                         <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-[#F4C430] text-[9px] font-bold border border-[#D4A017]/60 whitespace-nowrap shadow-md">
                           {pm.name.split(' ')[0]}

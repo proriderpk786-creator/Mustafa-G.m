@@ -12,6 +12,85 @@ interface ConnectedClient {
 
 const clients = new Set<ConnectedClient>();
 
+const FLEET_ALIAS_MAP: Record<string, string> = {
+  'fleet-economy': 'fleet-economy',
+  economy: 'fleet-economy',
+  'fleet-comfort': 'fleet-comfort',
+  comfort: 'fleet-comfort',
+  'fleet-comfort-plus': 'fleet-comfort-plus',
+  'comfort-plus': 'fleet-comfort-plus',
+  comfort_plus: 'fleet-comfort-plus',
+  comfortplus: 'fleet-comfort-plus',
+  'fleet-sedan': 'fleet-sedan',
+  sedan: 'fleet-sedan',
+  'fleet-suv': 'fleet-suv',
+  suv: 'fleet-suv',
+  'fleet-premium': 'fleet-premium',
+  premium: 'fleet-premium',
+  'fleet-luxury': 'fleet-luxury',
+  luxury: 'fleet-luxury',
+  'fleet-van-7': 'fleet-van-7',
+  'van-7': 'fleet-van-7',
+  van_7: 'fleet-van-7',
+  van7: 'fleet-van-7',
+  'fleet-van-12': 'fleet-van-12',
+  'van-12': 'fleet-van-12',
+  van_12: 'fleet-van-12',
+  van12: 'fleet-van-12',
+  hiace: 'fleet-van-12',
+  'fleet-van-15': 'fleet-van-15',
+  'van-15': 'fleet-van-15',
+  van_15: 'fleet-van-15',
+  van15: 'fleet-van-15',
+  'fleet-coaster': 'fleet-coaster',
+  coaster: 'fleet-coaster',
+  'fleet-bike': 'fleet-bike',
+  bike: 'fleet-bike',
+  moto: 'fleet-bike',
+  motorcycle: 'fleet-bike',
+  'fleet-rickshaw': 'fleet-rickshaw',
+  rickshaw: 'fleet-rickshaw',
+};
+
+function matchFleetString(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  if (!s) return '';
+  if (FLEET_ALIAS_MAP[s]) return FLEET_ALIAS_MAP[s];
+  if (/comfort[\s_-]*plus|کمفرٹ\s*پلس/.test(s)) return 'fleet-comfort-plus';
+  if (/15[\s_-]*seater|van[\s_-]*15|grand\s*cabin/.test(s)) return 'fleet-van-15';
+  if (/12[\s_-]*seater|van[\s_-]*12|hiace/.test(s)) return 'fleet-van-12';
+  if (/7[\s_-]*seater|van[\s_-]*7|\bapv\b|\bevery\b/.test(s)) return 'fleet-van-7';
+  if (/coaster|28[\s_-]*seater|کوسٹر/.test(s)) return 'fleet-coaster';
+  if (/rickshaw|chingchi|auto[\s_-]*rickshaw|3-wheel|رکشہ/.test(s)) return 'fleet-rickshaw';
+  if (/\bbike\b|motorcycle|\bmoto\b|2-wheel|honda\s*70|cd\s*70|cg\s*125|ybr|موٹر\s*سائیکل/.test(s)) {
+    return 'fleet-bike';
+  }
+  if (/luxury|لگژری/.test(s)) return 'fleet-luxury';
+  if (/premium|پریمیم/.test(s)) return 'fleet-premium';
+  if (/\bsuv\b|ایس\s*یو\s*وی|sportage|tucson|fortuner|br-v/.test(s)) return 'fleet-suv';
+  if (/comfort|کمفرٹ/.test(s)) return 'fleet-comfort';
+  if (/sedan|سیڈان/.test(s)) return 'fleet-sedan';
+  if (/economy|اکانومی/.test(s)) return 'fleet-economy';
+  return '';
+}
+
+export function normalizeFleetCategoryId(categoryId?: string | null, vehicleLabel?: string | null): string {
+  const fromId = categoryId ? matchFleetString(String(categoryId)) : '';
+  if (fromId) return fromId;
+  return vehicleLabel ? matchFleetString(String(vehicleLabel)) : '';
+}
+
+export function isSameFleetCategory(
+  catA?: string | null,
+  labelA?: string | null,
+  catB?: string | null,
+  labelB?: string | null
+): boolean {
+  const a = normalizeFleetCategoryId(catA, labelA);
+  const b = normalizeFleetCategoryId(catB, labelB);
+  return Boolean(a && b && a === b);
+}
+
 export function attachWebSocketServer(httpServer: HttpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const liveWss = new WebSocketServer({ noServer: true });
@@ -62,8 +141,10 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             (Math.abs(lat) >= 0.001 || Math.abs(lng) >= 0.001)
           ) {
             const partner = db
-              .prepare('SELECT verification_status, is_online FROM partner_profiles WHERE user_id = ?')
-              .get(client.userId) as { verification_status: string; is_online: number } | undefined;
+              .prepare('SELECT verification_status, is_online, vehicle_category_id, vehicle_name FROM partner_profiles WHERE user_id = ?')
+              .get(client.userId) as
+              | { verification_status: string; is_online: number; vehicle_category_id: string | null; vehicle_name: string | null }
+              | undefined;
             if (partner && partner.verification_status === 'approved') {
               db.prepare(
                 'UPDATE partner_profiles SET current_lat = ?, current_lng = ?, last_location_at = datetime(\'now\') WHERE user_id = ?'
@@ -86,6 +167,8 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                   partnerId: client.userId,
                   lat,
                   lng,
+                  vehicleCategoryId: partner.vehicle_category_id || '',
+                  vehicle: partner.vehicle_name || '',
                   timestamp: new Date().toISOString(),
                 });
               }
@@ -93,12 +176,16 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                 partnerId: client.userId,
                 lat,
                 lng,
+                vehicleCategoryId: partner.vehicle_category_id || '',
+                vehicle: partner.vehicle_name || '',
                 timestamp: new Date().toISOString(),
               });
               emitToRole('passenger', 'partner:location', {
                 partnerId: client.userId,
                 lat,
                 lng,
+                vehicleCategoryId: partner.vehicle_category_id || '',
+                vehicle: partner.vehicle_name || '',
                 timestamp: new Date().toISOString(),
               });
             }
@@ -205,13 +292,27 @@ export function emitToRole(role: UserRole, event: string, data: unknown) {
   }
 }
 
-export function emitToApprovedOnlinePartners(event: string, data: unknown) {
+export function emitToApprovedOnlinePartners(
+  event: string,
+  data: unknown,
+  requiredVehicleCategoryId?: string | null
+) {
   const approvedOnline = db
     .prepare(
-      `SELECT user_id FROM partner_profiles WHERE verification_status = 'approved' AND is_online = 1`
+      `SELECT user_id, vehicle_category_id, vehicle_name FROM partner_profiles WHERE verification_status = 'approved' AND is_online = 1`
     )
-    .all() as Array<{ user_id: string }>;
-  const allowedIds = new Set(approvedOnline.map((r) => r.user_id));
+    .all() as Array<{ user_id: string; vehicle_category_id: string | null; vehicle_name: string | null }>;
+  const targetCat = requiredVehicleCategoryId
+    ? normalizeFleetCategoryId(requiredVehicleCategoryId)
+    : '';
+  const allowedIds = new Set(
+    approvedOnline
+      .filter((r) => {
+        if (!targetCat) return true;
+        return normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_name) === targetCat;
+      })
+      .map((r) => r.user_id)
+  );
   const payload = JSON.stringify({ event, data });
   for (const c of clients) {
     if (c.role === 'partner' && allowedIds.has(c.userId) && c.ws.readyState === WebSocket.OPEN) {

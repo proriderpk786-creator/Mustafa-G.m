@@ -58,6 +58,11 @@ import {
   isInstantBookingExpired,
   isRidePurged,
 } from '../../utils/bookingExpiry';
+import {
+  getFleetCategoryShortLabel,
+  isSameFleetCategory,
+  normalizeFleetCategoryId,
+} from '../../utils/fleetCategory';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import { playRideBell, RIDE_BELL_OPTIONS, type RideBellSoundId } from '../../utils/rideBell';
 import type { Booking, DemandMapData, Language, PartnerProfile, RouteResult, ServiceZone } from '../../types';
@@ -340,6 +345,12 @@ export const PartnerRequestsView: React.FC<{
       instantOptIn &&
       incomingRideNotice &&
       incomingRideNotice.booking_mode === 'go_now' &&
+      isSameFleetCategory(
+        incomingRideNotice.vehicle_category_id,
+        incomingRideNotice.vehicle_category_name,
+        profile.vehicle_category_id,
+        profile.vehicle_name
+      ) &&
       !isInstantBookingExpired(incomingRideNotice) &&
       !ringedRideIdsRef.current.has(incomingRideNotice.id) &&
       (!negotiationRide || negotiationRide.id !== incomingRideNotice.id)
@@ -348,21 +359,44 @@ export const PartnerRequestsView: React.FC<{
       setNegotiatedFare(incomingRideNotice.proposed_fare_pkr || 500);
       setRingSecondsLeft(effectiveRingSec);
     }
-  }, [incomingRideNotice?.id, profile.is_online, instantOptIn, effectiveRingSec]);
+  }, [
+    incomingRideNotice?.id,
+    profile.is_online,
+    profile.vehicle_category_id,
+    profile.vehicle_name,
+    instantOptIn,
+    effectiveRingSec,
+  ]);
 
-  // Dismiss incoming call overlay if expired or taken while open
+  // Dismiss incoming call overlay if expired, taken, or vehicle category mismatches
   useEffect(() => {
     if (!negotiationRide) return;
+    const categoryMatches = isSameFleetCategory(
+      negotiationRide.vehicle_category_id,
+      negotiationRide.vehicle_category_name,
+      profile.vehicle_category_id,
+      profile.vehicle_name
+    );
     if (
       profile.is_online !== 1 ||
       !instantOptIn ||
+      !categoryMatches ||
       isInstantBookingExpired(negotiationRide, nowMs) ||
       (incomingRideNotice && incomingRideNotice.partner_id)
     ) {
       setNegotiationRide(null);
       onDismissIncomingNotice?.();
     }
-  }, [negotiationRide?.id, profile.is_online, instantOptIn, nowMs, incomingRideNotice, onDismissIncomingNotice]);
+  }, [
+    negotiationRide?.id,
+    profile.is_online,
+    profile.vehicle_category_id,
+    profile.vehicle_name,
+    instantOptIn,
+    nowMs,
+    incomingRideNotice,
+    onDismissIncomingNotice,
+  ]);
 
   // Configurable incoming call notification duration (default 5s; admin selectable 5s/10s/15s/20s)
   useEffect(() => {
@@ -544,11 +578,22 @@ export const PartnerRequestsView: React.FC<{
     };
   }, [detailsRequest?.id]);
 
+  const partnerCanonicalCategory = normalizeFleetCategoryId(profile.vehicle_category_id, profile.vehicle_name);
+  const partnerCategoryLabel = getFleetCategoryShortLabel(
+    profile.vehicle_category_id,
+    profile.vehicle_name,
+    lang
+  );
+
   const visibleRequests = React.useMemo(() => {
     const seen = new Set<string>();
     const list: Booking[] = [];
     for (const r of requests) {
       if (!r?.id || seen.has(r.id) || locallySkippedIds.includes(r.id) || isRidePurged(r, nowMs)) continue;
+      if (!partnerCanonicalCategory) continue;
+      if (normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name) !== partnerCanonicalCategory) {
+        continue;
+      }
       seen.add(r.id);
       list.push(r);
     }
@@ -558,7 +603,7 @@ export const PartnerRequestsView: React.FC<{
       }
       return String(b.created_at || '').localeCompare(String(a.created_at || ''));
     });
-  }, [requests, locallySkippedIds, nowMs]);
+  }, [requests, locallySkippedIds, nowMs, partnerCanonicalCategory]);
 
   const categoryCounts = React.useMemo(() => {
     const counts = { all: 0, instant: 0, pick_and_drop: 0, ride_sharing: 0, fuel_sharing: 0 };
@@ -1282,15 +1327,36 @@ export const PartnerRequestsView: React.FC<{
         );
       })()}
 
-      {/* 2. Clean Section Heading + Instant Booking Opt-In Toggle */}
+      {/* 2. Clean Section Heading + Active Fleet Category + Instant Booking Opt-In Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className={`font-display text-base font-black tracking-tight uppercase ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
             {lang === 'ur' ? 'نئی رائیڈ درخواستیں' : 'New Ride Requests'}
           </h2>
           <span className="font-mono text-xs font-extrabold text-[#D4A017] tabular-nums">
             ({filteredRequests.length})
           </span>
+          {partnerCanonicalCategory ? (
+            <span
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold tracking-wide ${
+                isDark
+                  ? 'bg-[#D4A017]/15 border-[#D4A017]/40 text-[#F4C430]'
+                  : 'bg-[#FAF4E1] border-[#D4A017]/50 text-[#8F6500]'
+              }`}
+            >
+              {partnerCategoryLabel}
+            </span>
+          ) : (
+            onOpenVehicle && (
+              <button
+                type="button"
+                onClick={onOpenVehicle}
+                className="px-2 py-0.5 rounded-md border border-amber-500/50 bg-amber-500/15 text-amber-500 text-[10px] font-extrabold hover:bg-amber-500/25"
+              >
+                {tr(lang, 'Select Vehicle Category', 'گاڑی کی کیٹگری منتخب کریں')}
+              </button>
+            )
+          )}
         </div>
 
         <div className="flex items-center gap-2">

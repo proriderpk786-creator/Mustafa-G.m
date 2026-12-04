@@ -18,7 +18,21 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(compression({ threshold: 1024 }));
   app.use((req, res, next) => {
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    if (reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    res.setHeader('Access-Control-Max-Age', '86400');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
     if (req.path.startsWith('/api/')) {
       res.setHeader('Cache-Control', 'no-store, max-age=0');
     }
