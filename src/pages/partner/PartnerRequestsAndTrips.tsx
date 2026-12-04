@@ -51,6 +51,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, getRoleToken, isNotFoundOrOfflineError } from '../../utils/api';
 import {
+  getGoogleMapsNavigationUrl,
   getGoogleMapsRouteUrl,
   getInstantWindowInfo,
   getScheduledWindowInfo,
@@ -255,6 +256,8 @@ export const PartnerRequestsView: React.FC<{
   profile: PartnerProfile;
   requests: Booking[];
   activeMonthlyTrips?: Booking[];
+  activeInstantTrips?: Booking[];
+  driverRingDurationSec?: number;
   walletBalancePkr?: number;
   minRequiredWalletPkr?: number;
   instantCommissionPct?: number;
@@ -287,6 +290,8 @@ export const PartnerRequestsView: React.FC<{
   profile,
   requests,
   activeMonthlyTrips = [],
+  activeInstantTrips = [],
+  driverRingDurationSec = 5,
   walletBalancePkr = 0,
   instantCommissionPct = 15,
   demandData = null,
@@ -312,8 +317,13 @@ export const PartnerRequestsView: React.FC<{
   const { isDark, setThemeId } = useTheme();
   const [detailsRequest, setDetailsRequest] = useState<Booking | null>(null);
   const [activeInstantAcceptedRide, setActiveInstantAcceptedRide] = useState<Booking | null>(null);
+  const [minimizedInstantTripIds, setMinimizedInstantTripIds] = useState<string[]>([]);
   const [negotiationRide, setNegotiationRide] = useState<Booking | null>(null);
   const [negotiatedFare, setNegotiatedFare] = useState<number>(500);
+  const effectiveRingSec = [5, 10, 15, 20].includes(Number(driverRingDurationSec))
+    ? Number(driverRingDurationSec)
+    : 5;
+  const [ringSecondsLeft, setRingSecondsLeft] = useState<number>(effectiveRingSec);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const ringedRideIdsRef = useRef<Set<string>>(new Set());
   const bellSoundRef = useRef(bellSound);
@@ -336,8 +346,9 @@ export const PartnerRequestsView: React.FC<{
     ) {
       setNegotiationRide(incomingRideNotice);
       setNegotiatedFare(incomingRideNotice.proposed_fare_pkr || 500);
+      setRingSecondsLeft(effectiveRingSec);
     }
-  }, [incomingRideNotice?.id, profile.is_online, instantOptIn]);
+  }, [incomingRideNotice?.id, profile.is_online, instantOptIn, effectiveRingSec]);
 
   // Dismiss incoming call overlay if expired or taken while open
   useEffect(() => {
@@ -353,10 +364,12 @@ export const PartnerRequestsView: React.FC<{
     }
   }, [negotiationRide?.id, profile.is_online, instantOptIn, nowMs, incomingRideNotice, onDismissIncomingNotice]);
 
-  // Strict 10-second ringing chime, then auto-minimize call overlay so ride stays quietly in dashboard for 2m
+  // Configurable incoming call notification duration (default 5s; admin selectable 5s/10s/15s/20s)
   useEffect(() => {
     if (!negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
     const activeRideId = negotiationRide.id;
+    const durationSec = effectiveRingSec;
+    setRingSecondsLeft(durationSec);
     if (bellSoundRef.current !== 'muted') {
       playRideBell(bellSoundRef.current);
     }
@@ -366,18 +379,24 @@ export const PartnerRequestsView: React.FC<{
       }
     }, 3500);
 
+    const secTimer = window.setInterval(() => {
+      setRingSecondsLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
+
     const stopRingTimeout = window.setTimeout(() => {
       window.clearInterval(ringTimer);
+      window.clearInterval(secTimer);
       ringedRideIdsRef.current.add(activeRideId);
       setNegotiationRide((curr) => (curr?.id === activeRideId ? null : curr));
       onDismissIncomingNotice?.();
-    }, 10000);
+    }, durationSec * 1000);
 
     return () => {
       window.clearInterval(ringTimer);
+      window.clearInterval(secTimer);
       window.clearTimeout(stopRingTimeout);
     };
-  }, [negotiationRide?.id, profile.is_online, instantOptIn, onDismissIncomingNotice]);
+  }, [negotiationRide?.id, profile.is_online, instantOptIn, effectiveRingSec, onDismissIncomingNotice]);
 
   useEffect(() => {
     if (negotiationRide && (!incomingRideNotice || incomingRideNotice.id !== negotiationRide.id || incomingRideNotice.partner_id)) {
@@ -410,6 +429,30 @@ export const PartnerRequestsView: React.FC<{
       : null
   );
   const lastActiveTripCloudPushRef = useRef<number>(0);
+  const primaryActiveInstantTrip = activeInstantTrips[0] || null;
+
+  useEffect(() => {
+    if (!primaryActiveInstantTrip) {
+      if (activeInstantAcceptedRide && instantRideStage !== 'completed') {
+        setActiveInstantAcceptedRide(null);
+      }
+      return;
+    }
+    const mappedStage: 'on_the_way' | 'arrived' | 'started' =
+      primaryActiveInstantTrip.status === 'started'
+        ? 'started'
+        : primaryActiveInstantTrip.status === 'arrived'
+        ? 'arrived'
+        : 'on_the_way';
+
+    if (activeInstantAcceptedRide?.id === primaryActiveInstantTrip.id) {
+      setActiveInstantAcceptedRide(primaryActiveInstantTrip);
+      setInstantRideStage(mappedStage);
+    } else if (!minimizedInstantTripIds.includes(primaryActiveInstantTrip.id)) {
+      setActiveInstantAcceptedRide(primaryActiveInstantTrip);
+      setInstantRideStage(mappedStage);
+    }
+  }, [primaryActiveInstantTrip?.id, primaryActiveInstantTrip?.status, primaryActiveInstantTrip?.agreed_fare_pkr]);
 
   useEffect(() => {
     if (driverGps || typeof navigator === 'undefined' || !navigator.geolocation) return;
@@ -772,8 +815,8 @@ export const PartnerRequestsView: React.FC<{
     }
   };
 
-  const handleCounter = async (bookingId: string) => {
-    const targetRide = requests.find((r) => r.id === bookingId);
+  const handleCounter = async (bookingId: string, overrideAmount?: number) => {
+    const targetRide = requests.find((r) => r.id === bookingId) || negotiationRide || detailsRequest;
     if (targetRide?.booking_mode !== 'go_now' && !approved) {
       toast.warning(
         lang === 'ur'
@@ -783,7 +826,11 @@ export const PartnerRequestsView: React.FC<{
       onGoToDocs();
       return;
     }
-    const amt = Number(offerDrafts[bookingId]);
+    const amt = Math.round(
+      overrideAmount !== undefined && Number.isFinite(Number(overrideAmount))
+        ? Number(overrideAmount)
+        : Number(offerDrafts[bookingId])
+    );
     if (!Number.isFinite(amt) || amt <= 0) {
       toast.warning(tr(lang, 'Please enter a valid fare offer amount.', 'براہ کرم درست کرایہ رقم درج کریں۔'));
       return;
@@ -795,15 +842,24 @@ export const PartnerRequestsView: React.FC<{
         role: 'partner',
         body: { amountPkr: amt },
       });
-      toast.success(tr(lang, `Fare offer of Rs. ${amt.toLocaleString()} sent to passenger.`, `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی۔`));
+      toast.success(
+        tr(
+          lang,
+          `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Waiting for passenger acceptance.`,
+          `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کی منظوری کا انتظار ہے۔`
+        )
+      );
+      if (detailsRequest?.id === bookingId) setDetailsRequest(null);
+      if (negotiationRide?.id === bookingId) setNegotiationRide(null);
+      if (incomingRideNotice?.id === bookingId) onDismissIncomingNotice?.();
       await onRefresh();
     } catch (err: any) {
       if (isNotFoundOrOfflineError(err)) {
         toast.info(
           tr(
             lang,
-            'Counter-offer needs a live dispatch server for this ride. You can accept the listed fare directly.',
-            'اس رائیڈ پر آفر بھیجنے کے لیے سرور رابطہ درکار ہے۔ آپ موجودہ کرایہ پر براہِ راست رائیڈ قبول کر سکتے ہیں۔'
+            'Sending fare offers requires a live dispatch server connection.',
+            'کرایہ آفر بھیجنے کے لیے لائیو سرور سے رابطہ ضروری ہے۔'
           )
         );
       } else {
@@ -1131,6 +1187,55 @@ export const PartnerRequestsView: React.FC<{
         </div>
       </div>
 
+      {/* Active Instant Ride Quick Re-open Banner (if driver minimized fullscreen map) */}
+      {primaryActiveInstantTrip && !activeInstantAcceptedRide && (
+        <div
+          className={`rounded-2xl border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 ${
+            isDark
+              ? 'bg-gradient-to-r from-[#0C1D15] via-[#12161B] to-[#121217] border-emerald-500/55 text-white'
+              : 'bg-gradient-to-r from-emerald-50 to-[#FFFDF8] border-emerald-500/60 text-[#0D0D10]'
+          }`}
+        >
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/50 flex items-center justify-center shrink-0">
+              <Navigation className="w-5 h-5 text-emerald-500" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-500">
+                  {tr(lang, 'Active Instant Ride', 'فعال فوری رائیڈ')} · {trBookingStatus(lang, primaryActiveInstantTrip.status)}
+                </span>
+              </div>
+              <p className="text-xs font-bold truncate mt-0.5">
+                {primaryActiveInstantTrip.passenger_name || primaryActiveInstantTrip.id} · Rs.{' '}
+                {Number(primaryActiveInstantTrip.agreed_fare_pkr || primaryActiveInstantTrip.proposed_fare_pkr).toLocaleString()}
+              </p>
+              <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                {primaryActiveInstantTrip.pickup_address} → {primaryActiveInstantTrip.dropoff_address}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMinimizedInstantTripIds((prev) => prev.filter((id) => id !== primaryActiveInstantTrip.id));
+              setActiveInstantAcceptedRide(primaryActiveInstantTrip);
+              setInstantRideStage(
+                primaryActiveInstantTrip.status === 'started'
+                  ? 'started'
+                  : primaryActiveInstantTrip.status === 'arrived'
+                  ? 'arrived'
+                  : 'on_the_way'
+              );
+            }}
+            className="pr-no-recolor px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-500 shrink-0"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            <span>{tr(lang, 'Open Ride Map', 'رائیڈ میپ کھولیں')}</span>
+          </button>
+        </div>
+      )}
+
       {/* Active Monthly Schedule Quick Card on Driver Home */}
       {activeMonthlyTrips.length > 0 && onOpenScheduleTab && (() => {
         const primary = activeMonthlyTrips[0];
@@ -1441,29 +1546,43 @@ export const PartnerRequestsView: React.FC<{
                             <X className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{lang === 'ur' ? 'منتخب نہیں' : 'Not Selected'}</span>
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busyId === ride.id}
-                            onClick={() => handleAccept(ride.id)}
-                            className={`pr-no-recolor col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden shadow-xs disabled:opacity-60 transition-all whitespace-nowrap ${
-                              isDark
-                                ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] hover:brightness-105'
-                                : 'bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] hover:brightness-110'
-                            }`}
-                          >
-                            <Check className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-[#0D0D10]' : 'text-emerald-400'}`} />
-                            <span className="truncate">
-                              {isMonthly
-                                ? lang === 'ur'
-                                  ? 'قبول کریں · ایڈمن'
-                                  : 'Accept → Admin'
-                                : lang === 'ur'
-                                ? 'قبول کریں'
-                                : 'Accept'}
-                            </span>
-                          </button>
-                        )}
+                        ) : (() => {
+                          const myPendingOffer =
+                            isInstant && Array.isArray((ride as any).my_offers)
+                              ? (ride as any).my_offers.find((o: any) => o.status === 'pending')
+                              : null;
+                          return (
+                            <button
+                              type="button"
+                              disabled={busyId === ride.id}
+                              onClick={() =>
+                                isInstant
+                                  ? handleCounter(ride.id, Number(ride.proposed_fare_pkr || 500))
+                                  : handleAccept(ride.id)
+                              }
+                              className={`pr-no-recolor col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 min-w-0 overflow-hidden shadow-xs disabled:opacity-60 transition-all whitespace-nowrap ${
+                                isDark
+                                  ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] hover:brightness-105'
+                                  : 'bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] hover:brightness-110'
+                              }`}
+                            >
+                              <Check className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-[#0D0D10]' : 'text-emerald-400'}`} />
+                              <span className="truncate">
+                                {isMonthly
+                                  ? lang === 'ur'
+                                    ? 'قبول کریں · ایڈمن'
+                                    : 'Accept → Admin'
+                                  : myPendingOffer
+                                  ? lang === 'ur'
+                                    ? `آفر بھیجی: Rs. ${Number(myPendingOffer.amount_pkr).toLocaleString()}`
+                                    : `Offer Sent · Rs. ${Number(myPendingOffer.amount_pkr).toLocaleString()}`
+                                  : lang === 'ur'
+                                  ? 'آفر بھیجیں'
+                                  : 'Send Offer'}
+                              </span>
+                            </button>
+                          );
+                        })()}
                       </div>
                     </motion.div>
                   );
@@ -1649,7 +1768,16 @@ export const PartnerRequestsView: React.FC<{
               <button
                 type="button"
                 disabled={busyId === detailsRequest.id}
-                onClick={() => handleAccept(detailsRequest.id)}
+                onClick={() =>
+                  detailsRequest.booking_mode === 'go_now'
+                    ? handleCounter(
+                        detailsRequest.id,
+                        Number(offerDrafts[detailsRequest.id]) > 0
+                          ? Number(offerDrafts[detailsRequest.id])
+                          : Number(detailsRequest.proposed_fare_pkr || 500)
+                      )
+                    : handleAccept(detailsRequest.id)
+                }
                 className="pr-no-recolor py-3 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold hover:brightness-105 flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4 text-[#0D0D10]" />
@@ -1659,8 +1787,8 @@ export const PartnerRequestsView: React.FC<{
                       ? 'قبول کریں · ایڈمن کو بھیجیں'
                       : 'Accept & Send to Admin'
                     : lang === 'ur'
-                    ? 'رائیڈ قبول کریں'
-                    : 'Accept Ride'}
+                    ? `آفر بھیجیں (Rs. ${(Number(offerDrafts[detailsRequest.id]) > 0 ? Number(offerDrafts[detailsRequest.id]) : Number(detailsRequest.proposed_fare_pkr || 0)).toLocaleString()})`
+                    : `Send Offer (Rs. ${(Number(offerDrafts[detailsRequest.id]) > 0 ? Number(offerDrafts[detailsRequest.id]) : Number(detailsRequest.proposed_fare_pkr || 0)).toLocaleString()})`}
                 </span>
               </button>
               <button
@@ -1800,7 +1928,7 @@ export const PartnerRequestsView: React.FC<{
           ? haversineDistanceKm(driverGps.lat, driverGps.lng, negotiationRide.pickup_lat, negotiationRide.pickup_lng).toFixed(1)
           : '1.2';
         const baseFare = negotiationRide.proposed_fare_pkr || 500;
-        const instantTimer = getInstantWindowInfo(negotiationRide, lang, nowMs);
+        const ringPct = Math.max(4, Math.round((ringSecondsLeft / Math.max(1, effectiveRingSec)) * 100));
 
         return (
           <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -1812,6 +1940,7 @@ export const PartnerRequestsView: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
+                    ringedRideIdsRef.current.add(negotiationRide.id);
                     setNegotiationRide(null);
                     onDismissIncomingNotice?.();
                   }}
@@ -1840,16 +1969,20 @@ export const PartnerRequestsView: React.FC<{
                   {driverPickupKm} km {tr(lang, 'to pickup', 'پِک اپ سے دوری')} · {negotiationRide.distance_km || 5} km {tr(lang, 'trip', 'سفر')}
                 </p>
 
-                {/* 2-Minute Live Window Progress Bar (10s audible ring) */}
+                {/* Configurable Call Alert Timer Bar (Default 5s; Admin sets 5s / 10s / 15s / 20s) */}
                 <div className="mt-4 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono font-bold">
-                    <span className="text-zinc-400">{tr(lang, '10s Ring · Stays 2m on feed', '10 سیکنڈ بیل · 2 منٹ دستیاب')}</span>
-                    <span className="text-emerald-400">{instantTimer.label}</span>
+                    <span className="text-zinc-400">
+                      {tr(lang, `${effectiveRingSec}s Call Alert`, `${effectiveRingSec} سیکنڈ کال الرٹ`)}
+                    </span>
+                    <span className="text-emerald-400">
+                      {`00:${String(ringSecondsLeft).padStart(2, '0')} ${tr(lang, 'left', 'باقی')}`}
+                    </span>
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-[#F4C430] to-amber-400 transition-all duration-700"
-                      style={{ width: `${Math.max(4, instantTimer.progressPct || 100)}%` }}
+                      style={{ width: `${ringPct}%` }}
                     />
                   </div>
                 </div>
@@ -1929,25 +2062,23 @@ export const PartnerRequestsView: React.FC<{
                 </button>
                 <button
                   type="button"
+                  disabled={busyId === negotiationRide.id}
                   onClick={async () => {
                     const rideId = negotiationRide.id;
                     const chosenFare = negotiatedFare;
-                    const bFare = negotiationRide.proposed_fare_pkr || 500;
+                    ringedRideIdsRef.current.add(rideId);
                     setNegotiationRide(null);
-                    if (chosenFare !== bFare) {
-                      // If driver changed fare, treat as counter-offer requiring passenger acceptance
-                      await handleCounter(rideId);
-                    } else {
-                      await handleAccept(rideId, chosenFare);
-                    }
+                    await handleCounter(rideId, chosenFare);
                   }}
-                  className="pr-no-recolor py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:brightness-110 text-white font-extrabold text-xs shadow-[0_0_24px_rgba(16,185,129,0.45)] flex items-center justify-center gap-2 transition-transform active:scale-95"
+                  className="pr-no-recolor py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:brightness-110 text-white font-extrabold text-xs shadow-[0_0_24px_rgba(16,185,129,0.45)] flex items-center justify-center gap-2 transition-transform active:scale-95 disabled:opacity-60"
                 >
                   <PhoneIncoming className="w-4 h-4" />
                   <span>
-                    {negotiatedFare !== baseFare
-                      ? tr(lang, `Send Offer Rs. ${negotiatedFare.toLocaleString()}`, `آفر بھیجیں Rs. ${negotiatedFare.toLocaleString()}`)
-                      : tr(lang, `Accept Rs. ${negotiatedFare.toLocaleString()}`, `Rs. ${negotiatedFare.toLocaleString()} قبول کریں`)}
+                    {tr(
+                      lang,
+                      `Send Offer Rs. ${negotiatedFare.toLocaleString()}`,
+                      `آفر بھیجیں Rs. ${negotiatedFare.toLocaleString()}`
+                    )}
                   </span>
                 </button>
               </div>
@@ -1977,6 +2108,8 @@ export const PartnerRequestsView: React.FC<{
             <button
               type="button"
               onClick={() => {
+                const tripId = activeInstantAcceptedRide.id;
+                setMinimizedInstantTripIds((prev) => (prev.includes(tripId) ? prev : [...prev, tripId]));
                 setActiveInstantAcceptedRide(null);
                 void onRefresh();
               }}
@@ -2010,20 +2143,22 @@ export const PartnerRequestsView: React.FC<{
                 heightClass="h-full min-h-[380px] w-full"
               />
 
-              {/* Big Prominent Open Map Button */}
+              {/* Big Prominent Open Map Button (uses exact GPS lat/lng coordinates for turn-by-turn route) */}
               <div className="absolute bottom-5 left-3 right-3 z-20">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetAddr =
-                      instantRideStage === 'on_the_way'
-                        ? activeInstantAcceptedRide.pickup_address
-                        : activeInstantAcceptedRide.dropoff_address;
-                    window.open(
-                      `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(targetAddr)}&travelmode=driving`,
-                      '_blank'
-                    );
-                  }}
+                <a
+                  href={getGoogleMapsNavigationUrl(
+                    instantRideStage === 'on_the_way'
+                      ? activeInstantAcceptedRide.pickup_lat
+                      : activeInstantAcceptedRide.dropoff_lat,
+                    instantRideStage === 'on_the_way'
+                      ? activeInstantAcceptedRide.pickup_lng
+                      : activeInstantAcceptedRide.dropoff_lng,
+                    instantRideStage === 'on_the_way'
+                      ? activeInstantAcceptedRide.pickup_address
+                      : activeInstantAcceptedRide.dropoff_address
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-full py-3 px-4 rounded-xl bg-[#0D0D10]/95 text-[#F4C430] border-2 border-[#D4A017] shadow-xl font-display text-sm font-black flex items-center justify-center gap-2 hover:bg-black active:scale-98 transition-transform"
                 >
                   <Navigation className="w-4 h-4 text-emerald-400" />
@@ -2032,7 +2167,7 @@ export const PartnerRequestsView: React.FC<{
                       ? tr(lang, 'Open Map to Pickup Location', 'پِک اپ لوکیشن کے لیے نقشہ کھولیں')
                       : tr(lang, 'Open Map to Drop-off Location', 'ڈراپ آف منزل کے لیے نقشہ کھولیں')}
                   </span>
-                </button>
+                </a>
               </div>
             </div>
 
@@ -2103,7 +2238,7 @@ export const PartnerRequestsView: React.FC<{
                     onClick={async () => {
                       const rideId = activeInstantAcceptedRide.id;
                       try {
-                        const cfg = await apiRequest<{ requireDriverProximityForArrived?: boolean }>('/api/config');
+                        const cfg = await apiRequest<{ requireDriverProximityForArrived?: boolean }>('/api/public/config');
                         if (cfg?.requireDriverProximityForArrived && driverGps) {
                           const dist = haversineDistanceKm(
                             driverGps.lat,
@@ -2132,7 +2267,7 @@ export const PartnerRequestsView: React.FC<{
                         role: 'partner',
                         body: { nextStatus: 'arrived' },
                       }).catch((err: any) => {
-                        if (err?.error) toast.error(err.error);
+                        if (err?.message || err?.error) toast.error(err.message || err.error);
                       });
                       void updateAvailableRideStatusInFirestore(rideId, 'arrived')
                         .then(() => onRefresh())
@@ -2623,6 +2758,25 @@ export const PartnerTripsView: React.FC<{
                             <Navigation className="w-3 h-3" />
                             <span>{tr(lang, 'Route Map', 'روٹ میپ')}</span>
                           </a>
+                          {['confirmed', 'on_the_way', 'arrived', 'started'].includes(trip.status) && (
+                            <a
+                              href={getGoogleMapsNavigationUrl(
+                                ['confirmed', 'on_the_way'].includes(trip.status) ? trip.pickup_lat : trip.dropoff_lat,
+                                ['confirmed', 'on_the_way'].includes(trip.status) ? trip.pickup_lng : trip.dropoff_lng,
+                                ['confirmed', 'on_the_way'].includes(trip.status) ? trip.pickup_address : trip.dropoff_address
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-bold text-[#D4A017] hover:underline"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>
+                                {['confirmed', 'on_the_way'].includes(trip.status)
+                                  ? tr(lang, 'Navigate Pickup', 'پِک اپ پر جائیں')
+                                  : tr(lang, 'Navigate Drop-off', 'منزل پر جائیں')}
+                              </span>
+                            </a>
+                          )}
                         </div>
                       </div>
 

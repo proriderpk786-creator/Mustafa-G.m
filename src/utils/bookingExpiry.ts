@@ -402,6 +402,30 @@ export function getGoogleMapsRouteUrl(
   return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving`;
 }
 
+export function getGoogleMapsNavigationUrl(
+  destLat?: number | null,
+  destLng?: number | null,
+  fallbackDestLabel?: string,
+  originLat?: number | null,
+  originLng?: number | null
+): string {
+  const dLat = Number(destLat);
+  const dLng = Number(destLng);
+  const hasDest =
+    Number.isFinite(dLat) && Number.isFinite(dLng) && (Math.abs(dLat) > 0.001 || Math.abs(dLng) > 0.001);
+  const destination = hasDest
+    ? `${dLat.toFixed(6)},${dLng.toFixed(6)}`
+    : encodeURIComponent(fallbackDestLabel || 'Islamabad Pakistan');
+
+  const oLat = Number(originLat);
+  const oLng = Number(originLng);
+  const hasOrigin =
+    Number.isFinite(oLat) && Number.isFinite(oLng) && (Math.abs(oLat) > 0.001 || Math.abs(oLng) > 0.001);
+  const originParam = hasOrigin ? `&origin=${oLat.toFixed(6)},${oLng.toFixed(6)}` : '';
+
+  return `https://www.google.com/maps/dir/?api=1${originParam}&destination=${destination}&travelmode=driving`;
+}
+
 export function buildBookingShareText(
   booking: Booking,
   extras?: {

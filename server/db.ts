@@ -875,6 +875,7 @@ function seedInitialData() {
   insertSetting.run('monthly_escrow_mode', 'per_duty_release');
   insertSetting.run('monthly_request_expiry_hours', '24');
   insertSetting.run('require_driver_proximity_for_arrived', '0');
+  insertSetting.run('driver_ring_duration_sec', '5');
 
   // Global Theme & Layout Studio defaults
   const upsertSetting = db.prepare('INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)');

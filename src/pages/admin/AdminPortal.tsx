@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Timer,
   Trash2,
   UserCheck,
   Users,
@@ -704,6 +705,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [topupFilter, setTopupFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [topupBusyId, setTopupBusyId] = useState<string | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [ringModalOpen, setRingModalOpen] = useState(false);
+  const [ringDraftSec, setRingDraftSec] = useState<number>(5);
+  const [savingRingSec, setSavingRingSec] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<{
     title: string;
     dataUrl: string;
@@ -823,7 +827,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setFleet(Array.isArray(flt?.fleet) ? flt.fleet : []);
       setZones(Array.isArray(zns?.zones) ? zns.zones : []);
       setPackages(Array.isArray(pkgs?.packages) ? pkgs.packages : []);
-      setSettings(stg?.settings || {});
+      const loadedSettings = stg?.settings || {};
+      setSettings(loadedSettings);
+      const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '5');
+      if ([5, 10, 15, 20].includes(parsedRing)) {
+        setRingDraftSec(parsedRing);
+      }
       setTransactions(Array.isArray(fin?.transactions) ? fin.transactions : []);
       setTickets(Array.isArray(tkt?.tickets) ? tkt.tickets : []);
       setSecurityLogs(Array.isArray(sec?.logs) ? sec.logs : []);
@@ -2025,6 +2034,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       <header className="md:hidden sticky top-0 z-30 bg-[#0D0D10] text-white px-3 h-14 flex items-center justify-between gap-2 border-b border-zinc-800">
         <BrandLogo dark compact lang={lang} />
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const cur = Number(settings.driver_ring_duration_sec || '5');
+              setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
+              setRingModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/50 text-[11px] font-bold text-[#F4C430]"
+            title={tr(lang, 'Driver Call Timer', 'ڈرائیور کال ٹائمر')}
+          >
+            <Timer className="w-3.5 h-3.5" />
+            <span className="font-mono">
+              {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
+                ? Number(settings.driver_ring_duration_sec)
+                : 5}s
+            </span>
+          </button>
           <ThemeQuickToggle lang={lang} dark />
           {onChangeLang && <LanguageToggle lang={lang} onChange={onChangeLang} dark />}
           <button
@@ -2034,7 +2060,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             aria-label={tr(lang, 'Toggle Admin Menu', 'ایڈمن مینو کھولیں')}
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            <span className="truncate max-w-[100px]">{navItems.find((i) => i.id === tab)?.label || tr(lang, 'Menu', 'مینو')}</span>
+            <span className="truncate max-w-[90px]">{navItems.find((i) => i.id === tab)?.label || tr(lang, 'Menu', 'مینو')}</span>
           </button>
         </div>
       </header>
@@ -2109,6 +2135,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               );
             })}
           </nav>
+
+          {/* Quick Popup Button: Driver Incoming Call Timer (5s / 10s / 15s / 20s) */}
+          <button
+            type="button"
+            onClick={() => {
+              const cur = Number(settings.driver_ring_duration_sec || '5');
+              setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
+              setRingModalOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#1A160B] border border-[#D4A017]/60 text-[#F4C430] hover:bg-[#251E0E] transition-colors"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Timer className="w-4 h-4 shrink-0 text-[#F4C430]" />
+              <span className="truncate">{tr(lang, 'Driver Call Timer', 'ڈرائیور کال ٹائمر')}</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-[#D4A017] text-[#0D0D10] shrink-0">
+              {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
+                ? Number(settings.driver_ring_duration_sec)
+                : 5}s
+            </span>
+          </button>
         </div>
 
         <div className="pt-4 border-t border-zinc-800 space-y-2 mt-4">
@@ -2702,7 +2750,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             }}
             className="max-w-2xl rounded-2xl border border-zinc-200 bg-white p-6 space-y-4"
           >
-            <h1 className="font-display text-xl font-bold">{tr(lang, 'Schedule & Go Now Controls', 'شیڈول اور گو ناؤ کنٹرولز')}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="font-display text-xl font-bold">{tr(lang, 'Schedule & Go Now Controls', 'شیڈول اور گو ناؤ کنٹرولز')}</h1>
+              <button
+                type="button"
+                onClick={() => {
+                  const cur = Number(settings.driver_ring_duration_sec || '5');
+                  setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
+                  setRingModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-bold hover:brightness-110"
+              >
+                <Timer className="w-4 h-4" />
+                <span>
+                  {tr(lang, 'Driver Call Timer:', 'ڈرائیور کال ٹائمر:')}{' '}
+                  {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
+                    ? Number(settings.driver_ring_duration_sec)
+                    : 5}
+                  s
+                </span>
+              </button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Go Now Min Offer (%)', 'گو ناؤ کم از کم آفر (%)')}</label>
@@ -3288,6 +3356,116 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   {tr(lang, 'Document preview unavailable.', 'دستاویز کا پیش نظارہ دستیاب نہیں ہے۔')}
                 </p>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Driver Incoming Call Notification Duration Popup Modal (5s / 10s / 15s / 20s) */}
+      {ringModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !savingRingSec && setRingModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#0D0D10] text-white border-2 border-[#D4A017] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#17150E] border-b border-[#D4A017]/40 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/50 flex items-center justify-center shrink-0">
+                  <Timer className="w-5 h-5 text-[#F4C430]" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-display text-base font-bold text-white truncate">
+                    {tr(lang, 'Driver Call Alert Duration', 'ڈرائیور کال نوٹیفیکیشن ٹائمر')}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    {tr(lang, 'Choose how long the ride call popup stays on driver screen', 'ڈرائیور کی اسکرین پر کال پاپ اپ کتنی دیر رہے')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingRingSec}
+                onClick={() => setRingModalOpen(false)}
+                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 hover:text-white"
+                aria-label={tr(lang, 'Close', 'بند کریں')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                {[5, 10, 15, 20].map((sec) => {
+                  const selected = ringDraftSec === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setRingDraftSec(sec)}
+                      className={`p-4 rounded-2xl border-2 text-center transition-all ${
+                        selected
+                          ? 'bg-gradient-to-br from-[#D4A017] to-[#F4C430] text-[#0D0D10] border-white shadow-[0_0_24px_rgba(244,196,48,0.45)]'
+                          : 'bg-[#16171F] text-white border-zinc-800 hover:border-[#D4A017]/60'
+                      }`}
+                    >
+                      <div className="font-display text-2xl font-black tabular-nums">{sec}s</div>
+                      <div className={`text-[11px] font-bold mt-0.5 ${selected ? 'text-[#0D0D10]/85' : 'text-zinc-400'}`}>
+                        {sec === 5
+                          ? tr(lang, 'Fast · Recommended', 'تیز · تجویز کردہ')
+                          : tr(lang, `${sec} Seconds`, `${sec} سیکنڈ`)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+                <button
+                  type="button"
+                  disabled={savingRingSec}
+                  onClick={() => setRingModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-zinc-700 text-xs font-bold text-zinc-300 hover:bg-zinc-900"
+                >
+                  {tr(lang, 'Cancel', 'منسوخ')}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingRingSec}
+                  onClick={async () => {
+                    setSavingRingSec(true);
+                    try {
+                      await apiRequest('/api/admin/settings', {
+                        method: 'PUT',
+                        role: 'admin',
+                        body: { driver_ring_duration_sec: String(ringDraftSec) },
+                      });
+                      setSettings((prev) => ({ ...prev, driver_ring_duration_sec: String(ringDraftSec) }));
+                      onRefreshConfig?.();
+                      await loadAll();
+                      toast.success(
+                        tr(
+                          lang,
+                          `Driver incoming call timer set to ${ringDraftSec} seconds (live now).`,
+                          `ڈرائیور کال ٹائمر ${ringDraftSec} سیکنڈ پر سیٹ کر دیا گیا ہے۔`
+                        )
+                      );
+                      setRingModalOpen(false);
+                    } catch (err: any) {
+                      toast.error(err?.message || tr(lang, 'Failed to save timer setting.', 'ٹائمر سیٹنگ محفوظ نہیں ہو سکی۔'));
+                    } finally {
+                      setSavingRingSec(false);
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] text-xs font-extrabold hover:brightness-105 disabled:opacity-60"
+                >
+                  {savingRingSec
+                    ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')
+                    : tr(lang, `Save ${ringDraftSec}s Timer`, `${ringDraftSec} سیکنڈ محفوظ کریں`)}
+                </button>
+              </div>
             </div>
           </div>
         </div>

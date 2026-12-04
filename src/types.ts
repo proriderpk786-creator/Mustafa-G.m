@@ -189,6 +189,7 @@ export interface PublicConfig {
   monthlyCommissionPct?: number;
   monthlyEscrowMode?: string;
   monthlyRequestExpiryHours?: number;
+  driverRingDurationSec?: number;
   scheduleDefaults: {
     pickupTime: string;
     dropTime: string;

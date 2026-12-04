@@ -1061,7 +1061,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');
         sendRideBrowserNotification(
           tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
-          tr(lang, 'You are the nearest eligible Pro Partner! Tap to accept directly.', 'آپ سب سے قریبی ڈرائیور ہیں! فوری قبول کرنے کے لیے کھولیں۔')
+          tr(lang, 'You are the nearest eligible Pro Partner! Tap to review & send your offer.', 'آپ سب سے قریبی ڈرائیور ہیں! تفصیل دیکھ کر آفر بھیجنے کے لیے کھولیں۔')
         );
       }
     } else if (event === 'booking:created') {
@@ -1822,6 +1822,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   tItem.booking_mode === 'schedule' &&
                   ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
               )}
+              activeInstantTrips={(Array.isArray(trips) ? trips : []).filter(
+                (tItem) =>
+                  tItem.booking_mode === 'go_now' &&
+                  ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+              )}
+              driverRingDurationSec={config?.driverRingDurationSec ?? 5}
               walletBalancePkr={earnings.availableBalancePkr}
               minRequiredWalletPkr={earnings.minRequiredWalletPkr}
               instantCommissionPct={earnings.instantCommissionPct}

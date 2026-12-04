@@ -425,6 +425,9 @@ export function registerAppRoutes(app: Express) {
       monthlyEscrowMode: getSetting('monthly_escrow_mode', 'per_duty_release'),
       monthlyRequestExpiryHours: resolveMonthlyExpiryHours(),
       requireDriverProximityForArrived: getSetting('require_driver_proximity_for_arrived', '0') === '1',
+      driverRingDurationSec: [5, 10, 15, 20].includes(Number(getSetting('driver_ring_duration_sec', '5')))
+        ? Number(getSetting('driver_ring_duration_sec', '5'))
+        : 5,
       scheduleDefaults: {
         pickupTime: getSetting('schedule_default_pickup', '08:00 AM'),
         dropTime: getSetting('schedule_default_drop', '05:30 PM'),
@@ -3267,6 +3270,12 @@ export function registerAppRoutes(app: Express) {
 
     const offerId = genId('OFR');
     db.prepare(`
+      UPDATE booking_offers
+      SET status = 'rejected'
+      WHERE booking_id = ? AND partner_id = ? AND status = 'pending'
+    `).run(booking.id, req.auth!.sub);
+
+    db.prepare(`
       INSERT INTO booking_offers (id, booking_id, partner_id, sender_role, amount_pkr, message, status)
       VALUES (?, ?, ?, 'partner', ?, ?, 'pending')
     `).run(offerId, booking.id, req.auth!.sub, amt, req.body?.message ? String(req.body.message) : 'Pro Partner fare offer');
@@ -3282,6 +3291,7 @@ export function registerAppRoutes(app: Express) {
       booking.id
     );
     emitToUser(booking.passenger_id, 'passenger', 'booking:offer', { bookingId: booking.id, offerId, amountPkr: amt });
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
     res.status(201).json({ offerId });
   });
 
@@ -3502,14 +3512,14 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
-    const allowedTransitions: Record<string, string> = {
-      confirmed: 'on_the_way',
-      on_the_way: 'arrived',
-      arrived: 'started',
-      started: 'completed',
+    const allowedTransitions: Record<string, string[]> = {
+      confirmed: booking.booking_mode === 'go_now' ? ['on_the_way', 'arrived'] : ['on_the_way'],
+      on_the_way: ['arrived'],
+      arrived: ['started'],
+      started: ['completed'],
     };
 
-    if (allowedTransitions[booking.status] !== nextStatus) {
+    if (!allowedTransitions[booking.status]?.includes(String(nextStatus))) {
       res.status(400).json({
         error: `Invalid trip transition from "${booking.status}" to "${nextStatus}". Trips must follow sequential workflow steps.`,
       });
@@ -3548,6 +3558,12 @@ export function registerAppRoutes(app: Express) {
       db.prepare(`
         UPDATE bookings
         SET status = 'completed', completed_at = datetime('now'), actual_dropoff_time = time('now'), updated_at = datetime('now')
+        WHERE id = ?
+      `).run(booking.id);
+    } else if (nextStatus === 'arrived' && booking.status === 'confirmed') {
+      db.prepare(`
+        UPDATE bookings
+        SET status = 'arrived', on_the_way_at = COALESCE(on_the_way_at, datetime('now')), arrived_at = datetime('now'), updated_at = datetime('now')
         WHERE id = ?
       `).run(booking.id);
     } else {
