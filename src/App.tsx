@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { AlertTriangle, X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
@@ -8,20 +8,24 @@ import { OfflineIndicator, PWAInstallBanner } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StartupSplash } from './components/StartupSplash';
 import { DEFAULT_PUBLIC_CONFIG } from './config/defaultConfig';
+import { FirebaseProvider } from './contexts/FirebaseContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { notifyToast, ToastProvider } from './contexts/ToastContext';
 import { tr } from './i18n/translations';
-import { AdminPortal } from './pages/admin/AdminPortal';
-import { AboutPage } from './pages/AboutPage';
-import { PartnerApp } from './pages/partner/PartnerApp';
-import { PassengerApp } from './pages/passenger/PassengerApp';
-import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
-import { PublicTripTrackingPage } from './pages/PublicTripTrackingPage';
-import { PublicWebsitePage } from './pages/PublicWebsitePage';
-import { WelcomePage } from './pages/WelcomePage';
 import type { Language, PublicConfig } from './types';
 import { apiRequest } from './utils/api';
 import { runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
+
+const WelcomePage = lazy(() => import('./pages/WelcomePage').then((m) => ({ default: m.WelcomePage })));
+const PublicWebsitePage = lazy(() => import('./pages/PublicWebsitePage').then((m) => ({ default: m.PublicWebsitePage })));
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const PassengerApp = lazy(() => import('./pages/passenger/PassengerApp').then((m) => ({ default: m.PassengerApp })));
+const PartnerApp = lazy(() => import('./pages/partner/PartnerApp').then((m) => ({ default: m.PartnerApp })));
+const AdminPortal = lazy(() => import('./pages/admin/AdminPortal').then((m) => ({ default: m.AdminPortal })));
+const PublicTripTrackingPage = lazy(() =>
+  import('./pages/PublicTripTrackingPage').then((m) => ({ default: m.PublicTripTrackingPage }))
+);
 
 function normalizePath(pathname: string): string {
   if (pathname.startsWith('/passenger')) return '/passenger';
@@ -147,7 +151,11 @@ export default function App() {
   );
 }
 
-import { FirebaseProvider } from './contexts/FirebaseContext';
+const RouteFallback: React.FC = () => (
+  <div className="min-h-screen bg-[#000000] flex items-center justify-center">
+    <div className="w-9 h-9 rounded-full border-2 border-[#D4A017]/25 border-t-[#F4C430] animate-spin" />
+  </div>
+);
 
 const FirebaseProviderOrChildren: React.FC<{
   quotaExceeded: boolean;
@@ -192,36 +200,38 @@ const FirebaseProviderOrChildren: React.FC<{
         </div>
       )}
 
-      {path === '/' && (
-        <WelcomePage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
-      {path === '/website' && (
-        <PublicWebsitePage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
-      {path === '/about' && (
-        <AboutPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
-      {path === '/privacy' && (
-        <PrivacyPolicyPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
-      {path === '/passenger' && (
-        <PassengerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
-      {path === '/partner' && (
-        <PartnerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
-      {(path === '/admin' || path === '/admin/login') && (
-        <AdminPortal
-          currentPath={path}
-          lang={lang}
-          onChangeLang={onChangeLang}
-          onNavigate={onNavigate}
-          onRefreshConfig={onRefreshConfig}
-        />
-      )}
-      {path === '/track' && (
-        <PublicTripTrackingPage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
-      )}
+      <Suspense fallback={<RouteFallback />}>
+        {path === '/' && (
+          <WelcomePage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {path === '/website' && (
+          <PublicWebsitePage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {path === '/about' && (
+          <AboutPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {path === '/privacy' && (
+          <PrivacyPolicyPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {path === '/passenger' && (
+          <PassengerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {path === '/partner' && (
+          <PartnerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {(path === '/admin' || path === '/admin/login') && (
+          <AdminPortal
+            currentPath={path}
+            lang={lang}
+            onChangeLang={onChangeLang}
+            onNavigate={onNavigate}
+            onRefreshConfig={onRefreshConfig}
+          />
+        )}
+        {path === '/track' && (
+          <PublicTripTrackingPage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+      </Suspense>
       <StartupSplash lang={lang} />
       <AppPermissionsModal lang={lang} activeRoute={path} />
       <PWAInstallBanner lang={lang} routePath={path} />

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import compression from 'compression';
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -13,6 +14,16 @@ async function startServer() {
 
   const app = express();
   const port = Number(process.env.PORT || 3000);
+
+  app.disable('x-powered-by');
+  app.use(compression({ threshold: 1024 }));
+  app.use((req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+    }
+    next();
+  });
 
   app.use(express.json({ limit: '15mb' }));
   app.use(express.urlencoded({ extended: true }));
@@ -46,8 +57,32 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     const indexPath = path.join(distDir, 'index.html');
     if (fs.existsSync(indexPath)) {
-      app.use(express.static(distDir));
-      app.get('*', (_req, res) => {
+      const hashedAssetsDir = path.join(distDir, 'assets');
+      if (fs.existsSync(hashedAssetsDir)) {
+        app.use(
+          '/assets',
+          express.static(hashedAssetsDir, {
+            maxAge: '365d',
+            immutable: true,
+          })
+        );
+      }
+      app.use(
+        express.static(distDir, {
+          maxAge: '1h',
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('manifest.webmanifest')) {
+              res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            }
+          },
+        })
+      );
+      app.get('*', (req, res) => {
+        if (req.path.startsWith('/api/')) {
+          res.status(404).json({ error: 'API route not found' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         res.sendFile(indexPath);
       });
     } else {

@@ -14,6 +14,7 @@ import { CarFront, Crosshair, Flame, Layers, Maximize2, Minimize2, Minus, Plus, 
 import { D3DemandLayer } from './D3DemandLayer';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { DemandHotspot, DemandMapData, DemandPoint, MapPoint, RouteResult, ServiceZone } from '../types';
+import { isValidGpsCoord } from '../utils/bookingExpiry';
 
 interface PartnerMarker {
   id: string;
@@ -295,7 +296,7 @@ const MapController: React.FC<{
       } else if (dropoff && !pickup) {
         map.panTo({ lat: dropoff.lat, lng: dropoff.lng });
         map.setZoom(14);
-      } else if (livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) {
+      } else if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
         map.panTo({ lat: livePartner.lat, lng: livePartner.lng });
       }
       return;
@@ -310,7 +311,9 @@ const MapController: React.FC<{
           const bounds = new BoundsCtor();
           bounds.extend({ lat: pickup.lat, lng: pickup.lng });
           bounds.extend({ lat: dropoff.lat, lng: dropoff.lng });
-          if (livePartner) bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+          if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+            bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+          }
           map.fitBounds(bounds, 52);
         }
         return;
@@ -739,7 +742,7 @@ const LeafletFallbackMap: React.FC<{
       boundsPts.push([dropoff.lat, dropoff.lng]);
     }
 
-    if (livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) {
+    if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
       const liveCarIcon = L.divIcon({
         className: 'pr-live-partner-icon',
         html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
@@ -766,7 +769,7 @@ const LeafletFallbackMap: React.FC<{
     }
 
     partnerMarkers.forEach((pm) => {
-      if (Number.isFinite(pm.lat) && Number.isFinite(pm.lng)) {
+      if (isValidGpsCoord(pm.lat, pm.lng)) {
         const carIcon = L.divIcon({
           className: 'pr-partner-car-icon',
           html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
@@ -852,6 +855,45 @@ export const StreetMap: React.FC<StreetMapProps> = ({
     null
   );
   const mapActionsRef = useRef<{ zoomIn: () => void; zoomOut: () => void; locateMe: () => void } | null>(null);
+
+  const safeCenter: [number, number] = isValidGpsCoord(center?.[0], center?.[1])
+    ? [Number(center[0]), Number(center[1])]
+    : [33.6844, 73.0479];
+  const safePickup = React.useMemo(
+    () =>
+      pickup && isValidGpsCoord(pickup.lat, pickup.lng)
+        ? { ...pickup, lat: Number(pickup.lat), lng: Number(pickup.lng) }
+        : null,
+    [pickup]
+  );
+  const safeDropoff = React.useMemo(
+    () =>
+      dropoff && isValidGpsCoord(dropoff.lat, dropoff.lng)
+        ? { ...dropoff, lat: Number(dropoff.lat), lng: Number(dropoff.lng) }
+        : null,
+    [dropoff]
+  );
+  const safeLivePartner = React.useMemo(
+    () =>
+      livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)
+        ? { ...livePartner, lat: Number(livePartner.lat), lng: Number(livePartner.lng) }
+        : null,
+    [livePartner]
+  );
+  const safePartnerMarkers = React.useMemo(
+    () =>
+      (partnerMarkers || [])
+        .filter((pm) => pm && isValidGpsCoord(pm.lat, pm.lng))
+        .map((pm) => ({ ...pm, lat: Number(pm.lat), lng: Number(pm.lng) })),
+    [partnerMarkers]
+  );
+  const safeFocusTarget = React.useMemo(
+    () =>
+      focusTarget && isValidGpsCoord(focusTarget.lat, focusTarget.lng)
+        ? { ...focusTarget, lat: Number(focusTarget.lat), lng: Number(focusTarget.lng) }
+        : null,
+    [focusTarget]
+  );
 
   useEffect(() => {
     const onQuota = () => setUseFallbackMap(true);
@@ -968,13 +1010,13 @@ export const StreetMap: React.FC<StreetMapProps> = ({
       <div className={`relative flex-1 w-full h-full ${pickMode ? 'cursor-crosshair' : ''}`}>
         {useFallbackMap ? (
           <LeafletFallbackMap
-            center={center}
+            center={safeCenter}
             zoom={zoom}
-            pickup={pickup}
-            dropoff={dropoff}
+            pickup={safePickup}
+            dropoff={safeDropoff}
             route={route}
-            livePartner={livePartner}
-            partnerMarkers={partnerMarkers}
+            livePartner={safeLivePartner}
+            partnerMarkers={safePartnerMarkers}
             hotspots={resolvedHotspots}
             demandPoints={resolvedPoints}
             demandAudience={demandAudience}
@@ -990,7 +1032,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             onCenterChange={onCenterChange}
             onMoveStateChange={onMoveStateChange}
             isFullscreen={isFullscreen}
-            focusTarget={focusTarget}
+            focusTarget={safeFocusTarget}
             onLocateUser={onLocateUser}
             setGpsNotice={setGpsNotice}
             mapActionsRef={mapActionsRef}
@@ -999,7 +1041,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             <GoogleMap
               mapId="DEMO_MAP_ID"
               internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-              defaultCenter={{ lat: center[0], lng: center[1] }}
+              defaultCenter={{ lat: safeCenter[0], lng: safeCenter[1] }}
               defaultZoom={zoom}
               gestureHandling="greedy"
               disableDefaultUI
@@ -1016,15 +1058,15 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               }}
             >
               <MapController
-                center={center}
-                pickup={pickup}
-                dropoff={dropoff}
+                center={safeCenter}
+                pickup={safePickup}
+                dropoff={safeDropoff}
                 route={route}
                 onRouteComputed={onRouteComputed}
-                livePartner={livePartner}
+                livePartner={safeLivePartner}
                 zones={zones}
                 d3Active={d3Visible}
-                focusTarget={focusTarget}
+                focusTarget={safeFocusTarget}
                 isFullscreen={isFullscreen}
                 centerPinMode={centerPinMode}
                 onCenterChange={onCenterChange}
@@ -1048,15 +1090,15 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 }}
               />
 
-              {!hideMarkers && pickup && (
+              {!hideMarkers && safePickup && (
                 <AdvancedMarker
-                  position={{ lat: pickup.lat, lng: pickup.lng }}
+                  position={{ lat: safePickup.lat, lng: safePickup.lng }}
                   onClick={() =>
                     setActiveInfo({
                       title: 'Pickup Point',
-                      subtitle: pickup.label,
-                      lat: pickup.lat,
-                      lng: pickup.lng,
+                      subtitle: safePickup.label,
+                      lat: safePickup.lat,
+                      lng: safePickup.lng,
                     })
                   }
                 >
@@ -1064,15 +1106,15 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 </AdvancedMarker>
               )}
 
-              {!hideMarkers && !centerPinMode && dropoff && (
+              {!hideMarkers && !centerPinMode && safeDropoff && (
                 <AdvancedMarker
-                  position={{ lat: dropoff.lat, lng: dropoff.lng }}
+                  position={{ lat: safeDropoff.lat, lng: safeDropoff.lng }}
                   onClick={() =>
                     setActiveInfo({
                       title: 'Drop-off Point',
-                      subtitle: dropoff.label,
-                      lat: dropoff.lat,
-                      lng: dropoff.lng,
+                      subtitle: safeDropoff.label,
+                      lat: safeDropoff.lat,
+                      lng: safeDropoff.lng,
                     })
                   }
                 >
@@ -1080,15 +1122,15 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 </AdvancedMarker>
               )}
 
-              {livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng) && (
+              {safeLivePartner && isValidGpsCoord(safeLivePartner.lat, safeLivePartner.lng) && (
                 <AdvancedMarker
-                  position={{ lat: livePartner.lat, lng: livePartner.lng }}
+                  position={{ lat: safeLivePartner.lat, lng: safeLivePartner.lng }}
                   onClick={() =>
                     setActiveInfo({
-                      title: livePartner.label || 'Pro Partner',
+                      title: safeLivePartner.label || 'Pro Partner',
                       subtitle: 'Live verified Pro Partner location',
-                      lat: livePartner.lat,
-                      lng: livePartner.lng,
+                      lat: safeLivePartner.lat,
+                      lng: safeLivePartner.lng,
                     })
                   }
                 >
@@ -1098,10 +1140,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 </AdvancedMarker>
               )}
 
-              {partnerMarkers.map(
+              {safePartnerMarkers.map(
                 (pm) =>
-                  Number.isFinite(pm.lat) &&
-                  Number.isFinite(pm.lng) && (
+                  isValidGpsCoord(pm.lat, pm.lng) && (
                     <AdvancedMarker
                       key={pm.id}
                       position={{ lat: pm.lat, lng: pm.lng }}

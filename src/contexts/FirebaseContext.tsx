@@ -284,8 +284,22 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
     partner_phone: cr.partnerPhone || undefined,
     partner_vehicle_name: cr.partnerVehicleName || undefined,
     partner_vehicle_number: cr.partnerVehicleNumber || undefined,
-    partner_lat: typeof cr.partnerLat === 'number' ? cr.partnerLat : undefined,
-    partner_lng: typeof cr.partnerLng === 'number' ? cr.partnerLng : undefined,
+    partner_lat:
+      typeof cr.partnerLat === 'number' &&
+      Number.isFinite(cr.partnerLat) &&
+      typeof cr.partnerLng === 'number' &&
+      Number.isFinite(cr.partnerLng) &&
+      (Math.abs(cr.partnerLat) >= 0.001 || Math.abs(cr.partnerLng) >= 0.001)
+        ? cr.partnerLat
+        : undefined,
+    partner_lng:
+      typeof cr.partnerLat === 'number' &&
+      Number.isFinite(cr.partnerLat) &&
+      typeof cr.partnerLng === 'number' &&
+      Number.isFinite(cr.partnerLng) &&
+      (Math.abs(cr.partnerLat) >= 0.001 || Math.abs(cr.partnerLng) >= 0.001)
+        ? cr.partnerLng
+        : undefined,
     booking_mode: cr.bookingMode || 'go_now',
     service_type: cr.serviceType || 'pick_and_drop',
     status: cr.status || 'searching',

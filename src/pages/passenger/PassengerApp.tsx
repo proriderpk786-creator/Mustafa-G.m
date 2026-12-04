@@ -60,7 +60,11 @@ import {
   sendRideBrowserNotification,
   type RideBellSoundId,
 } from '../../utils/rideBell';
-import { isBookingActiveOnDashboard, isPassengerRideRetentionExpired } from '../../utils/bookingExpiry';
+import {
+  extractValidGpsCoord,
+  isBookingActiveOnDashboard,
+  isPassengerRideRetentionExpired,
+} from '../../utils/bookingExpiry';
 import { PassengerAuth } from './PassengerAuth';
 import { PassengerBookingFlow } from './PassengerBookingFlow';
 import {
@@ -694,14 +698,15 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'partner:location') {
-      if (data?.bookingId) {
+      const validCoord = extractValidGpsCoord(data?.lat, data?.lng);
+      if (validCoord && data?.bookingId) {
         setLivePartnerLocations((prev) => ({
           ...prev,
-          [data.bookingId]: { lat: data.lat, lng: data.lng },
+          [data.bookingId]: validCoord,
         }));
       }
-      if (data?.partnerId && Number.isFinite(data?.lat) && Number.isFinite(data?.lng)) {
-        window.dispatchEvent(new CustomEvent('pr:live-driver-location', { detail: data }));
+      if (validCoord && data?.partnerId) {
+        window.dispatchEvent(new CustomEvent('pr:live-driver-location', { detail: { ...data, ...validCoord } }));
       }
     } else if (
       ['booking:offer', 'booking:updated', 'notification:new'].includes(event)
@@ -767,20 +772,28 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const safeBookings = Array.isArray(bookings) ? bookings : [];
 
   const mergedLivePartnerLocations = useMemo(() => {
-    const map: Record<string, { lat: number; lng: number }> = { ...livePartnerLocations };
+    const map: Record<string, { lat: number; lng: number }> = {};
+    for (const [key, loc] of Object.entries(livePartnerLocations || {})) {
+      const valid = extractValidGpsCoord(loc?.lat, loc?.lng);
+      if (valid) map[key] = valid;
+    }
     for (const [uid, op] of Object.entries(onlinePartnersMap || {})) {
-      if (op && Number.isFinite(Number(op.lat)) && Number.isFinite(Number(op.lng))) {
-        map[uid] = { lat: Number(op.lat), lng: Number(op.lng) };
+      const valid = extractValidGpsCoord(op?.lat, op?.lng);
+      if (valid) {
+        map[uid] = valid;
       }
     }
     for (const b of safeBookings) {
       if (!b?.id) continue;
       if (b.partner_id && map[b.partner_id]) {
         map[b.id] = map[b.partner_id];
-      } else if (Number.isFinite(Number(b.partner_lat)) && Number.isFinite(Number(b.partner_lng))) {
-        map[b.id] = { lat: Number(b.partner_lat), lng: Number(b.partner_lng) };
-        if (b.partner_id) {
-          map[b.partner_id] = { lat: Number(b.partner_lat), lng: Number(b.partner_lng) };
+      } else {
+        const validBookingLoc = extractValidGpsCoord(b.partner_lat, b.partner_lng);
+        if (validBookingLoc) {
+          map[b.id] = validBookingLoc;
+          if (b.partner_id) {
+            map[b.partner_id] = validBookingLoc;
+          }
         }
       }
     }

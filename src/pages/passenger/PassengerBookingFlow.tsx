@@ -58,6 +58,7 @@ import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../
 import {
   buildBookingWhatsAppUrl,
   extractShortAreaName,
+  extractValidGpsCoord,
   getGoogleMapsPinUrl,
   getGoogleMapsRouteUrl,
   getScheduledWindowInfo,
@@ -392,6 +393,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       null,
     [dashboardBookings, trackedBookingId]
   );
+
+  // When live tracking panel is open for a specific ride, keep tracking that exact ride
+  // even when it transitions to 'completed' or 'cancelled' instead of jumping to an older pending ride
+  const trackedTripBooking = useMemo(() => {
+    if (!viewActiveTripTab) return null;
+    const safeList = Array.isArray(bookings) ? bookings : [];
+    if (trackedBookingId) {
+      const exact = safeList.find((b) => b.id === trackedBookingId);
+      if (exact) return exact;
+    }
+    return activeBooking;
+  }, [viewActiveTripTab, bookings, trackedBookingId, activeBooking]);
 
   // Live non-duplicate pending/new request counters per category (only non-expired pending rides)
   const categoryPendingCounts = useMemo(() => {
@@ -1069,7 +1082,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   }, [currentStep, liveConfirmedForStep7?.id, currentLiveStage, bookingMode]);
 
   const isFullMapStep =
-    Boolean(viewActiveTripTab && activeBooking) ||
+    Boolean(viewActiveTripTab && trackedTripBooking) ||
     currentStep === 1 ||
     currentStep === 2 ||
     (currentStep === 7 &&
@@ -1166,97 +1179,160 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* FULL-SCREEN ACTIVE TRIP TRACKING PANEL */}
       <AnimatePresence mode="wait" initial={false}>
-        {viewActiveTripTab && activeBooking && (
-          <motion.div
-            key={`active-panel-${activeBooking.id}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className={`relative w-full h-[100dvh] md:h-screen flex flex-col overflow-hidden ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}
-          >
-            {/* Full-Bleed Map Taking Priority */}
-            <div className="relative flex-1 min-h-[45vh]">
-              <StreetMap
-                pickup={{ label: activeBooking.pickup_address, lat: activeBooking.pickup_lat, lng: activeBooking.pickup_lng }}
-                dropoff={{ label: activeBooking.dropoff_address, lat: activeBooking.dropoff_lat, lng: activeBooking.dropoff_lng }}
-                livePartner={
-                  (activeBooking.id && livePartnerLocations[activeBooking.id]
-                    ? { ...livePartnerLocations[activeBooking.id], label: activeBooking.partner_name || 'Captain' }
-                    : null) ||
-                  (activeBooking.partner_id && livePartnerLocations[activeBooking.partner_id]
-                    ? { ...livePartnerLocations[activeBooking.partner_id], label: activeBooking.partner_name || 'Captain' }
-                    : null) ||
-                  (Number.isFinite(Number(activeBooking.partner_lat)) && Number.isFinite(Number(activeBooking.partner_lng))
-                    ? { lat: Number(activeBooking.partner_lat), lng: Number(activeBooking.partner_lng), label: activeBooking.partner_name || 'Captain' }
-                    : null)
-                }
-                showDemandLayer={false}
-                hideMapControls
-                controlsLayout="compact-picker"
-                fullBleed
-                heightClass="h-full w-full"
-              />
+        {viewActiveTripTab && trackedTripBooking && (() => {
+          const tb = trackedTripBooking;
+          const isCompleted = tb.status === 'completed';
+          const isCancelled = tb.status === 'cancelled';
+          const isFinished = isCompleted || isCancelled;
+          const livePartnerLoc = isFinished
+            ? null
+            : (tb.id
+                ? extractValidGpsCoord(
+                    livePartnerLocations[tb.id]?.lat,
+                    livePartnerLocations[tb.id]?.lng
+                  )
+                : null) ||
+              (tb.partner_id
+                ? extractValidGpsCoord(
+                    livePartnerLocations[tb.partner_id]?.lat,
+                    livePartnerLocations[tb.partner_id]?.lng
+                  )
+                : null) ||
+              extractValidGpsCoord(tb.partner_lat, tb.partner_lng);
 
-              {/* Clean Floating Top Overlay Controls */}
-              <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewActiveTripTab(false);
-                    if (currentStep === 7) setCurrentStep(0);
-                  }}
-                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border shadow-md text-xs font-bold backdrop-blur-md transition-colors ${
-                    isDark ? 'bg-[#0D0D10]/90 border-zinc-700 text-white hover:border-[#C89211]' : 'bg-white/95 border-zinc-200 text-[#0D0D10]'
-                  }`}
-                >
-                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-                  <span>{tr(lang, 'Home', 'ہوم')}</span>
-                </button>
+          const pLat = livePartnerLoc?.lat ?? tb.pickup_lat;
+          const pLng = livePartnerLoc?.lng ?? tb.pickup_lng;
+          const destLat = tb.status === 'started' ? tb.dropoff_lat : tb.pickup_lat;
+          const destLng = tb.status === 'started' ? tb.dropoff_lng : tb.pickup_lng;
+          const distKm =
+            Number.isFinite(Number(pLat)) &&
+            Number.isFinite(Number(pLng)) &&
+            Number.isFinite(Number(destLat)) &&
+            Number.isFinite(Number(destLng))
+              ? haversineKm(Number(pLat), Number(pLng), Number(destLat), Number(destLng))
+              : 3.5;
+          const etaMins = Math.max(1, Math.round((distKm / 35) * 60));
 
-                <button
-                  type="button"
-                  onClick={() => setShareModalBooking(activeBooking)}
-                  className="pointer-events-auto pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold shadow-md"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  {tr(lang, 'Share Status', 'شیئر کریں')}
-                </button>
-              </div>
-            </div>
+          const exitTrackingToHome = () => {
+            setViewActiveTripTab(false);
+            setTrackedBookingId(null);
+            if (currentStep === 7) setCurrentStep(0);
+          };
 
-            {/* Compact Sleek Bottom Tracking Sheet (With Animated Live ETA) */}
-            <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 shadow-2xl ${
-              isDark ? 'bg-[#121217] border-[#C89211]/40 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
-            }`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0 flex items-center gap-2">
-                  <AnimatedStatusBadge status={activeBooking.status} lang={lang} />
-                  <span className="font-mono text-xs font-bold text-[#C89211] truncate">{activeBooking.id}</span>
+          return (
+            <motion.div
+              key={`active-panel-${tb.id}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className={`relative w-full h-[100dvh] md:h-screen flex flex-col overflow-hidden ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}
+            >
+              {/* Full-Bleed Map Taking Priority */}
+              <div className="relative flex-1 min-h-[45vh]">
+                <StreetMap
+                  pickup={{ label: tb.pickup_address, lat: tb.pickup_lat, lng: tb.pickup_lng }}
+                  dropoff={{ label: tb.dropoff_address, lat: tb.dropoff_lat, lng: tb.dropoff_lng }}
+                  livePartner={
+                    livePartnerLoc
+                      ? { ...livePartnerLoc, label: tb.partner_name || 'Captain' }
+                      : null
+                  }
+                  showDemandLayer={false}
+                  hideMapControls
+                  controlsLayout="compact-picker"
+                  fullBleed
+                  heightClass="h-full w-full"
+                />
+
+                {/* Clean Floating Top Overlay Controls */}
+                <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+                  <button
+                    type="button"
+                    onClick={exitTrackingToHome}
+                    className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border shadow-md text-xs font-bold backdrop-blur-md transition-colors ${
+                      isDark ? 'bg-[#0D0D10]/90 border-zinc-700 text-white hover:border-[#C89211]' : 'bg-white/95 border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                    <span>{tr(lang, 'Home', 'ہوم')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShareModalBooking(tb)}
+                    className="pointer-events-auto pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold shadow-md"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {tr(lang, 'Share Status', 'شیئر کریں')}
+                  </button>
                 </div>
-                <span className={`font-display text-base font-extrabold tabular-nums shrink-0 ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>
-                  Rs. {(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}
-                </span>
               </div>
 
-              {/* Animated Real-Time ETA Indicator */}
-              {(() => {
-                const livePartnerLoc =
-                  (activeBooking.id ? livePartnerLocations[activeBooking.id] : undefined) ||
-                  (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id] : undefined) ||
-                  (Number.isFinite(Number(activeBooking.partner_lat)) && Number.isFinite(Number(activeBooking.partner_lng))
-                    ? { lat: Number(activeBooking.partner_lat), lng: Number(activeBooking.partner_lng) }
-                    : undefined);
-                const pLat = livePartnerLoc?.lat || activeBooking.pickup_lat;
-                const pLng = livePartnerLoc?.lng || activeBooking.pickup_lng;
-                const destLat = activeBooking.status === 'started' ? activeBooking.dropoff_lat : activeBooking.pickup_lat;
-                const destLng = activeBooking.status === 'started' ? activeBooking.dropoff_lng : activeBooking.pickup_lng;
-                const distKm = Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(destLat) && Number.isFinite(destLng)
-                  ? haversineKm(pLat, pLng, destLat, destLng)
-                  : 3.5;
-                const etaMins = Math.max(1, Math.round((distKm / 35) * 60));
+              {/* Compact Sleek Bottom Tracking Sheet (With Animated Live ETA or Completion Summary) */}
+              <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 shadow-2xl ${
+                isDark ? 'bg-[#121217] border-[#C89211]/40 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <AnimatedStatusBadge status={tb.status} lang={lang} />
+                    <span className="font-mono text-xs font-bold text-[#C89211] truncate">{tb.id}</span>
+                  </div>
+                  <span className={`font-display text-base font-extrabold tabular-nums shrink-0 ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>
+                    Rs. {(tb.agreed_fare_pkr || tb.proposed_fare_pkr).toLocaleString()}
+                  </span>
+                </div>
 
-                return (
+                {isCompleted ? (
+                  <motion.div
+                    key={`completed-${tb.id}`}
+                    initial={{ opacity: 0.75, scale: 0.985 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.3, ease: 'easeOut' }}
+                    className={`px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 ${
+                      isDark ? 'bg-[#18160F] border-[#D4A017]/70 text-white' : 'bg-[#FFFBEB] border-[#D4A017]/60 text-[#0D0D10]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] text-[#0D0D10] flex items-center justify-center font-bold shadow-xs shrink-0">
+                        <CheckCircle2 className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-mono font-bold text-[#B8860B] dark:text-[#F4C430] uppercase tracking-wider block">
+                          {tr(lang, 'TRIP SAFELY COMPLETED', 'سفر بخیر مکمل ہو گیا')}
+                        </span>
+                        <span className="text-sm font-extrabold truncate block">
+                          {tr(lang, 'Thank you for riding with Pro Rider AI', 'پرو رائیڈر کے ساتھ سفر کرنے کا شکریہ')}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={exitTrackingToHome}
+                      className="px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] text-xs font-extrabold shrink-0 hover:brightness-110"
+                    >
+                      {tr(lang, 'Back Home', 'ہوم')}
+                    </button>
+                  </motion.div>
+                ) : isCancelled ? (
+                  <div className={`px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 ${
+                    isDark ? 'bg-red-950/30 border-red-500/40 text-red-200' : 'bg-red-50 border-red-200 text-red-800'
+                  }`}>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
+                      <span className="text-xs font-bold truncate">
+                        {tr(lang, 'This ride was cancelled.', 'یہ رائیڈ منسوخ کر دی گئی ہے۔')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={exitTrackingToHome}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold shrink-0"
+                    >
+                      {tr(lang, 'Back Home', 'ہوم')}
+                    </button>
+                  </div>
+                ) : (
                   <motion.div
                     key={`${pLat}-${pLng}-${etaMins}`}
                     initial={{ opacity: 0.75, scale: 0.985 }}
@@ -1276,7 +1352,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </motion.div>
                       <div className="min-w-0">
                         <span className="text-[10px] font-mono font-bold text-[#B8860B] dark:text-[#F4C430] uppercase tracking-wider block">
-                          {activeBooking.status === 'started'
+                          {tb.status === 'started'
                             ? tr(lang, 'ESTIMATED TIME TO DROP-OFF', 'ڈراپ آف تک متوقع وقت')
                             : tr(lang, 'DRIVER ARRIVING IN (ETA)', 'ڈرائیور کی آمد کا وقت (ETA)')}
                         </span>
@@ -1296,74 +1372,72 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       {livePartnerLoc ? tr(lang, 'Live GPS', 'لائیو') : tr(lang, 'Syncing', 'سنک')}
                     </span>
                   </motion.div>
-                );
-              })()}
+                )}
 
-              {/* Driver Contact + Vehicle Summary */}
-              {activeBooking.partner_name && (
-                <div className={`px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
-                  isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
-                }`}>
-                  <div className="min-w-0">
-                    <span className="font-bold truncate block text-sm">{activeBooking.partner_name}</span>
-                    <span className="text-[11px] text-zinc-400 truncate block">
-                      {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Verified Captain'}
-                      {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
-                    </span>
-                  </div>
-                  {(activeBooking.partner_phone || true) && (
+                {/* Driver Contact + Vehicle Summary */}
+                {tb.partner_name && (
+                  <div className={`px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                    isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
+                  }`}>
+                    <div className="min-w-0">
+                      <span className="font-bold truncate block text-sm">{tb.partner_name}</span>
+                      <span className="text-[11px] text-zinc-400 truncate block">
+                        {tb.partner_vehicle_name || tb.vehicle_category_name || 'Verified Captain'}
+                        {tb.partner_vehicle_number ? ` · ${tb.partner_vehicle_number}` : ''}
+                      </span>
+                    </div>
                     <a
-                      href={`tel:${activeBooking.partner_phone || '03125007782'}`}
+                      href={`tel:${tb.partner_phone || '03125007782'}`}
                       className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5 shrink-0"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       <span>{tr(lang, 'Call Captain', 'کال کریں')}</span>
                     </a>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
 
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className={`p-2.5 rounded-lg border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
-                  <span className="text-emerald-600 font-bold text-[10px] uppercase block">{tr(lang, 'Pickup', 'پِک اپ')}</span>
-                  <span className="font-semibold truncate block">{activeBooking.pickup_address}</span>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className={`p-2.5 rounded-lg border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
+                    <span className="text-emerald-600 font-bold text-[10px] uppercase block">{tr(lang, 'Pickup', 'پِک اپ')}</span>
+                    <span className="font-semibold truncate block">{tb.pickup_address}</span>
+                  </div>
+                  <div className={`p-2.5 rounded-lg border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
+                    <span className="text-red-500 font-bold text-[10px] uppercase block">{tr(lang, 'Drop-off', 'ڈراپ آف')}</span>
+                    <span className="font-semibold truncate block">{tb.dropoff_address}</span>
+                  </div>
                 </div>
-                <div className={`p-2.5 rounded-lg border ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
-                  <span className="text-red-500 font-bold text-[10px] uppercase block">{tr(lang, 'Drop-off', 'ڈراپ آف')}</span>
-                  <span className="font-semibold truncate block">{activeBooking.dropoff_address}</span>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceModalBooking(tb)}
+                    className={`py-3 px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#C89211]' : 'border-zinc-300 bg-white text-[#0D0D10] hover:bg-zinc-50'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#C89211]" />
+                    {tr(lang, 'View Invoice', 'انوائس دیکھیں')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = buildBookingWhatsAppUrl(tb, {
+                        passengerName,
+                        passengerPhone,
+                        vehicleName: tb.partner_vehicle_name || tb.vehicle_category_name,
+                      });
+                      triggerExternalUrl(url);
+                    }}
+                    className="pr-no-recolor py-3 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-transform"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {tr(lang, 'Share Ride on WhatsApp', 'رائیڈ واٹس ایپ پر شیئر')}
+                  </button>
                 </div>
               </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setInvoiceModalBooking(activeBooking)}
-                  className={`py-3 px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                    isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#C89211]' : 'border-zinc-300 bg-white text-[#0D0D10] hover:bg-zinc-50'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#C89211]" />
-                  {tr(lang, 'View Invoice', 'انوائس دیکھیں')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = buildBookingWhatsAppUrl(activeBooking, {
-                      passengerName,
-                      passengerPhone,
-                      vehicleName: activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name,
-                    });
-                    triggerExternalUrl(url);
-                  }}
-                  className="pr-no-recolor py-3 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-transform"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  {tr(lang, 'Share Ride on WhatsApp', 'رائیڈ واٹس ایپ پر شیئر')}
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* STEP 0: SERVICE SELECTOR HOME SCREEN (Matches MODEL 1 & MODEL 2 Luxury Layout) */}

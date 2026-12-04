@@ -472,8 +472,8 @@ export function registerAppRoutes(app: Express) {
                u_part.full_name AS partner_name,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
-               COALESCE(b.partner_lat, pp.current_lat) AS partner_lat,
-               COALESCE(b.partner_lng, pp.current_lng) AS partner_lng,
+               NULLIF(COALESCE(NULLIF(b.partner_lat, 0), NULLIF(pp.current_lat, 0)), 0) AS partner_lat,
+               NULLIF(COALESCE(NULLIF(b.partner_lng, 0), NULLIF(pp.current_lng, 0)), 0) AS partner_lng,
                pp.last_location_at AS partner_location_at,
                u_pass.full_name AS passenger_full_name
         FROM bookings b
@@ -695,6 +695,7 @@ export function registerAppRoutes(app: Express) {
       WHERE pp.is_online = 1
         AND pp.current_lat IS NOT NULL
         AND pp.current_lng IS NOT NULL
+        AND (ABS(pp.current_lat) > 0.001 OR ABS(pp.current_lng) > 0.001)
         AND COALESCE(u.status, 'active') != 'suspended'
     `).all() as any[];
 
@@ -1699,8 +1700,8 @@ export function registerAppRoutes(app: Express) {
                COALESCE(u.phone, '') AS partner_phone,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
-               COALESCE(b.partner_lat, pp.current_lat) AS partner_lat,
-               COALESCE(b.partner_lng, pp.current_lng) AS partner_lng,
+               NULLIF(COALESCE(NULLIF(b.partner_lat, 0), NULLIF(pp.current_lat, 0)), 0) AS partner_lat,
+               NULLIF(COALESCE(NULLIF(b.partner_lng, 0), NULLIF(pp.current_lng, 0)), 0) AS partner_lng,
                br.rating AS my_rating,
                br.comment AS my_rating_comment,
                (SELECT COUNT(*) FROM booking_applications ba WHERE ba.booking_id = b.id AND ba.status = 'pending') AS total_applicants_count
@@ -2920,7 +2921,13 @@ export function registerAppRoutes(app: Express) {
   app.post('/api/partner/location', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     const lat = Number(req.body?.lat);
     const lng = Number(req.body?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lng) > 180 ||
+      (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)
+    ) {
       res.status(400).json({ error: 'Valid GPS coordinates required.' });
       return;
     }

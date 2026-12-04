@@ -24,6 +24,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { t } from '../i18n/translations';
 import type { Language, PublicConfig, PublicTripTracking, RouteResult } from '../types';
 import { apiRequest } from '../utils/api';
+import { isValidGpsCoord } from '../utils/bookingExpiry';
 
 interface PublicTripTrackingPageProps {
   config: PublicConfig | null;
@@ -288,7 +289,10 @@ export const PublicTripTrackingPage: React.FC<PublicTripTrackingPageProps> = ({
                   <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="font-semibold">
                     {lang === 'ur' ? 'لائیو جی پی ایس اپ ڈیٹ فعال ہے' : 'Live GPS updates active'}
-                    {tracking.partner_lat && tracking.partner_lng ? ' · Real-time vehicle pinned' : ''}
+                    {isValidGpsCoord(tracking.partner_lat, tracking.partner_lng) &&
+                    !['completed', 'cancelled'].includes(tracking.status)
+                      ? ' · Real-time vehicle pinned'
+                      : ''}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 font-mono text-[11px]">
@@ -312,10 +316,11 @@ export const PublicTripTrackingPage: React.FC<PublicTripTrackingPageProps> = ({
                 dropoff={{ label: tracking.dropoff_address, lat: tracking.dropoff_lat, lng: tracking.dropoff_lng }}
                 route={route}
                 livePartner={
-                  tracking.partner_lat && tracking.partner_lng
+                  !['completed', 'cancelled'].includes(tracking.status) &&
+                  isValidGpsCoord(tracking.partner_lat, tracking.partner_lng)
                     ? {
-                        lat: tracking.partner_lat,
-                        lng: tracking.partner_lng,
+                        lat: Number(tracking.partner_lat),
+                        lng: Number(tracking.partner_lng),
                         label: tracking.partner_name || 'Pro Partner',
                       }
                     : null

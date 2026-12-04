@@ -76,6 +76,7 @@ import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../
 import {
   buildBookingWhatsAppUrl,
   extractShortAreaName,
+  extractValidGpsCoord,
   getGoogleMapsRouteUrl,
   getInstantWindowInfo,
   getScheduledWindowInfo,
@@ -1113,12 +1114,21 @@ export const PassengerBookingsView: React.FC<{
 
       {trackingBooking && (() => {
         const liveBooking = bookings.find((x) => x.id === trackingBooking.id) || trackingBooking;
-        const liveLoc =
-          livePartnerLocations[liveBooking.id] ||
-          (liveBooking.partner_id ? livePartnerLocations[liveBooking.partner_id] : undefined) ||
-          (typeof liveBooking.partner_lat === 'number' && typeof liveBooking.partner_lng === 'number'
-            ? { lat: liveBooking.partner_lat, lng: liveBooking.partner_lng }
-            : undefined);
+        const isFinished = liveBooking.status === 'completed' || liveBooking.status === 'cancelled';
+        const liveLoc = isFinished
+          ? undefined
+          : extractValidGpsCoord(
+              livePartnerLocations[liveBooking.id]?.lat,
+              livePartnerLocations[liveBooking.id]?.lng
+            ) ||
+            (liveBooking.partner_id
+              ? extractValidGpsCoord(
+                  livePartnerLocations[liveBooking.partner_id]?.lat,
+                  livePartnerLocations[liveBooking.partner_id]?.lng
+                )
+              : null) ||
+            extractValidGpsCoord(liveBooking.partner_lat, liveBooking.partner_lng) ||
+            undefined;
 
         return (
           <div

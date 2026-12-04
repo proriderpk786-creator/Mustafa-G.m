@@ -4,24 +4,35 @@ import { tr } from '../i18n/translations';
 import type { Language } from '../types';
 
 export const StartupSplash: React.FC<{ lang?: Language }> = ({ lang = 'en' }) => {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('pr_splash_seen') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [fadingOut, setFadingOut] = useState(false);
 
   useEffect(() => {
-    // Begin smooth exit at 1.45s so the splash finishes transitioning cleanly within 2 seconds
+    if (!visible) return;
+    try {
+      sessionStorage.setItem('pr_splash_seen', '1');
+    } catch {
+      // ignore
+    }
     const fadeTimer = window.setTimeout(() => {
       setFadingOut(true);
-    }, 1450);
+    }, 520);
 
     const hideTimer = window.setTimeout(() => {
       setVisible(false);
-    }, 1900);
+    }, 820);
 
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
     };
-  }, []);
+  }, [visible]);
 
   return (
     <AnimatePresence>

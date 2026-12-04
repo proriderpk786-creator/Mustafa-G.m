@@ -24,6 +24,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { tr, trService } from '../../i18n/translations';
 import type { Booking, Language, MapPoint, RouteResult } from '../../types';
 import { apiRequest } from '../../utils/api';
+import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
 
 interface NearbyDriver {
   id: string;
@@ -151,12 +152,13 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   useEffect(() => {
     const handleDriverLocation = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail;
-      if (!detail?.partnerId || !Number.isFinite(detail?.lat) || !Number.isFinite(detail?.lng)) return;
+      const validCoord = extractValidGpsCoord(detail?.lat, detail?.lng);
+      if (!detail?.partnerId || !validCoord) return;
       setPartnerMarkers((prev) => {
         const idx = prev.findIndex((p) => p.id === detail.partnerId);
         if (idx >= 0) {
           const next = [...prev];
-          next[idx] = { ...next[idx], lat: detail.lat, lng: detail.lng };
+          next[idx] = { ...next[idx], lat: validCoord.lat, lng: validCoord.lng };
           return next;
         }
         return [
@@ -164,8 +166,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           {
             id: detail.partnerId,
             name: detail.name || 'Pro Partner',
-            lat: detail.lat,
-            lng: detail.lng,
+            lat: validCoord.lat,
+            lng: validCoord.lng,
             vehicle: detail.vehicle || 'Vehicle',
           },
         ];
@@ -179,17 +181,18 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     const map = new Map<string, NearbyDriver>();
     for (const op of onlinePartners || []) {
       if (!op?.uid || !op.isOnline || op.isBusy) continue;
-      if (!Number.isFinite(Number(op.lat)) || !Number.isFinite(Number(op.lng))) continue;
+      const validCoord = extractValidGpsCoord(op.lat, op.lng);
+      if (!validCoord) continue;
       map.set(op.uid, {
         id: op.uid,
         name: op.displayName || 'Pro Partner',
-        lat: Number(op.lat),
-        lng: Number(op.lng),
+        lat: validCoord.lat,
+        lng: validCoord.lng,
         vehicle: op.vehicleName || 'Vehicle',
       });
     }
     for (const pm of partnerMarkers) {
-      if (pm?.id && Number.isFinite(pm.lat) && Number.isFinite(pm.lng)) {
+      if (pm?.id && isValidGpsCoord(pm.lat, pm.lng)) {
         map.set(pm.id, pm);
       }
     }

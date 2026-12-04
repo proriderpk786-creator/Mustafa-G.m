@@ -12,6 +12,10 @@ export const db = new Database(DB_PATH);
 
 try {
   db.pragma('journal_mode = DELETE');
+  db.pragma('busy_timeout = 5000');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('temp_store = MEMORY');
+  db.pragma('cache_size = -16000');
 } catch {
   // fallback
 }

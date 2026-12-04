@@ -29,6 +29,7 @@ import type { Booking, FleetCategory, Language, MapPoint, PublicConfig, RouteRes
 import { apiRequest, isBackendOfflineError } from '../../utils/api';
 import {
   buildBookingWhatsAppUrl,
+  extractValidGpsCoord,
   getInstantWindowInfo,
   isBookingActiveOnDashboard,
   isInstantBookingExpired,
@@ -513,23 +514,35 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             fullBleed
             controlsLayout="compact-picker"
             heightClass="h-full"
-            livePartner={
-              instantStep === 'active' && activeBooking
+            livePartner={(() => {
+              if (
+                instantStep !== 'active' ||
+                !activeBooking ||
+                ['completed', 'cancelled'].includes(activeBooking.status)
+              ) {
+                return null;
+              }
+              const validLive =
+                (activeBooking.id
+                  ? extractValidGpsCoord(
+                      livePartnerLocations[activeBooking.id]?.lat,
+                      livePartnerLocations[activeBooking.id]?.lng
+                    )
+                  : null) ||
+                (activeBooking.partner_id
+                  ? extractValidGpsCoord(
+                      livePartnerLocations[activeBooking.partner_id]?.lat,
+                      livePartnerLocations[activeBooking.partner_id]?.lng
+                    )
+                  : null) ||
+                extractValidGpsCoord(activeBooking.partner_lat, activeBooking.partner_lng);
+              return validLive
                 ? {
-                    lat:
-                      (activeBooking.id ? livePartnerLocations[activeBooking.id]?.lat : undefined) ??
-                      (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id]?.lat : undefined) ??
-                      (Number.isFinite(Number(activeBooking.partner_lat)) ? Number(activeBooking.partner_lat) : undefined) ??
-                      (pickup ? pickup.lat + 0.0035 : 33.6844),
-                    lng:
-                      (activeBooking.id ? livePartnerLocations[activeBooking.id]?.lng : undefined) ??
-                      (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id]?.lng : undefined) ??
-                      (Number.isFinite(Number(activeBooking.partner_lng)) ? Number(activeBooking.partner_lng) : undefined) ??
-                      (pickup ? pickup.lng + 0.0035 : 73.0479),
+                    ...validLive,
                     label: activeBooking.partner_name || 'Captain',
                   }
-                : null
-            }
+                : null;
+            })()}
             onCenterChange={(lat, lng) => {
               if (instantStep === 'pickup_select') handleMapCenterChange('pickup', lat, lng);
               else if (instantStep === 'dropoff_select') handleMapCenterChange('dropoff', lat, lng);
@@ -907,18 +920,30 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
             {/* 5. ACTIVE TRIP CONFIRMED STEP */}
             {instantStep === 'active' && activeBooking && (() => {
+              const isFinished = ['completed', 'cancelled'].includes(activeBooking.status);
               const liveLoc =
-                (activeBooking.id ? livePartnerLocations[activeBooking.id] : null) ||
-                (activeBooking.partner_id ? livePartnerLocations[activeBooking.partner_id] : null) ||
-                null;
-              const driverLat = (liveLoc && typeof liveLoc.lat === 'number') ? liveLoc.lat : Number(activeBooking.partner_lat) || (pickup?.lat ? pickup.lat + 0.003 : 33.6844);
-              const driverLng = (liveLoc && typeof liveLoc.lng === 'number') ? liveLoc.lng : Number(activeBooking.partner_lng) || (pickup?.lng ? pickup.lng + 0.003 : 73.0479);
-              const targetLat = activeBooking.status === 'started' ? activeBooking.dropoff_lat : activeBooking.pickup_lat;
-              const targetLng = activeBooking.status === 'started' ? activeBooking.dropoff_lng : activeBooking.pickup_lng;
-              const distKm = Number.isFinite(driverLat) && Number.isFinite(driverLng) && Number.isFinite(targetLat) && Number.isFinite(targetLng)
-                ? haversineKm(driverLat, driverLng, targetLat, targetLng)
-                : 1.8;
-              const etaMins = Math.max(1, Math.round((distKm / 35) * 60));
+                (activeBooking.id
+                  ? extractValidGpsCoord(
+                      livePartnerLocations[activeBooking.id]?.lat,
+                      livePartnerLocations[activeBooking.id]?.lng
+                    )
+                  : null) ||
+                (activeBooking.partner_id
+                  ? extractValidGpsCoord(
+                      livePartnerLocations[activeBooking.partner_id]?.lat,
+                      livePartnerLocations[activeBooking.partner_id]?.lng
+                    )
+                  : null) ||
+                extractValidGpsCoord(activeBooking.partner_lat, activeBooking.partner_lng);
+              const validTarget =
+                activeBooking.status === 'started'
+                  ? extractValidGpsCoord(activeBooking.dropoff_lat, activeBooking.dropoff_lng)
+                  : extractValidGpsCoord(activeBooking.pickup_lat, activeBooking.pickup_lng);
+              const distKm =
+                liveLoc && validTarget
+                  ? haversineKm(liveLoc.lat, liveLoc.lng, validTarget.lat, validTarget.lng)
+                  : null;
+              const etaMins = distKm !== null ? Math.max(1, Math.round((distKm / 35) * 60)) : null;
               const driverPhone = activeBooking.partner_phone || '03125007782';
 
               return (
@@ -926,10 +951,30 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   {/* Status Banner */}
                   <div className="flex items-center justify-between border-b pb-3 border-zinc-700/50">
                     <div className="flex items-center gap-2.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                      {isFinished ? (
+                        <CheckCircle2
+                          className={`w-5 h-5 shrink-0 ${
+                            activeBooking.status === 'completed' ? 'text-[#F4C430]' : 'text-red-400'
+                          }`}
+                        />
+                      ) : (
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                      )}
                       <div>
-                        <h3 className="font-display font-bold text-sm sm:text-base text-emerald-400">
-                          {activeBooking.status === 'started'
+                        <h3
+                          className={`font-display font-bold text-sm sm:text-base ${
+                            activeBooking.status === 'completed'
+                              ? 'text-[#F4C430]'
+                              : activeBooking.status === 'cancelled'
+                              ? 'text-red-400'
+                              : 'text-emerald-400'
+                          }`}
+                        >
+                          {activeBooking.status === 'completed'
+                            ? tr(lang, 'Trip Safely Completed!', 'سفر بخیر مکمل ہو گیا!')
+                            : activeBooking.status === 'cancelled'
+                            ? tr(lang, 'Ride Cancelled', 'رائیڈ منسوخ ہو گئی')
+                            : activeBooking.status === 'started'
                             ? tr(lang, 'Trip In Progress', 'سفر جاری ہے')
                             : activeBooking.status === 'arrived'
                             ? tr(lang, 'Captain Arrived at Pickup!', 'کیپٹن پِک اپ مقام پر پہنچ گیا ہے!')
@@ -967,9 +1012,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                           {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
                         </p>
                         <p className="text-[11px] text-emerald-400 font-bold">
-                          {activeBooking.status === 'started'
-                            ? `~${etaMins} min to destination (${distKm.toFixed(1)} km)`
-                            : `~${etaMins} min to pickup (${distKm.toFixed(1)} km)`}
+                          {activeBooking.status === 'completed'
+                            ? tr(lang, 'Thank you for riding with Pro Rider AI', 'پرو رائیڈر کے ساتھ سفر کرنے کا شکریہ')
+                            : activeBooking.status === 'cancelled'
+                            ? tr(lang, 'This ride was cancelled', 'یہ رائیڈ منسوخ کر دی گئی')
+                            : etaMins !== null && distKm !== null
+                            ? activeBooking.status === 'started'
+                              ? `~${etaMins} min to destination (${distKm.toFixed(1)} km)`
+                              : `~${etaMins} min to pickup (${distKm.toFixed(1)} km)`
+                            : tr(lang, 'Captain GPS syncing...', 'کیپٹن لوکیشن کنیکٹ ہو رہی ہے...')}
                         </p>
                       </div>
                     </div>

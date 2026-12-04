@@ -374,11 +374,31 @@ export function extractShortAreaName(address?: string, fallback = 'Selected Loca
   return `${parts[0]}, ${parts[parts.length - 1]}`.slice(0, 72);
 }
 
-export function getGoogleMapsPinUrl(lat?: number | null, lng?: number | null, fallbackQuery?: string): string {
+export function isValidGpsCoord(lat?: unknown, lng?: unknown): boolean {
+  if (lat === null || lat === undefined || lng === null || lng === undefined) return false;
+  if (typeof lat === 'string' && lat.trim() === '') return false;
+  if (typeof lng === 'string' && lng.trim() === '') return false;
   const nLat = Number(lat);
   const nLng = Number(lng);
-  if (Number.isFinite(nLat) && Number.isFinite(nLng) && (Math.abs(nLat) > 0.001 || Math.abs(nLng) > 0.001)) {
-    return `https://maps.google.com/?q=${nLat.toFixed(6)},${nLng.toFixed(6)}`;
+  if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
+  if (Math.abs(nLat) > 90 || Math.abs(nLng) > 180) return false;
+  // Reject Null Island (0, 0) in Atlantic Ocean off West Africa
+  if (Math.abs(nLat) < 0.001 && Math.abs(nLng) < 0.001) return false;
+  return true;
+}
+
+export function extractValidGpsCoord(
+  lat?: unknown,
+  lng?: unknown
+): { lat: number; lng: number } | null {
+  if (!isValidGpsCoord(lat, lng)) return null;
+  return { lat: Number(lat), lng: Number(lng) };
+}
+
+export function getGoogleMapsPinUrl(lat?: number | null, lng?: number | null, fallbackQuery?: string): string {
+  const valid = extractValidGpsCoord(lat, lng);
+  if (valid) {
+    return `https://maps.google.com/?q=${valid.lat.toFixed(6)},${valid.lng.toFixed(6)}`;
   }
   return `https://maps.google.com/?q=${encodeURIComponent(fallbackQuery || 'Islamabad Pakistan')}`;
 }

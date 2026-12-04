@@ -54,7 +54,13 @@ export function attachWebSocketServer(httpServer: HttpServer) {
         if (msg.event === 'partner:location' && client.role === 'partner' && msg.data) {
           const lat = Number(msg.data.lat);
           const lng = Number(msg.data.lng);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          if (
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            Math.abs(lat) <= 90 &&
+            Math.abs(lng) <= 180 &&
+            (Math.abs(lat) >= 0.001 || Math.abs(lng) >= 0.001)
+          ) {
             const partner = db
               .prepare('SELECT verification_status, is_online FROM partner_profiles WHERE user_id = ?')
               .get(client.userId) as { verification_status: string; is_online: number } | undefined;

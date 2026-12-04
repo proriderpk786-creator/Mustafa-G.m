@@ -1,0 +1,13 @@
+node_modules
+dist
+dev-dist
+android
+.git
+.aistudio
+.gmp_cache
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+!.env.example
