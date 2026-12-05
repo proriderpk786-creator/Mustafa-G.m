@@ -1975,14 +1975,20 @@ export const NotificationsView: React.FC<{
     );
   };
 
-  const handleDeleteItem = (id: string) => {
+  const handleDeleteItem = async (id: string) => {
     setItems((prev) => prev.filter((n) => n.id !== id));
+    try {
+      await apiRequest(`/api/${role}/notifications/${id}`, { method: 'DELETE', role });
+    } catch {}
     toast.success(tr(lang, 'Notification dismissed.', 'نوٹیفکیشن ختم کر دیا گیا۔'));
   };
 
-  const handleClearHistory = () => {
+  const handleClearHistory = async () => {
     setItems([]);
     setConfirmClearOpen(false);
+    try {
+      await apiRequest(`/api/${role}/notifications`, { method: 'DELETE', role });
+    } catch {}
     toast.success(tr(lang, 'Notification history cleared.', 'نوٹیفکیشن ہسٹری صاف کر دی گئی۔'));
   };
 

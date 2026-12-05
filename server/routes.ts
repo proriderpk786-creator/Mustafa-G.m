@@ -2446,6 +2446,16 @@ export function registerAppRoutes(app: Express) {
     res.json({ ok: true });
   });
 
+  app.delete('/api/passenger/notifications/:id', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ? AND role = ?').run(req.params.id, req.auth!.sub, 'passenger');
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/passenger/notifications', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    db.prepare('DELETE FROM notifications WHERE user_id = ? AND role = ?').run(req.auth!.sub, 'passenger');
+    res.json({ ok: true });
+  });
+
   app.get('/api/passenger/support', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
     const tickets = db
       .prepare('SELECT * FROM support_tickets WHERE user_id = ? AND role = ? ORDER BY created_at DESC')
