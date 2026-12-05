@@ -166,9 +166,9 @@ export const ToastProvider: React.FC<{
           onAction: options.onAction,
         };
         const updated = [nextItem, ...prev];
-        // Cap visible stack to 4 notifications cleanly
-        if (updated.length > 4) {
-          const removed = updated.slice(4);
+        // Cap visible stack to max 2 notifications cleanly so it never clutters screen
+        if (updated.length > 2) {
+          const removed = updated.slice(2);
           removed.forEach((r) => {
             const tId = timersRef.current.get(r.id);
             if (tId) {
@@ -176,7 +176,7 @@ export const ToastProvider: React.FC<{
               timersRef.current.delete(r.id);
             }
           });
-          return updated.slice(0, 4);
+          return updated.slice(0, 2);
         }
         return updated;
       });

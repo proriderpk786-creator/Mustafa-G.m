@@ -1947,6 +1947,12 @@ export const NotificationsView: React.FC<{
   const { isDark } = useTheme();
   const toast = useToast();
   const [localBell, setLocalBell] = useState<RideBellSoundId>(() => bellSound ?? getSavedRideBellSound(role));
+  const [items, setItems] = useState<AppNotification[]>(notifications);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+  useEffect(() => {
+    setItems(notifications);
+  }, [notifications]);
 
   useEffect(() => {
     if (bellSound) setLocalBell(bellSound);
@@ -1969,6 +1975,17 @@ export const NotificationsView: React.FC<{
     );
   };
 
+  const handleDeleteItem = (id: string) => {
+    setItems((prev) => prev.filter((n) => n.id !== id));
+    toast.success(tr(lang, 'Notification dismissed.', 'نوٹیفکیشن ختم کر دیا گیا۔'));
+  };
+
+  const handleClearHistory = () => {
+    setItems([]);
+    setConfirmClearOpen(false);
+    toast.success(tr(lang, 'Notification history cleared.', 'نوٹیفکیشن ہسٹری صاف کر دی گئی۔'));
+  };
+
   return (
     <div className="space-y-5 max-w-2xl mx-auto pb-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -1980,25 +1997,60 @@ export const NotificationsView: React.FC<{
             {tr(lang, 'Notifications & Ride Bell', 'نوٹیفکیشنز اور رائیڈ بیل')}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await onMarkAllRead();
-              toast.success(tr(lang, 'All notifications marked as read.', 'تمام نوٹیفکیشنز پڑھے ہوئے نشان زد کر دیے گئے۔'));
-            } catch {
-              toast.error(tr(lang, 'Could not mark notifications read.', 'نوٹیفکیشنز اپڈیٹ نہیں ہو سکے۔'));
-            }
-          }}
-          className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors ${
-            isDark
-              ? 'border-[#D4A017]/40 bg-[#121217] text-[#F4C430] hover:bg-[#1E1C14]'
-              : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
-          }`}
-        >
-          {tr(lang, 'Mark All Read', 'سب پڑھے ہوئے نشان زد کریں')}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await onMarkAllRead();
+                toast.success(tr(lang, 'All notifications marked as read.', 'تمام نوٹیفکیشنز پڑھے ہوئے نشان زد کر دیے گئے۔'));
+              } catch {
+                toast.error(tr(lang, 'Could not mark notifications read.', 'نوٹیفکیشنز اپڈیٹ نہیں ہو سکے۔'));
+              }
+            }}
+            className={`px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+              isDark
+                ? 'border-[#D4A017]/40 bg-[#121217] text-[#F4C430] hover:bg-[#1E1C14]'
+                : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
+            }`}
+          >
+            {tr(lang, 'Mark All Read', 'سب پڑھے')}
+          </button>
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(true)}
+              className="px-3 py-2 rounded-xl border border-red-300 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 transition-colors"
+            >
+              {tr(lang, 'Clear History', 'ہسٹری صاف کریں')}
+            </button>
+          )}
+        </div>
       </div>
+
+      {confirmClearOpen && (
+        <div className="p-4 rounded-2xl border border-red-300 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 space-y-3">
+          <p className="text-xs font-bold">
+            {tr(lang, 'Are you sure you want to clear all notification history?', 'کیا آپ تمام نوٹیفکیشن ہسٹری صاف کرنا چاہتے ہیں؟')}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClearHistory}
+              className="px-3.5 py-1.5 rounded-xl bg-red-600 text-white text-xs font-bold shadow-xs hover:bg-red-700"
+            >
+              {tr(lang, 'Yes, Clear All', 'ہاں، صاف کریں')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(false)}
+              className="px-3.5 py-1.5 rounded-xl border border-zinc-300 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-bold"
+            >
+              {tr(lang, 'Cancel', 'منسوخ')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Dedicated Ride Bell Tone & Mute Controller */}
       <div
@@ -2062,7 +2114,7 @@ export const NotificationsView: React.FC<{
         </div>
       </div>
 
-      {notifications.length === 0 ? (
+      {items.length === 0 ? (
         <div
           className={`rounded-3xl border p-10 text-center text-sm ${
             isDark ? 'bg-[#121217] border-zinc-800 text-zinc-400' : 'bg-white border-[#E5DECD] text-zinc-500'
@@ -2076,10 +2128,10 @@ export const NotificationsView: React.FC<{
             isDark ? 'bg-[#121217] border-zinc-800/90 divide-zinc-800/80' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-xs'
           }`}
         >
-          {notifications.map((n) => (
+          {items.map((n) => (
             <div
               key={n.id}
-              className={`p-4 flex items-start gap-3 transition-colors ${
+              className={`p-4 flex items-start justify-between gap-3 transition-colors group ${
                 n.is_read === 0
                   ? isDark
                     ? 'bg-[#1B1810]'
@@ -2087,25 +2139,35 @@ export const NotificationsView: React.FC<{
                   : 'bg-transparent'
               }`}
             >
-              <div
-                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                  n.is_read === 0
-                    ? 'bg-[#D4A017]/20 text-[#E5B83B] border border-[#D4A017]/40'
-                    : isDark
-                    ? 'bg-zinc-900 text-zinc-500'
-                    : 'bg-zinc-100 text-zinc-400'
-                }`}
-              >
-                <Bell className="w-4 h-4" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="font-bold uppercase tracking-wider text-[#D4A017]">{n.category}</span>
-                  <span className={`font-mono ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>{n.created_at.slice(0, 16)}</span>
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                    n.is_read === 0
+                      ? 'bg-[#D4A017]/20 text-[#E5B83B] border border-[#D4A017]/40'
+                      : isDark
+                      ? 'bg-zinc-900 text-zinc-500'
+                      : 'bg-zinc-100 text-zinc-400'
+                  }`}
+                >
+                  <Bell className="w-4 h-4" />
                 </div>
-                <p className={`font-bold text-sm mt-0.5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{n.title}</p>
-                <p className={`text-xs mt-0.5 leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{n.body}</p>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold uppercase tracking-wider text-[#D4A017]">{n.category}</span>
+                    <span className={`font-mono ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>{n.created_at.slice(0, 16)}</span>
+                  </div>
+                  <p className={`font-bold text-sm mt-0.5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{n.title}</p>
+                  <p className={`text-xs mt-0.5 leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{n.body}</p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => handleDeleteItem(n.id)}
+                title={tr(lang, 'Delete notification', 'حذف کریں')}
+                className={`p-2 rounded-xl text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0`}
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
           ))}
         </div>

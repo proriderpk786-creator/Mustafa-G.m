@@ -895,7 +895,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
       },
       (err) => {
-        if (err instanceof Error && !err.message.includes('permission')) {
+        if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, placesPath);
         }
       }
@@ -919,7 +919,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
       },
       (err) => {
-        if (err instanceof Error && !err.message.includes('permission')) {
+        if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, threadsPath);
         }
       }
@@ -991,7 +991,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         notifySubscribers(list);
       },
       (err) => {
-        if (auth.currentUser?.uid === activeUid && err instanceof Error && !err.message.includes('permission')) {
+        if (auth.currentUser?.uid === activeUid && err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, 'available_rides');
         }
       }
@@ -1011,7 +1011,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setMyPartnerTrips(list);
       },
       (err) => {
-        if (auth.currentUser?.uid === activeUid && err instanceof Error && !err.message.includes('permission')) {
+        if (auth.currentUser?.uid === activeUid && err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, 'available_rides');
         }
       }
@@ -1031,7 +1031,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setMyPassengerRidesRaw(list);
       },
       (err) => {
-        if (auth.currentUser?.uid === activeUid && err instanceof Error && !err.message.includes('permission')) {
+        if (auth.currentUser?.uid === activeUid && err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, 'available_rides');
         }
       }
@@ -1039,19 +1039,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     let unsubAdminRides: (() => void) | null = null;
     if (isSuperAdmin) {
-      const adminQuery = query(collection(db, 'available_rides'), limit(150));
+      const adminQuery = query(collection(db, 'available_rides'), limit(100));
       unsubAdminRides = onSnapshot(
         adminQuery,
         async (snap) => {
           const baseList = sortByCreatedDesc(
             snap.docs.map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
           );
+          const openScheduleIds = new Set(
+            baseList
+              .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
+              .slice(0, 15)
+              .map((r) => r.id)
+          );
           const withApps = await Promise.all(
             baseList.map(async (ride) => {
-              if (ride.bookingMode !== 'schedule') return ride;
+              if (!openScheduleIds.has(ride.id)) return ride;
               try {
                 const appsSnap = await getDocs(
-                  query(collection(db, 'available_rides', ride.id, 'applications'), limit(30))
+                  query(collection(db, 'available_rides', ride.id, 'applications'), limit(20))
                 );
                 const apps = appsSnap.docs.map((ad) => ({
                   ...(ad.data() as RideApplicationCloud),
@@ -1081,17 +1087,23 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
 
-  // Hydrate Partner's own Monthly application status + Passenger's Monthly applicant counts
+  // Hydrate Partner's own Monthly application status + Passenger's Monthly applicant counts (quota-safe, event-driven)
+  const scheduleOpenKey = availableRidesRaw
+    .filter((r) => r.bookingMode === 'schedule')
+    .slice(0, 15)
+    .map((r) => `${r.id}:${r.status}`)
+    .join(',');
+
   useEffect(() => {
     if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
     const uid = sanitizeId(firebaseUser.uid);
-    const scheduleOpen = availableRidesRaw.filter((r) => r.bookingMode === 'schedule');
+    const scheduleOpen = availableRidesRaw.filter((r) => r.bookingMode === 'schedule').slice(0, 15);
     if (scheduleOpen.length > 0) {
       let cancelled = false;
       void (async () => {
         const nextMap: Record<string, RideApplicationCloud> = {};
         await Promise.all(
-          scheduleOpen.slice(0, 30).map(async (ride) => {
+          scheduleOpen.map(async (ride) => {
             try {
               const appSnap = await getDoc(doc(db, 'available_rides', ride.id, 'applications', uid));
               if (appSnap.exists()) {
@@ -1111,13 +1123,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     }
     setMyRideAppsMap({});
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, availableRidesRaw]);
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, scheduleOpenKey]);
+
+  const passengerScheduleKey = myPassengerRidesRaw
+    .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
+    .slice(0, 10)
+    .map((r) => `${r.id}:${r.status}:${r.updatedAt || ''}`)
+    .join(',');
 
   useEffect(() => {
     if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
-    const passengerOpenSchedule = myPassengerRidesRaw.filter(
-      (r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status)
-    );
+    const passengerOpenSchedule = myPassengerRidesRaw
+      .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
+      .slice(0, 10);
     if (passengerOpenSchedule.length === 0) {
       setPassengerRideAppsMap({});
       return;
@@ -1126,13 +1144,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const loadApps = async () => {
       const nextMap: Record<string, RideApplicationCloud[]> = {};
       await Promise.all(
-        passengerOpenSchedule.slice(0, 20).map(async (ride) => {
+        passengerOpenSchedule.map(async (ride) => {
           try {
             const appsSnap = await getDocs(
               query(
                 collection(db, 'available_rides', ride.id, 'applications'),
                 where('passengerId', '==', firebaseUser.uid),
-                limit(25)
+                limit(20)
               )
             );
             nextMap[ride.id] = appsSnap.docs.map((d) => d.data() as RideApplicationCloud);
@@ -1146,14 +1164,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     };
     void loadApps();
-    const pollTimer = window.setInterval(() => {
-      void loadApps();
-    }, 15000);
     return () => {
       cancelled = true;
-      window.clearInterval(pollTimer);
     };
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myPassengerRidesRaw]);
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, passengerScheduleKey]);
 
   // Real-time listeners for user's Wallet Balance, Top-Up Requests, and Partner Verification/Docs
   useEffect(() => {
