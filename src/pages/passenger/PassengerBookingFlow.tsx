@@ -666,6 +666,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }
     if (isAuthenticated === false && onRequireAuth) {
       pendingConfirmAfterAuthRef.current = { viaWhatsApp: launchViaWhatsApp };
+      toast.info(
+        tr(
+          lang,
+          'Please sign in or register to confirm & send your ride.',
+          'رائیڈ کنفرم کرنے کے لیے سائن ان یا نیا اکاؤنٹ بنائیں۔'
+        )
+      );
       onRequireAuth();
       return;
     }
@@ -3210,6 +3217,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             </div>
 
             <div className="p-4 border-t border-zinc-200 space-y-2.5" style={{ backgroundColor: '#FAFAFA' }}>
+              {isAuthenticated === false && (
+                <div
+                  className="rounded-lg border px-3 py-2 text-[11px] font-semibold leading-relaxed"
+                  style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', color: '#78350F' }}
+                >
+                  {tr(
+                    lang,
+                    'Sign in or register below to confirm & send your ride live — your ride details stay saved.',
+                    'رائیڈ کنفرم کر کے ڈرائیورز کو بھیجنے کے لیے سائن ان یا رجسٹر کریں — آپ کی تمام تفصیلات محفوظ ہیں۔'
+                  )}
+                </div>
+              )}
               {bookingMode === 'schedule' ? (
                 <>
                   <div
@@ -3241,7 +3260,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       ) : (
                         <>
                           <CheckCircle2 className="w-4 h-4" />
-                          {tr(lang, 'Confirm & Continue in App', 'کنفرم · ایپ میں جاری رکھیں')}
+                          {isAuthenticated === false
+                            ? tr(lang, 'Sign In & Confirm Ride', 'سائن ان اور کنفرم کریں')
+                            : tr(lang, 'Confirm & Continue in App', 'کنفرم · ایپ میں جاری رکھیں')}
                         </>
                       )}
                     </button>
@@ -3257,7 +3278,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       }}
                     >
                       <Phone className="w-4 h-4 fill-current" />
-                      {tr(lang, `Confirm & WhatsApp (${OFFICIAL_WHATSAPP_DISPLAY})`, `کنفرم · واٹس ایپ (${OFFICIAL_WHATSAPP_DISPLAY})`)}
+                      {isAuthenticated === false
+                        ? tr(lang, 'Sign In & WhatsApp', 'سائن ان · واٹس ایپ')
+                        : tr(lang, `Confirm & WhatsApp (${OFFICIAL_WHATSAPP_DISPLAY})`, `کنفرم · واٹس ایپ (${OFFICIAL_WHATSAPP_DISPLAY})`)}
                     </button>
                   </div>
                   <button
@@ -3299,7 +3322,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
-                        {tr(lang, 'Confirm & Broadcast', 'کنفرم اور بُک کریں')}
+                        {isAuthenticated === false
+                          ? tr(lang, 'Sign In & Confirm Ride', 'سائن ان اور کنفرم کریں')
+                          : tr(lang, 'Confirm & Broadcast', 'کنفرم اور بُک کریں')}
                       </>
                     )}
                   </button>

@@ -921,7 +921,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     return (
       <div
         dir={lang === 'ur' ? 'rtl' : 'ltr'}
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4 overflow-y-auto"
+        className="fixed inset-0 z-[10010] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4 overflow-y-auto"
       >
         <div className="w-full max-w-md relative my-auto">
           <div className="flex items-center justify-between px-4 py-3 bg-[#0D0D10] text-white sm:rounded-t-2xl border-b border-[#D4A017]/40">
