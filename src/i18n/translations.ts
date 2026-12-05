@@ -1,4 +1,5 @@
 import type { BookingStatus, Language, ServiceType, VerificationStatus } from '../types';
+import { getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../utils/fleetCategory';
 
 export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   en: {
@@ -171,12 +172,21 @@ export function trDay(lang: Language, day: string): string {
 
 export function formatVehicleLabel(rawName?: string | null, lang: Language = 'en'): string {
   if (!rawName) return lang === 'ur' ? 'گاڑی' : 'Vehicle';
+  const canonical = normalizeFleetCategoryId(undefined, rawName);
+  if (canonical) {
+    return getFleetCategoryShortLabel(canonical, rawName, lang);
+  }
   const parts = String(rawName)
     .split('·')
     .map((s) => s.trim())
     .filter(Boolean);
   if (parts.length >= 2) {
-    return lang === 'ur' ? parts[1] : parts[0];
+    const urduPart = parts.find((p) => /[\u0600-\u06FF]/.test(p));
+    const englishParts = parts.filter((p) => !/[\u0600-\u06FF]/.test(p));
+    if (lang === 'ur') {
+      return urduPart || parts[parts.length - 1];
+    }
+    return englishParts.join(' · ') || parts[0];
   }
   return parts[0] || String(rawName);
 }

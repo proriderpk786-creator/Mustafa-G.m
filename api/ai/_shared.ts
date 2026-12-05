@@ -32,7 +32,7 @@ export function parseJsonBody(req: any): Record<string, any> {
 }
 
 export function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!apiKey) {
     throw new Error(
       'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in deployment environment variables or Settings > Secrets.'

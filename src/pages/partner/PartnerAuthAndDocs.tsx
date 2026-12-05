@@ -6,6 +6,7 @@ import {
   CarFront,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -22,6 +23,7 @@ import {
   Sparkles,
   Upload,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import fallbackSedanHeroImg from '../../assets/images/fleet_premium_1794584050155.jpg';
 import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_1794584048013.jpg';
@@ -32,6 +34,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trService, trVerificationStatus } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, resolveStorageUid, setRoleToken, setStoredRoleUser } from '../../utils/api';
+import { getFleetCategoryShortLabel } from '../../utils/fleetCategory';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import type {
   Language,
@@ -76,6 +79,7 @@ export const PartnerAuth: React.FC<{
   const [city, setCity] = useState('Islamabad');
   const [operatingArea, setOperatingArea] = useState('');
   const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-sedan');
+  const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [emailVerificationPending, setEmailVerificationPending] = useState(false);
@@ -917,22 +921,136 @@ export const PartnerAuth: React.FC<{
                   />
                 </div>
               </div>
-              <div>
-                <label className={`block font-semibold mb-1 ${labelCls}`}>
-                  {tr(lang, 'Vehicle Category (incl. 7-Seater Van)', 'گاڑی کی کیٹگری (سیون سیٹر سمیت)')}
-                </label>
-                <select
-                  value={vehicleCategoryId}
-                  onChange={(e) => setVehicleCategoryId(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${inputCls}`}
-                >
-                  {DEFAULT_PUBLIC_CONFIG.fleet.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name} ({f.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {(() => {
+                const selectedFleet =
+                  DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+                  DEFAULT_PUBLIC_CONFIG.fleet[3];
+                const formatSeats = (n: number) =>
+                  lang === 'ur'
+                    ? `${n} ${n === 1 ? 'سیٹ' : 'سیٹیں'}`
+                    : `${n} ${n === 1 ? 'Seat' : 'Seats'}`;
+                const selectedLabel = getFleetCategoryShortLabel(
+                  selectedFleet.id,
+                  selectedFleet.name,
+                  lang
+                );
+                return (
+                  <div>
+                    <label className={`block font-semibold mb-1.5 ${labelCls}`}>
+                      {tr(lang, 'Vehicle Category', 'گاڑی کی قسم')}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setVehiclePickerOpen((prev) => !prev)}
+                      aria-expanded={vehiclePickerOpen}
+                      className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-sm flex items-center justify-between gap-2.5 transition-colors ${inputCls} ${
+                        vehiclePickerOpen ? 'border-[#D4A017] ring-1 ring-[#D4A017]/30' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <VehicleImage
+                          src={selectedFleet.image_url}
+                          alt={selectedLabel}
+                          categorySlug={selectedFleet.slug}
+                          className="w-10 h-7 rounded-lg object-cover shrink-0 border border-black/10"
+                        />
+                        <span className="font-semibold truncate">{selectedLabel}</span>
+                      </span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-xs tabular-nums ${
+                            isDark ? 'text-zinc-400' : 'text-zinc-500'
+                          }`}
+                        >
+                          {formatSeats(selectedFleet.seating_capacity)}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-[#D4A017] transition-transform duration-200 ${
+                            vehiclePickerOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    {vehiclePickerOpen && (
+                      <div
+                        className={`mt-2 rounded-2xl border p-2.5 shadow-lg ${
+                          isDark
+                            ? 'bg-[#17171F] border-[#D4A017]/35 text-white'
+                            : 'bg-[#FFFDF8] border-[#D4A017]/40 text-[#0D0D10]'
+                        }`}
+                      >
+                        <div
+                          className={`flex items-center justify-between px-1 pb-2 mb-2 border-b ${
+                            isDark ? 'border-zinc-800' : 'border-[#E5DECD]/80'
+                          }`}
+                        >
+                          <span className="text-xs font-bold">
+                            {tr(lang, 'Select Vehicle', 'گاڑی منتخب کریں')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setVehiclePickerOpen(false)}
+                            aria-label={tr(lang, 'Close vehicle picker', 'بند کریں')}
+                            className={`min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center transition-colors ${
+                              isDark
+                                ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
+                                : 'text-zinc-500 hover:bg-zinc-100 hover:text-[#0D0D10]'
+                            }`}
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pe-0.5">
+                          {DEFAULT_PUBLIC_CONFIG.fleet.map((f) => {
+                            const active = f.id === vehicleCategoryId;
+                            const label = getFleetCategoryShortLabel(f.id, f.name, lang);
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => {
+                                  setVehicleCategoryId(f.id);
+                                  setVehiclePickerOpen(false);
+                                }}
+                                className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-start flex items-center gap-2 transition-colors ${
+                                  active
+                                    ? isDark
+                                      ? 'border-[#D4A017] bg-[#D4A017]/15 text-white'
+                                      : 'border-[#D4A017] bg-[#D4A017]/12 text-[#0D0D10]'
+                                    : isDark
+                                    ? 'border-zinc-800 bg-[#1E1E28] hover:border-zinc-700 text-zinc-200'
+                                    : 'border-[#E5DECD] bg-white hover:border-[#D4A017]/50 text-[#0D0D10]'
+                                }`}
+                              >
+                                <VehicleImage
+                                  src={f.image_url}
+                                  alt={label}
+                                  categorySlug={f.slug}
+                                  className="w-9 h-7 rounded-md object-cover shrink-0 border border-black/10"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-semibold truncate leading-tight">
+                                    {label}
+                                  </div>
+                                  <div
+                                    className={`text-[10px] tabular-nums leading-tight mt-0.5 ${
+                                      isDark ? 'text-zinc-400' : 'text-zinc-500'
+                                    }`}
+                                  >
+                                    {formatSeats(f.seating_capacity)}
+                                  </div>
+                                </div>
+                                {active && <Check className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           )}
 

@@ -4089,6 +4089,13 @@ If a field is not present in this specific image, return empty string "" for tha
   // ===========================================================================
   const formatGeminiError = (err: any, fallbackMsg: string): { status: number; message: string } => {
     const raw = String(err?.message || '');
+    if (raw.includes('GEMINI_API_KEY is missing')) {
+      return {
+        status: 503,
+        message:
+          'GEMINI_API_KEY is missing from the server environment. Add GEMINI_API_KEY in Railway/Vercel Environment Variables or Settings > Secrets.',
+      };
+    }
     if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED')) {
       return {
         status: 429,

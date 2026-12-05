@@ -1,7 +1,7 @@
 import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
 
 export function getGeminiClient(apiVersion: 'v1' | 'v1beta' = 'v1beta'): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is missing from the server environment.');
   }
