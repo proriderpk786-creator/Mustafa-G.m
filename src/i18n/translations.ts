@@ -9,9 +9,9 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     welcomeSub: 'Pick & Drop · Ride Sharing · Fuel Sharing',
     welcomeDesc:
       'Verified Pro Partners, live route visibility, Go Now negotiation, monthly commuter scheduling, and transparent PKR digital invoicing across Islamabad, Rawalpindi, Lahore & Karachi.',
-    asPassenger: 'BOOK RIDE · مسافر',
+    asPassenger: 'BOOK RIDE',
     asPassengerSub: 'Book a Ride',
-    asPartner: 'DRIVER · ڈرائیور',
+    asPartner: 'DRIVER',
     asPartnerSub: 'Drive & Earn',
     exploreWebsite: 'Explore PRO RIDER AI Website',
     needHelp: 'Official Support & WhatsApp',
@@ -49,9 +49,9 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     welcomeSub: 'پِک اینڈ ڈراپ · رائیڈ شیئرنگ · فیول شیئرنگ',
     welcomeDesc:
       'تصدیق شدہ پرو پارٹنرز، لائیو روٹ ٹریکنگ، گو ناؤ کرایہ بات چیت، ماہانہ شیڈول پیکیجز اور اسلام آباد، راولپنڈی، لاہور و کراچی میں شفاف پاکستانی روپے (PKR) بلنگ۔',
-    asPassenger: 'بک رائیڈ · مسافر',
+    asPassenger: 'مسافر',
     asPassengerSub: 'سواری بُک کریں',
-    asPartner: 'ڈرائیور · پرو پارٹنر',
+    asPartner: 'ڈرائیور',
     asPartnerSub: 'ڈرائیونگ اور کمائی',
     exploreWebsite: 'پرو رائیڈر اے آئی ویب سائٹ دیکھیں',
     needHelp: 'آفیشل سپورٹ اور واٹس ایپ',

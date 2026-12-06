@@ -274,8 +274,8 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                 />
               </button>
 
-              {/* 2. Role Buttons: GOLDEN Passenger (Black Text) | WHITE Driver (Black Text) */}
-              <div className="grid grid-cols-2 gap-2 sm:gap-3">
+               {/* 2. Role Buttons: GOLDEN Passenger (Black Text) | WHITE Driver (Black Text) with prominent highlight & pulse signal */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -283,24 +283,27 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                     sessionStorage.removeItem('pr_initial_mode');
                     onNavigate('/passenger');
                   }}
-                  className="group min-h-[54px] sm:min-h-[62px] px-2.5 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#FEF08A] via-[#F4C430] to-[#D4A017] hover:brightness-105 text-[#0D0D10] border-2 border-[#FFFBEB] shadow-[0_4px_18px_rgba(244,196,48,0.35)] active:scale-[0.98] transition-all flex items-center justify-between gap-2 cursor-pointer"
+                  className="group relative min-h-[60px] sm:min-h-[70px] px-3 sm:px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#FEF08A] via-[#F4C430] to-[#D4A017] hover:brightness-105 text-[#0D0D10] border-2 border-white shadow-[0_6px_24px_rgba(244,196,48,0.5)] active:scale-[0.98] transition-all flex items-center justify-between gap-2 cursor-pointer animate-[pulse_2.5s_infinite]"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0">
-                      <UserCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <div className="absolute -top-2.5 end-3 px-2 py-0.5 rounded-full bg-[#0D0D10] text-[#F4C430] text-[9px] font-black uppercase tracking-wider shadow-sm">
+                    {tr(lang, 'Tap Here', 'یہاں دبائیں')}
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0 shadow-md">
+                      <UserCheck className="w-5 h-5 sm:w-6 sm:h-6" />
                     </div>
                     <div className="text-start min-w-0">
-                      <div className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-tight text-[#0D0D10] leading-tight">
+                      <div className="font-display text-xs sm:text-sm font-black uppercase tracking-tight text-[#0D0D10] leading-tight">
                         {t(lang, 'asPassenger')}
                       </div>
-                      <div className="text-[10px] font-bold text-[#1F1A0C] leading-tight truncate">
+                      <div className="text-[11px] font-bold text-[#1F1A0C] leading-tight truncate">
                         {tr(lang, 'Book a Ride', 'سواری بُک کریں')}
                       </div>
                     </div>
                   </div>
                   <ArrowRight
-                    className={`w-4 h-4 text-[#0D0D10] shrink-0 transition-transform ${
-                      lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
+                    className={`w-4 h-4 sm:w-5 sm:h-5 text-[#0D0D10] shrink-0 transition-transform ${
+                      lang === 'ur' ? 'rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1'
                     }`}
                   />
                 </button>
@@ -308,74 +311,26 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                 <button
                   type="button"
                   onClick={() => onNavigate('/partner')}
-                  className="group min-h-[54px] sm:min-h-[62px] px-2.5 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl bg-white hover:bg-zinc-100 text-[#0D0D10] border-2 border-zinc-200 shadow-[0_4px_18px_rgba(255,255,255,0.14)] active:scale-[0.98] transition-all flex items-center justify-between gap-2 cursor-pointer"
+                  className="group relative min-h-[60px] sm:min-h-[70px] px-3 sm:px-4 py-2.5 rounded-2xl bg-white hover:bg-zinc-50 text-[#0D0D10] border-2 border-[#D4A017]/60 shadow-[0_6px_24px_rgba(0,0,0,0.18)] active:scale-[0.98] transition-all flex items-center justify-between gap-2 cursor-pointer"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0">
-                      <CarFront className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0 shadow-md">
+                      <CarFront className="w-5 h-5 sm:w-6 sm:h-6" />
                     </div>
                     <div className="text-start min-w-0">
                       <div className="font-display text-xs sm:text-sm font-black uppercase tracking-tight text-[#0D0D10] leading-tight">
                         {t(lang, 'asPartner')}
                       </div>
-                      <div className="text-[10.5px] font-bold text-zinc-800 leading-tight truncate">
+                      <div className="text-[11px] font-bold text-zinc-900 leading-tight truncate">
                         {tr(lang, 'Drive & Earn', 'ڈرائیونگ و کمائی')}
                       </div>
                     </div>
                   </div>
                   <ArrowRight
-                    className={`w-4 h-4 text-[#0D0D10] shrink-0 transition-transform ${
-                      lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
+                    className={`w-4 h-4 sm:w-5 sm:h-5 text-[#0D0D10] shrink-0 transition-transform ${
+                      lang === 'ur' ? 'rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1'
                     }`}
                   />
-                </button>
-              </div>
-
-              {/* 3. Quick Service Shortcuts: Pick & Drop | Ride Sharing | Fuel Sharing */}
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    sessionStorage.setItem('pr_initial_service', 'pick_and_drop');
-                    sessionStorage.setItem('pr_initial_mode', 'schedule');
-                    onNavigate('/passenger');
-                  }}
-                  className="min-h-[48px] sm:min-h-[54px] px-2 py-1.5 rounded-xl bg-[#19150B] hover:bg-[#262010] border border-[#F4C430]/55 text-[#FFFBEB] active:scale-[0.97] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
-                >
-                  <MapPin className="w-4 h-4 text-[#F4C430] shrink-0" />
-                  <span className="text-[11px] font-bold whitespace-nowrap truncate max-w-full">
-                    {t(lang, 'pickAndDrop')}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    sessionStorage.setItem('pr_initial_service', 'ride_sharing');
-                    sessionStorage.setItem('pr_initial_mode', 'schedule');
-                    onNavigate('/passenger');
-                  }}
-                  className="min-h-[48px] sm:min-h-[54px] px-2 py-1.5 rounded-xl bg-[#19150B] hover:bg-[#262010] border border-[#F4C430]/55 text-[#FFFBEB] active:scale-[0.97] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
-                >
-                  <Users className="w-4 h-4 text-[#F4C430] shrink-0" />
-                  <span className="text-[11px] font-bold whitespace-nowrap truncate max-w-full">
-                    {t(lang, 'rideSharing')}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    sessionStorage.setItem('pr_initial_service', 'fuel_sharing');
-                    sessionStorage.setItem('pr_initial_mode', 'schedule');
-                    onNavigate('/passenger');
-                  }}
-                  className="min-h-[48px] sm:min-h-[54px] px-2 py-1.5 rounded-xl bg-[#19150B] hover:bg-[#262010] border border-[#F4C430]/55 text-[#FFFBEB] active:scale-[0.97] transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
-                >
-                  <Fuel className="w-4 h-4 text-[#F4C430] shrink-0" />
-                  <span className="text-[11px] font-bold whitespace-nowrap truncate max-w-full">
-                    {t(lang, 'fuelSharing')}
-                  </span>
                 </button>
               </div>
 
