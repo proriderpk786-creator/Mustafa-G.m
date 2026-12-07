@@ -62,6 +62,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
     adminApproveMonthlyPartnerInFirestore,
     adminRejectMonthlyApplicationInFirestore,
     adminClearAllRidesInFirestore,
+    deleteAvailableRideInFirestore,
   } = useFirebase();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -70,6 +71,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [clearingAll, setClearingAll] = useState(false);
   const [purgingExpired, setPurgingExpired] = useState(false);
   const [escrowAmountInput, setEscrowAmountInput] = useState<string>('');
@@ -259,6 +261,78 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       }
       onShowToast(
         tr(lang, `Error updating trip status: ${err.message}`, `ٹرپ اسٹیٹس اپڈیٹ کرنے میں خرابی: ${err.message}`),
+        'error'
+      );
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleCancelBookingRow = async (b: Booking) => {
+    setActionBusyId(b.id);
+    try {
+      await apiRequest(`/api/admin/bookings/${b.id}/cancel`, {
+        method: 'POST',
+        role: 'admin',
+      });
+      await adminUpdateRideInFirestore(b.id, { status: 'cancelled' }).catch(() => false);
+      onShowToast(
+        tr(lang, `Booking ${b.id} cancelled cleanly.`, `بُکنگ ${b.id} منسوخ کر دی گئی۔`),
+        'success'
+      );
+      await onReload();
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const syncedCloud = await adminUpdateRideInFirestore(b.id, { status: 'cancelled' }).catch(() => false);
+        if (syncedCloud) {
+          onShowToast(
+            tr(lang, `Booking ${b.id} cancelled cleanly in Cloud.`, `بُکنگ ${b.id} کلاؤڈ پر منسوخ ہو گئی۔`),
+            'success'
+          );
+          await onReload();
+          return;
+        }
+      }
+      onShowToast(
+        tr(lang, `Cancel failed: ${err?.message || 'Error'}`, `منسوخی میں خرابی: ${err?.message || 'Error'}`),
+        'error'
+      );
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleDeleteBookingRow = async (b: Booking) => {
+    setActionBusyId(b.id);
+    try {
+      await apiRequest(`/api/admin/bookings/${b.id}`, {
+        method: 'DELETE',
+        role: 'admin',
+      });
+      await deleteAvailableRideInFirestore(b.id).catch(() => false);
+      setConfirmDeleteId(null);
+      if (selectedBooking?.id === b.id) setSelectedBooking(null);
+      onShowToast(
+        tr(lang, `Booking ${b.id} removed.`, `بُکنگ ${b.id} حذف کر دی گئی۔`),
+        'success'
+      );
+      await onReload();
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        const deletedCloud = await deleteAvailableRideInFirestore(b.id).catch(() => false);
+        if (deletedCloud) {
+          setConfirmDeleteId(null);
+          if (selectedBooking?.id === b.id) setSelectedBooking(null);
+          onShowToast(
+            tr(lang, `Booking ${b.id} removed from Cloud.`, `بُکنگ ${b.id} کلاؤڈ سے ہٹا دی گئی۔`),
+            'success'
+          );
+          await onReload();
+          return;
+        }
+      }
+      onShowToast(
+        tr(lang, `Delete failed: ${err?.message || 'Error'}`, `حذف کرنے میں خرابی: ${err?.message || 'Error'}`),
         'error'
       );
     } finally {
@@ -815,7 +889,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                       </td>
 
                       <td className="px-5 py-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center justify-end flex-wrap gap-1.5">
                           <button
                             type="button"
                             onClick={() => setSelectedBooking(b)}
@@ -842,6 +916,48 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             <Download className="w-3 h-3 text-[#D4A017]" />
                             PDF
                           </button>
+                          {!['completed', 'cancelled'].includes(b.status) && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleCancelBookingRow(b)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-[11px] transition-colors disabled:opacity-50"
+                              title={tr(lang, 'Cancel Booking', 'بُکنگ منسوخ کریں')}
+                            >
+                              <XCircle className="w-3 h-3" />
+                              {tr(lang, 'Cancel', 'منسوخ')}
+                            </button>
+                          )}
+                          {confirmDeleteId === b.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDeleteBookingRow(b)}
+                                className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-[10px] disabled:opacity-50"
+                              >
+                                {tr(lang, 'Confirm', 'حذف')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-1.5 py-1 rounded-lg bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold text-[10px]"
+                              >
+                                {tr(lang, 'No', 'نہیں')}
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(b.id)}
+                              className="p-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-red-50 text-zinc-500 hover:text-red-600 transition-colors disabled:opacity-50"
+                              title={tr(lang, 'Delete / Clear Ride', 'رائیڈ صاف کریں')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1361,11 +1477,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={actionBusyId === activeSelectedBooking.id}
                     onClick={async () => {
-                      await handleUpdateTripStatus(activeSelectedBooking, 'cancelled');
+                      await handleCancelBookingRow(activeSelectedBooking);
                       setSelectedBooking(null);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold"
+                    className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold disabled:opacity-50"
                   >
                     {tr(lang, 'Cancel Booking', 'بُکنگ منسوخ کریں')}
                   </button>

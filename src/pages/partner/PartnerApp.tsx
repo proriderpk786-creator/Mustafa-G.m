@@ -1511,7 +1511,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
-      className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col md:flex-row transition-colors bg-[#FAF7F2] text-[#0D0D10]"
+      className="pr-preserve-light min-h-screen w-full max-w-full overflow-x-clip flex flex-col md:flex-row transition-colors bg-[#FAF7F2] text-[#0D0D10]"
     >
       {/* Desktop Bright Golden & White Pro Partner Sidebar */}
       <aside className="hidden md:flex md:w-64 bg-white text-[#0D0D10] border-r border-[#D4A017]/30 flex-col justify-between p-5 shrink-0 sticky top-0 h-screen shadow-xs">

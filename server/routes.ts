@@ -2538,16 +2538,30 @@ export function registerAppRoutes(app: Express) {
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
     const partnerBalanceBefore = getPartnerWalletBalance(offer.partner_id);
+    const offerPartnerProfile = db
+      .prepare('SELECT current_lat, current_lng FROM partner_profiles WHERE user_id = ?')
+      .get(offer.partner_id) as { current_lat?: number | null; current_lng?: number | null } | undefined;
+    const rawDriverLat = Number(offerPartnerProfile?.current_lat);
+    const rawDriverLng = Number(offerPartnerProfile?.current_lng);
+    const hasValidDriverLoc =
+      Number.isFinite(rawDriverLat) &&
+      Number.isFinite(rawDriverLng) &&
+      Math.abs(rawDriverLat) <= 90 &&
+      Math.abs(rawDriverLng) <= 180 &&
+      (Math.abs(rawDriverLat) >= 0.001 || Math.abs(rawDriverLng) >= 0.001);
+    const driverLat = hasValidDriverLoc ? rawDriverLat : null;
+    const driverLng = hasValidDriverLoc ? rawDriverLng : null;
 
     let updatedChanges = 0;
     db.transaction(() => {
       const upd = db.prepare(`
         UPDATE bookings
         SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+            partner_lat = COALESCE(?, partner_lat), partner_lng = COALESCE(?, partner_lng),
             chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
             status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
         WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
-      `).run(offer.partner_id, offer.amount_pkr, offer.amount_pkr, commissionPct, commissionPkr, bookingId);
+      `).run(offer.partner_id, offer.amount_pkr, offer.amount_pkr, commissionPct, commissionPkr, driverLat, driverLng, bookingId);
       updatedChanges = upd.changes;
       if (updatedChanges !== 1) return;
 
@@ -2595,6 +2609,12 @@ export function registerAppRoutes(app: Express) {
       bookingId
     );
 
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', {
+      bookingId,
+      status: 'confirmed',
+      partnerId: offer.partner_id,
+      ...(driverLat !== null && driverLng !== null ? { partnerLat: driverLat, partnerLng: driverLng } : {}),
+    });
     emitToUser(offer.partner_id, 'partner', 'booking:updated', { bookingId, status: 'confirmed', partnerBusy: true });
     emitToApprovedOnlinePartners('booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true }, booking.vehicle_category_id, false);
     emitToRole('partner', 'booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true });
@@ -3714,16 +3734,28 @@ export function registerAppRoutes(app: Express) {
         return;
       }
 
+      const rawDriverLat = Number(profile?.current_lat);
+      const rawDriverLng = Number(profile?.current_lng);
+      const hasValidDriverLoc =
+        Number.isFinite(rawDriverLat) &&
+        Number.isFinite(rawDriverLng) &&
+        Math.abs(rawDriverLat) <= 90 &&
+        Math.abs(rawDriverLng) <= 180 &&
+        (Math.abs(rawDriverLat) >= 0.001 || Math.abs(rawDriverLng) >= 0.001);
+      const driverLat = hasValidDriverLoc ? rawDriverLat : null;
+      const driverLng = hasValidDriverLoc ? rawDriverLng : null;
+
       let updatedChanges = 0;
       let deducted = false;
       db.transaction(() => {
         const upd = db.prepare(`
           UPDATE bookings
           SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+              partner_lat = COALESCE(?, partner_lat), partner_lng = COALESCE(?, partner_lng),
               chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
               status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
           WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
-        `).run(req.auth!.sub, agreed, agreed, commissionPct, commissionPkr, booking.id);
+        `).run(req.auth!.sub, agreed, agreed, commissionPct, commissionPkr, driverLat, driverLng, booking.id);
         updatedChanges = upd.changes;
         if (updatedChanges !== 1) return;
 
@@ -3764,7 +3796,12 @@ export function registerAppRoutes(app: Express) {
         booking.id
       );
 
-      emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub });
+      emitToUser(booking.passenger_id, 'passenger', 'booking:updated', {
+        bookingId: booking.id,
+        status: 'confirmed',
+        partnerId: req.auth!.sub,
+        ...(driverLat !== null && driverLng !== null ? { partnerLat: driverLat, partnerLng: driverLng } : {}),
+      });
       emitToApprovedOnlinePartners('booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true }, booking.vehicle_category_id, false);
       emitToRole('partner', 'booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true });
       emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
@@ -4442,6 +4479,79 @@ export function registerAppRoutes(app: Express) {
     }
 
     res.json({ status: nextStatus, isBusy: isStillBusy, promotedChainedBooking });
+  });
+
+  app.post('/api/partner/trips/:id/cancel', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const booking = db
+      .prepare('SELECT * FROM bookings WHERE id = ? AND partner_id = ?')
+      .get(req.params.id, req.auth!.sub) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Trip not found.' });
+      return;
+    }
+    if (['completed', 'cancelled'].includes(booking.status)) {
+      res.status(400).json({ error: 'This ride is already completed or cancelled.' });
+      return;
+    }
+
+    const releasedChained = db
+      .prepare(`SELECT id FROM bookings WHERE chained_after_booking_id = ? AND status IN ('searching', 'negotiating')`)
+      .all(booking.id) as Array<{ id: string }>;
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE bookings
+        SET status = 'cancelled',
+            cancelled_at = COALESCE(cancelled_at, datetime('now')),
+            chained_partner_id = NULL,
+            chained_after_booking_id = NULL,
+            chained_score = NULL,
+            chained_assigned_at = NULL,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(booking.id);
+
+      db.prepare(`
+        UPDATE bookings
+        SET chained_partner_id = NULL,
+            chained_after_booking_id = NULL,
+            chained_score = NULL,
+            chained_assigned_at = NULL,
+            updated_at = datetime('now')
+        WHERE chained_after_booking_id = ?
+      `).run(booking.id);
+    })();
+
+    const isStillBusy = refreshPartnerBusyState(req.auth!.sub);
+    if (releasedChained.length > 0) {
+      runPredictiveChainAssignment();
+    }
+
+    const driverRow = db.prepare('SELECT full_name FROM users WHERE id = ?').get(req.auth!.sub) as any;
+    createNotification(
+      booking.passenger_id,
+      'passenger',
+      'Booking Updates',
+      `Ride ${booking.id} Cancelled`,
+      `${driverRow?.full_name || 'Your Captain'} cancelled this ride. You can request another Captain immediately.`,
+      booking.id
+    );
+    notifyAdmins(
+      'Driver Cancelled Ride',
+      `Booking ${booking.id} Cancelled by Captain`,
+      `Driver ${driverRow?.full_name || req.auth!.sub} cancelled trip ${booking.id}.`,
+      booking.id
+    );
+
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+    emitToUser(req.auth!.sub, 'partner', 'booking:updated', {
+      bookingId: booking.id,
+      status: 'cancelled',
+      isBusy: isStillBusy,
+    });
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+
+    res.json({ cancelled: true, isBusy: isStillBusy });
   });
 
   app.post('/api/partner/chained-rides/:id/decline', requireRole('partner'), (req: AuthedRequest, res: Response) => {

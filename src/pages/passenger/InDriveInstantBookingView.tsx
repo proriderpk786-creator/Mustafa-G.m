@@ -136,6 +136,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cancellingRide, setCancellingRide] = useState(false);
+  const [confirmCancelActive, setConfirmCancelActive] = useState(false);
 
   // Number masking, in-app masked call/chat modal & Pillar 2 Safety Shield state
   const [secureCommTarget, setSecureCommTarget] = useState<{
@@ -188,6 +189,34 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       setActiveBooking(latest);
     }
   }, [bookings, activeBooking?.id]);
+
+  // Keep map pickup & dropoff synced from activeBooking coordinates
+  useEffect(() => {
+    if (!activeBooking || ['completed', 'cancelled'].includes(activeBooking.status)) return;
+    const validP = extractValidGpsCoord(activeBooking.pickup_lat, activeBooking.pickup_lng);
+    if (validP) {
+      setPickup({
+        label: activeBooking.pickup_address || 'Pickup',
+        lat: validP.lat,
+        lng: validP.lng,
+      });
+    }
+    const validD = extractValidGpsCoord(activeBooking.dropoff_lat, activeBooking.dropoff_lng);
+    if (validD) {
+      setDropoff({
+        label: activeBooking.dropoff_address || 'Drop-off',
+        lat: validD.lat,
+        lng: validD.lng,
+      });
+    }
+  }, [
+    activeBooking?.id,
+    activeBooking?.pickup_lat,
+    activeBooking?.pickup_lng,
+    activeBooking?.dropoff_lat,
+    activeBooking?.dropoff_lng,
+    activeBooking?.status,
+  ]);
 
   // Clean trip-completion / expiry / cancellation transitions
   useEffect(() => {
@@ -565,6 +594,36 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }
   };
 
+  const handleCancelActiveBooking = async () => {
+    if (!activeBooking || cancellingRide) return;
+    setCancellingRide(true);
+    const finalize = async () => {
+      await cancelAvailableRideInFirestore(activeBooking.id).catch(() => false);
+      setConfirmCancelActive(false);
+      setActiveBooking(null);
+      setDropoff(null);
+      setRoute(null);
+      setInstantStep('pickup_select');
+      toast.info(tr(lang, 'Ride cancelled cleanly.', 'رائیڈ منسوخ کر دی گئی۔'));
+      await onRefreshBookings();
+    };
+    try {
+      await apiRequest(`/api/passenger/bookings/${activeBooking.id}/cancel`, {
+        method: 'POST',
+        role: 'passenger',
+      });
+      await finalize();
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err)) {
+        await finalize();
+        return;
+      }
+      toast.error(err?.message || tr(lang, 'Unable to cancel ride.', 'رائیڈ منسوخ نہیں ہو سکی۔'));
+    } finally {
+      setCancellingRide(false);
+    }
+  };
+
   return (
     <div className={`flex-1 flex flex-col w-full h-full relative ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}>
       {/* TOP HEADER BAR */}
@@ -629,7 +688,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             centerPinMode={instantStep === 'pickup_select' || instantStep === 'dropoff_select'}
             hideMarkers={false}
             fullBleed
-            controlsLayout="compact-picker"
+            controlsLayout={instantStep === 'pickup_select' || instantStep === 'dropoff_select' ? 'compact-picker' : 'default'}
             heightClass="h-full"
             passengerLive={
               instantStep === 'active' &&
@@ -1349,6 +1408,44 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                       {tr(lang, 'View My Rides', 'میری رائیڈز دیکھیں')}
                     </button>
                   </div>
+
+                  {['confirmed', 'on_the_way', 'arrived'].includes(activeBooking.status) && (
+                    confirmCancelActive ? (
+                      <div className="p-2.5 rounded-xl border border-red-500/40 bg-red-950/40 flex flex-wrap items-center justify-between gap-2 text-red-200">
+                        <span className="text-xs font-bold">
+                          {tr(lang, 'Cancel this ride?', 'کیا آپ واقعی یہ رائیڈ منسوخ کرنا چاہتے ہیں؟')}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={cancellingRide}
+                            onClick={() => setConfirmCancelActive(false)}
+                            className="px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-200 text-xs font-bold"
+                          >
+                            {tr(lang, 'Keep Ride', 'جاری رکھیں')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancellingRide}
+                            onClick={() => void handleCancelActiveBooking()}
+                            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-60"
+                          >
+                            {cancellingRide && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>{tr(lang, 'Confirm Cancel', 'منسوخ کریں')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelActive(true)}
+                        className="w-full py-2.5 rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
+                      </button>
+                    )
+                  )}
                 </div>
               );
             })()}

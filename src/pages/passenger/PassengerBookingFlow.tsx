@@ -146,6 +146,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   lang,
   config,
   bookings,
+  demandData = null,
   passengerId,
   passengerName,
   passengerPhone = '',
@@ -263,6 +264,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   // Step 7: Confirmed Receipt
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [lastWhatsAppUrl, setLastWhatsAppUrl] = useState<string | null>(null);
+  const [confirmCancelTrackingId, setConfirmCancelTrackingId] = useState<string | null>(null);
+  const [cancellingTrackingId, setCancellingTrackingId] = useState<string | null>(null);
 
   const resetWizardInputs = (mode: 'go_now' | 'schedule', pkgDays = 22) => {
     setDropoff(null);
@@ -1140,13 +1143,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }
   };
 
-  const handleCancelBooking = async () => {
-    const bookingToCancel = confirmedBooking || activeBooking;
+  const handleCancelBooking = async (explicitBooking?: Booking) => {
+    const bookingToCancel = explicitBooking || confirmedBooking || activeBooking;
     if (!bookingToCancel) return;
+    setCancellingTrackingId(bookingToCancel.id);
     const finalizeCancellation = async () => {
       await cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
       updateLocalBookingEntry(bookingToCancel.id, { status: 'cancelled' });
       toast.info(tr(lang, 'Ride request cancelled.', 'رائیڈ کی درخواست منسوخ کر دی گئی۔'));
+      setConfirmCancelTrackingId(null);
+      setTrackedBookingId(null);
       setConfirmedBooking(null);
       setViewActiveTripTab(false);
       resetWizardInputs(bookingMode);
@@ -1165,6 +1171,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         return;
       }
       toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
+    } finally {
+      setCancellingTrackingId(null);
     }
   };
 
@@ -1510,6 +1518,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       : null
                   }
                   fitFocusMode={!isFinished && tb.status !== 'started' && livePartnerLoc ? 'passenger_driver' : 'route'}
+                  liveRouteTarget={!isFinished ? (tb.status === 'started' ? 'dropoff' : 'pickup') : null}
                   livePartner={
                     livePartnerLoc
                       ? {
@@ -1520,9 +1529,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         }
                       : null
                   }
+                  demandData={demandData}
+                  demandAudience="passenger"
                   showDemandLayer={false}
-                  hideMapControls
-                  controlsLayout="compact-picker"
+                  controlsLayout="default"
                   fullBleed
                   heightClass="h-full w-full"
                 />
@@ -1804,6 +1814,52 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     {tr(lang, 'Share Ride on WhatsApp', 'رائیڈ واٹس ایپ پر شیئر')}
                   </button>
                 </div>
+
+                {['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(tb.status) && (
+                  confirmCancelTrackingId === tb.id ? (
+                    <div className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                      isDark ? 'bg-red-950/40 border-red-500/40 text-red-200' : 'bg-red-50 border-red-200 text-red-900'
+                    }`}>
+                      <span className="text-xs font-bold">
+                        {tr(lang, 'Cancel this active ride?', 'کیا آپ واقعی یہ رائیڈ منسوخ کرنا چاہتے ہیں؟')}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={cancellingTrackingId === tb.id}
+                          onClick={() => setConfirmCancelTrackingId(null)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-bold ${
+                            isDark ? 'border-zinc-700 bg-zinc-800 text-zinc-200' : 'border-zinc-300 bg-white text-zinc-800'
+                          }`}
+                        >
+                          {tr(lang, 'Keep Ride', 'جاری رکھیں')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cancellingTrackingId === tb.id}
+                          onClick={() => void handleCancelBooking(tb)}
+                          className="pr-no-recolor px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-60"
+                        >
+                          {cancellingTrackingId === tb.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                          <span>{tr(lang, 'Confirm Cancel', 'منسوخ کریں')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelTrackingId(tb.id)}
+                      className={`w-full py-2.5 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        isDark
+                          ? 'border-red-500/40 bg-red-950/30 text-red-300 hover:bg-red-900/40'
+                          : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
+                    </button>
+                  )
+                )}
               </div>
             </motion.div>
           );
@@ -4044,7 +4100,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
               <button
                 type="button"
-                onClick={handleCancelBooking}
+                onClick={() => void handleCancelBooking()}
                 className="w-full py-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 font-bold text-xs transition-colors flex items-center justify-center gap-2"
               >
                 {tr(lang, 'Cancel Ride', 'کنسل رائڈ')}

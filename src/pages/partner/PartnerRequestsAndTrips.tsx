@@ -24,6 +24,7 @@ import {
   PhoneOff,
   Power,
   Radio,
+  RefreshCw,
   Route,
   ShieldAlert,
   ShieldCheck,
@@ -522,10 +523,12 @@ export const PartnerRequestsView: React.FC<{
     acceptAvailableRideInFirestore,
     applyToMonthlyRideInFirestore,
     updateAvailableRideStatusInFirestore,
+    cancelAvailableRideInFirestore,
     updateOnlinePartnerLocationInFirestore,
   } = useFirebase();
   const [offerDrafts, setOfferDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmCancelInstantId, setConfirmCancelInstantId] = useState<string | null>(null);
   const [locallySkippedIds, setLocallySkippedIds] = useState<string[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterKey>('all');
   const [driverGps, setDriverGps] = useState<{ lat: number; lng: number } | null>(() =>
@@ -1279,6 +1282,97 @@ export const PartnerRequestsView: React.FC<{
               </>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Quick Driver Controls Strip (Category Filters + Sound + Heatmap + Wallet + Refresh) */}
+      <div className="rounded-2xl border border-[#D4A017]/35 bg-white p-2.5 space-y-2 shadow-xs">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          {[
+            { key: 'all' as CategoryFilterKey, en: 'All', ur: 'تمام', count: categoryCounts.all },
+            { key: 'instant' as CategoryFilterKey, en: 'Instant', ur: 'انسٹنٹ', count: categoryCounts.instant },
+            { key: 'pick_and_drop' as CategoryFilterKey, en: 'Pick & Drop', ur: 'پک اینڈ ڈراپ', count: categoryCounts.pick_and_drop },
+            { key: 'ride_sharing' as CategoryFilterKey, en: 'Ride Share', ur: 'رائیڈ شیئر', count: categoryCounts.ride_sharing },
+            { key: 'fuel_sharing' as CategoryFilterKey, en: 'Fuel Share', ur: 'فیول شیئر', count: categoryCounts.fuel_sharing },
+          ].map((cat) => {
+            const active = categoryFilter === cat.key;
+            return (
+              <button
+                key={cat.key}
+                type="button"
+                onClick={() => setCategoryFilter(cat.key)}
+                className={`pr-no-recolor shrink-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+                  active
+                    ? 'pr-on-accent bg-gradient-to-r from-[#D4A017] to-[#F4C430] border-[#B8860B] text-[#0D0D10] shadow-xs'
+                    : 'bg-[#FAF7F2] border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
+                }`}
+              >
+                <span>{tr(lang, cat.en, cat.ur)}</span>
+                <span className={`font-mono text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                  active ? 'bg-[#0D0D10]/10 text-[#0D0D10]' : 'bg-white text-[#8C6504]'
+                }`}>
+                  {cat.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#E5DECD]/70">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onChangeBellSound && onTestBell && (
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = RIDE_BELL_OPTIONS.findIndex((o) => o.id === bellSound);
+                  const nextOpt = RIDE_BELL_OPTIONS[(idx + 1) % RIDE_BELL_OPTIONS.length];
+                  onChangeBellSound(nextOpt.id);
+                  if (nextOpt.id !== 'muted') onTestBell();
+                }}
+                className={`pr-no-recolor px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                  bellSound === 'muted'
+                    ? 'bg-zinc-100 border-zinc-300 text-zinc-700'
+                    : 'bg-[#FFF9E6] border-[#D4A017]/50 text-[#0D0D10]'
+                }`}
+              >
+                {bellSound === 'muted' ? <VolumeX className="w-3.5 h-3.5 text-zinc-500" /> : <Volume2 className="w-3.5 h-3.5 text-[#D4A017]" />}
+                <span>{bellSound === 'muted' ? tr(lang, 'Bell Off', 'بیل بند') : tr(lang, 'Bell On', 'بیل آن')}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setHeatmapModalOpen(true);
+                if (hottestZone) {
+                  setFocusTarget({ lat: hottestZone.lat, lng: hottestZone.lng, zoom: 13, ts: Date.now() });
+                }
+              }}
+              className="pr-no-recolor px-2.5 py-1 rounded-xl border border-[#D4A017]/50 bg-[#FFF9E6] text-[#0D0D10] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#FFF3CC]"
+            >
+              <Flame className="w-3.5 h-3.5 text-rose-600" />
+              <span>{tr(lang, 'Surge', 'سرج')} {hottestZone ? `${hottestZone.surgeMultiplier.toFixed(1)}x` : '1.4x'}</span>
+            </button>
+
+            {onGoToWallet && (
+              <button
+                type="button"
+                onClick={onGoToWallet}
+                className="pr-no-recolor px-2.5 py-1 rounded-xl border border-[#E5DECD] bg-[#FAF7F2] text-[#0D0D10] text-[11px] font-bold inline-flex items-center gap-1 hover:border-[#D4A017]"
+              >
+                <span className="font-mono font-black text-[#8C6504]">Rs. {Number(walletBalancePkr).toLocaleString()}</span>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void onRefresh()}
+            className="pr-no-recolor px-2.5 py-1 rounded-xl border border-[#E5DECD] bg-white text-[#0D0D10] text-[11px] font-bold inline-flex items-center gap-1 hover:border-[#D4A017]"
+          >
+            <RefreshCw className="w-3 h-3 text-[#D4A017]" />
+            <span>{tr(lang, 'Refresh', 'تازہ کریں')}</span>
+          </button>
         </div>
       </div>
 
@@ -2242,7 +2336,7 @@ export const PartnerRequestsView: React.FC<{
           instantRideStage === 'on_the_way' && (distToPickupKm === null || distToPickupKm > 0.35);
 
         return (
-          <div className="fixed inset-0 z-50 bg-[#FAF7F2] text-[#0D0D10] flex flex-col overflow-y-auto">
+          <div className="pr-preserve-light fixed inset-0 z-50 bg-[#FAF7F2] text-[#0D0D10] flex flex-col overflow-y-auto">
             {/* Top Status Header */}
             <div className="px-4 py-3 bg-white border-b border-[#D4A017]/40 flex items-center justify-between gap-2 shrink-0 shadow-xs">
               <div className="flex items-center gap-2.5">
@@ -2266,7 +2360,7 @@ export const PartnerRequestsView: React.FC<{
                   setActiveInstantAcceptedRide(null);
                   void onRefresh();
                 }}
-                className="px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E5DECD] text-[#0D0D10] text-xs font-bold hover:border-[#D4A017]"
+                className="pr-no-recolor px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#D4A017]/50 text-[#0D0D10] text-xs font-extrabold hover:border-[#D4A017] shadow-2xs shrink-0"
               >
                 {tr(lang, 'Minimize / Trips', 'بند کریں')}
               </button>
@@ -2297,35 +2391,6 @@ export const PartnerRequestsView: React.FC<{
                   fullBleed
                   heightClass="h-full min-h-[380px] w-full"
                 />
-
-                {/* Big Prominent Open Map Button — auto-hides Pickup button within 350m */}
-                {(showPickupNavBtn || instantRideStage === 'started') && (
-                  <div className="absolute bottom-5 left-3 right-3 z-20">
-                    <a
-                      href={getGoogleMapsNavigationUrl(
-                        instantRideStage === 'on_the_way'
-                          ? activeInstantAcceptedRide.pickup_lat
-                          : activeInstantAcceptedRide.dropoff_lat,
-                        instantRideStage === 'on_the_way'
-                          ? activeInstantAcceptedRide.pickup_lng
-                          : activeInstantAcceptedRide.dropoff_lng,
-                        instantRideStage === 'on_the_way'
-                          ? activeInstantAcceptedRide.pickup_address
-                          : activeInstantAcceptedRide.dropoff_address
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-3 px-4 rounded-xl bg-white/95 text-[#0D0D10] border-2 border-[#D4A017] shadow-xl font-display text-sm font-black flex items-center justify-center gap-2 hover:bg-[#FFF9E6] active:scale-98 transition-transform"
-                    >
-                      <Navigation className="w-4 h-4 text-emerald-600" />
-                      <span>
-                        {instantRideStage === 'on_the_way'
-                          ? tr(lang, 'Open Map to Pickup Location', 'پِک اپ لوکیشن کے لیے نقشہ کھولیں')
-                          : tr(lang, 'Open Map to Drop-off Location', 'ڈراپ آف منزل کے لیے نقشہ کھولیں')}
-                      </span>
-                    </a>
-                  </div>
-                )}
               </div>
 
               {/* UNIFIED PASSENGER DETAILS & ACTION DOCK */}
@@ -2451,65 +2516,88 @@ export const PartnerRequestsView: React.FC<{
                   </div>
 
                   {instantRideStage === 'on_the_way' && (
-                    <div className="space-y-1.5">
-                      <div className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border ${
-                        arrivedAllowed
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                          : 'bg-amber-50 border-amber-300 text-amber-900'
-                      }`}>
-                        <span>
-                          {!driverGps || distToPickupKm === null
-                            ? tr(lang, 'Waiting for live GPS signal near pickup...', 'پِک اپ کے قریب لائیو GPS کا انتظار ہے...')
-                            : arrivedAllowed
-                            ? tr(lang, `Within pickup zone (${Math.round(distToPickupKm * 1000)}m ≤ 350m)`, `پِک اپ زون میں پہنچ گئے (${Math.round(distToPickupKm * 1000)}m ≤ 350m)`)
-                            : tr(
+                    <div className="space-y-2">
+                      {showPickupNavBtn ? (
+                        <>
+                          <a
+                            href={getGoogleMapsNavigationUrl(
+                              activeInstantAcceptedRide.pickup_lat,
+                              activeInstantAcceptedRide.pickup_lng,
+                              activeInstantAcceptedRide.pickup_address
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="pr-no-recolor pr-on-accent w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] border border-[#B8860B] shadow-md font-display text-sm font-black flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.99] transition-all"
+                          >
+                            <Navigation className="w-4 h-4 text-[#0D0D10]" />
+                            <span>{tr(lang, 'Open Google Maps to Pickup Location', 'پِک اپ لوکیشن کے لیے گوگل میپ کھولیں')}</span>
+                          </a>
+                          <div className="px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border bg-amber-50 border-amber-300 text-amber-900">
+                            <span>
+                              {!driverGps || distToPickupKm === null
+                                ? tr(lang, 'Mark Arrived unlocks within 350m of pickup (syncing GPS...)', 'ارائیوڈ بٹن پِک اپ کے 350m اندر کھلے گا')
+                                : tr(
+                                    lang,
+                                    `Arrive lock: ${distToPickupKm.toFixed(2)} km away · unlocks ≤ 350m`,
+                                    `ارائیوڈ لاک: ${distToPickupKm.toFixed(2)} کلومیٹر دور · 350m اندر کھلے گا`
+                                  )}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border bg-emerald-50 border-emerald-300 text-emerald-800">
+                            <span>
+                              {tr(
                                 lang,
-                                `Arrive lock: ${distToPickupKm.toFixed(2)} km away (reach ≤ 350m of pickup)`,
-                                `ارائیوڈ لاک: پِک اپ سے ${distToPickupKm.toFixed(2)} کلومیٹر دور (350m اندر پہنچیں)`
+                                `Within pickup zone (${Math.round((distToPickupKm || 0) * 1000)}m ≤ 350m)`,
+                                `پِک اپ زون میں پہنچ گئے (${Math.round((distToPickupKm || 0) * 1000)}m ≤ 350m)`
                               )}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busyId === activeInstantAcceptedRide.id || !arrivedAllowed}
-                        onClick={async () => {
-                          if (!driverGps || distToPickupKm === null || distToPickupKm > 0.35) {
-                            toast.error(
-                              tr(
-                                lang,
-                                'Move within 350 meters of the pickup location to mark Arrived.',
-                                'ارائیوڈ مارک کرنے کے لیے پِک اپ مقام کے 350 میٹر اندر پہنچیں۔'
-                              )
-                            );
-                            return;
-                          }
-                          const rideId = activeInstantAcceptedRide.id;
-                          setBusyId(rideId);
-                          try {
-                            await apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                              method: 'POST',
-                              role: 'partner',
-                              body: { nextStatus: 'arrived', lat: driverGps.lat, lng: driverGps.lng },
-                            });
-                            setInstantRideStage('arrived');
-                            await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
-                            void onRefresh();
-                          } catch (err: any) {
-                            if (isNotFoundOrOfflineError(err)) {
-                              setInstantRideStage('arrived');
-                              await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
-                              void onRefresh();
-                            } else {
-                              toast.error(err?.message || tr(lang, 'Could not mark arrived yet.', 'ارائیوڈ اپڈیٹ نہیں ہو سکا۔'));
-                            }
-                          } finally {
-                            setBusyId(null);
-                          }
-                        }}
-                        className="w-full py-4 rounded-2xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {tr(lang, 'Mark Arrived at Pickup', 'پِک اپ پر پہنچ گئے (Arrived)')}
-                      </button>
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busyId === activeInstantAcceptedRide.id || !arrivedAllowed}
+                            onClick={async () => {
+                              if (!driverGps || distToPickupKm === null || distToPickupKm > 0.35) {
+                                toast.error(
+                                  tr(
+                                    lang,
+                                    'Move within 350 meters of the pickup location to mark Arrived.',
+                                    'ارائیوڈ مارک کرنے کے لیے پِک اپ مقام کے 350 میٹر اندر پہنچیں۔'
+                                  )
+                                );
+                                return;
+                              }
+                              const rideId = activeInstantAcceptedRide.id;
+                              setBusyId(rideId);
+                              try {
+                                await apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                                  method: 'POST',
+                                  role: 'partner',
+                                  body: { nextStatus: 'arrived', lat: driverGps.lat, lng: driverGps.lng },
+                                });
+                                setInstantRideStage('arrived');
+                                await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
+                                void onRefresh();
+                              } catch (err: any) {
+                                if (isNotFoundOrOfflineError(err)) {
+                                  setInstantRideStage('arrived');
+                                  await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
+                                  void onRefresh();
+                                } else {
+                                  toast.error(err?.message || tr(lang, 'Could not mark arrived yet.', 'ارائیوڈ اپڈیٹ نہیں ہو سکا۔'));
+                                }
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className="pr-no-recolor pr-on-accent w-full py-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] hover:brightness-105 text-[#0D0D10] font-black text-sm tracking-wide transition-all shadow-lg active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {tr(lang, 'Mark Arrived at Pickup', 'پِک اپ پر پہنچ گئے (Arrived)')}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -2544,7 +2632,7 @@ export const PartnerRequestsView: React.FC<{
                           setBusyId(null);
                         }
                       }}
-                      className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99] disabled:opacity-50"
+                      className="pr-no-recolor w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99] disabled:opacity-50"
                     >
                       {tr(lang, 'Start Ride (سفر شروع کریں)', 'سفر شروع کریں (Start Ride)')}
                     </button>
@@ -2567,85 +2655,184 @@ export const PartnerRequestsView: React.FC<{
                           </span>
                         </div>
                       )}
-                      <div className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border ${
-                        completeAllowed
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                          : 'bg-amber-50 border-amber-300 text-amber-900'
-                      }`}>
-                        <span>
-                          {!driverGps || distToDropoffKm === null
-                            ? tr(lang, 'Waiting for live GPS signal near drop-off...', 'منزل کے قریب لائیو GPS کا انتظار ہے...')
-                            : completeAllowed
-                            ? tr(lang, `Within drop-off zone (${Math.round(distToDropoffKm * 1000)}m ≤ 450m)`, `منزل زون میں پہنچ گئے (${Math.round(distToDropoffKm * 1000)}m ≤ 450m)`)
-                            : tr(
+                      {!completeAllowed ? (
+                        <>
+                          <a
+                            href={getGoogleMapsNavigationUrl(
+                              activeInstantAcceptedRide.dropoff_lat,
+                              activeInstantAcceptedRide.dropoff_lng,
+                              activeInstantAcceptedRide.dropoff_address
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="pr-no-recolor pr-on-accent w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] border border-[#B8860B] shadow-md font-display text-sm font-black flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.99] transition-all"
+                          >
+                            <Navigation className="w-4 h-4 text-[#0D0D10]" />
+                            <span>{tr(lang, 'Open Google Maps to Drop-off Location', 'منزل کے لیے گوگل میپ کھولیں')}</span>
+                          </a>
+                          <div className="px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border bg-amber-50 border-amber-300 text-amber-900">
+                            <span>
+                              {!driverGps || distToDropoffKm === null
+                                ? tr(lang, 'Complete Ride unlocks within 450m of drop-off (syncing GPS...)', 'سفر مکمل بٹن منزل کے 450m اندر کھلے گا')
+                                : tr(
+                                    lang,
+                                    `Complete lock: ${distToDropoffKm.toFixed(2)} km away · unlocks ≤ 450m`,
+                                    `مکمل لاک: ${distToDropoffKm.toFixed(2)} کلومیٹر دور · 450m اندر کھلے گا`
+                                  )}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between gap-2 border bg-emerald-50 border-emerald-300 text-emerald-800">
+                            <span>
+                              {tr(
                                 lang,
-                                `Complete lock: ${distToDropoffKm.toFixed(2)} km away (reach ≤ 450m of drop-off)`,
-                                `مکمل لاک: منزل سے ${distToDropoffKm.toFixed(2)} کلومیٹر دور (450m اندر پہنچیں)`
+                                `Within drop-off zone (${Math.round((distToDropoffKm || 0) * 1000)}m ≤ 450m)`,
+                                `منزل زون میں پہنچ گئے (${Math.round((distToDropoffKm || 0) * 1000)}m ≤ 450m)`
                               )}
+                            </span>
+                            <a
+                              href={getGoogleMapsNavigationUrl(
+                                activeInstantAcceptedRide.dropoff_lat,
+                                activeInstantAcceptedRide.dropoff_lng,
+                                activeInstantAcceptedRide.dropoff_address
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-emerald-700 underline font-extrabold shrink-0"
+                            >
+                              <Navigation className="w-3 h-3" />
+                              <span>{tr(lang, 'Maps', 'میپ')}</span>
+                            </a>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busyId === activeInstantAcceptedRide.id || !completeAllowed}
+                            onClick={async () => {
+                              if (!driverGps || distToDropoffKm === null || distToDropoffKm > 0.45) {
+                                toast.error(
+                                  tr(
+                                    lang,
+                                    'Move within 450 meters of the drop-off location to complete this ride.',
+                                    'سفر مکمل کرنے کے لیے منزل کے 450 میٹر اندر پہنچیں۔'
+                                  )
+                                );
+                                return;
+                              }
+                              const rideId = activeInstantAcceptedRide.id;
+                              setBusyId(rideId);
+                              try {
+                                const transitionRes = await apiRequest<{
+                                  status?: string;
+                                  promotedChainedBooking?: Booking | null;
+                                }>(`/api/partner/trips/${rideId}/transition`, {
+                                  method: 'POST',
+                                  role: 'partner',
+                                  body: { nextStatus: 'completed', lat: driverGps.lat, lng: driverGps.lng },
+                                });
+                                setInstantRideStage('completed');
+                                await updateAvailableRideStatusInFirestore(rideId, 'completed').catch(() => {});
+                                if (transitionRes?.promotedChainedBooking) {
+                                  const nextRide = transitionRes.promotedChainedBooking;
+                                  toast.success(
+                                    tr(
+                                      lang,
+                                      `Trip completed! Next chained ride ${nextRide.id} is now Active!`,
+                                      `سفر مکمل ہو گیا! اگلی چینڈ رائیڈ ${nextRide.id} خودکار شروع ہو گئی ہے!`
+                                    )
+                                  );
+                                  setShowRatingModal(false);
+                                  setActiveInstantAcceptedRide(nextRide);
+                                  setInstantRideStage('on_the_way');
+                                  void onRefresh();
+                                  return;
+                                }
+                                setShowRatingModal(true);
+                                void onRefresh();
+                              } catch (err: any) {
+                                if (isNotFoundOrOfflineError(err)) {
+                                  setInstantRideStage('completed');
+                                  await updateAvailableRideStatusInFirestore(rideId, 'completed').catch(() => {});
+                                  setShowRatingModal(true);
+                                  void onRefresh();
+                                } else {
+                                  toast.error(err?.message || tr(lang, 'Could not complete ride yet.', 'سفر مکمل نہیں ہو سکا۔'));
+                                }
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className="pr-no-recolor pr-on-accent w-full py-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] hover:brightness-105 text-[#0D0D10] font-black text-sm tracking-wide transition-all shadow-lg active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {tr(lang, 'Complete Ride (سفر مکمل کریں)', 'سفر مکمل کریں (Complete Ride)')}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {instantRideStage !== 'completed' && (
+                    confirmCancelInstantId === activeInstantAcceptedRide.id ? (
+                      <div className="p-2.5 rounded-xl border border-red-300 bg-red-50 flex flex-wrap items-center justify-between gap-2 text-red-900">
+                        <span className="text-xs font-bold">
+                          {tr(lang, 'Cancel this ride?', 'کیا آپ واقعی یہ رائیڈ منسوخ کرنا چاہتے ہیں؟')}
                         </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busyId === activeInstantAcceptedRide.id}
+                            onClick={() => setConfirmCancelInstantId(null)}
+                            className="pr-no-recolor px-3 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-800 text-xs font-bold"
+                          >
+                            {tr(lang, 'No', 'نہیں')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === activeInstantAcceptedRide.id}
+                            onClick={async () => {
+                              const rideId = activeInstantAcceptedRide.id;
+                              setBusyId(rideId);
+                              const finishCancel = async () => {
+                                await cancelAvailableRideInFirestore(rideId).catch(() => false);
+                                setConfirmCancelInstantId(null);
+                                setActiveInstantAcceptedRide(null);
+                                toast.info(tr(lang, 'Ride cancelled cleanly.', 'رائیڈ منسوخ کر دی گئی۔'));
+                                await onRefresh();
+                              };
+                              try {
+                                await apiRequest(`/api/partner/trips/${rideId}/cancel`, {
+                                  method: 'POST',
+                                  role: 'partner',
+                                });
+                                await finishCancel();
+                              } catch (err: any) {
+                                if (isNotFoundOrOfflineError(err)) {
+                                  await finishCancel();
+                                } else {
+                                  toast.error(err?.message || tr(lang, 'Could not cancel ride.', 'رائیڈ منسوخ نہیں ہو سکی۔'));
+                                }
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className="pr-no-recolor px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold disabled:opacity-50"
+                          >
+                            {tr(lang, 'Yes, Cancel', 'ہاں، منسوخ')}
+                          </button>
+                        </div>
                       </div>
+                    ) : (
                       <button
                         type="button"
-                        disabled={busyId === activeInstantAcceptedRide.id || !completeAllowed}
-                        onClick={async () => {
-                          if (!driverGps || distToDropoffKm === null || distToDropoffKm > 0.45) {
-                            toast.error(
-                              tr(
-                                lang,
-                                'Move within 450 meters of the drop-off location to complete this ride.',
-                                'سفر مکمل کرنے کے لیے منزل کے 450 میٹر اندر پہنچیں۔'
-                              )
-                            );
-                            return;
-                          }
-                          const rideId = activeInstantAcceptedRide.id;
-                          setBusyId(rideId);
-                          try {
-                            const transitionRes = await apiRequest<{
-                              status?: string;
-                              promotedChainedBooking?: Booking | null;
-                            }>(`/api/partner/trips/${rideId}/transition`, {
-                              method: 'POST',
-                              role: 'partner',
-                              body: { nextStatus: 'completed', lat: driverGps.lat, lng: driverGps.lng },
-                            });
-                            setInstantRideStage('completed');
-                            await updateAvailableRideStatusInFirestore(rideId, 'completed').catch(() => {});
-                            if (transitionRes?.promotedChainedBooking) {
-                              const nextRide = transitionRes.promotedChainedBooking;
-                              toast.success(
-                                tr(
-                                  lang,
-                                  `Trip completed! Next chained ride ${nextRide.id} is now Active!`,
-                                  `سفر مکمل ہو گیا! اگلی چینڈ رائیڈ ${nextRide.id} خودکار شروع ہو گئی ہے!`
-                                )
-                              );
-                              setShowRatingModal(false);
-                              setActiveInstantAcceptedRide(nextRide);
-                              setInstantRideStage('on_the_way');
-                              void onRefresh();
-                              return;
-                            }
-                            setShowRatingModal(true);
-                            void onRefresh();
-                          } catch (err: any) {
-                            if (isNotFoundOrOfflineError(err)) {
-                              setInstantRideStage('completed');
-                              await updateAvailableRideStatusInFirestore(rideId, 'completed').catch(() => {});
-                              setShowRatingModal(true);
-                              void onRefresh();
-                            } else {
-                              toast.error(err?.message || tr(lang, 'Could not complete ride yet.', 'سفر مکمل نہیں ہو سکا۔'));
-                            }
-                          } finally {
-                            setBusyId(null);
-                          }
-                        }}
-                        className="w-full py-4 rounded-2xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-black text-sm tracking-wide transition-colors shadow-lg active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+                        disabled={busyId === activeInstantAcceptedRide.id}
+                        onClick={() => setConfirmCancelInstantId(activeInstantAcceptedRide.id)}
+                        className="pr-no-recolor w-full py-2 rounded-xl border border-red-300 bg-white hover:bg-red-50 text-red-700 font-bold text-xs flex items-center justify-center gap-1.5"
                       >
-                        {tr(lang, 'Complete Ride (سفر مکمل کریں)', 'سفر مکمل کریں (Complete Ride)')}
+                        <X className="w-3.5 h-3.5" />
+                        <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
                       </button>
-                    </div>
+                    )
                   )}
 
                   {instantRideStage === 'completed' && (
@@ -2659,7 +2846,7 @@ export const PartnerRequestsView: React.FC<{
                           setActiveInstantAcceptedRide(null);
                           void onRefresh();
                         }}
-                        className="w-full py-3.5 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-extrabold text-xs hover:bg-[#EAB308]"
+                        className="pr-no-recolor pr-on-accent w-full py-3.5 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-extrabold text-xs hover:bg-[#EAB308]"
                       >
                         {tr(lang, 'Return to Available Rides', 'دوبارہ رائیڈ فیڈ پر جائیں')}
                       </button>
@@ -2743,7 +2930,7 @@ export const PartnerTripsView: React.FC<{
   onRefresh: () => Promise<void>;
 }> = ({ lang = 'en', trips, chainedRide = null, onDeclineChainedRide, initialTab, gpsSharing, onToggleGpsSharing, onRefresh }) => {
   const toast = useToast();
-  const { updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore } = useFirebase();
+  const { updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore, cancelAvailableRideInFirestore } = useFirebase();
   const hasScheduleTrips = trips.some(
     (tItem) =>
       tItem.booking_mode === 'schedule' &&
@@ -2753,6 +2940,7 @@ export const PartnerTripsView: React.FC<{
     initialTab || (hasScheduleTrips ? 'schedule' : 'active')
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmCancelTripId, setConfirmCancelTripId] = useState<string | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
   const [transitionEvent, setTransitionEvent] = useState<BookingTransitionEvent | null>(null);
@@ -3055,6 +3243,33 @@ export const PartnerTripsView: React.FC<{
         }
       }
       toast.error(e?.message || tr(lang, 'Could not record cash payment.', 'نقد ادائیگی درج نہیں ہو سکی۔'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancelTrip = async (tripId: string) => {
+    setBusyId(tripId);
+    try {
+      await apiRequest(`/api/partner/trips/${tripId}/cancel`, {
+        method: 'POST',
+        role: 'partner',
+      });
+      await cancelAvailableRideInFirestore(tripId).catch(() => false);
+      setConfirmCancelTripId(null);
+      toast.info(tr(lang, 'Trip cancelled cleanly.', 'ٹرپ منسوخ کر دیا گیا۔'));
+      await onRefresh();
+    } catch (e: any) {
+      if (isNotFoundOrOfflineError(e)) {
+        const cancelledCloud = await cancelAvailableRideInFirestore(tripId).catch(() => false);
+        if (cancelledCloud) {
+          setConfirmCancelTripId(null);
+          toast.info(tr(lang, 'Trip cancelled cleanly in Cloud.', 'ٹرپ کلاؤڈ پر منسوخ ہو گیا۔'));
+          await onRefresh();
+          return;
+        }
+      }
+      toast.error(e?.message || tr(lang, 'Could not cancel trip.', 'ٹرپ منسوخ نہیں ہو سکا۔'));
     } finally {
       setBusyId(null);
     }
@@ -3422,6 +3637,37 @@ export const PartnerTripsView: React.FC<{
                             <ShieldAlert className="w-3.5 h-3.5" />
                             {tr(lang, 'Safety SOS', 'سیفٹی SOS')}
                           </button>
+                          {confirmCancelTripId === trip.id ? (
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-300 bg-red-50">
+                              <span className="text-[11px] font-bold text-red-800">{tr(lang, 'Cancel?', 'منسوخ؟')}</span>
+                              <button
+                                type="button"
+                                disabled={busyId === trip.id}
+                                onClick={() => void handleCancelTrip(trip.id)}
+                                className="pr-no-recolor px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-extrabold disabled:opacity-50"
+                              >
+                                {tr(lang, 'Yes', 'ہاں')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === trip.id}
+                                onClick={() => setConfirmCancelTripId(null)}
+                                className="px-2 py-0.5 rounded bg-white border border-zinc-300 text-zinc-800 text-[11px] font-bold"
+                              >
+                                {tr(lang, 'No', 'نہیں')}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyId === trip.id}
+                              onClick={() => setConfirmCancelTripId(trip.id)}
+                              className="pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-300 bg-white hover:bg-red-50 text-red-700 text-xs font-bold disabled:opacity-50"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
+                            </button>
+                          )}
                         </>
                       )}
                       {trip.booking_mode === 'schedule' && tab !== 'schedule' && (

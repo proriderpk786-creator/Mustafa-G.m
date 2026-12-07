@@ -840,21 +840,45 @@ function logAdminAudit(
       return;
     }
 
-    db.prepare(`
-      UPDATE bookings
-      SET status = COALESCE(?, status),
-          payment_status = COALESCE(?, payment_status),
-          notes = COALESCE(?, notes),
-          confirmed_at = CASE WHEN ? = 'confirmed' AND confirmed_at IS NULL THEN datetime('now') ELSE confirmed_at END,
-          updated_at = datetime('now')
-      WHERE id = ?
-    `).run(
-      b.status ?? null,
-      b.payment_status ?? null,
-      b.notes ?? null,
-      b.status ?? null,
-      req.params.id
-    );
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE bookings
+        SET status = COALESCE(?, status),
+            payment_status = COALESCE(?, payment_status),
+            notes = COALESCE(?, notes),
+            confirmed_at = CASE WHEN ? = 'confirmed' AND confirmed_at IS NULL THEN datetime('now') ELSE confirmed_at END,
+            cancelled_at = CASE WHEN ? = 'cancelled' AND cancelled_at IS NULL THEN datetime('now') ELSE cancelled_at END,
+            chained_partner_id = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_partner_id END,
+            chained_after_booking_id = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_after_booking_id END,
+            chained_score = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_score END,
+            chained_assigned_at = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_assigned_at END,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(
+        b.status ?? null,
+        b.payment_status ?? null,
+        b.notes ?? null,
+        b.status ?? null,
+        b.status ?? null,
+        b.status ?? null,
+        b.status ?? null,
+        b.status ?? null,
+        b.status ?? null,
+        req.params.id
+      );
+
+      if (b.status === 'cancelled') {
+        db.prepare(`
+          UPDATE bookings
+          SET chained_partner_id = NULL,
+              chained_after_booking_id = NULL,
+              chained_score = NULL,
+              chained_assigned_at = NULL,
+              updated_at = datetime('now')
+          WHERE chained_after_booking_id = ?
+        `).run(req.params.id);
+      }
+    })();
 
     const nextStatus = b.status || existing.status;
     if (existing.partner_id) {
@@ -1011,6 +1035,58 @@ function logAdminAudit(
     emitToRole('admin', 'booking:updated', { clearedAll: true });
     logAdminAudit(req, 'CLEAR_ALL_BOOKINGS', 'success', `Cleared ${deletedCount} ride(s) from database.`);
     res.json({ cleared: true, deletedCount });
+  });
+
+  app.post('/api/admin/bookings/:id/cancel', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const existing = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
+    if (!existing) {
+      res.status(404).json({ error: 'Booking not found' });
+      return;
+    }
+    if (existing.status === 'completed') {
+      res.status(400).json({ error: 'Completed bookings cannot be cancelled.' });
+      return;
+    }
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE bookings
+        SET status = 'cancelled',
+            cancelled_at = COALESCE(cancelled_at, datetime('now')),
+            chained_partner_id = NULL,
+            chained_after_booking_id = NULL,
+            chained_score = NULL,
+            chained_assigned_at = NULL,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(existing.id);
+
+      db.prepare(`
+        UPDATE bookings
+        SET chained_partner_id = NULL,
+            chained_after_booking_id = NULL,
+            chained_score = NULL,
+            chained_assigned_at = NULL,
+            updated_at = datetime('now')
+        WHERE chained_after_booking_id = ?
+      `).run(existing.id);
+    })();
+
+    let partnerBusy = false;
+    if (existing.partner_id) {
+      partnerBusy = refreshPartnerBusyState(existing.partner_id);
+      emitToUser(existing.partner_id, 'partner', 'booking:updated', {
+        bookingId: existing.id,
+        status: 'cancelled',
+        isBusy: partnerBusy,
+      });
+    }
+    emitToUser(existing.passenger_id, 'passenger', 'booking:updated', {
+      bookingId: existing.id,
+      status: 'cancelled',
+    });
+    emitToRole('admin', 'booking:updated', { bookingId: existing.id, status: 'cancelled' });
+    logAdminAudit(req, 'ADMIN_CANCEL_BOOKING', 'success', `Admin cancelled booking ${existing.id}`);
+    res.json({ cancelled: true, status: 'cancelled' });
   });
 
   app.delete('/api/admin/bookings/:id', requireRole('admin'), (req: AuthedRequest, res: Response) => {

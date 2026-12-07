@@ -245,6 +245,75 @@ function spreadCoincidentMarkers(markers: PartnerMarker[]): PartnerMarker[] {
   });
 }
 
+type RouteTrafficSegment = {
+  coords: [number, number][];
+  congested: boolean;
+};
+
+function haversineKmQuick(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function interpolateLineCoords(from: [number, number], to: [number, number], steps = 10): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    pts.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
+  }
+  return pts;
+}
+
+function buildTrafficSegmentsFromCoords(
+  coords: [number, number][],
+  speeds: number[] | null | undefined,
+  distances: number[] | null | undefined,
+  hotspots: DemandHotspot[]
+): RouteTrafficSegment[] {
+  if (coords.length < 2) return [];
+  const congestedZones = (hotspots || []).filter(
+    (h) => h && (h.demandScore >= 72 || h.demandLevel === 'high')
+  );
+  const segs: RouteTrafficSegment[] = [];
+  let currentPts: [number, number][] = [coords[0]];
+  let currentCongested: boolean | null = null;
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    const a = coords[i];
+    const b = coords[i + 1];
+    const spd = speeds && typeof speeds[i] === 'number' ? speeds[i] : null;
+    const dst = distances && typeof distances[i] === 'number' ? distances[i] : null;
+    const midLat = (a[0] + b[0]) / 2;
+    const midLng = (a[1] + b[1]) / 2;
+
+    const osrmSlow = spd !== null && (dst === null || dst > 15) && spd > 0 && spd < 4.5;
+    const nearCongestionZone = congestedZones.some(
+      (z) => haversineKmQuick(midLat, midLng, z.lat, z.lng) <= 0.65
+    );
+    const isCongested = Boolean(osrmSlow || nearCongestionZone);
+
+    if (currentCongested === null) {
+      currentCongested = isCongested;
+      currentPts.push(b);
+    } else if (currentCongested === isCongested) {
+      currentPts.push(b);
+    } else {
+      segs.push({ coords: currentPts, congested: currentCongested });
+      currentPts = [a, b];
+      currentCongested = isCongested;
+    }
+  }
+  if (currentPts.length >= 2 && currentCongested !== null) {
+    segs.push({ coords: currentPts, congested: currentCongested });
+  }
+  return segs;
+}
+
 const MapController: React.FC<{
   center: [number, number];
   pickup?: MapPoint | null;
@@ -256,6 +325,7 @@ const MapController: React.FC<{
   fitFocusMode?: 'route' | 'passenger_driver';
   liveRouteTarget?: 'pickup' | 'dropoff' | null;
   zones: ServiceZone[];
+  hotspots: DemandHotspot[];
   d3Active: boolean;
   focusTarget?: MapFocusTarget | null;
   isFullscreen: boolean;
@@ -280,6 +350,7 @@ const MapController: React.FC<{
   fitFocusMode = 'route',
   liveRouteTarget = null,
   zones,
+  hotspots,
   d3Active,
   focusTarget,
   isFullscreen,
@@ -297,6 +368,7 @@ const MapController: React.FC<{
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
   const liveNavPolylinesRef = useRef<google.maps.Polyline[]>([]);
   const circlesRef = useRef<google.maps.Circle[]>([]);
+  const trafficLayerRef = useRef<any>(null);
   const fallbackPolylineRef = useRef<google.maps.Polyline | null>(null);
   const liveNavFallbackRef = useRef<google.maps.Polyline | null>(null);
   const onRouteComputedRef = useRef(onRouteComputed);
@@ -307,6 +379,25 @@ const MapController: React.FC<{
   onRouteComputedRef.current = onRouteComputed;
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
+
+  useEffect(() => {
+    if (!map || !mapsLib || !(mapsLib as any).TrafficLayer) return;
+    const showTraffic = Boolean(liveRouteTarget || fitFocusMode === 'passenger_driver');
+    if (showTraffic) {
+      if (!trafficLayerRef.current) {
+        trafficLayerRef.current = new (mapsLib as any).TrafficLayer({ map });
+      } else {
+        trafficLayerRef.current.setMap(map);
+      }
+    } else if (trafficLayerRef.current) {
+      trafficLayerRef.current.setMap(null);
+    }
+    return () => {
+      if (trafficLayerRef.current) {
+        trafficLayerRef.current.setMap(null);
+      }
+    };
+  }, [map, mapsLib, liveRouteTarget, fitFocusMode]);
 
   useEffect(() => {
     if (!map || !centerPinMode) return;
@@ -462,101 +553,165 @@ const MapController: React.FC<{
         ? { lat: pickup.lat, lng: pickup.lng }
         : null;
 
-    if (!pickup || !dropoff) {
-      const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
-      if (pickup && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng) && BoundsCtor) {
-        const bounds = new BoundsCtor();
-        bounds.extend({ lat: pickup.lat, lng: pickup.lng });
-        bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
-        map.fitBounds(bounds, 64);
-      } else if (pickup && !dropoff) {
-        map.panTo({ lat: pickup.lat, lng: pickup.lng });
-        map.setZoom(14);
-      } else if (dropoff && !pickup) {
-        map.panTo({ lat: dropoff.lat, lng: dropoff.lng });
-        map.setZoom(14);
-      } else if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
-        map.panTo({ lat: livePartner.lat, lng: livePartner.lng });
-        map.setZoom(15);
-      }
-      return;
-    }
-
     let cancelled = false;
 
     const fitWithLivePartner = (extraCoords?: Array<[number, number]>, routeViewport?: any) => {
       const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
       if (BoundsCtor) {
         const bounds = new BoundsCtor();
-        const paxPoint =
-          passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)
-            ? { lat: passengerLive.lat, lng: passengerLive.lng }
-            : { lat: pickup.lat, lng: pickup.lng };
+        let hasBoundsPts = false;
+        const extendPt = (pt: { lat: number; lng: number }) => {
+          bounds.extend(pt);
+          hasBoundsPts = true;
+        };
+
         if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
-          bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
-          bounds.extend(activeNavTarget);
+          extendPt({ lat: livePartner.lat, lng: livePartner.lng });
+          extendPt(activeNavTarget);
           if (liveRouteTarget === 'pickup' && passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
-            bounds.extend({ lat: passengerLive.lat, lng: passengerLive.lng });
+            extendPt({ lat: passengerLive.lat, lng: passengerLive.lng });
           }
         } else if (fitFocusMode === 'passenger_driver' && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
-          bounds.extend(paxPoint);
-          bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
-          if (passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
-            bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+          const paxPoint =
+            passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)
+              ? { lat: passengerLive.lat, lng: passengerLive.lng }
+              : pickup
+              ? { lat: pickup.lat, lng: pickup.lng }
+              : null;
+          if (paxPoint) extendPt(paxPoint);
+          extendPt({ lat: livePartner.lat, lng: livePartner.lng });
+          if (pickup && passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+            extendPt({ lat: pickup.lat, lng: pickup.lng });
           }
         } else {
-          bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+          if (pickup) extendPt({ lat: pickup.lat, lng: pickup.lng });
           if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
-            bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+            extendPt({ lat: livePartner.lat, lng: livePartner.lng });
           }
           if (passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
-            bounds.extend({ lat: passengerLive.lat, lng: passengerLive.lng });
+            extendPt({ lat: passengerLive.lat, lng: passengerLive.lng });
           }
-          bounds.extend({ lat: dropoff.lat, lng: dropoff.lng });
+          if (dropoff) extendPt({ lat: dropoff.lat, lng: dropoff.lng });
           if (Array.isArray(extraCoords)) {
-            extraCoords.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+            extraCoords.forEach(([lat, lng]) => extendPt({ lat, lng }));
           }
         }
-        map.fitBounds(bounds, 64);
-        const gEvent = (window as any).google?.maps?.event;
-        if (gEvent?.addListenerOnce) {
-          gEvent.addListenerOnce(map, 'bounds_changed', () => {
-            if ((map.getZoom() ?? 15) > 16) {
-              map.setZoom(16);
-            }
-          });
+        if (hasBoundsPts) {
+          map.fitBounds(bounds, 64);
+          const gEvent = (window as any).google?.maps?.event;
+          if (gEvent?.addListenerOnce) {
+            gEvent.addListenerOnce(map, 'bounds_changed', () => {
+              if ((map.getZoom() ?? 15) > 16) {
+                map.setZoom(16);
+              }
+            });
+          }
         }
       } else if (routeViewport) {
         map.fitBounds(routeViewport, 56);
       }
     };
 
+    const drawTrafficColoredNavCoords = (
+      coords: [number, number][],
+      speedIntervals?: Array<{ startPolylinePointIndex?: number; endPolylinePointIndex?: number; speed?: string }>
+    ) => {
+      if (!mapsLib || coords.length < 2) return;
+      const created: google.maps.Polyline[] = [];
+      const casing = new mapsLib.Polyline({
+        path: coords.map(([lat, lng]) => ({ lat, lng })),
+        strokeColor: '#F4C430',
+        strokeWeight: 9,
+        strokeOpacity: 0.45,
+        zIndex: 22,
+        map,
+      });
+      created.push(casing);
+
+      if (Array.isArray(speedIntervals) && speedIntervals.length > 0) {
+        for (const iv of speedIntervals) {
+          const startIdx = Math.max(0, Number(iv.startPolylinePointIndex || 0));
+          const endIdx = Math.min(coords.length - 1, Number(iv.endPolylinePointIndex ?? coords.length - 1));
+          if (endIdx <= startIdx) continue;
+          const slice = coords.slice(startIdx, endIdx + 1);
+          const congested = iv.speed === 'TRAFFIC_JAM' || iv.speed === 'SLOW';
+          const segLine = new mapsLib.Polyline({
+            path: slice.map(([lat, lng]) => ({ lat, lng })),
+            strokeColor: congested ? '#DC2626' : '#1D4ED8',
+            strokeWeight: congested ? 6 : 5.5,
+            strokeOpacity: 0.96,
+            zIndex: congested ? 28 : 25,
+            map,
+          });
+          created.push(segLine);
+        }
+      } else {
+        const segs = buildTrafficSegmentsFromCoords(coords, null, null, hotspots);
+        for (const seg of segs) {
+          const segLine = new mapsLib.Polyline({
+            path: seg.coords.map(([lat, lng]) => ({ lat, lng })),
+            strokeColor: seg.congested ? '#DC2626' : '#1D4ED8',
+            strokeWeight: seg.congested ? 6 : 5.5,
+            strokeOpacity: 0.96,
+            zIndex: seg.congested ? 28 : 25,
+            map,
+          });
+          created.push(segLine);
+        }
+      }
+      liveNavPolylinesRef.current = created;
+      fitWithLivePartner();
+    };
+
     const drawDirectNavFallback = () => {
       if (!activeNavTarget || !livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng) || !mapsLib) {
         return;
       }
-      const line = new mapsLib.Polyline({
-        path: [
-          { lat: livePartner.lat, lng: livePartner.lng },
-          activeNavTarget,
-        ],
-        strokeColor: '#1D4ED8',
-        strokeWeight: 6,
-        strokeOpacity: 0.92,
-        map,
-      });
-      liveNavFallbackRef.current = line;
+      const pts = interpolateLineCoords([livePartner.lat, livePartner.lng], [activeNavTarget.lat, activeNavTarget.lng], 10);
+      drawTrafficColoredNavCoords(pts);
     };
 
     if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
       if (routesLib && (routesLib as any).Route) {
-        const navReq = {
+        const navReqWithTraffic = {
+          origin: { lat: livePartner.lat, lng: livePartner.lng },
+          destination: activeNavTarget,
+          travelMode: 'DRIVING',
+          routingPreference: 'TRAFFIC_AWARE',
+          fields: ['path', 'distanceMeters', 'durationMillis', 'viewport', 'travelAdvisory.speedReadingIntervals'],
+        };
+        const navReqBasic = {
           origin: { lat: livePartner.lat, lng: livePartner.lng },
           destination: activeNavTarget,
           travelMode: 'DRIVING',
           fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
         };
-        ((routesLib as any).Route.computeRoutes(navReq) as Promise<{ routes?: any[] }>)
+        const applyNavRoute = (navPrimary: any) => {
+          const navPolys = navPrimary.createPolylines() as google.maps.Polyline[];
+          const pts: [number, number][] = [];
+          for (const poly of navPolys) {
+            const arr = poly.getPath()?.getArray?.() || [];
+            for (const p of arr) pts.push([p.lat(), p.lng()]);
+          }
+          const intervals = navPrimary.travelAdvisory?.speedReadingIntervals;
+          if (pts.length >= 2) {
+            drawTrafficColoredNavCoords(pts, intervals);
+            return;
+          }
+          navPolys.forEach((polyline) => {
+            polyline.setOptions({
+              strokeColor: '#1D4ED8',
+              strokeWeight: 6,
+              strokeOpacity: 0.96,
+              zIndex: 25,
+            });
+            polyline.setMap(map);
+          });
+          liveNavPolylinesRef.current = navPolys;
+          fitWithLivePartner();
+        };
+
+        ((routesLib as any).Route.computeRoutes(navReqWithTraffic) as Promise<{ routes?: any[] }>)
           .then((res) => {
             if (cancelled) return;
             const navPrimary = res?.routes?.[0];
@@ -564,25 +719,56 @@ const MapController: React.FC<{
               drawDirectNavFallback();
               return;
             }
-            const navPolys = navPrimary.createPolylines() as google.maps.Polyline[];
-            navPolys.forEach((polyline) => {
-              polyline.setOptions({
-                strokeColor: '#1D4ED8',
-                strokeWeight: 6,
-                strokeOpacity: 0.96,
-                zIndex: 25,
-              });
-              polyline.setMap(map);
-            });
-            liveNavPolylinesRef.current = navPolys;
-            fitWithLivePartner();
+            applyNavRoute(navPrimary);
           })
-          .catch(() => {
-            if (!cancelled) drawDirectNavFallback();
-          });
+          .catch(() =>
+            ((routesLib as any).Route.computeRoutes(navReqBasic) as Promise<{ routes?: any[] }>)
+              .then((res2) => {
+                if (cancelled) return;
+                const navPrimary = res2?.routes?.[0];
+                if (!navPrimary) {
+                  drawDirectNavFallback();
+                  return;
+                }
+                applyNavRoute(navPrimary);
+              })
+              .catch(() => {
+                if (!cancelled) drawDirectNavFallback();
+              })
+          );
       } else {
         drawDirectNavFallback();
       }
+    }
+
+    if (!pickup || !dropoff) {
+      if (!activeNavTarget) {
+        const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
+        if (pickup && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng) && BoundsCtor) {
+          const bounds = new BoundsCtor();
+          bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+          bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+          map.fitBounds(bounds, 64);
+        } else if (pickup && !dropoff) {
+          map.panTo({ lat: pickup.lat, lng: pickup.lng });
+          map.setZoom(14);
+        } else if (dropoff && !pickup) {
+          map.panTo({ lat: dropoff.lat, lng: dropoff.lng });
+          map.setZoom(14);
+        } else if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+          map.panTo({ lat: livePartner.lat, lng: livePartner.lng });
+          map.setZoom(15);
+        }
+      }
+      return () => {
+        cancelled = true;
+        liveNavPolylinesRef.current.forEach((p) => p.setMap(null));
+        liveNavPolylinesRef.current = [];
+        if (liveNavFallbackRef.current) {
+          liveNavFallbackRef.current.setMap(null);
+          liveNavFallbackRef.current = null;
+        }
+      };
     }
 
     const drawFallbackRoute = () => {
@@ -692,6 +878,7 @@ const MapController: React.FC<{
     passengerLive?.lng,
     fitFocusMode,
     liveRouteTarget,
+    hotspots,
   ]);
 
   return null;
@@ -756,7 +943,11 @@ const LeafletFallbackMap: React.FC<{
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
-  const [liveNavCoords, setLiveNavCoords] = useState<[number, number][]>([]);
+  const [liveNavData, setLiveNavData] = useState<{
+    coords: [number, number][];
+    speeds: number[] | null;
+    distances: number[] | null;
+  } | null>(null);
   const lastLiveNavOriginRef = useRef<{ lat: number; lng: number; target: string } | null>(null);
   const onMapPickRef = useRef(onMapPick);
   const onCenterChangeRef = useRef(onCenterChange);
@@ -946,7 +1137,7 @@ const LeafletFallbackMap: React.FC<{
         ? pickup
         : null;
     if (!liveRouteTarget || !navTarget || !livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng) || centerPinMode) {
-      setLiveNavCoords([]);
+      setLiveNavData(null);
       lastLiveNavOriginRef.current = null;
       return;
     }
@@ -962,25 +1153,32 @@ const LeafletFallbackMap: React.FC<{
     }
     lastLiveNavOriginRef.current = { lat: livePartner.lat, lng: livePartner.lng, target: targetKey };
     let cancelled = false;
-    const directFallback: [number, number][] = [
+    const directFallback = interpolateLineCoords(
       [livePartner.lat, livePartner.lng],
       [navTarget.lat, navTarget.lng],
-    ];
+      10
+    );
     fetch(
-      `https://router.project-osrm.org/route/v1/driving/${livePartner.lng},${livePartner.lat};${navTarget.lng},${navTarget.lat}?overview=full&geometries=geojson`
+      `https://router.project-osrm.org/route/v1/driving/${livePartner.lng},${livePartner.lat};${navTarget.lng},${navTarget.lat}?overview=full&geometries=geojson&annotations=speed,distance`
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (cancelled) return;
-        const coords = json?.routes?.[0]?.geometry?.coordinates;
+        const primary = json?.routes?.[0];
+        const coords = primary?.geometry?.coordinates;
         if (Array.isArray(coords) && coords.length >= 2) {
-          setLiveNavCoords(coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]));
+          const ann = primary?.legs?.[0]?.annotation;
+          setLiveNavData({
+            coords: coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]),
+            speeds: Array.isArray(ann?.speed) ? ann.speed : null,
+            distances: Array.isArray(ann?.distance) ? ann.distance : null,
+          });
         } else {
-          setLiveNavCoords(directFallback);
+          setLiveNavData({ coords: directFallback, speeds: null, distances: null });
         }
       })
       .catch(() => {
-        if (!cancelled) setLiveNavCoords(directFallback);
+        if (!cancelled) setLiveNavData({ coords: directFallback, speeds: null, distances: null });
       });
     return () => {
       cancelled = true;
@@ -1079,15 +1277,28 @@ const LeafletFallbackMap: React.FC<{
     }
 
     if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
-      const navPath: [number, number][] =
-        liveNavCoords.length >= 2
-          ? liveNavCoords
-          : [
+      const navCoords: [number, number][] =
+        liveNavData && liveNavData.coords.length >= 2
+          ? liveNavData.coords
+          : interpolateLineCoords(
               [livePartner.lat, livePartner.lng],
               [activeNavTarget.lat, activeNavTarget.lng],
-            ];
-      L.polyline(navPath, { color: '#F4C430', weight: 9, opacity: 0.55 }).addTo(group);
-      L.polyline(navPath, { color: '#1D4ED8', weight: 5.5, opacity: 0.96 }).addTo(group);
+              10
+            );
+      const navSegs = buildTrafficSegmentsFromCoords(
+        navCoords,
+        liveNavData?.speeds,
+        liveNavData?.distances,
+        hotspots
+      );
+      L.polyline(navCoords, { color: '#F4C430', weight: 9, opacity: 0.45 }).addTo(group);
+      navSegs.forEach((seg) => {
+        L.polyline(seg.coords, {
+          color: seg.congested ? '#DC2626' : '#1D4ED8',
+          weight: seg.congested ? 6.5 : 5.5,
+          opacity: 0.96,
+        }).addTo(group);
+      });
     }
 
     if (pickup) {
@@ -1211,7 +1422,7 @@ const LeafletFallbackMap: React.FC<{
     passengerLive,
     fitFocusMode,
     liveRouteTarget,
-    liveNavCoords,
+    liveNavData,
     partnerMarkers,
     hotspots,
     demandPoints,
@@ -1500,6 +1711,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 fitFocusMode={fitFocusMode}
                 liveRouteTarget={liveRouteTarget}
                 zones={zones}
+                hotspots={resolvedHotspots}
                 d3Active={d3Visible}
                 focusTarget={safeFocusTarget}
                 isFullscreen={isFullscreen}

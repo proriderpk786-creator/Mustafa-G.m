@@ -463,6 +463,8 @@ export const PassengerBookingsView: React.FC<{
     }
   };
 
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+
   const tabLabels: Record<'pending' | 'active' | 'completed' | 'cancelled', string> = {
     pending: tr(lang, 'Upcoming', 'آنے والی'),
     active: tr(lang, 'Active', 'ایکٹیو'),
@@ -1070,16 +1072,43 @@ export const PassengerBookingsView: React.FC<{
                                   {tr(lang, 'Rate Trip', 'ریٹنگ دیں')}
                                 </button>
                               )}
-                              {isPending && (
-                                <button
-                                  type="button"
-                                  disabled={actionBusyId === b.id}
-                                  onClick={() => handleCancelBooking(b.id)}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                  {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
-                                </button>
+                              {(isPending || ['confirmed', 'on_the_way', 'arrived'].includes(b.status)) && (
+                                confirmCancelId === b.id ? (
+                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-500/40 bg-red-500/15">
+                                    <span className="text-[11px] font-bold text-red-400">
+                                      {tr(lang, 'Cancel?', 'منسوخ کریں؟')}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={actionBusyId === b.id}
+                                      onClick={async () => {
+                                        await handleCancelBooking(b.id);
+                                        setConfirmCancelId(null);
+                                      }}
+                                      className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-extrabold disabled:opacity-50"
+                                    >
+                                      {tr(lang, 'Yes', 'ہاں')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={actionBusyId === b.id}
+                                      onClick={() => setConfirmCancelId(null)}
+                                      className="px-2 py-0.5 rounded bg-zinc-700 text-zinc-200 text-[11px] font-bold"
+                                    >
+                                      {tr(lang, 'No', 'نہیں')}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={actionBusyId === b.id}
+                                    onClick={() => setConfirmCancelId(b.id)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
+                                  </button>
+                                )
                               )}
                             </div>
                           </motion.div>
@@ -1277,6 +1306,7 @@ export const PassengerBookingsView: React.FC<{
                     : null
                 }
                 fitFocusMode={liveBooking.status !== 'started' && liveLoc ? 'passenger_driver' : 'route'}
+                liveRouteTarget={!isFinished ? (liveBooking.status === 'started' ? 'dropoff' : 'pickup') : null}
                 livePartner={
                   liveLoc
                     ? {
@@ -1376,6 +1406,43 @@ export const PassengerBookingsView: React.FC<{
                       <Share2 className="w-3.5 h-3.5 text-emerald-500" />
                       {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر کریں')}
                     </button>
+                    {['confirmed', 'on_the_way', 'arrived'].includes(liveBooking.status) && (
+                      confirmCancelId === liveBooking.id ? (
+                        <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/40 bg-red-500/15">
+                          <span className="text-xs font-bold text-red-400">{tr(lang, 'Cancel ride?', 'منسوخ کریں؟')}</span>
+                          <button
+                            type="button"
+                            disabled={actionBusyId === liveBooking.id}
+                            onClick={async () => {
+                              await handleCancelBooking(liveBooking.id);
+                              setConfirmCancelId(null);
+                              setTrackingBooking(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-extrabold disabled:opacity-50"
+                          >
+                            {tr(lang, 'Yes', 'ہاں')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionBusyId === liveBooking.id}
+                            onClick={() => setConfirmCancelId(null)}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-700 text-zinc-200 text-xs font-bold"
+                          >
+                            {tr(lang, 'No', 'نہیں')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={actionBusyId === liveBooking.id}
+                          onClick={() => setConfirmCancelId(liveBooking.id)}
+                          className="py-2.5 px-3 rounded-xl border border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
+                        </button>
+                      )
+                    )}
                   </div>
                   {safetyResultByBooking[liveBooking.id] && (
                     <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-[11px] text-rose-200">
