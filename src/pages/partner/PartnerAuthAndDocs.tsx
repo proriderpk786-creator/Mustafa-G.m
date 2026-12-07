@@ -1569,41 +1569,49 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   const phoneDigits = phone.replace(/\D/g, '');
   const refDigits = referencePhone.replace(/\D/g, '');
 
+  const isApprovedVerified =
+    profile.verification_status === 'approved' || myPartnerAppCloud?.verificationStatus === 'approved';
+  const effectiveVerificationStatus: PartnerProfile['verification_status'] = isApprovedVerified
+    ? 'approved'
+    : profile.verification_status;
+
   const readinessItems = [
     {
       step: 1,
-      done: Boolean(getDoc('profile_photo')?.file_data_url),
+      done: isApprovedVerified || Boolean(getDoc('profile_photo')?.file_data_url),
       label: tr(lang, 'Live Selfie Photo', 'لائیو سیلفی تصویر'),
     },
     {
       step: 2,
-      done: Boolean(getDoc('cnic_front')?.file_data_url && cnicNumber.trim().length >= 5),
+      done: isApprovedVerified || Boolean(getDoc('cnic_front')?.file_data_url && cnicNumber.trim().length >= 5),
       label: tr(lang, 'CNIC Copy & Number', 'شناختی کارڈ کاپی اور نمبر'),
     },
     {
       step: 3,
-      done: Boolean(getDoc('driving_licence')?.file_data_url || licenceNumber.trim().length >= 3),
+      done: isApprovedVerified || Boolean(getDoc('driving_licence')?.file_data_url || licenceNumber.trim().length >= 3),
       label: tr(lang, 'Driving Licence', 'ڈرائیونگ لائسنس'),
     },
     {
       step: 4,
-      done: Boolean(getDoc('vehicle_registration')?.file_data_url || (vehicleNumber.trim() && vehicleName.trim())),
+      done: isApprovedVerified || Boolean(getDoc('vehicle_registration')?.file_data_url || (vehicleNumber.trim() && vehicleName.trim())),
       label: tr(lang, 'Vehicle Book & Plate', 'گاڑی کی بک اور نمبر پلیٹ'),
     },
     {
       step: 5,
-      done: Boolean(getDoc('vehicle_photo')?.file_data_url),
+      done: isApprovedVerified || Boolean(getDoc('vehicle_photo')?.file_data_url),
       label: tr(lang, 'Vehicle Exterior Photo', 'گاڑی کی بیرونی تصویر'),
     },
     {
       step: 6,
-      done: Boolean(fullName.trim().length >= 2 && phoneDigits.length >= 10 && refDigits.length >= 10 && operatingCity),
+      done: isApprovedVerified || Boolean(fullName.trim().length >= 2 && phoneDigits.length >= 10 && refDigits.length >= 10 && operatingCity),
       label: tr(lang, 'Contact & Reference Info', 'رابطہ اور حوالہ نمبر'),
     },
   ];
 
   const completedChecksCount = readinessItems.filter((item) => item.done).length;
-  const realCompletionPct = Math.round((completedChecksCount / readinessItems.length) * 100);
+  const realCompletionPct = isApprovedVerified
+    ? 100
+    : Math.round((completedChecksCount / readinessItems.length) * 100);
 
   const persistSnapshotLocally = (nextStatus: PartnerProfile['verification_status'], nextDocs = documents) => {
     const cleanName = fullName.trim() || user?.full_name || 'Pro Partner';
@@ -2043,76 +2051,53 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     { num: 6, titleEn: 'Review & Submit', titleUr: 'جائزہ اور سبمٹ' },
   ];
 
-  const cardSurface = isDark
-    ? 'border-zinc-800 bg-[#141519] text-zinc-100'
-    : 'border-zinc-200 bg-white text-[#0D0D10]';
-  const subSurface = isDark
-    ? 'border-zinc-800 bg-zinc-900/70'
-    : 'border-zinc-200 bg-zinc-50';
-  const inputSurface = isDark
-    ? 'border-zinc-700 bg-zinc-900 text-white placeholder:text-zinc-500'
-    : 'border-zinc-300 bg-white text-[#0D0D10] placeholder:text-zinc-400';
-  const labelTone = isDark ? 'text-zinc-300' : 'text-zinc-700';
-  const mutedTone = isDark ? 'text-zinc-400' : 'text-zinc-500';
+  const cardSurface = 'border-[#D4A017]/35 bg-white text-[#0D0D10]';
+  const subSurface = 'border-[#E6DAC0] bg-[#FAF7F2]';
+  const inputSurface =
+    'border-[#D4A017]/40 bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
+  const labelTone = 'text-[#0D0D10]';
+  const mutedTone = 'text-zinc-600';
   const urBodyClass = lang === 'ur' ? 'leading-[2.0]' : '';
 
   const statusTone =
-    profile.verification_status === 'approved'
-      ? isDark
-        ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
-        : 'bg-emerald-50 border-emerald-300 text-emerald-900'
-      : profile.verification_status === 'under_review'
-      ? isDark
-        ? 'bg-amber-950/35 border-[#D4A017]/50 text-amber-200'
-        : 'bg-amber-50 border-amber-300 text-amber-950'
-      : profile.verification_status === 'rejected' || profile.verification_status === 'suspended'
-      ? isDark
-        ? 'bg-rose-950/35 border-rose-500/40 text-rose-200'
-        : 'bg-red-50 border-red-300 text-red-900'
-      : isDark
-      ? 'bg-[#121217] border-[#D4A017]/35 text-zinc-200'
-      : 'bg-[#FAF7F0] border-[#E5DECD] text-zinc-800';
+    effectiveVerificationStatus === 'approved'
+      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+      : effectiveVerificationStatus === 'under_review'
+      ? 'bg-[#FFF8E1] border-[#D4A017]/60 text-[#5C4100]'
+      : effectiveVerificationStatus === 'rejected' || effectiveVerificationStatus === 'suspended'
+      ? 'bg-rose-50 border-rose-300 text-rose-950'
+      : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10]';
 
   return (
     <div className="space-y-5 w-full max-w-3xl mx-auto pb-12">
       {/* Verification Status & Persistent ID Strip */}
-      <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${statusTone}`}>
+      <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${statusTone}`}>
         <div className="flex items-start gap-3 min-w-0">
           <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-[#D4A017]" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider">
-                {tr(lang, 'Account Status:', 'اکاؤنٹ اسٹیٹس:')} {trVerificationStatus(lang, profile.verification_status)}
+                {tr(lang, 'Account Status:', 'اکاؤنٹ اسٹیٹس:')} {trVerificationStatus(lang, effectiveVerificationStatus)}
               </span>
-              <span
-                className={`px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold ${
-                  isDark ? 'bg-[#181820] border-zinc-700 text-[#F4C430]' : 'bg-white/80 border-black/10 text-zinc-700'
-                }`}
-              >
+              <span className="px-2 py-0.5 rounded-full border bg-white border-[#D4A017]/40 font-mono text-[10px] font-bold text-[#8C6504]">
                 ID: {user?.email || partnerId.slice(0, 14)}
               </span>
             </div>
             <p className={`text-[11px] mt-1 opacity-90 ${urBodyClass}`}>
-              {profile.verification_status === 'approved'
-                ? tr(lang, 'Your Pro Partner verification is approved. You can go Online and accept rides.', 'آپ کی پرو پارٹنر تصدیق مکمل ہو چکی ہے۔ اب آپ آن لائن جا کر سواریاں قبول کر سکتے ہیں۔')
-                : profile.verification_status === 'under_review'
+              {effectiveVerificationStatus === 'approved'
+                ? tr(lang, 'Your Pro Partner verification is approved (100% Verified). You can go Online and accept rides.', 'آپ کی پرو پارٹنر تصدیق مکمل ہو چکی ہے۔ اب آپ آن لائن جا کر سواریاں قبول کر سکتے ہیں۔')
+                : effectiveVerificationStatus === 'under_review'
                 ? tr(lang, 'Submitted to Super Admin Panel. Your uploaded documents and details remain safely saved.', 'آپ کی درخواست سپر ایڈمن پینل میں موجود ہے۔ تمام دستاویزات اور نمبر آپ کی آئی ڈی میں محفوظ ہیں۔')
                 : tr(lang, 'All details & photos you add stay permanently saved to your Partner ID across sessions.', 'آپ جو بھی نمبر یا تصویر ایک بار محفوظ کریں گے وہ آپ کی آئی ڈی میں مستقل محفوظ رہے گی۔')}
             </p>
             {profile.admin_notes && (
-              <p className={`text-[11px] font-bold mt-1.5 px-2.5 py-1 rounded-lg border ${
-                isDark ? 'bg-black/30 border-white/10' : 'bg-white/70 border-black/10'
-              }`}>
+              <p className="text-[11px] font-bold mt-1.5 px-2.5 py-1 rounded-lg border bg-white/85 border-[#D4A017]/30 text-[#0D0D10]">
                 {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {profile.admin_notes}
               </p>
             )}
           </div>
         </div>
-        <span
-          className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border shrink-0 ${
-            isDark ? 'bg-[#181820] border-emerald-500/40 text-emerald-400' : 'bg-white/80 border-black/10 text-emerald-800'
-          }`}
-        >
+        <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg border bg-white border-emerald-300 text-emerald-800 shrink-0">
           {tr(lang, 'Auto-Saved', 'خودکار محفوظ')} ✓
         </span>
       </div>
@@ -2121,25 +2106,21 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       <div className={`rounded-2xl border p-5 space-y-4 shadow-sm ${cardSurface}`}>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4A017]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#B8860B]">
               {tr(lang, `Step ${step} of ${totalSteps}`, `مرحلہ ${step} از ${totalSteps}`)}
             </span>
-            <h2 className="font-display text-lg font-bold">
+            <h2 className="font-display text-lg font-bold text-[#0D0D10]">
               {lang === 'ur' ? stepTitles[step - 1].titleUr : stepTitles[step - 1].titleEn}
             </h2>
           </div>
-          <span
-            className={`px-3 py-1 rounded-full border font-mono text-xs font-bold ${
-              isDark ? 'bg-[#1D1708] border-[#D4A017]/50 text-[#F4C430]' : 'bg-amber-50 border-amber-200 text-amber-800'
-            }`}
-          >
+          <span className="px-3 py-1 rounded-full border bg-[#FFF8E1] border-[#D4A017]/60 text-[#8C6504] font-mono text-xs font-bold">
             {realCompletionPct}% {tr(lang, 'Ready', 'مکمل')}
           </span>
         </div>
 
-        <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200/70'}`}>
+        <div className="w-full h-2.5 rounded-full overflow-hidden bg-[#F1E8CF]">
           <div
-            className="bg-[#D4A017] h-full transition-all duration-300"
+            className="bg-gradient-to-r from-[#D4A017] to-[#F4C430] h-full transition-all duration-300"
             style={{ width: `${Math.max(8, realCompletionPct)}%` }}
           />
         </div>
@@ -2154,14 +2135,10 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 onClick={() => setStep(st.num)}
                 className={`text-[10px] font-bold py-1.5 px-1.5 rounded-lg border text-center truncate transition-all ${
                   step === st.num
-                    ? 'border-[#D4A017] bg-[#D4A017]/20 ring-1 ring-[#D4A017]'
+                    ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10] ring-1 ring-[#D4A017]'
                     : done
-                    ? isDark
-                      ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
-                      : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                    : isDark
-                    ? 'border-zinc-800 text-zinc-400 hover:border-zinc-700'
-                    : 'border-zinc-200 text-zinc-500 hover:border-zinc-300'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    : 'border-[#E6DAC0] bg-[#FAF7F2] text-zinc-600 hover:border-[#D4A017]'
                 }`}
               >
                 {done ? '✓ ' : `${st.num}. `}
@@ -2353,12 +2330,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div
-            className={`p-4 rounded-xl border space-y-3 ${
-              isDark ? 'border-[#D4A017]/40 bg-[#18150D]' : 'border-amber-300/70 bg-amber-50/70'
-            }`}
-          >
-            <div className={`text-xs font-bold flex items-center gap-1.5 ${isDark ? 'text-[#F4C430]' : 'text-amber-950'}`}>
+          <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
+            <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
               <Sparkles className="w-4 h-4 text-[#D4A017]" />
               {tr(lang, 'CNIC Details (Saved Automatically to Your ID):', 'شناختی کارڈ کی تفصیلات (آپ کی آئی ڈی میں محفوظ):')}
             </div>
@@ -2477,11 +2450,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div
-            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border text-xs ${
-              isDark ? 'border-[#D4A017]/40 bg-[#18150D]' : 'border-amber-300/70 bg-amber-50/70'
-            }`}
-          >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border text-xs border-[#D4A017]/50 bg-[#FFF9E6]">
             <div>
               <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Number', 'لائسنس نمبر')}</label>
               <input
@@ -2838,10 +2807,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                     }}
                     className={`p-2.5 rounded-xl border text-start transition-all flex items-center gap-2 ${
                       active
-                        ? 'border-[#D4A017] bg-[#D4A017]/15 ring-1 ring-[#D4A017]'
-                        : isDark
-                        ? 'border-zinc-800 bg-zinc-900'
-                        : 'border-zinc-200 bg-white'
+                        ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10] ring-1 ring-[#D4A017]'
+                        : 'border-[#E6DAC0] bg-white text-[#0D0D10] hover:border-[#D4A017]'
                     }`}
                   >
                     <VehicleImage src={f.image_url} alt={f.name} categorySlug={f.slug} className="w-12 h-9 rounded-lg border shrink-0" />
@@ -2866,7 +2833,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   <label
                     key={id}
                     className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer ${
-                      checked ? 'border-[#D4A017] bg-[#D4A017]/10' : 'border-zinc-300/80'
+                      checked ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10]' : 'border-[#E6DAC0] bg-white text-[#0D0D10]'
                     }`}
                   >
                     <input
@@ -2890,7 +2857,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               <span className={`text-xs font-bold ${labelTone}`}>
                 {tr(lang, 'Application Readiness Summary', 'درخواست کی تیاری کا جائزہ')}
               </span>
-              <span className="text-[11px] font-mono font-bold text-[#B8860B]">
+              <span className="text-[11px] font-mono font-bold text-[#8C6504]">
                 {completedChecksCount}/{readinessItems.length} {tr(lang, 'Ready', 'مکمل')}
               </span>
             </div>
@@ -2902,12 +2869,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   onClick={() => setStep(item.step)}
                   className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left text-[11px] font-semibold transition-colors ${
                     item.done
-                      ? isDark
-                        ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                      : isDark
-                      ? 'border-[#D4A017]/40 bg-[#1D1708] text-[#F4C430] hover:bg-[#27200C]'
-                      : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : 'border-[#D4A017]/50 bg-[#FFF8E1] text-[#8C6504] hover:bg-[#FFF0BD]'
                   }`}
                 >
                   <span className="shrink-0">{item.done ? '✓' : '•'}</span>

@@ -432,6 +432,13 @@ export function initDatabase() {
     ['commission_deducted', `ALTER TABLE bookings ADD COLUMN commission_deducted INTEGER NOT NULL DEFAULT 0`],
     ['partner_lat', `ALTER TABLE bookings ADD COLUMN partner_lat REAL`],
     ['partner_lng', `ALTER TABLE bookings ADD COLUMN partner_lng REAL`],
+    ['passenger_lat_live', `ALTER TABLE bookings ADD COLUMN passenger_lat_live REAL`],
+    ['passenger_lng_live', `ALTER TABLE bookings ADD COLUMN passenger_lng_live REAL`],
+    ['passenger_location_at', `ALTER TABLE bookings ADD COLUMN passenger_location_at TEXT`],
+    ['chained_partner_id', `ALTER TABLE bookings ADD COLUMN chained_partner_id TEXT DEFAULT NULL`],
+    ['chained_after_booking_id', `ALTER TABLE bookings ADD COLUMN chained_after_booking_id TEXT DEFAULT NULL`],
+    ['chained_score', `ALTER TABLE bookings ADD COLUMN chained_score REAL`],
+    ['chained_assigned_at', `ALTER TABLE bookings ADD COLUMN chained_assigned_at TEXT`],
     ['escrow_balance_pkr', `ALTER TABLE bookings ADD COLUMN escrow_balance_pkr REAL NOT NULL DEFAULT 0`],
     ['escrow_released_pkr', `ALTER TABLE bookings ADD COLUMN escrow_released_pkr REAL NOT NULL DEFAULT 0`],
     ['escrow_commission_pkr', `ALTER TABLE bookings ADD COLUMN escrow_commission_pkr REAL NOT NULL DEFAULT 0`],
@@ -462,6 +469,8 @@ export function initDatabase() {
     ['showcase_gallery', `ALTER TABLE partner_profiles ADD COLUMN showcase_gallery TEXT NOT NULL DEFAULT '[]'`],
     ['reference_phone', `ALTER TABLE partner_profiles ADD COLUMN reference_phone TEXT DEFAULT ''`],
     ['instant_booking_enabled', `ALTER TABLE partner_profiles ADD COLUMN instant_booking_enabled INTEGER NOT NULL DEFAULT 1`],
+    ['is_busy', `ALTER TABLE partner_profiles ADD COLUMN is_busy INTEGER NOT NULL DEFAULT 0`],
+    ['active_booking_id', `ALTER TABLE partner_profiles ADD COLUMN active_booking_id TEXT DEFAULT NULL`],
   ];
   for (const [col, sql] of profileMigrations) {
     if (!profileCols.has(col)) db.exec(sql);

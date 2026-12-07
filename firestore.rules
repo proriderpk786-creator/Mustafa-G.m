@@ -205,7 +205,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'passengerId', 'passengerName', 'passengerPhone',
           'partnerId', 'partnerName', 'partnerPhone',
-          'partnerVehicleName', 'partnerVehicleNumber',
+          'partnerVehicleName', 'partnerVehicleNumber', 'partnerSelfieUrl',
           'bookingMode', 'serviceType', 'pickupAddress', 'pickupLat', 'pickupLng',
           'dropoffAddress', 'dropoffLat', 'dropoffLng', 'distanceKm', 'durationMin',
           'vehicleCategoryId', 'vehicleCategoryName', 'seatsRequested',
@@ -224,6 +224,7 @@ service cloud.firestore {
         && (!('partnerPhone' in data) || data.partnerPhone == null || (data.partnerPhone is string && data.partnerPhone.size() <= 32))
         && (!('partnerVehicleName' in data) || data.partnerVehicleName == null || (data.partnerVehicleName is string && data.partnerVehicleName.size() <= 120))
         && (!('partnerVehicleNumber' in data) || data.partnerVehicleNumber == null || (data.partnerVehicleNumber is string && data.partnerVehicleNumber.size() <= 40))
+        && (!('partnerSelfieUrl' in data) || data.partnerSelfieUrl == null || (data.partnerSelfieUrl is string && data.partnerSelfieUrl.size() <= 500))
         && data.bookingMode is string && data.bookingMode in ['go_now', 'schedule']
         && data.serviceType is string && data.serviceType in ['pick_and_drop', 'ride_sharing', 'fuel_sharing']
         && data.pickupAddress is string && data.pickupAddress.size() >= 1 && data.pickupAddress.size() <= 300
@@ -700,7 +701,7 @@ service cloud.firestore {
                 existing().passengerId == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'status', 'agreedFarePkr', 'proposedFarePkr',
-                  'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
+                  'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber', 'partnerSelfieUrl',
                   'paymentStatus', 'updatedAt'
                 ])
               ) ||
@@ -711,7 +712,7 @@ service cloud.firestore {
                 && incoming().partnerId == request.auth.uid
                 && incoming().status in ['confirmed', 'on_the_way', 'negotiating']
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status', 'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber',
+                  'status', 'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber', 'partnerSelfieUrl',
                   'agreedFarePkr', 'updatedAt'
                 ])
               ) ||

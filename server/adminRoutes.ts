@@ -6,6 +6,7 @@ import { emitToAll, emitToRole, emitToUser } from './ws.ts';
 import {
   buildMonthlySchedulePayload,
   purgeExpiredBookings,
+  refreshPartnerBusyState,
   resolveMonthlyCommissionRate,
   settleVerifiedMonthlyDays,
 } from './routes.ts';
@@ -99,14 +100,68 @@ export function registerAdminRoutes(app: Express) {
       .all() as any[];
 
     const docsStmt = db.prepare('SELECT * FROM partner_documents WHERE partner_id = ?');
-    const result = partners.map((p) => ({
-      ...p,
-      service_eligibility: JSON.parse(p.service_eligibility || '[]'),
-      pending_vehicle_review: p.pending_vehicle_review ? JSON.parse(p.pending_vehicle_review) : null,
-      documents: docsStmt.all(p.id),
-    }));
+    const normalizePhone = (raw?: string | null) => {
+      const d = String(raw || '').replace(/\D+/g, '');
+      if (d.startsWith('92') && d.length >= 11) return `0${d.slice(2)}`;
+      return d.length >= 10 ? d : '';
+    };
+    const statusPriority = (s?: string) =>
+      s === 'approved' ? 5 : s === 'under_review' ? 4 : s === 'documents_pending' ? 3 : s === 'incomplete' ? 2 : 1;
 
-    res.json({ partners: result });
+    const dedupMap = new Map<string, any>();
+    const emailToKey = new Map<string, string>();
+    const phoneToKey = new Map<string, string>();
+
+    for (const p of partners) {
+      const docs = docsStmt.all(p.id) as any[];
+      const mapped = {
+        ...p,
+        user_id: p.user_id || p.id,
+        service_eligibility: JSON.parse(p.service_eligibility || '[]'),
+        pending_vehicle_review: p.pending_vehicle_review ? JSON.parse(p.pending_vehicle_review) : null,
+        documents: docs,
+      };
+      const emailKey = String(mapped.email || '').trim().toLowerCase();
+      const phoneKey = normalizePhone(mapped.phone);
+      const matchKey =
+        (emailKey && emailToKey.get(emailKey)) ||
+        (phoneKey && phoneToKey.get(phoneKey)) ||
+        mapped.user_id;
+
+      const existing = dedupMap.get(matchKey);
+      if (!existing) {
+        dedupMap.set(matchKey, mapped);
+        if (emailKey) emailToKey.set(emailKey, matchKey);
+        if (phoneKey) phoneToKey.set(phoneKey, matchKey);
+      } else {
+        const mergedDocsMap = new Map<string, any>();
+        for (const d of [...(existing.documents || []), ...(mapped.documents || [])]) {
+          if (d?.doc_type) {
+            const prevDoc = mergedDocsMap.get(d.doc_type);
+            if (!prevDoc || d.status === 'approved') mergedDocsMap.set(d.doc_type, d);
+          }
+        }
+        const preferMapped = statusPriority(mapped.verification_status) > statusPriority(existing.verification_status);
+        const primary = preferMapped ? mapped : existing;
+        const secondary = preferMapped ? existing : mapped;
+        const mergedPhone =
+          primary.phone && !String(primary.phone).startsWith('G-') && !String(primary.phone).startsWith('E-')
+            ? primary.phone
+            : secondary.phone || primary.phone;
+        dedupMap.set(matchKey, {
+          ...secondary,
+          ...primary,
+          phone: mergedPhone,
+          email: primary.email || secondary.email,
+          wallet_balance_pkr: Math.max(Number(existing.wallet_balance_pkr || 0), Number(mapped.wallet_balance_pkr || 0)),
+          documents: Array.from(mergedDocsMap.values()),
+        });
+        if (emailKey && !emailToKey.has(emailKey)) emailToKey.set(emailKey, matchKey);
+        if (phoneKey && !phoneToKey.has(phoneKey)) phoneToKey.set(phoneKey, matchKey);
+      }
+    }
+
+    res.json({ partners: Array.from(dedupMap.values()) });
   });
 
   app.post('/api/admin/partners/:id/review', requireRole('admin'), (req: AuthedRequest, res: Response) => {
@@ -388,6 +443,8 @@ export function registerAdminRoutes(app: Express) {
 
       db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND status = 'pending'`).run(bookingId);
     })();
+
+    refreshPartnerBusyState(targetPartnerId);
 
     db.prepare(`
       INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
@@ -800,6 +857,9 @@ function logAdminAudit(
     );
 
     const nextStatus = b.status || existing.status;
+    if (existing.partner_id) {
+      refreshPartnerBusyState(existing.partner_id);
+    }
     if (b.status && b.status !== existing.status) {
       if (nextStatus === 'confirmed') {
         db.prepare(`
@@ -944,6 +1004,7 @@ function logAdminAudit(
       db.prepare(`UPDATE wallet_transactions SET booking_id = NULL WHERE booking_id IS NOT NULL`).run();
       db.prepare(`DELETE FROM notifications WHERE booking_id IS NOT NULL`).run();
       db.prepare(`DELETE FROM bookings`).run();
+      db.prepare(`UPDATE partner_profiles SET is_busy = 0, active_booking_id = NULL`).run();
     })();
     emitToRole('passenger', 'booking:updated', { clearedAll: true });
     emitToRole('partner', 'booking:updated', { clearedAll: true });
@@ -963,10 +1024,11 @@ function logAdminAudit(
       db.prepare(`DELETE FROM notifications WHERE booking_id = ?`).run(req.params.id);
       db.prepare(`DELETE FROM bookings WHERE id = ?`).run(req.params.id);
     })();
-    emitToUser(existing.passenger_id, 'passenger', 'booking:updated', { bookingId: existing.id, deleted: true });
     if (existing.partner_id) {
+      refreshPartnerBusyState(existing.partner_id);
       emitToUser(existing.partner_id, 'partner', 'booking:updated', { bookingId: existing.id, deleted: true });
     }
+    emitToUser(existing.passenger_id, 'passenger', 'booking:updated', { bookingId: existing.id, deleted: true });
     logAdminAudit(req, 'DELETE_BOOKING', 'success', `Deleted booking ${req.params.id}`);
     res.json({ deleted: true });
   });

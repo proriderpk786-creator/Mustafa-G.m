@@ -17,12 +17,10 @@ import {
   Landmark,
   Lock,
   LogOut,
-  Moon,
   Plus,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Sun,
   Trash2,
   TrendingUp,
   Upload,
@@ -31,9 +29,7 @@ import {
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
-import { ThemePickerModal } from '../../components/ThemeSwitcher';
 import { useFirebase } from '../../contexts/FirebaseContext';
-import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
@@ -69,7 +65,6 @@ export const PartnerFinanceView: React.FC<{
   };
   onRefresh: () => Promise<void>;
 }> = ({ mode, partnerName, userPhone, lang = 'en', earnings, onRefresh }) => {
-  const { isDark } = useTheme();
   const toast = useToast();
   const { submitWalletTopupRequestInFirestore } = useFirebase();
   const [topupAmount, setTopupAmount] = useState('1000');
@@ -210,15 +205,14 @@ export const PartnerFinanceView: React.FC<{
     }
   };
 
-  const inputSurface = isDark
-    ? 'border-zinc-700 bg-[#181820] text-white placeholder:text-zinc-500 focus:border-[#D4A017] focus:outline-none'
-    : 'border-[#E5DECD] bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
-  const labelTone = isDark ? 'text-zinc-300' : 'text-zinc-700';
+  const inputSurface =
+    'border-[#E5DECD] bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
+  const labelTone = 'text-zinc-700';
 
   return (
     <div className="space-y-6 w-full min-w-0 max-w-5xl mx-auto overflow-x-hidden pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className={`font-serif text-2xl sm:text-3xl font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#0D0D10]">
           {mode === 'earnings'
             ? tr(lang, 'Pro Partner Earnings', 'پرو پارٹنر آمدنی')
             : tr(lang, 'Pro Partner Digital Wallet', 'پرو پارٹنر ڈیجیٹل والیٹ')}
@@ -234,31 +228,21 @@ export const PartnerFinanceView: React.FC<{
             );
             toast.info(tr(lang, 'Statement PDF downloaded.', 'اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
           }}
-          className={`pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border transition-colors ${
-            isDark
-              ? 'bg-[#121217] border-[#D4A017]/50 text-[#F4C430] hover:bg-[#1A1A22]'
-              : 'bg-[#0D0D10] border-[#D4A017] text-[#F4C430] hover:brightness-110'
-          }`}
+          className="pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold border transition-colors bg-[#FFF8E1] border-[#D4A017] text-[#0D0D10] hover:bg-[#F5E7B8]"
         >
-          <Download className="w-3.5 h-3.5 text-[#D4A017]" />
+          <Download className="w-3.5 h-3.5 text-[#B8860B]" />
           {tr(lang, 'Download Statement PDF', 'اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ')}
         </button>
       </div>
 
-      {/* Signature Obsidian & Gold Wallet Hero Card */}
-      <div
-        className={`rounded-3xl border p-6 sm:p-8 relative overflow-hidden shadow-xl transition-colors ${
-          isDark
-            ? 'bg-gradient-to-br from-[#14141A] via-[#0D0D10] to-[#1A1508] border-[#D4A017]/50 text-white'
-            : 'bg-gradient-to-br from-[#121216] via-[#0D0D10] to-[#231B07] border-[#D4A017] text-white'
-        }`}
-      >
-        <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-[#D4A017]/15 blur-3xl" />
+      {/* Signature Golden & White Wallet Hero Card */}
+      <div className="rounded-3xl border-2 p-6 sm:p-8 relative overflow-hidden shadow-lg transition-colors bg-gradient-to-br from-[#FFFDF7] via-[#FFF6DC] to-[#F6E4AD] border-[#D4A017] text-[#0D0D10]">
+        <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-[#D4A017]/20 blur-3xl" />
         <div className="relative z-10 text-center space-y-2">
-          <div className="flex items-center justify-center gap-2 text-xs text-zinc-400 font-semibold">
+          <div className="flex items-center justify-center gap-2 text-xs text-zinc-700 font-semibold">
             <span>{tr(lang, 'Available Wallet Balance', 'دستیاب والیٹ بیلنس')}</span>
             <span>·</span>
-            <span className="text-emerald-400">
+            <span className="text-emerald-700 font-bold">
               {minReq <= 0
                 ? tr(lang, 'Free Instant Access (No Top-Up Required)', 'انسٹنٹ بکنگ بالکل مفت (ٹاپ اپ کی ضرورت نہیں)')
                 : eligibleInstant
@@ -266,36 +250,36 @@ export const PartnerFinanceView: React.FC<{
                 : tr(lang, `Min Rs. ${minReq.toLocaleString()} required`, `کم از کم Rs. ${minReq.toLocaleString()} درکار`)}
             </span>
           </div>
-          <div className="font-serif text-4xl sm:text-5xl font-bold tracking-tight text-white tabular-nums">
+          <div className="font-serif text-4xl sm:text-5xl font-bold tracking-tight text-[#0D0D10] tabular-nums">
             Rs. {earnings.availableBalancePkr.toLocaleString()}
           </div>
-          <p className="text-[11px] font-medium text-[#D4A017]/90 tracking-wide">
+          <p className="text-[11px] font-bold text-[#9E730B] tracking-wide">
             PRO RIDER · {tr(lang, 'Pro Partner Mode', 'پرو پارٹنر موڈ')}
           </p>
         </div>
 
-        <div className="relative z-10 grid grid-cols-3 gap-2 pt-5 mt-6 border-t border-white/10 text-center">
+        <div className="relative z-10 grid grid-cols-3 gap-2 pt-5 mt-6 border-t border-[#D4A017]/35 text-center">
           <div>
-            <span className="text-[10px] sm:text-xs text-zinc-400 block">
+            <span className="text-[10px] sm:text-xs text-zinc-700 block">
               {tr(lang, 'Gross Fares', 'کل کرایہ')}
             </span>
-            <span className="font-mono text-sm sm:text-base font-bold text-[#F4C430] tabular-nums">
+            <span className="font-mono text-sm sm:text-base font-bold text-[#0D0D10] tabular-nums">
               Rs. {earnings.grossEarnings.toLocaleString()}
             </span>
           </div>
           <div>
-            <span className="text-[10px] sm:text-xs text-zinc-400 block">
+            <span className="text-[10px] sm:text-xs text-zinc-700 block">
               {tr(lang, 'Commission', 'کمیشن')}
             </span>
-            <span className="font-mono text-sm sm:text-base font-bold text-amber-300 tabular-nums">
+            <span className="font-mono text-sm sm:text-base font-bold text-[#9E730B] tabular-nums">
               Rs. {earnings.totalCommission.toLocaleString()}
             </span>
           </div>
           <div>
-            <span className="text-[10px] sm:text-xs text-zinc-400 block">
+            <span className="text-[10px] sm:text-xs text-zinc-700 block">
               {tr(lang, 'Net Earnings', 'خالص آمدنی')}
             </span>
-            <span className="font-mono text-sm sm:text-base font-bold text-emerald-400 tabular-nums">
+            <span className="font-mono text-sm sm:text-base font-bold text-emerald-700 tabular-nums">
               Rs. {earnings.netEarnings.toLocaleString()}
             </span>
           </div>
@@ -307,24 +291,20 @@ export const PartnerFinanceView: React.FC<{
           {/* Partner Wallet Top-Up Card */}
           <form
             onSubmit={handleTopup}
-            className={`rounded-3xl border p-5 sm:p-6 space-y-4 shadow-sm ${
-              isDark
-                ? 'border-[#D4A017]/40 bg-[#121217] text-white'
-                : 'border-[#D4A017]/50 bg-[#FAF6EC] text-[#0D0D10]'
-            }`}
+            className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-sm border-[#D4A017]/50 bg-[#FFFDF7] text-[#0D0D10]"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className={`font-display font-bold text-base flex items-center gap-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+              <h3 className="font-display font-bold text-base flex items-center gap-2 text-[#0D0D10]">
                 <WalletIcon className="w-4 h-4 text-[#D4A017]" />
                 {tr(lang, 'Top Up Partner Wallet', 'والیٹ ریچارج (ٹاپ اپ)')}
               </h3>
-              <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-lg bg-[#0D0D10] text-emerald-400 border border-emerald-500/40">
+              <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-300">
                 {minReq <= 0
                   ? tr(lang, 'Optional', 'اختیاری')
                   : `Min Rs. ${minReq.toLocaleString()}`}
               </span>
             </div>
-            <p className={`text-[11px] leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-700'}`}>
+            <p className="text-[11px] leading-relaxed text-zinc-700">
               {minReq <= 0
                 ? tr(
                     lang,
@@ -346,8 +326,6 @@ export const PartnerFinanceView: React.FC<{
                   className={`pr-no-recolor py-2 rounded-xl border text-[11px] font-mono font-bold transition-colors ${
                     Number(topupAmount) === amt
                       ? 'bg-[#D4A017] border-[#F4C430] text-[#0D0D10]'
-                      : isDark
-                      ? 'bg-[#181820] border-zinc-700 text-zinc-200 hover:border-[#D4A017]'
                       : 'bg-white border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
                   }`}
                 >
@@ -385,18 +363,12 @@ export const PartnerFinanceView: React.FC<{
                 </select>
               </div>
             </div>
-            <div
-              className={`rounded-xl border px-3.5 py-2.5 text-[11px] space-y-0.5 ${
-                isDark
-                  ? 'bg-[#18150D] border-[#D4A017]/40 text-zinc-200'
-                  : 'bg-white border-[#D4A017]/50 text-zinc-700'
-              }`}
-            >
-              <div className="font-bold text-[#D4A017]">
+            <div className="rounded-xl border px-3.5 py-2.5 text-[11px] space-y-0.5 bg-[#FFF8E1] border-[#D4A017]/50 text-zinc-700">
+              <div className="font-bold text-[#9E730B]">
                 {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
               </div>
               <div className="font-mono text-[11px]">
-                JazzCash / EasyPaisa: <strong className={isDark ? 'text-white' : 'text-[#0D0D10]'}>0312-5007782</strong>
+                JazzCash / EasyPaisa: <strong className="text-[#0D0D10]">0312-5007782</strong>
               </div>
             </div>
             <div>
@@ -439,11 +411,7 @@ export const PartnerFinanceView: React.FC<{
                 <button
                   type="button"
                   onClick={() => proofInputRef.current?.click()}
-                  className={`w-full px-3 py-2.5 rounded-xl border border-dashed text-xs font-semibold flex items-center justify-center gap-1.5 truncate transition-colors ${
-                    isDark
-                      ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]'
-                      : 'border-zinc-400 bg-white text-zinc-700 hover:border-[#D4A017]'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border border-dashed text-xs font-semibold flex items-center justify-center gap-1.5 truncate transition-colors border-zinc-400 bg-white text-zinc-700 hover:border-[#D4A017]"
                 >
                   <ImagePlus className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />
                   <span className="truncate">
@@ -466,24 +434,22 @@ export const PartnerFinanceView: React.FC<{
           {/* Settlement Withdrawal Card */}
           <form
             onSubmit={handleWithdraw}
-            className={`rounded-3xl border p-5 sm:p-6 space-y-4 ${
-              isDark ? 'border-zinc-800 bg-[#121217] text-white' : 'border-[#E5DECD] bg-white text-[#0D0D10]'
-            }`}
+            className="rounded-3xl border p-5 sm:p-6 space-y-4 border-[#E5DECD] bg-white text-[#0D0D10] shadow-xs"
           >
             <h3 className="font-display font-bold text-base flex items-center gap-2">
               <Landmark className="w-4 h-4 text-[#D4A017]" />{' '}
               {tr(lang, 'Request Settlement Withdrawal', 'رقم نکلوانے کی درخواست')}
             </h3>
-            <div className={`text-xs flex justify-between gap-2 flex-wrap ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            <div className="text-xs flex justify-between gap-2 flex-wrap text-zinc-500">
               <span>
                 {tr(lang, 'Pending Settlements:', 'زیر التواء ادائیگیاں:')}{' '}
-                <strong className={`font-mono ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                <strong className="font-mono text-[#0D0D10]">
                   Rs. {earnings.pendingSettlementsPkr.toLocaleString()}
                 </strong>
               </span>
               <span>
                 {tr(lang, 'Paid Out:', 'ادا شدہ:')}{' '}
-                <strong className="font-mono text-emerald-500">Rs. {earnings.paidWithdrawalsPkr.toLocaleString()}</strong>
+                <strong className="font-mono text-emerald-600">Rs. {earnings.paidWithdrawalsPkr.toLocaleString()}</strong>
               </span>
             </div>
             <div>
@@ -535,20 +501,14 @@ export const PartnerFinanceView: React.FC<{
           </form>
         </div>
 
-        <div
-          className={`lg:col-span-7 rounded-3xl border overflow-hidden ${
-            isDark ? 'border-zinc-800 bg-[#121217] text-white' : 'border-[#E5DECD] bg-white text-[#0D0D10]'
-          }`}
-        >
-          <div className={`px-5 py-4 border-b font-display font-bold text-sm flex items-center gap-2 ${
-            isDark ? 'border-zinc-800' : 'border-[#E5DECD]'
-          }`}>
+        <div className="lg:col-span-7 rounded-3xl border overflow-hidden border-[#E5DECD] bg-white text-[#0D0D10] shadow-xs">
+          <div className="px-5 py-4 border-b font-display font-bold text-sm flex items-center gap-2 border-[#E5DECD] bg-[#FFFDF7]">
             <TrendingUp className="w-4 h-4 text-[#D4A017]" />
             {tr(lang, 'Driver Wallet Ledger & Commission History', 'ڈرائیور والیٹ اور کمیشن ہسٹری')}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className={`border-b ${isDark ? 'bg-[#181820] text-zinc-400 border-zinc-800' : 'bg-[#FAF7F0] text-zinc-600 border-[#E5DECD]'}`}>
+              <thead className="border-b bg-[#FAF7F2] text-zinc-600 border-[#E5DECD]">
                 <tr>
                   <th className="px-4 py-3">{tr(lang, 'Ref ID', 'ریفرنس')}</th>
                   <th className="px-4 py-3">{tr(lang, 'Type', 'قسم')}</th>
@@ -557,10 +517,10 @@ export const PartnerFinanceView: React.FC<{
                   <th className="px-4 py-3 text-right">{tr(lang, 'Amount', 'رقم')}</th>
                 </tr>
               </thead>
-              <tbody className={`divide-y ${isDark ? 'divide-zinc-800/80' : 'divide-[#E5DECD]/60'}`}>
+              <tbody className="divide-y divide-[#E5DECD]/60">
                 {earnings.transactions.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className={`px-4 py-8 text-center ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
                       {tr(lang, 'No partner wallet transactions recorded yet.', 'ابھی تک والیٹ میں کوئی لین دین ریکارڈ نہیں ہوا۔')}
                     </td>
                   </tr>
@@ -568,15 +528,9 @@ export const PartnerFinanceView: React.FC<{
                   earnings.transactions.map((tx) => {
                     const statusColor =
                       tx.status === 'confirmed'
-                        ? isDark
-                          ? 'bg-emerald-950/50 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-emerald-100 text-emerald-800'
                         : tx.status === 'pending'
-                        ? isDark
-                          ? 'bg-amber-950/50 text-[#F4C430] border border-[#D4A017]/30'
-                          : 'bg-amber-100 text-amber-900'
-                        : isDark
-                        ? 'bg-rose-950/50 text-rose-400 border border-rose-500/30'
+                        ? 'bg-amber-100 text-amber-900'
                         : 'bg-red-100 text-red-800';
                     const statusLabel =
                       tx.status === 'confirmed'
@@ -587,11 +541,11 @@ export const PartnerFinanceView: React.FC<{
                     return (
                       <tr key={tx.id}>
                         <td className="px-4 py-3 font-mono font-semibold">{tx.tx_ref}</td>
-                        <td className="px-4 py-3 uppercase text-[#D4A017] font-semibold">{tx.type}</td>
+                        <td className="px-4 py-3 uppercase text-[#B8860B] font-semibold">{tx.type}</td>
                         <td className="px-4 py-3">
                           <div>{tx.description}</div>
                           {tx.admin_note && (
-                            <div className={`text-[10px] mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                            <div className="text-[10px] mt-0.5 text-zinc-500">
                               {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {tx.admin_note}
                             </div>
                           )}
@@ -673,7 +627,6 @@ export const PartnerProfileView: React.FC<{
   onRefresh,
   onLogout,
 }) => {
-  const { isDark, themeMeta } = useTheme();
   const { firebaseUser, syncPartnerDocument } = useFirebase();
   const toast = useToast();
 
@@ -711,7 +664,6 @@ export const PartnerProfileView: React.FC<{
   const [editingOpen, setEditingOpen] = useState(false);
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [themeModalOpen, setThemeModalOpen] = useState(false);
   const [activeDocType, setActiveDocType] = useState<PartnerDocument['doc_type'] | null>(null);
   const [activeMediaBox, setActiveMediaBox] = useState<
     { kind: 'cover' } | { kind: 'gallery'; item: ShowcaseGalleryItem } | null
@@ -1025,16 +977,16 @@ export const PartnerProfileView: React.FC<{
 
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 font-display text-xl sm:text-2xl font-black tracking-tight">
-            <span className={isDark ? 'text-white' : 'text-[#0D0D10]'}>{fullName || user.full_name}</span>
+            <span className="text-[#0D0D10]">{fullName || user.full_name}</span>
             <CheckCircle2
               className={`w-4 h-4 ${isApproved ? 'text-[#D4A017] fill-[#D4A017]/20' : 'text-zinc-400'}`}
             />
           </div>
 
-          <div className="text-xs text-zinc-400 flex flex-wrap items-center justify-center gap-1.5 font-medium">
+          <div className="text-xs text-zinc-600 flex flex-wrap items-center justify-center gap-1.5 font-medium">
             <span>{tr(lang, 'Pro Partner', 'پرو پارٹنر')}</span>
             <span>·</span>
-            <span className={isApproved ? 'text-emerald-500 font-semibold' : 'text-[#D4A017] font-semibold'}>
+            <span className={isApproved ? 'text-emerald-600 font-semibold' : 'text-[#9E730B] font-semibold'}>
               ● {isApproved ? tr(lang, 'Verified', 'تصدیق شدہ') : tr(lang, 'Pending', 'زیرِ جائزہ')} · {city}
             </span>
             {tripsCount > 0 && (
@@ -1053,13 +1005,9 @@ export const PartnerProfileView: React.FC<{
 
           <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
             {cleanPhone && (
-              <div
-                className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border ${
-                  isDark ? 'border-zinc-800 bg-zinc-900/60 text-zinc-300' : 'border-[#E5DECD] bg-white text-[#0D0D10]'
-                }`}
-              >
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border border-[#E5DECD] bg-white text-[#0D0D10] shadow-2xs">
                 <span>{cleanPhone}</span>
-                <span className="text-emerald-500 font-sans font-bold text-[10px]">
+                <span className="text-emerald-600 font-sans font-bold text-[10px]">
                   ● {tr(lang, 'Active', 'فعال')}
                 </span>
               </div>
@@ -1069,10 +1017,8 @@ export const PartnerProfileView: React.FC<{
               onClick={() => void handleTogglePublish()}
               className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
                 profilePublished
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-                  : isDark
-                  ? 'border-[#D4A017]/40 bg-[#18150D] text-[#F4C430]'
-                  : 'border-[#D4A017]/50 bg-[#FAF6EC] text-[#9E730B]'
+                  ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
+                  : 'border-[#D4A017]/50 bg-[#FFF8E1] text-[#9E730B]'
               }`}
             >
               {profilePublished ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
@@ -1086,21 +1032,15 @@ export const PartnerProfileView: React.FC<{
       <div className="space-y-4">
         {/* Section 1: Account & Documents */}
         <div className="space-y-1.5">
-          <h3 className={`text-[11px] font-bold uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          <h3 className="text-[11px] font-bold uppercase tracking-wider px-2 text-zinc-500">
             {tr(lang, 'Account & Documents', 'اکاؤنٹ اور دستاویزات')}
           </h3>
-          <div
-            className={`rounded-2xl border divide-y overflow-hidden ${
-              isDark ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-2xs'
-            }`}
-          >
+          <div className="rounded-2xl border divide-y overflow-hidden bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-2xs">
             {/* Personal Info / Edit Profile */}
             <button
               type="button"
               onClick={() => setEditingOpen(true)}
-              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-              }`}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
             >
               <div className="flex items-center gap-3">
                 <UserIcon className="w-4 h-4 text-[#D4A017]" />
@@ -1113,15 +1053,13 @@ export const PartnerProfileView: React.FC<{
             <button
               type="button"
               onClick={() => setDocsModalOpen(true)}
-              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-              }`}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <FileText className="w-4 h-4 text-[#D4A017] shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold">{tr(lang, 'Driver Documents & Photos', 'ڈرائیور دستاویزات اور تصاویر')}</div>
-                  <p className={`text-[10.5px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  <p className="text-[10.5px] truncate text-zinc-500">
                     {tr(lang, 'CNIC, Licence, Vehicle & Showcase boxes', 'شناختی کارڈ، لائسنس، گاڑی اور تصاویر کے کارڈز')}
                   </p>
                 </div>
@@ -1130,8 +1068,8 @@ export const PartnerProfileView: React.FC<{
                 <span
                   className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                     uploadedDocsCount >= 6
-                      ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
-                      : 'bg-[#D4A017]/15 text-[#D4A017] border-[#D4A017]/30'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-500/30'
+                      : 'bg-[#FFF8E1] text-[#9E730B] border-[#D4A017]/40'
                   }`}
                 >
                   {uploadedDocsCount}/6
@@ -1145,9 +1083,7 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => (onOpenVehicleTab ? onOpenVehicleTab() : onOpenDocsTab?.())}
-                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-                }`}
+                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Car className="w-4 h-4 text-[#D4A017] shrink-0" />
@@ -1156,7 +1092,7 @@ export const PartnerProfileView: React.FC<{
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[11px] text-zinc-400 truncate max-w-[110px]">
+                  <span className="text-[11px] text-zinc-500 truncate max-w-[110px]">
                     {profile.vehicle_number || profile.vehicle_name || tr(lang, 'Setup', 'سیٹ اپ')}
                   </span>
                   <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -1173,68 +1109,34 @@ export const PartnerProfileView: React.FC<{
                   onChangeLang(nextLang);
                   toast.info(nextLang === 'ur' ? 'زبان اردو کر دی گئی۔' : 'Language switched to English.');
                 }}
-                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-                }`}
+                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
               >
                 <div className="flex items-center gap-3">
                   <Globe className="w-4 h-4 text-[#D4A017]" />
                   <span className="text-xs font-semibold">{tr(lang, 'Language', 'زبان')}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-semibold text-[#D4A017]">
+                  <span className="text-[11px] font-semibold text-[#9E730B]">
                     {lang === 'ur' ? 'اردو • English' : 'English (EN) · اردو'}
                   </span>
                   <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
                 </div>
               </button>
             )}
-
-            {/* Themes & Appearance (Opens Full Theme Color List Overlay) */}
-            <button
-              type="button"
-              onClick={() => setThemeModalOpen(true)}
-              className={`w-full p-3.5 flex items-center justify-between gap-2 text-start transition-colors ${
-                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                {isDark ? <Moon className="w-4 h-4 text-[#D4A017] shrink-0" /> : <Sun className="w-4 h-4 text-[#D4A017] shrink-0" />}
-                <span className="text-xs font-semibold truncate">{tr(lang, 'Themes & Appearance', 'تھیم اور انداز')}</span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className="w-3 h-3 rounded-full border border-zinc-400/60 shrink-0"
-                  style={{
-                    background: `linear-gradient(135deg, ${themeMeta.bgHex} 0%, ${themeMeta.accentHex} 100%)`,
-                  }}
-                />
-                <span className="text-[11px] font-semibold text-[#D4A017] truncate max-w-[130px]">
-                  {lang === 'ur' ? themeMeta.nameUr : themeMeta.nameEn}
-                </span>
-                <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </div>
-            </button>
           </div>
         </div>
 
         {/* Section 2: Support & Safety */}
         <div className="space-y-1.5">
-          <h3 className={`text-[11px] font-bold uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          <h3 className="text-[11px] font-bold uppercase tracking-wider px-2 text-zinc-500">
             {tr(lang, 'Support & Safety', 'سپورٹ اور سیفٹی')}
           </h3>
-          <div
-            className={`rounded-2xl border divide-y overflow-hidden ${
-              isDark ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-2xs'
-            }`}
-          >
+          <div className="rounded-2xl border divide-y overflow-hidden bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-2xs">
             {onOpenNotifications && (
               <button
                 type="button"
                 onClick={onOpenNotifications}
-                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-                }`}
+                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
               >
                 <div className="flex items-center gap-3">
                   <Bell className="w-4 h-4 text-[#D4A017]" />
@@ -1254,12 +1156,10 @@ export const PartnerProfileView: React.FC<{
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
-              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-              }`}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
             >
               <div className="flex items-center gap-3">
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
                 <span className="text-xs font-semibold">{tr(lang, 'App Permissions & GPS', 'ایپ پرمیشنز اور جی پی ایس')}</span>
               </div>
               <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -1269,12 +1169,10 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={onOpenSupport}
-                className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                  isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-                }`}
+                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
               >
                 <div className="flex items-center gap-3">
-                  <HelpCircle className="w-4 h-4 text-sky-400" />
+                  <HelpCircle className="w-4 h-4 text-sky-600" />
                   <span className="text-xs font-semibold">{tr(lang, 'Help Center & Partner Support', 'مدد اور پارٹنر سپورٹ')}</span>
                 </div>
                 <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -1285,9 +1183,7 @@ export const PartnerProfileView: React.FC<{
               href="/privacy"
               target="_blank"
               rel="noopener noreferrer"
-              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-              }`}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
             >
               <div className="flex items-center gap-3">
                 <ShieldAlert className="w-4 h-4 text-[#D4A017]" />
@@ -1300,9 +1196,7 @@ export const PartnerProfileView: React.FC<{
               href="/about"
               target="_blank"
               rel="noopener noreferrer"
-              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
-                isDark ? 'hover:bg-zinc-800/50 text-zinc-200' : 'hover:bg-[#FAF7F0] text-[#0D0D10]'
-              }`}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
             >
               <div className="flex items-center gap-3">
                 <Info className="w-4 h-4 text-[#D4A017]" />
@@ -1317,7 +1211,7 @@ export const PartnerProfileView: React.FC<{
         <button
           type="button"
           onClick={onLogout}
-          className="w-full py-3.5 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 font-bold hover:bg-red-500/20 text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
+          className="w-full py-3.5 rounded-2xl border border-red-300 bg-red-50 text-red-600 font-bold hover:bg-red-100 text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
         >
           <LogOut className="w-4 h-4" />
           <span>{tr(lang, 'Log Out of Partner Account', 'پارٹنر اکاؤنٹ سے لاگ آؤٹ کریں')}</span>
@@ -1327,22 +1221,14 @@ export const PartnerProfileView: React.FC<{
       {/* Modal 1: Compact Driver Documents & Media Mini-Cards Vault */}
       {docsModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div
-            className={`w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90vh] flex flex-col ${
-              isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/45 text-[#0D0D10]'
-            }`}
-          >
+          <div className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90vh] flex flex-col bg-[#FFFDF9] border-[#D4A017]/45 text-[#0D0D10]">
             {/* Header */}
-            <div
-              className={`px-5 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 ${
-                isDark ? 'bg-[#16161D] border-zinc-800' : 'bg-[#FAF6EC] border-[#E5DECD]'
-              }`}
-            >
+            <div className="px-5 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 bg-[#FFF8E1] border-[#E5DECD]">
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-sm sm:text-base truncate">
                   {tr(lang, 'Driver Documents & Media', 'ڈرائیور دستاویزات اور تصاویر')}
                 </h3>
-                <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                <p className="text-[11px] text-zinc-600">
                   {uploadedDocsCount}/6 {tr(lang, 'Uploaded', 'اپ لوڈ شدہ')} · {approvedDocsCount}{' '}
                   {tr(lang, 'Approved', 'منظور شدہ')}
                 </p>
@@ -1351,11 +1237,7 @@ export const PartnerProfileView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(true)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors ${
-                    isDark
-                      ? 'border-zinc-700 bg-[#121217] text-zinc-200 hover:border-[#D4A017]'
-                      : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
-                  }`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]"
                 >
                   <Eye className="w-3 h-3 text-[#D4A017]" />
                   <span>{tr(lang, 'Preview', 'پریویو')}</span>
@@ -1363,7 +1245,7 @@ export const PartnerProfileView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setDocsModalOpen(false)}
-                  className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-zinc-800 text-zinc-300' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
+                  className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-600"
                   aria-label="Close"
                 >
                   <X className="w-4 h-4" />
@@ -1405,17 +1287,9 @@ export const PartnerProfileView: React.FC<{
                         key={docType}
                         type="button"
                         onClick={() => setActiveDocType(docType)}
-                        className={`group rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] ${
-                          isDark
-                            ? 'bg-[#181820] border-zinc-800 hover:border-[#D4A017]'
-                            : 'bg-white border-[#E5DECD] hover:border-[#D4A017] shadow-2xs'
-                        }`}
+                        className="group rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] bg-white border-[#E5DECD] hover:border-[#D4A017] shadow-2xs"
                       >
-                        <div
-                          className={`relative w-full h-16 sm:h-20 rounded-xl overflow-hidden flex items-center justify-center ${
-                            isDark ? 'bg-[#0F1015]' : 'bg-[#FAF6EC]'
-                          }`}
-                        >
+                        <div className="relative w-full h-16 sm:h-20 rounded-xl overflow-hidden flex items-center justify-center bg-[#FAF6EC]">
                           {hasImg ? (
                             <img
                               src={doc!.file_data_url}
@@ -1428,9 +1302,9 @@ export const PartnerProfileView: React.FC<{
 
                           {/* Tiny corner status dot */}
                           <span
-                            className={`absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-black/40 ${
+                            className={`absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-white/80 ${
                               !hasImg
-                                ? 'bg-zinc-500'
+                                ? 'bg-zinc-400'
                                 : doc?.status === 'approved'
                                 ? 'bg-emerald-500'
                                 : doc?.status === 'rejected'
@@ -1452,7 +1326,7 @@ export const PartnerProfileView: React.FC<{
                         </div>
 
                         <div className="px-0.5 min-w-0">
-                          <p className={`text-[11px] font-bold truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                          <p className="text-[11px] font-bold truncate text-[#0D0D10]">
                             {lang === 'ur' ? labelObj.ur : labelObj.en}
                           </p>
                           <p
@@ -1482,16 +1356,16 @@ export const PartnerProfileView: React.FC<{
               </div>
 
               {/* Showcase Cover & Extra Photos Mini-Box Grid */}
-              <div className="space-y-2.5 pt-2 border-t border-zinc-800/30">
+              <div className="space-y-2.5 pt-2 border-t border-[#E5DECD]">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4A017]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#9E730B]">
                     {tr(lang, 'Cover & Showcase Photos', 'کور اور اضافی ڈسپلے تصاویر')}
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleTogglePublish()}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold ${
-                      profilePublished ? 'bg-emerald-600/20 text-emerald-400' : 'bg-[#D4A017]/15 text-[#D4A017]'
+                      profilePublished ? 'bg-emerald-100 text-emerald-700' : 'bg-[#FFF8E1] text-[#9E730B]'
                     }`}
                   >
                     {profilePublished ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
@@ -1504,11 +1378,9 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => setActiveMediaBox({ kind: 'cover' })}
-                    className={`rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] ${
-                      isDark ? 'bg-[#181820] border-zinc-800 hover:border-[#D4A017]' : 'bg-white border-[#E5DECD] hover:border-[#D4A017]'
-                    }`}
+                    className="rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] bg-white border-[#E5DECD] hover:border-[#D4A017]"
                   >
-                    <div className={`relative w-full h-16 rounded-xl overflow-hidden flex items-center justify-center ${isDark ? 'bg-[#0F1015]' : 'bg-[#FAF6EC]'}`}>
+                    <div className="relative w-full h-16 rounded-xl overflow-hidden flex items-center justify-center bg-[#FAF6EC]">
                       {resolvedCover ? (
                         <img src={resolvedCover} alt="Cover" className="w-full h-full object-cover" />
                       ) : (
@@ -1522,7 +1394,7 @@ export const PartnerProfileView: React.FC<{
                         {coverIsPublic ? <Eye className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
                       </span>
                     </div>
-                    <p className={`text-[11px] font-bold truncate px-0.5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                    <p className="text-[11px] font-bold truncate px-0.5 text-[#0D0D10]">
                       {tr(lang, 'Cover Banner', 'کور فوٹو')}
                     </p>
                   </button>
@@ -1533,11 +1405,9 @@ export const PartnerProfileView: React.FC<{
                       key={item.id}
                       type="button"
                       onClick={() => setActiveMediaBox({ kind: 'gallery', item })}
-                      className={`rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] ${
-                        isDark ? 'bg-[#181820] border-zinc-800 hover:border-[#D4A017]' : 'bg-white border-[#E5DECD] hover:border-[#D4A017]'
-                      }`}
+                      className="rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] bg-white border-[#E5DECD] hover:border-[#D4A017]"
                     >
-                      <div className={`relative w-full h-16 rounded-xl overflow-hidden ${isDark ? 'bg-[#0F1015]' : 'bg-[#FAF6EC]'}`}>
+                      <div className="relative w-full h-16 rounded-xl overflow-hidden bg-[#FAF6EC]">
                         <img src={item.url} alt={item.caption} className="w-full h-full object-cover" />
                         <span
                           className={`absolute top-1 right-1 p-1 rounded-md ${
@@ -1547,7 +1417,7 @@ export const PartnerProfileView: React.FC<{
                           {item.is_public === 1 ? <Eye className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
                         </span>
                       </div>
-                      <p className={`text-[11px] font-bold truncate px-0.5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                      <p className="text-[11px] font-bold truncate px-0.5 text-[#0D0D10]">
                         {item.caption || tr(lang, 'Photo', 'تصویر')}
                       </p>
                     </button>
@@ -1558,11 +1428,7 @@ export const PartnerProfileView: React.FC<{
                     type="button"
                     disabled={Boolean(busySlot)}
                     onClick={() => galleryInputRef.current?.click()}
-                    className={`rounded-2xl border border-dashed p-2 flex flex-col items-center justify-center gap-1.5 min-h-[96px] transition-colors ${
-                      isDark
-                        ? 'border-[#D4A017]/50 bg-[#18150D]/60 text-[#F4C430] hover:bg-[#231D0E]'
-                        : 'border-[#D4A017]/60 bg-[#FAF6EC] text-[#9E730B] hover:bg-[#F4ECD7]'
-                    }`}
+                    className="rounded-2xl border border-dashed p-2 flex flex-col items-center justify-center gap-1.5 min-h-[96px] transition-colors border-[#D4A017]/60 bg-[#FFF8E1] text-[#9E730B] hover:bg-[#FDEFC3]"
                   >
                     <Plus className="w-5 h-5" />
                     <span className="text-[11px] font-bold">
@@ -1578,17 +1444,9 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 2: Focused Verification Document Box View (Opens when tapping any small card!) */}
       {activeDocType && activeDocMeta && (
-        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div
-            className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden ${
-              isDark ? 'bg-[#121217] border-[#D4A017]/50 text-white' : 'bg-white border-[#D4A017]/50 text-[#0D0D10]'
-            }`}
-          >
-            <div
-              className={`px-5 py-3.5 border-b flex items-center justify-between ${
-                isDark ? 'bg-[#16161D] border-zinc-800' : 'bg-[#FAF6EC] border-[#E5DECD]'
-              }`}
-            >
+        <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden bg-white border-[#D4A017]/50 text-[#0D0D10]">
+            <div className="px-5 py-3.5 border-b flex items-center justify-between bg-[#FFF8E1] border-[#E5DECD]">
               <div>
                 <h4 className="font-display font-bold text-sm sm:text-base">
                   {lang === 'ur' ? activeDocMeta.ur : activeDocMeta.en}
@@ -1596,12 +1454,12 @@ export const PartnerProfileView: React.FC<{
                 <span
                   className={`text-[10px] font-mono font-bold uppercase ${
                     !activeDocRecord?.file_data_url
-                      ? 'text-zinc-400'
+                      ? 'text-zinc-500'
                       : activeDocRecord.status === 'approved'
-                      ? 'text-emerald-500'
+                      ? 'text-emerald-600'
                       : activeDocRecord.status === 'rejected'
-                      ? 'text-rose-500'
-                      : 'text-[#D4A017]'
+                      ? 'text-rose-600'
+                      : 'text-[#9E730B]'
                   }`}
                 >
                   {!activeDocRecord?.file_data_url
@@ -1612,18 +1470,14 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveDocType(null)}
-                className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-zinc-800 text-zinc-300' : 'hover:bg-zinc-200 text-zinc-600'}`}
+                className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-600"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-5 space-y-4">
-              <div
-                className={`w-full h-56 rounded-2xl border overflow-hidden flex items-center justify-center ${
-                  isDark ? 'bg-[#09090C] border-zinc-800' : 'bg-[#FAF6EC] border-[#E5DECD]'
-                }`}
-              >
+              <div className="w-full h-56 rounded-2xl border overflow-hidden flex items-center justify-center bg-[#FAF6EC] border-[#E5DECD]">
                 {activeDocRecord?.file_data_url ? (
                   <img
                     src={activeDocRecord.file_data_url}
@@ -1633,7 +1487,7 @@ export const PartnerProfileView: React.FC<{
                 ) : (
                   <div className="text-center space-y-2 p-6">
                     <ImagePlus className="w-10 h-10 text-[#D4A017]/70 mx-auto" />
-                    <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                    <p className="text-xs text-zinc-600">
                       {tr(lang, 'Tap Upload below to add this document photo.', 'نیچے اپ لوڈ بٹن دبا کر دستاویز کی تصویر شامل کریں۔')}
                     </p>
                   </div>
@@ -1641,7 +1495,7 @@ export const PartnerProfileView: React.FC<{
               </div>
 
               {activeDocRecord?.review_notes && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                <div className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                   {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {activeDocRecord.review_notes}
                 </div>
               )}
@@ -1672,9 +1526,7 @@ export const PartnerProfileView: React.FC<{
                     onClick={() => void onToggleDocVisibility?.(activeDocType, activeDocRecord.is_public !== 1)}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
                       activeDocRecord.is_public === 1
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-                        : isDark
-                        ? 'border-zinc-700 bg-[#181820] text-[#F4C430]'
+                        ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
                         : 'border-[#E5DECD] bg-[#FAF6EC] text-[#0D0D10]'
                     }`}
                   >
@@ -1693,9 +1545,7 @@ export const PartnerProfileView: React.FC<{
                       setDocsModalOpen(false);
                       onOpenDocsTab();
                     }}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
-                      isDark ? 'border-zinc-700 text-zinc-200' : 'border-[#E5DECD] text-[#0D0D10]'
-                    }`}
+                    className="py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 border-[#E5DECD] text-[#0D0D10] hover:bg-[#FFF8E1]"
                   >
                     <span>{tr(lang, 'Open Form', 'فارم کھولیں')}</span>
                   </button>
@@ -1703,9 +1553,7 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => setActiveDocType(null)}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold ${
-                      isDark ? 'border-zinc-700 text-zinc-300' : 'border-[#E5DECD] text-zinc-700'
-                    }`}
+                    className="py-2.5 px-3 rounded-xl border text-xs font-bold border-[#E5DECD] text-zinc-700"
                   >
                     {tr(lang, 'Close', 'بند کریں')}
                   </button>
@@ -1718,17 +1566,9 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 3: Focused Cover / Gallery Photo Box View */}
       {activeMediaBox && (
-        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div
-            className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden ${
-              isDark ? 'bg-[#121217] border-[#D4A017]/50 text-white' : 'bg-white border-[#D4A017]/50 text-[#0D0D10]'
-            }`}
-          >
-            <div
-              className={`px-5 py-3.5 border-b flex items-center justify-between ${
-                isDark ? 'bg-[#16161D] border-zinc-800' : 'bg-[#FAF6EC] border-[#E5DECD]'
-              }`}
-            >
+        <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden bg-white border-[#D4A017]/50 text-[#0D0D10]">
+            <div className="px-5 py-3.5 border-b flex items-center justify-between bg-[#FFF8E1] border-[#E5DECD]">
               <h4 className="font-display font-bold text-sm truncate">
                 {activeMediaBox.kind === 'cover'
                   ? tr(lang, 'Profile Cover Banner', 'پروفائل کور فوٹو')
@@ -1737,17 +1577,13 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveMediaBox(null)}
-                className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-zinc-800 text-zinc-300' : 'hover:bg-zinc-200 text-zinc-600'}`}
+                className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-600"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 space-y-4">
-              <div
-                className={`w-full h-52 rounded-2xl border overflow-hidden flex items-center justify-center ${
-                  isDark ? 'bg-[#09090C] border-zinc-800' : 'bg-[#FAF6EC] border-[#E5DECD]'
-                }`}
-              >
+              <div className="w-full h-52 rounded-2xl border overflow-hidden flex items-center justify-center bg-[#FAF6EC] border-[#E5DECD]">
                 {activeMediaBox.kind === 'cover' ? (
                   resolvedCover ? (
                     <img src={resolvedCover} alt="Cover" className="w-full h-full object-contain" />
@@ -1777,7 +1613,7 @@ export const PartnerProfileView: React.FC<{
                       await persistShowcase({ coverIsPublic: next });
                     }}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
-                      coverIsPublic ? 'border-emerald-500/40 text-emerald-500' : 'border-zinc-700 text-[#D4A017]'
+                      coverIsPublic ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700' : 'border-[#D4A017]/40 bg-[#FFF8E1] text-[#9E730B]'
                     }`}
                   >
                     {coverIsPublic ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -1791,8 +1627,8 @@ export const PartnerProfileView: React.FC<{
                     onClick={() => void toggleGalleryVisibility(activeMediaBox.item.id)}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
                       activeMediaBox.item.is_public === 1
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-                        : 'border-zinc-700 text-[#D4A017]'
+                        ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
+                        : 'border-[#D4A017]/40 bg-[#FFF8E1] text-[#9E730B]'
                     }`}
                   >
                     {activeMediaBox.item.is_public === 1 ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -1803,7 +1639,7 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => void removeGalleryItem(activeMediaBox.item.id)}
-                    className="py-2.5 px-3 rounded-xl border border-rose-500/40 bg-rose-950/20 text-rose-400 text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-600 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-rose-100"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>{tr(lang, 'Delete', 'حذف کریں')}</span>
@@ -1817,89 +1653,77 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 4: Edit Profile & Showcase Info Modal */}
       {editingOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSaveProfileDetails}
-            className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl ${
-              isDark ? 'border-[#D4A017]/40 bg-[#121217] text-white' : 'border-[#E5DECD] bg-white text-[#0D0D10]'
-            }`}
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl border-[#D4A017]/40 bg-white text-[#0D0D10]"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-zinc-800/40">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E5DECD]">
               <h3 className="font-display font-bold text-base">
                 {tr(lang, 'Edit Personal & Partner Info', 'ذاتی اور پارٹنر معلومات ایڈٹ کریں')}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingOpen(false)}
-                className={isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-[#0D0D10]'}
+                className="text-zinc-500 hover:text-[#0D0D10]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                <label className="block text-xs font-semibold mb-1 text-zinc-600">
                   {tr(lang, 'Full Name', 'پورا نام')}
                 </label>
                 <input
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
-                    isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
                 />
               </div>
               <div>
-                <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                <label className="block text-xs font-semibold mb-1 text-zinc-600">
                   {tr(lang, 'Handle (@username)', 'ہینڈل (@username)')}
                 </label>
                 <input
                   value={handle}
                   onChange={(e) => setHandle(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ''))}
                   placeholder="asif.pro"
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono ${
-                    isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm font-mono bg-white border-[#E5DECD] text-[#0D0D10]"
                 />
               </div>
             </div>
             <div>
-              <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+              <label className="block text-xs font-semibold mb-1 text-zinc-600">
                 {tr(lang, 'Profile Bio / Tagline', 'پروفائل تعارف')}
               </label>
               <textarea
                 rows={2}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
-                  isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-                }`}
+                className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                <label className="block text-xs font-semibold mb-1 text-zinc-600">
                   {tr(lang, 'WhatsApp', 'واٹس ایپ')}
                 </label>
                 <input
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
-                    isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
                 />
               </div>
               <div>
-                <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                <label className="block text-xs font-semibold mb-1 text-zinc-600">
                   {tr(lang, 'City', 'شہر')}
                 </label>
                 <select
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
-                    isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
                 >
                   <option value="Islamabad">{tr(lang, 'Islamabad', 'اسلام آباد')}</option>
                   <option value="Rawalpindi">{tr(lang, 'Rawalpindi', 'راولپنڈی')}</option>
@@ -1908,15 +1732,13 @@ export const PartnerProfileView: React.FC<{
                 </select>
               </div>
               <div>
-                <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                <label className="block text-xs font-semibold mb-1 text-zinc-600">
                   {tr(lang, 'Operating Area', 'سروس کا علاقہ')}
                 </label>
                 <input
                   value={operatingArea}
                   onChange={(e) => setOperatingArea(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
-                    isDark ? 'bg-[#181820] border-zinc-700 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-                  }`}
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
                 />
               </div>
             </div>
@@ -1924,9 +1746,7 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setEditingOpen(false)}
-                className={`px-4 py-2.5 rounded-xl border text-xs font-semibold ${
-                  isDark ? 'border-zinc-700 text-zinc-300' : 'border-[#E5DECD] text-zinc-700'
-                }`}
+                className="px-4 py-2.5 rounded-xl border text-xs font-semibold border-[#E5DECD] text-zinc-700 hover:bg-zinc-50"
               >
                 {tr(lang, 'Cancel', 'منسوخ')}
               </button>
@@ -1944,24 +1764,16 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 5: Passenger Public View Preview Modal */}
       {previewOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div
-            className={`rounded-3xl max-w-md w-full max-h-[88vh] overflow-y-auto shadow-2xl border ${
-              isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
-            }`}
-          >
-            <div
-              className={`px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 ${
-                isDark ? 'bg-[#121217] border-zinc-800' : 'bg-white border-[#E5DECD]'
-              }`}
-            >
-              <span className={`font-display font-bold text-sm ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+        <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="rounded-3xl max-w-md w-full max-h-[88vh] overflow-y-auto shadow-2xl border bg-white border-[#D4A017]/40 text-[#0D0D10]">
+            <div className="px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 bg-[#FFF8E1] border-[#E5DECD]">
+              <span className="font-display font-bold text-sm text-[#0D0D10]">
                 {tr(lang, 'Passenger Public View Preview', 'مسافر کو نظر آنے والی پروفائل')}
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
-                className={`p-1.5 rounded-lg ${isDark ? 'hover:bg-zinc-800 text-zinc-300' : 'hover:bg-zinc-100 text-zinc-600'}`}
+                className="p-1.5 rounded-lg hover:bg-zinc-200/70 text-zinc-600"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1970,10 +1782,10 @@ export const PartnerProfileView: React.FC<{
             {!profilePublished ? (
               <div className="p-8 text-center space-y-3">
                 <Lock className="w-10 h-10 text-[#D4A017] mx-auto" />
-                <h4 className={`font-display font-bold text-lg ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                <h4 className="font-display font-bold text-lg text-[#0D0D10]">
                   {tr(lang, 'Profile Is Currently Private', 'پروفائل پرائیویٹ ہے')}
                 </h4>
-                <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                <p className="text-xs leading-relaxed text-zinc-600">
                   {tr(
                     lang,
                     'Only you and Super Admin can see your photos right now. Enable "Public" to display selected photos to Passengers.',
@@ -1993,24 +1805,24 @@ export const PartnerProfileView: React.FC<{
                   )}
                 </div>
                 <div className="px-5 -mt-10">
-                  <div className="w-20 h-20 rounded-full border-4 border-[#121217] bg-[#0D0D10] overflow-hidden flex items-center justify-center shadow">
+                  <div className="w-20 h-20 rounded-full border-4 border-white bg-[#0D0D10] overflow-hidden flex items-center justify-center shadow">
                     {resolvedAvatar && avatarIsPublic ? (
                       <img src={resolvedAvatar} alt={fullName} className="w-full h-full object-cover" />
                     ) : (
                       <UserCheck className="w-7 h-7 text-[#D4A017]" />
                     )}
                   </div>
-                  <h4 className={`font-display font-bold text-lg mt-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{fullName}</h4>
-                  <p className={`text-xs font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>@{handle || defaultHandle}</p>
-                  {bio && <p className={`text-xs mt-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>{bio}</p>}
+                  <h4 className="font-display font-bold text-lg mt-2 text-[#0D0D10]">{fullName}</h4>
+                  <p className="text-xs font-mono text-zinc-500">@{handle || defaultHandle}</p>
+                  {bio && <p className="text-xs mt-1 text-zinc-600">{bio}</p>}
 
                   <div className="mt-4 space-y-2">
-                    <p className={`text-xs font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                    <p className="text-xs font-bold text-[#0D0D10]">
                       {tr(lang, 'Visible Public Photos', 'پبلک ڈسپلے تصاویر')}
                     </p>
                     {gallery.filter((g) => g.is_public === 1).length === 0 &&
                     documents.filter((d) => d.is_public === 1).length === 0 ? (
-                      <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      <p className="text-xs text-zinc-500">
                         {tr(
                           lang,
                           'No public photos enabled yet. Sensitive ID docs stay hidden unless unlocked.',
@@ -2026,7 +1838,7 @@ export const PartnerProfileView: React.FC<{
                               key={g.id}
                               src={g.url}
                               alt={g.caption}
-                              className={`w-full h-24 object-cover rounded-xl border ${isDark ? 'border-zinc-700' : 'border-[#E5DECD]'}`}
+                              className="w-full h-24 object-cover rounded-xl border border-[#E5DECD]"
                             />
                           ))}
                         {documents
@@ -2036,7 +1848,7 @@ export const PartnerProfileView: React.FC<{
                               key={d.id}
                               src={d.file_data_url}
                               alt={d.doc_type}
-                              className={`w-full h-24 object-cover rounded-xl border ${isDark ? 'border-zinc-700' : 'border-[#E5DECD]'}`}
+                              className="w-full h-24 object-cover rounded-xl border border-[#E5DECD]"
                             />
                           ))}
                       </div>
@@ -2048,8 +1860,6 @@ export const PartnerProfileView: React.FC<{
           </div>
         </div>
       )}
-
-      <ThemePickerModal open={themeModalOpen} onClose={() => setThemeModalOpen(false)} lang={lang} />
     </div>
   );
 };

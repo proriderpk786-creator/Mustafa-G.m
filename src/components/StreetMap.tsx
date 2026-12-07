@@ -47,6 +47,13 @@ interface StreetMapProps {
     vehicleCategoryId?: string;
     vehicle?: string;
   } | null;
+  passengerLive?: {
+    lat: number;
+    lng: number;
+    label?: string;
+  } | null;
+  fitFocusMode?: 'route' | 'passenger_driver';
+  liveRouteTarget?: 'pickup' | 'dropoff' | null;
   partnerMarkers?: PartnerMarker[];
   zones?: ServiceZone[];
   demandData?: DemandMapData | null;
@@ -245,6 +252,9 @@ const MapController: React.FC<{
   route?: RouteResult | null;
   onRouteComputed?: (route: RouteResult | null) => void;
   livePartner?: { lat: number; lng: number; label?: string; vehicleCategoryId?: string; vehicle?: string } | null;
+  passengerLive?: { lat: number; lng: number; label?: string } | null;
+  fitFocusMode?: 'route' | 'passenger_driver';
+  liveRouteTarget?: 'pickup' | 'dropoff' | null;
   zones: ServiceZone[];
   d3Active: boolean;
   focusTarget?: MapFocusTarget | null;
@@ -266,6 +276,9 @@ const MapController: React.FC<{
   route,
   onRouteComputed,
   livePartner,
+  passengerLive,
+  fitFocusMode = 'route',
+  liveRouteTarget = null,
   zones,
   d3Active,
   focusTarget,
@@ -282,8 +295,10 @@ const MapController: React.FC<{
   const mapsLib = useMapsLibrary('maps');
   const coreLib = useMapsLibrary('core');
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const liveNavPolylinesRef = useRef<google.maps.Polyline[]>([]);
   const circlesRef = useRef<google.maps.Circle[]>([]);
   const fallbackPolylineRef = useRef<google.maps.Polyline | null>(null);
+  const liveNavFallbackRef = useRef<google.maps.Polyline | null>(null);
   const onRouteComputedRef = useRef(onRouteComputed);
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
@@ -425,14 +440,27 @@ const MapController: React.FC<{
 
     polylinesRef.current.forEach((p) => p.setMap(null));
     polylinesRef.current = [];
+    liveNavPolylinesRef.current.forEach((p) => p.setMap(null));
+    liveNavPolylinesRef.current = [];
     if (fallbackPolylineRef.current) {
       fallbackPolylineRef.current.setMap(null);
       fallbackPolylineRef.current = null;
+    }
+    if (liveNavFallbackRef.current) {
+      liveNavFallbackRef.current.setMap(null);
+      liveNavFallbackRef.current = null;
     }
 
     if (centerPinMode) {
       return;
     }
+
+    const activeNavTarget =
+      liveRouteTarget === 'dropoff' && dropoff
+        ? { lat: dropoff.lat, lng: dropoff.lng }
+        : liveRouteTarget === 'pickup' && pickup
+        ? { lat: pickup.lat, lng: pickup.lng }
+        : null;
 
     if (!pickup || !dropoff) {
       const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
@@ -460,18 +488,36 @@ const MapController: React.FC<{
       const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
       if (BoundsCtor) {
         const bounds = new BoundsCtor();
-        bounds.extend({ lat: pickup.lat, lng: pickup.lng });
-        if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+        const paxPoint =
+          passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)
+            ? { lat: passengerLive.lat, lng: passengerLive.lng }
+            : { lat: pickup.lat, lng: pickup.lng };
+        if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
           bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
-          // When driver is approaching pickup, keep pickup & driver tightly framed; also include dropoff unless huge detour
-          bounds.extend({ lat: dropoff.lat, lng: dropoff.lng });
+          bounds.extend(activeNavTarget);
+          if (liveRouteTarget === 'pickup' && passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+            bounds.extend({ lat: passengerLive.lat, lng: passengerLive.lng });
+          }
+        } else if (fitFocusMode === 'passenger_driver' && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+          bounds.extend(paxPoint);
+          bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+          if (passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+            bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+          }
         } else {
+          bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+          if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+            bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+          }
+          if (passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+            bounds.extend({ lat: passengerLive.lat, lng: passengerLive.lng });
+          }
           bounds.extend({ lat: dropoff.lat, lng: dropoff.lng });
+          if (Array.isArray(extraCoords)) {
+            extraCoords.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+          }
         }
-        if (Array.isArray(extraCoords)) {
-          extraCoords.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
-        }
-        map.fitBounds(bounds, 56);
+        map.fitBounds(bounds, 64);
         const gEvent = (window as any).google?.maps?.event;
         if (gEvent?.addListenerOnce) {
           gEvent.addListenerOnce(map, 'bounds_changed', () => {
@@ -485,6 +531,60 @@ const MapController: React.FC<{
       }
     };
 
+    const drawDirectNavFallback = () => {
+      if (!activeNavTarget || !livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng) || !mapsLib) {
+        return;
+      }
+      const line = new mapsLib.Polyline({
+        path: [
+          { lat: livePartner.lat, lng: livePartner.lng },
+          activeNavTarget,
+        ],
+        strokeColor: '#1D4ED8',
+        strokeWeight: 6,
+        strokeOpacity: 0.92,
+        map,
+      });
+      liveNavFallbackRef.current = line;
+    };
+
+    if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+      if (routesLib && (routesLib as any).Route) {
+        const navReq = {
+          origin: { lat: livePartner.lat, lng: livePartner.lng },
+          destination: activeNavTarget,
+          travelMode: 'DRIVING',
+          fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+        };
+        ((routesLib as any).Route.computeRoutes(navReq) as Promise<{ routes?: any[] }>)
+          .then((res) => {
+            if (cancelled) return;
+            const navPrimary = res?.routes?.[0];
+            if (!navPrimary) {
+              drawDirectNavFallback();
+              return;
+            }
+            const navPolys = navPrimary.createPolylines() as google.maps.Polyline[];
+            navPolys.forEach((polyline) => {
+              polyline.setOptions({
+                strokeColor: '#1D4ED8',
+                strokeWeight: 6,
+                strokeOpacity: 0.96,
+                zIndex: 25,
+              });
+              polyline.setMap(map);
+            });
+            liveNavPolylinesRef.current = navPolys;
+            fitWithLivePartner();
+          })
+          .catch(() => {
+            if (!cancelled) drawDirectNavFallback();
+          });
+      } else {
+        drawDirectNavFallback();
+      }
+    }
+
     const drawFallbackRoute = () => {
       if (!mapsLib || !route || route.coordinates.length < 2) {
         fitWithLivePartner();
@@ -492,9 +592,9 @@ const MapController: React.FC<{
       }
       const line = new mapsLib.Polyline({
         path: route.coordinates.map(([lat, lng]) => ({ lat, lng })),
-        strokeColor: '#1E40AF',
-        strokeWeight: 5,
-        strokeOpacity: 0.9,
+        strokeColor: activeNavTarget ? '#9CA3AF' : '#1E40AF',
+        strokeWeight: activeNavTarget ? 4 : 5,
+        strokeOpacity: activeNavTarget ? 0.65 : 0.9,
         map,
       });
       fallbackPolylineRef.current = line;
@@ -526,9 +626,9 @@ const MapController: React.FC<{
         const createdPolylines = primaryRoute.createPolylines() as google.maps.Polyline[];
         createdPolylines.forEach((polyline) => {
           polyline.setOptions({
-            strokeColor: '#1E40AF',
-            strokeWeight: 5,
-            strokeOpacity: 0.92,
+            strokeColor: activeNavTarget ? '#64748B' : '#1E40AF',
+            strokeWeight: activeNavTarget ? 4 : 5,
+            strokeOpacity: activeNavTarget ? 0.55 : 0.92,
           });
           polyline.setMap(map);
         });
@@ -567,12 +667,32 @@ const MapController: React.FC<{
       cancelled = true;
       polylinesRef.current.forEach((p) => p.setMap(null));
       polylinesRef.current = [];
+      liveNavPolylinesRef.current.forEach((p) => p.setMap(null));
+      liveNavPolylinesRef.current = [];
       if (fallbackPolylineRef.current) {
         fallbackPolylineRef.current.setMap(null);
         fallbackPolylineRef.current = null;
       }
+      if (liveNavFallbackRef.current) {
+        liveNavFallbackRef.current.setMap(null);
+        liveNavFallbackRef.current = null;
+      }
     };
-  }, [map, routesLib, mapsLib, pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, livePartner?.lat, livePartner?.lng]);
+  }, [
+    map,
+    routesLib,
+    mapsLib,
+    pickup?.lat,
+    pickup?.lng,
+    dropoff?.lat,
+    dropoff?.lng,
+    livePartner?.lat,
+    livePartner?.lng,
+    passengerLive?.lat,
+    passengerLive?.lng,
+    fitFocusMode,
+    liveRouteTarget,
+  ]);
 
   return null;
 };
@@ -585,6 +705,9 @@ const LeafletFallbackMap: React.FC<{
   dropoff?: MapPoint | null;
   route?: RouteResult | null;
   livePartner?: { lat: number; lng: number; label?: string; vehicleCategoryId?: string; vehicle?: string } | null;
+  passengerLive?: { lat: number; lng: number; label?: string } | null;
+  fitFocusMode?: 'route' | 'passenger_driver';
+  liveRouteTarget?: 'pickup' | 'dropoff' | null;
   partnerMarkers: PartnerMarker[];
   hotspots: DemandHotspot[];
   demandPoints: DemandPoint[];
@@ -609,6 +732,9 @@ const LeafletFallbackMap: React.FC<{
   dropoff,
   route,
   livePartner,
+  passengerLive,
+  fitFocusMode = 'route',
+  liveRouteTarget = null,
   partnerMarkers,
   hotspots,
   demandPoints,
@@ -630,6 +756,8 @@ const LeafletFallbackMap: React.FC<{
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const [liveNavCoords, setLiveNavCoords] = useState<[number, number][]>([]);
+  const lastLiveNavOriginRef = useRef<{ lat: number; lng: number; target: string } | null>(null);
   const onMapPickRef = useRef(onMapPick);
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
@@ -811,6 +939,64 @@ const LeafletFallbackMap: React.FC<{
   }, [focusTarget?.ts]);
 
   useEffect(() => {
+    const navTarget =
+      liveRouteTarget === 'dropoff' && dropoff
+        ? dropoff
+        : liveRouteTarget === 'pickup' && pickup
+        ? pickup
+        : null;
+    if (!liveRouteTarget || !navTarget || !livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng) || centerPinMode) {
+      setLiveNavCoords([]);
+      lastLiveNavOriginRef.current = null;
+      return;
+    }
+    const targetKey = `${liveRouteTarget}:${navTarget.lat.toFixed(4)},${navTarget.lng.toFixed(4)}`;
+    const prev = lastLiveNavOriginRef.current;
+    if (
+      prev &&
+      prev.target === targetKey &&
+      Math.abs(prev.lat - livePartner.lat) < 0.00045 &&
+      Math.abs(prev.lng - livePartner.lng) < 0.00045
+    ) {
+      return;
+    }
+    lastLiveNavOriginRef.current = { lat: livePartner.lat, lng: livePartner.lng, target: targetKey };
+    let cancelled = false;
+    const directFallback: [number, number][] = [
+      [livePartner.lat, livePartner.lng],
+      [navTarget.lat, navTarget.lng],
+    ];
+    fetch(
+      `https://router.project-osrm.org/route/v1/driving/${livePartner.lng},${livePartner.lat};${navTarget.lng},${navTarget.lat}?overview=full&geometries=geojson`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled) return;
+        const coords = json?.routes?.[0]?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          setLiveNavCoords(coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]));
+        } else {
+          setLiveNavCoords(directFallback);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveNavCoords(directFallback);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    liveRouteTarget,
+    livePartner?.lat,
+    livePartner?.lng,
+    pickup?.lat,
+    pickup?.lng,
+    dropoff?.lat,
+    dropoff?.lng,
+    centerPinMode,
+  ]);
+
+  useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
     if (!map || !group) return;
@@ -877,8 +1063,31 @@ const LeafletFallbackMap: React.FC<{
 
     const boundsPts: [number, number][] = [];
 
+    const activeNavTarget =
+      liveRouteTarget === 'dropoff' && dropoff
+        ? dropoff
+        : liveRouteTarget === 'pickup' && pickup
+        ? pickup
+        : null;
+
     if (route && route.coordinates.length >= 2) {
-      L.polyline(route.coordinates, { color: '#111827', weight: 5, opacity: 0.92 }).addTo(group);
+      L.polyline(route.coordinates, {
+        color: activeNavTarget ? '#64748B' : '#111827',
+        weight: activeNavTarget ? 4 : 5,
+        opacity: activeNavTarget ? 0.55 : 0.92,
+      }).addTo(group);
+    }
+
+    if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+      const navPath: [number, number][] =
+        liveNavCoords.length >= 2
+          ? liveNavCoords
+          : [
+              [livePartner.lat, livePartner.lng],
+              [activeNavTarget.lat, activeNavTarget.lng],
+            ];
+      L.polyline(navPath, { color: '#F4C430', weight: 9, opacity: 0.55 }).addTo(group);
+      L.polyline(navPath, { color: '#1D4ED8', weight: 5.5, opacity: 0.96 }).addTo(group);
     }
 
     if (pickup) {
@@ -929,6 +1138,22 @@ const LeafletFallbackMap: React.FC<{
       boundsPts.push([livePartner.lat, livePartner.lng]);
     }
 
+    if (passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+      const paxIcon = L.divIcon({
+        className: 'pr-live-passenger-icon',
+        html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;">
+          <div style="position:absolute;width:28px;height:28px;border-radius:9999px;background:rgba(37,99,235,0.28);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+          <div style="width:14px;height:14px;border-radius:9999px;background:#2563EB;border:2.5px solid #FFFFFF;box-shadow:0 2px 8px rgba(37,99,235,0.6);"></div>
+        </div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+      L.marker([passengerLive.lat, passengerLive.lng], { icon: paxIcon, zIndexOffset: 1900 })
+        .bindPopup(`<b>${passengerLive.label || 'You (Live GPS)'}</b>`)
+        .addTo(group);
+      boundsPts.push([passengerLive.lat, passengerLive.lng]);
+    }
+
     partnerMarkers.forEach((pm) => {
       if (isValidGpsCoord(pm.lat, pm.lng)) {
         const pmKind = resolveVehicleIconType(pm.vehicleCategoryId, pm.vehicle);
@@ -952,17 +1177,50 @@ const LeafletFallbackMap: React.FC<{
     });
 
     if (!centerPinMode) {
-      const fitPts: [number, number][] = [...boundsPts];
-      if (route && route.coordinates.length >= 2) {
+      let fitPts: [number, number][] = [...boundsPts];
+      if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+        fitPts = [
+          [livePartner.lat, livePartner.lng],
+          [activeNavTarget.lat, activeNavTarget.lng],
+        ];
+        if (liveRouteTarget === 'pickup' && passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+          fitPts.push([passengerLive.lat, passengerLive.lng]);
+        }
+      } else if (fitFocusMode === 'passenger_driver' && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+        fitPts = [[livePartner.lat, livePartner.lng]];
+        if (passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)) {
+          fitPts.push([passengerLive.lat, passengerLive.lng]);
+        }
+        if (pickup) {
+          fitPts.push([pickup.lat, pickup.lng]);
+        }
+      } else if (route && route.coordinates.length >= 2) {
         route.coordinates.forEach((c) => fitPts.push(c));
       }
       if (fitPts.length >= 2) {
-        map.fitBounds(fitPts as L.LatLngBoundsExpression, { padding: [56, 56], maxZoom: 16, animate: true });
+        map.fitBounds(fitPts as L.LatLngBoundsExpression, { padding: [60, 60], maxZoom: 16, animate: true });
       } else if (fitPts.length === 1) {
         map.setView(fitPts[0], 15);
       }
     }
-  }, [pickup, dropoff, route, livePartner, partnerMarkers, hotspots, demandPoints, demandAudience, showHotspots, centerPinMode, hideMarkers, onSelectHotspot]);
+  }, [
+    pickup,
+    dropoff,
+    route,
+    livePartner,
+    passengerLive,
+    fitFocusMode,
+    liveRouteTarget,
+    liveNavCoords,
+    partnerMarkers,
+    hotspots,
+    demandPoints,
+    demandAudience,
+    showHotspots,
+    centerPinMode,
+    hideMarkers,
+    onSelectHotspot,
+  ]);
 
   return <div ref={containerRef} className="absolute inset-0 w-full h-full z-10" />;
 };
@@ -975,6 +1233,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   route,
   onRouteComputed,
   livePartner,
+  passengerLive,
+  fitFocusMode = 'route',
+  liveRouteTarget = null,
   partnerMarkers = [],
   zones = [],
   demandData = null,
@@ -1038,6 +1299,13 @@ export const StreetMap: React.FC<StreetMapProps> = ({
         ? { ...livePartner, lat: Number(livePartner.lat), lng: Number(livePartner.lng) }
         : null,
     [livePartner]
+  );
+  const safePassengerLive = React.useMemo(
+    () =>
+      passengerLive && isValidGpsCoord(passengerLive.lat, passengerLive.lng)
+        ? { ...passengerLive, lat: Number(passengerLive.lat), lng: Number(passengerLive.lng) }
+        : null,
+    [passengerLive]
   );
   const safePartnerMarkers = React.useMemo(
     () =>
@@ -1177,6 +1445,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             dropoff={safeDropoff}
             route={route}
             livePartner={safeLivePartner}
+            passengerLive={safePassengerLive}
+            fitFocusMode={fitFocusMode}
+            liveRouteTarget={liveRouteTarget}
             partnerMarkers={safePartnerMarkers}
             hotspots={resolvedHotspots}
             demandPoints={resolvedPoints}
@@ -1225,6 +1496,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 route={route}
                 onRouteComputed={onRouteComputed}
                 livePartner={safeLivePartner}
+                passengerLive={safePassengerLive}
+                fitFocusMode={fitFocusMode}
+                liveRouteTarget={liveRouteTarget}
                 zones={zones}
                 d3Active={d3Visible}
                 focusTarget={safeFocusTarget}
@@ -1280,6 +1554,25 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   }
                 >
                   <Pin background="#DC2626" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
+                </AdvancedMarker>
+              )}
+
+              {safePassengerLive && (
+                <AdvancedMarker
+                  position={{ lat: safePassengerLive.lat, lng: safePassengerLive.lng }}
+                  onClick={() =>
+                    setActiveInfo({
+                      title: safePassengerLive.label || 'Your Live GPS',
+                      subtitle: 'Real-time passenger pickup position',
+                      lat: safePassengerLive.lat,
+                      lng: safePassengerLive.lng,
+                    })
+                  }
+                >
+                  <div className="relative flex items-center justify-center">
+                    <span className="absolute w-7 h-7 rounded-full bg-blue-500/30 animate-ping" />
+                    <span className="w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white shadow-md" />
+                  </div>
                 </AdvancedMarker>
               )}
 

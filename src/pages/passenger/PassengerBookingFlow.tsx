@@ -24,6 +24,7 @@ import {
   Sparkles,
   TrendingUp,
   Users,
+  User as UserIcon,
   Fuel,
   CarFront,
   ArrowRight,
@@ -111,6 +112,7 @@ interface PassengerBookingFlowProps {
   isAuthenticated?: boolean;
   onRequireAuth?: () => void;
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
+  passengerLiveLocation?: { lat: number; lng: number } | null;
   onRefreshBookings: () => Promise<void>;
   onBookingCreated?: (booking: Booking) => void;
   onFullScreenChange?: (isFullScreen: boolean) => void;
@@ -150,6 +152,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   isAuthenticated = true,
   onRequireAuth,
   livePartnerLocations,
+  passengerLiveLocation = null,
   onRefreshBookings,
   onBookingCreated,
   onFullScreenChange,
@@ -1499,6 +1502,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 <StreetMap
                   pickup={{ label: tb.pickup_address, lat: tb.pickup_lat, lng: tb.pickup_lng }}
                   dropoff={{ label: tb.dropoff_address, lat: tb.dropoff_lat, lng: tb.dropoff_lng }}
+                  passengerLive={
+                    !isFinished && passengerLiveLocation
+                      ? { ...passengerLiveLocation, label: tr(lang, 'You', 'آپ') }
+                      : !isFinished && tb.passenger_lat_live && tb.passenger_lng_live
+                      ? { lat: Number(tb.passenger_lat_live), lng: Number(tb.passenger_lng_live), label: tr(lang, 'You', 'آپ') }
+                      : null
+                  }
+                  fitFocusMode={!isFinished && tb.status !== 'started' && livePartnerLoc ? 'passenger_driver' : 'route'}
                   livePartner={
                     livePartnerLoc
                       ? {
@@ -1662,22 +1673,41 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   </motion.div>
                 )}
 
-                {/* Driver Contact (Masked Number + In-App Call & Chat/Voice) */}
+                {/* Driver Identity Card (Selfie, Name, Vehicle Model, Number Plate, Fare, Masked In-App Call & Chat/Voice) */}
                 {tb.partner_name && (
-                  <div className={`px-3 py-2.5 rounded-lg border space-y-2 text-xs ${
+                  <div className={`px-3 py-2.5 rounded-xl border space-y-2 text-xs ${
                     isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
                   }`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="font-bold truncate block text-sm">{tb.partner_name}</span>
-                        <span className="text-[11px] text-zinc-400 truncate block">
-                          {tb.partner_vehicle_name || tb.vehicle_category_name || 'Verified Captain'}
-                          {tb.partner_vehicle_number ? ` · ${tb.partner_vehicle_number}` : ''}
-                        </span>
-                        <span className="text-[10px] font-mono font-bold text-emerald-500 inline-flex items-center gap-1 mt-0.5">
-                          <ShieldCheck className="w-3 h-3 shrink-0" />
-                          {formatMaskedPhone(tb.partner_masked_number || tb.partner_phone, tb.id)}
-                        </span>
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-12 h-12 rounded-2xl bg-zinc-800 border-2 border-[#D4A017] overflow-hidden flex items-center justify-center shrink-0">
+                          {tb.partner_selfie_url ? (
+                            <img
+                              src={tb.partner_selfie_url}
+                              alt={tb.partner_name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <UserIcon className="w-6 h-6 text-[#F4C430]" />
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="font-bold truncate block text-sm">{tb.partner_name}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] text-zinc-400 truncate">
+                              {tb.partner_vehicle_name || tb.vehicle_category_name || 'Verified Captain'}
+                            </span>
+                            {tb.partner_vehicle_number && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[10px] font-black tracking-wider">
+                                {tb.partner_vehicle_number}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-mono font-bold text-emerald-500 inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3 shrink-0" />
+                            {formatMaskedPhone(tb.partner_masked_number || tb.partner_phone, tb.id)}
+                          </span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -3882,21 +3912,45 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
                     isDark ? 'bg-[#181820] border-emerald-500/40 text-white' : 'bg-emerald-50/60 border-emerald-200 text-[#0D0D10]'
                   }`}>
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
-                        {tr(lang, 'Assigned Captain', 'مقرر کردہ کیپٹن')}
-                      </p>
-                      <p className="font-display font-bold text-sm truncate">
-                        {liveConfirmed.partner_name || tr(lang, 'Verified Pro Captain', 'تصدیق شدہ پرو کیپٹن')}
-                      </p>
-                      <p className="text-[11px] opacity-75 truncate">
-                        {liveConfirmed.partner_vehicle_name || liveConfirmed.vehicle_category_name || 'Vehicle'}
-                        {liveConfirmed.partner_vehicle_number ? ` · ${liveConfirmed.partner_vehicle_number}` : ''}
-                      </p>
-                      <p className="text-[10px] font-mono font-bold text-emerald-500 inline-flex items-center gap-1 mt-0.5">
-                        <ShieldCheck className="w-3 h-3 shrink-0" />
-                        <span>{formatMaskedPhone(liveConfirmed.partner_masked_number || liveConfirmed.partner_phone, liveConfirmed.id)}</span>
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-2xl bg-zinc-800 border-2 border-[#D4A017] overflow-hidden flex items-center justify-center shrink-0">
+                        {liveConfirmed.partner_selfie_url ? (
+                          <img
+                            src={liveConfirmed.partner_selfie_url}
+                            alt={liveConfirmed.partner_name || 'Captain'}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <UserIcon className="w-7 h-7 text-[#F4C430]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                            {tr(lang, 'Assigned Captain', 'مقرر کردہ کیپٹن')}
+                          </p>
+                          <span className="font-mono text-xs font-black text-[#F4C430] tabular-nums">
+                            Rs. {Number(liveConfirmed.agreed_fare_pkr || liveConfirmed.proposed_fare_pkr || liveConfirmed.total_bill_pkr).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="font-display font-bold text-sm truncate">
+                          {liveConfirmed.partner_name || tr(lang, 'Verified Pro Captain', 'تصدیق شدہ پرو کیپٹن')}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] opacity-80 truncate">
+                            {liveConfirmed.partner_vehicle_name || liveConfirmed.vehicle_category_name || 'Vehicle'}
+                          </span>
+                          {liveConfirmed.partner_vehicle_number && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[10px] font-black tracking-wider">
+                              {liveConfirmed.partner_vehicle_number}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-mono font-bold text-emerald-500 inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                          <span>{formatMaskedPhone(liveConfirmed.partner_masked_number || liveConfirmed.partner_phone, liveConfirmed.id)}</span>
+                        </p>
+                      </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button

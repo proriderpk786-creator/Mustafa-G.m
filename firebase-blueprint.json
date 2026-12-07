@@ -460,6 +460,10 @@
           "type": "string",
           "maxLength": 40
         },
+        "partnerSelfieUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
         "bookingMode": { "type": "string", "enum": ["go_now", "schedule"] },
         "serviceType": { "type": "string", "enum": ["pick_and_drop", "ride_sharing", "fuel_sharing"] },
         "pickupAddress": { "type": "string", "minLength": 1, "maxLength": 300 },

@@ -56,6 +56,7 @@ interface InDriveInstantBookingViewProps {
   isAuthenticated?: boolean;
   onRequireAuth?: () => void;
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
+  passengerLiveLocation?: { lat: number; lng: number } | null;
   onRefreshBookings: () => Promise<void>;
   onBookingCreated?: (booking: Booking) => void;
   onBackToServices: () => void;
@@ -86,6 +87,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   isAuthenticated = true,
   onRequireAuth,
   livePartnerLocations,
+  passengerLiveLocation = null,
   onRefreshBookings,
   onBookingCreated,
   onBackToServices,
@@ -95,6 +97,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     firebaseUser,
     syncBookingSummary,
     publishAvailableRide,
+    acceptAvailableRideInFirestore,
     cancelAvailableRideInFirestore,
     deleteAvailableRideInFirestore,
     submitAvailableRideRatingInFirestore,
@@ -167,18 +170,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   const geocodeSeqRef = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
   const userTouchedPickupRef = useRef(false);
 
-  // Simulated incoming driver offers in InDrive radar search mode
-  const [simulatedDriverOffers, setSimulatedDriverOffers] = useState<Array<{
-    id: string;
-    partnerName: string;
-    photoUrl: string;
-    vehicleName: string;
-    vehiclePlate: string;
-    rating: number;
-    tripsCount: number;
-    fare: number;
-    distanceKm: number;
-  }>>([]);
+  // Busy state for accepting/declining real incoming captain offers
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
 
   // 1-second ticker while instant ride is searching/active
   useEffect(() => {
@@ -187,14 +180,14 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     return () => window.clearInterval(timer);
   }, [instantStep, activeBooking?.id]);
 
-  // Sync activeBooking updates from parent bookings & auto-expire after 5 minutes
+  // Sync activeBooking updates from parent bookings (including incoming offers, status & partner details)
   useEffect(() => {
     if (!activeBooking) return;
     const latest = (Array.isArray(bookings) ? bookings : []).find((b) => b.id === activeBooking.id);
-    if (latest && latest.status !== activeBooking.status) {
+    if (latest) {
       setActiveBooking(latest);
     }
-  }, [bookings, activeBooking?.id, activeBooking?.status]);
+  }, [bookings, activeBooking?.id]);
 
   // Clean trip-completion / expiry / cancellation transitions
   useEffect(() => {
@@ -204,7 +197,6 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       setActiveBooking(null);
       setDropoff(null);
       setRoute(null);
-      setSimulatedDriverOffers([]);
       setInstantStep('pickup_select');
       void onRefreshBookings();
 
@@ -224,7 +216,6 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       setActiveBooking(null);
       setDropoff(null);
       setRoute(null);
-      setSimulatedDriverOffers([]);
       setInstantStep('pickup_select');
       void onRefreshBookings();
       return;
@@ -386,37 +377,11 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }, 200);
   };
 
-  // Simulate InDrive incoming driver offers when searching
-  useEffect(() => {
-    if (instantStep !== 'searching' || !activeBooking) return;
-    const timer = setTimeout(() => {
-      setSimulatedDriverOffers([
-        {
-          id: 'driver-1',
-          partnerName: 'Muhammad Ali',
-          photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-          vehicleName: 'Toyota Corolla (White)',
-          vehiclePlate: 'ISB-786',
-          rating: 4.9,
-          tripsCount: 1420,
-          fare: offeredFare,
-          distanceKm: 0.8,
-        },
-        {
-          id: 'driver-2',
-          partnerName: 'Tariq Mehmood',
-          photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-          vehicleName: 'Suzuki Alto (Silver)',
-          vehiclePlate: 'LEA-452',
-          rating: 4.8,
-          tripsCount: 930,
-          fare: offeredFare + 50,
-          distanceKm: 1.4,
-        },
-      ]);
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [instantStep, activeBooking?.id, offeredFare]);
+  // Real incoming captain offers bound strictly from live booking.offers
+  const realPendingOffers = useMemo(() => {
+    const rawOffers = Array.isArray(activeBooking?.offers) ? activeBooking.offers : [];
+    return rawOffers.filter((o: any) => o && o.status === 'pending' && o.sender_role !== 'passenger');
+  }, [activeBooking?.offers]);
 
   const pendingFindDriverRef = useRef(false);
   const findDriverFnRef = useRef<(() => Promise<void>) | null>(null);
@@ -480,8 +445,9 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       created_at: new Date().toISOString(),
     };
 
+    let resolvedBooking: Booking = newBooking;
     try {
-      await apiRequest('/api/passenger/bookings', {
+      const apiRes = await apiRequest<{ booking?: Booking }>('/api/passenger/bookings', {
         method: 'POST',
         role: 'passenger',
         body: {
@@ -506,16 +472,19 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
           proposedFarePkr: offeredFare,
         },
       });
+      if (apiRes?.booking?.id) {
+        resolvedBooking = apiRes.booking;
+      }
     } catch {
-      // Offline fallback
+      // Offline / cloud-only fallback
     }
 
     try {
-      await publishAvailableRide(newBooking);
+      await publishAvailableRide(resolvedBooking);
     } catch {}
 
-    setActiveBooking(newBooking);
-    onBookingCreated?.(newBooking);
+    setActiveBooking(resolvedBooking);
+    onBookingCreated?.(resolvedBooking);
     setInstantStep('searching');
     toast.success(tr(lang, 'Instant ride broadcasted to nearby Pro Partners!', 'انسٹنٹ رائیڈ قریبی پرو پارٹنرز کو بھیج دی گئی!'));
     await onRefreshBookings();
@@ -530,23 +499,70 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }
   }, [isAuthenticated]);
 
-  // Accept a driver offer
-  const handleAcceptDriverOffer = async (driver: typeof simulatedDriverOffers[0]) => {
-    if (!activeBooking) return;
-    const updated: Booking = {
-      ...activeBooking,
-      partner_id: driver.id,
-      partner_name: driver.partnerName,
-      partner_phone: '0312-5007782',
-      agreed_fare_pkr: driver.fare,
-      total_bill_pkr: driver.fare,
-      status: 'confirmed',
-    };
-    setActiveBooking(updated);
-    setInstantStep('active');
-    toast.success(tr(lang, `You accepted ${driver.partnerName}'s offer! Driver is on the way.`, `${driver.partnerName} کی آفر قبول کر ली گئی ہے! ڈرائیور آ رہا ہے۔`));
-    onBookingCreated?.(updated);
-    await onRefreshBookings();
+  // Accept a real captain offer
+  const handleAcceptDriverOffer = async (offer: any) => {
+    if (!activeBooking || !offer?.id) return;
+    setOfferBusyId(offer.id);
+    try {
+      await apiRequest(`/api/passenger/bookings/${activeBooking.id}/accept-offer`, {
+        method: 'POST',
+        role: 'passenger',
+        body: { offerId: offer.id },
+      });
+      await acceptAvailableRideInFirestore(activeBooking.id, {
+        partnerName: offer.partner_name || 'Pro Partner',
+        partnerVehicleName: offer.partner_vehicle_name || activeBooking.vehicle_category_name || '',
+        partnerVehicleNumber: offer.partner_vehicle_number || '',
+        partnerSelfieUrl: offer.partner_selfie_url || offer.partner_avatar_url || '',
+        agreedFarePkr: Number(offer.amount_pkr || activeBooking.proposed_fare_pkr),
+      }).catch(() => false);
+
+      const updated: Booking = {
+        ...activeBooking,
+        partner_id: offer.partner_id,
+        partner_name: offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر'),
+        partner_vehicle_name: offer.partner_vehicle_name || activeBooking.vehicle_category_name,
+        partner_vehicle_number: offer.partner_vehicle_number || '',
+        partner_selfie_url: offer.partner_selfie_url || offer.partner_avatar_url || activeBooking.partner_selfie_url,
+        agreed_fare_pkr: Number(offer.amount_pkr || activeBooking.proposed_fare_pkr),
+        total_bill_pkr: Number(offer.amount_pkr || activeBooking.proposed_fare_pkr),
+        status: 'confirmed',
+      };
+      setActiveBooking(updated);
+      setInstantStep('active');
+      toast.success(
+        tr(
+          lang,
+          `Accepted ${updated.partner_name}'s offer! Captain is on the way.`,
+          `${updated.partner_name} کی آفر قبول کر لی گئی ہے! کیپٹن آ رہا ہے۔`
+        )
+      );
+      onBookingCreated?.(updated);
+      await onRefreshBookings();
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Could not accept offer. Please try again.', 'آفر قبول نہیں ہو سکی، دوبارہ کوشش کریں۔'));
+    } finally {
+      setOfferBusyId(null);
+    }
+  };
+
+  // Decline a real captain offer
+  const handleDeclineDriverOffer = async (offerId: string) => {
+    if (!activeBooking || !offerId) return;
+    setOfferBusyId(offerId);
+    try {
+      await apiRequest(`/api/passenger/bookings/${activeBooking.id}/reject-offer`, {
+        method: 'POST',
+        role: 'passenger',
+        body: { offerId },
+      });
+      toast.info(tr(lang, 'Offer declined.', 'آفر مسترد کر دی گئی۔'));
+      await onRefreshBookings();
+    } catch {
+      // ignore
+    } finally {
+      setOfferBusyId(null);
+    }
   };
 
   return (
@@ -615,6 +631,36 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             fullBleed
             controlsLayout="compact-picker"
             heightClass="h-full"
+            passengerLive={
+              instantStep === 'active' &&
+              activeBooking &&
+              !['completed', 'cancelled'].includes(activeBooking.status) &&
+              passengerLiveLocation
+                ? { ...passengerLiveLocation, label: tr(lang, 'You', 'آپ') }
+                : activeBooking?.passenger_lat_live && activeBooking?.passenger_lng_live
+                ? {
+                    lat: Number(activeBooking.passenger_lat_live),
+                    lng: Number(activeBooking.passenger_lng_live),
+                    label: tr(lang, 'You', 'آپ'),
+                  }
+                : null
+            }
+            fitFocusMode={
+              instantStep === 'active' &&
+              activeBooking &&
+              !['completed', 'cancelled'].includes(activeBooking.status)
+                ? 'passenger_driver'
+                : 'route'
+            }
+            liveRouteTarget={
+              instantStep === 'active' &&
+              activeBooking &&
+              !['completed', 'cancelled'].includes(activeBooking.status)
+                ? activeBooking.status === 'started'
+                  ? 'dropoff'
+                  : 'pickup'
+                : null
+            }
             livePartner={(() => {
               if (
                 instantStep !== 'active' ||
@@ -958,63 +1004,95 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     {tr(lang, 'Incoming Driver Offers & Bids', 'ڈرائیورز کی آنے والی آفرز')}
                   </p>
 
-                  {simulatedDriverOffers.length === 0 ? (
+                  {realPendingOffers.length === 0 ? (
                     <div className={`p-4 rounded-2xl border text-center space-y-2 ${
                       isDark ? 'bg-[#181820] border-zinc-800 text-zinc-400' : 'bg-[#FAF7F0] border-zinc-200 text-zinc-600'
                     }`}>
                       <p className="text-xs font-semibold">
-                        {tr(lang, 'Broadcasting to nearby drivers in your radar...', 'آپ کے ریڈار میں موجود ڈرائیورز کو الرٹ بھیجا جا رہا ہے...')}
+                        {tr(
+                          lang,
+                          'Broadcasting live to nearby verified captains. Real captain offers will appear here instantly.',
+                          'قریبی تصدیق شدہ کیپٹنز کو رائیڈ بھیج دی گئی ہے۔ کیپٹنز کی اصل آفرز یہاں فوراً ظاہر ہوں گی۔'
+                        )}
                       </p>
                       <div className="w-6 h-6 border-2 border-[#F4C430] border-t-transparent rounded-full animate-spin mx-auto" />
                     </div>
                   ) : (
-                    simulatedDriverOffers.map((driver) => (
-                      <div
-                        key={driver.id}
-                        className={`p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
-                          isDark
-                            ? 'bg-[#181820] border-[#D4A017]/60 hover:border-[#F4C430]'
-                            : 'bg-white border-[#D4A017]/70 shadow-sm'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={driver.photoUrl}
-                            alt={driver.partnerName}
-                            className="w-12 h-12 rounded-full object-cover border-2 border-[#F4C430] shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                                {driver.partnerName}
-                              </span>
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">
-                                <Star className="w-3 h-3 fill-amber-500" /> {driver.rating}
-                              </span>
+                    realPendingOffers.map((offer: any) => {
+                      const offerFare = Number(offer.amount_pkr || offeredFare);
+                      const partnerName = offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر');
+                      const selfieUrl = offer.partner_selfie_url || offer.partner_avatar_url || '';
+                      const vehName = offer.partner_vehicle_name || activeBooking?.vehicle_category_name || 'Verified Vehicle';
+                      const vehPlate = offer.partner_vehicle_number || '';
+                      const rating = Number(offer.partner_rating || 4.9).toFixed(1);
+                      const busyOffer = offerBusyId === offer.id;
+                      return (
+                        <div
+                          key={offer.id}
+                          className={`p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
+                            isDark
+                              ? 'bg-[#181820] border-[#D4A017]/60 hover:border-[#F4C430]'
+                              : 'bg-white border-[#D4A017]/70 shadow-sm'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {selfieUrl ? (
+                              <img
+                                src={selfieUrl}
+                                alt={partnerName}
+                                className="w-12 h-12 rounded-full object-cover border-2 border-[#F4C430] shrink-0"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-black text-base flex items-center justify-center border-2 border-[#F4C430] shrink-0">
+                                {partnerName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                                  {partnerName}
+                                </span>
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                                  <Star className="w-3 h-3 fill-amber-500" /> {rating}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-zinc-400 truncate">
+                                {vehName} {vehPlate ? <>· <span className="font-mono text-zinc-300">{vehPlate}</span></> : null}
+                              </p>
+                              {offer.message ? (
+                                <p className="text-[10px] text-emerald-500 truncate mt-0.5">{offer.message}</p>
+                              ) : null}
                             </div>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {driver.vehicleName} · <span className="font-mono text-zinc-300">{driver.vehiclePlate}</span>
-                            </p>
-                            <p className="text-[10px] text-emerald-500 font-mono">
-                              📍 {driver.distanceKm} km away ({Math.round(driver.distanceKm * 3)} min)
-                            </p>
+                          </div>
+
+                          <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                            <span className="font-display font-black text-base text-[#F4C430] block tabular-nums">
+                              Rs {offerFare.toLocaleString()}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyOffer}
+                                onClick={() => handleDeclineDriverOffer(offer.id)}
+                                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold disabled:opacity-50 ${
+                                  isDark ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800' : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                                }`}
+                              >
+                                {tr(lang, 'Decline', 'رد')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyOffer}
+                                onClick={() => handleAcceptDriverOffer(offer)}
+                                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs shadow-xs hover:brightness-110 disabled:opacity-50"
+                              >
+                                {busyOffer ? tr(lang, 'Confirming...', 'تصدیق...') : tr(lang, 'ACCEPT', 'قبول کریں')}
+                              </button>
+                            </div>
                           </div>
                         </div>
-
-                        <div className="text-right shrink-0">
-                          <span className="font-display font-black text-base text-[#F4C430] block tabular-nums">
-                            Rs {driver.fare}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAcceptDriverOffer(driver)}
-                            className="mt-1 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs shadow-xs hover:brightness-110"
-                          >
-                            {tr(lang, 'ACCEPT', 'قبول کریں')}
-                          </button>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -1134,12 +1212,20 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
                     isDark ? 'bg-[#181820] border-zinc-700/60' : 'bg-[#FAF7F0] border-zinc-200'
                   }`}>
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-12 h-12 rounded-full bg-zinc-800 border-2 border-[#D4A017] flex items-center justify-center text-white shrink-0 font-bold">
-                          <User className="w-6 h-6 text-[#F4C430]" />
+                        <div className="w-14 h-14 rounded-2xl bg-zinc-800 border-2 border-[#D4A017] overflow-hidden flex items-center justify-center text-white shrink-0 font-bold shadow-md">
+                          {activeBooking.partner_selfie_url ? (
+                            <img
+                              src={activeBooking.partner_selfie_url}
+                              alt={activeBooking.partner_name || 'Pro Captain'}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <User className="w-7 h-7 text-[#F4C430]" />
+                          )}
                         </div>
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5">
                             <h4 className={`font-display font-bold text-sm truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                               {activeBooking.partner_name || 'Pro Captain'}
@@ -1148,11 +1234,17 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                               <Star className="w-3 h-3 fill-current" /> 4.9
                             </span>
                           </div>
-                          <p className={`text-xs font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                            {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Toyota Corolla'}
-                            {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
-                          </p>
-                          <p className="text-[10px] font-mono text-emerald-500 font-bold flex items-center gap-1 mt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`text-xs font-semibold truncate ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}>
+                              {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Toyota Corolla'}
+                            </span>
+                            {activeBooking.partner_vehicle_number && (
+                              <span className="px-2 py-0.5 rounded-md bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[11px] font-black tracking-wider">
+                                {activeBooking.partner_vehicle_number}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] font-mono text-emerald-500 font-bold flex items-center gap-1">
                             <ShieldCheck className="w-3 h-3 shrink-0" />
                             <span>{maskedCaptainContact}</span>
                           </p>
@@ -1168,6 +1260,14 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                               : tr(lang, 'Captain GPS syncing...', 'کیپٹن لوکیشن کنیکٹ ہو رہی ہے...')}
                           </p>
                         </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-[10px] uppercase font-bold text-zinc-400 block">
+                          {tr(lang, 'Fare', 'کرایہ')}
+                        </span>
+                        <span className="font-mono text-base font-black text-[#F4C430] tabular-nums">
+                          Rs. {Number(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}
+                        </span>
                       </div>
                     </div>
 

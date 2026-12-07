@@ -135,9 +135,10 @@ export const PassengerBookingsView: React.FC<{
   lang?: Language;
   initialTab?: 'pending' | 'active' | 'completed' | 'cancelled';
   livePartnerLocations?: Record<string, { lat: number; lng: number }>;
+  passengerLiveLocation?: { lat: number; lng: number } | null;
   onRefresh: () => Promise<void>;
   onOpenSupport: (bookingId: string) => void;
-}> = ({ bookings, passengerName, lang = 'en', initialTab, livePartnerLocations = {}, onRefresh, onOpenSupport }) => {
+}> = ({ bookings, passengerName, lang = 'en', initialTab, livePartnerLocations = {}, passengerLiveLocation = null, onRefresh, onOpenSupport }) => {
   const { isDark } = useTheme();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -772,16 +773,28 @@ export const PassengerBookingsView: React.FC<{
                       </div>
                       {b.partner_name ? (
                         <div className="flex flex-wrap items-center gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-zinc-800 border border-[#D4A017]/70 overflow-hidden flex items-center justify-center shrink-0">
+                            {b.partner_selfie_url ? (
+                              <img src={b.partner_selfie_url} alt={b.partner_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <UserIcon className="w-3.5 h-3.5 text-[#F4C430]" />
+                            )}
+                          </div>
                           <span>
                             {tr(lang, 'Driver:', 'ڈرائیور:')}{' '}
                             <strong className={isDark ? 'text-zinc-200' : 'text-[#0D0D10]'}>{b.partner_name}</strong>
                           </span>
-                          {(b.partner_vehicle_name || b.partner_vehicle_number) && (
+                          {b.partner_vehicle_name && (
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                               isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700'
                             }`}>
                               <CarFront className="w-3 h-3 text-[#D4A017]" />
-                              {[b.partner_vehicle_name, b.partner_vehicle_number].filter(Boolean).join(' · ')}
+                              {b.partner_vehicle_name}
+                            </span>
+                          )}
+                          {b.partner_vehicle_number && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[10px] font-black tracking-wider">
+                              {b.partner_vehicle_number}
                             </span>
                           )}
                           {isActive && (b.partner_masked_number || b.partner_phone || b.partner_id) && (
@@ -1252,6 +1265,18 @@ export const PassengerBookingsView: React.FC<{
                     ? { lat: Number(liveBooking.dropoff_lat), lng: Number(liveBooking.dropoff_lng), label: liveBooking.dropoff_address }
                     : null
                 }
+                passengerLive={
+                  passengerLiveLocation
+                    ? { ...passengerLiveLocation, label: tr(lang, 'You', 'آپ') }
+                    : liveBooking.passenger_lat_live && liveBooking.passenger_lng_live
+                    ? {
+                        lat: Number(liveBooking.passenger_lat_live),
+                        lng: Number(liveBooking.passenger_lng_live),
+                        label: tr(lang, 'You', 'آپ'),
+                      }
+                    : null
+                }
+                fitFocusMode={liveBooking.status !== 'started' && liveLoc ? 'passenger_driver' : 'route'}
                 livePartner={
                   liveLoc
                     ? {
@@ -1267,19 +1292,38 @@ export const PassengerBookingsView: React.FC<{
               />
 
               <div className={`p-4 space-y-3 border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-sm">
-                      {liveBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-13 h-13 rounded-2xl bg-zinc-800 border-2 border-[#D4A017] overflow-hidden flex items-center justify-center shrink-0">
+                      {liveBooking.partner_selfie_url ? (
+                        <img
+                          src={liveBooking.partner_selfie_url}
+                          alt={liveBooking.partner_name || 'Captain'}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <UserIcon className="w-6 h-6 text-[#F4C430]" />
+                      )}
                     </div>
-                    <div className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                      {[liveBooking.partner_vehicle_name, liveBooking.partner_vehicle_number].filter(Boolean).join(' · ') ||
-                        formatVehicleLabel(liveBooking.vehicle_category_name, lang)}
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-bold text-sm truncate">
+                        {liveBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`text-xs ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                          {liveBooking.partner_vehicle_name || formatVehicleLabel(liveBooking.vehicle_category_name, lang)}
+                        </span>
+                        {liveBooking.partner_vehicle_number && (
+                          <span className="px-2 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[10px] font-black tracking-wider">
+                            {liveBooking.partner_vehicle_number}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <div className="font-display text-lg font-black text-[#E5B83B] tabular-nums">
-                      Rs. {Number(liveBooking.total_bill_pkr).toLocaleString()}
+                      Rs. {Number(liveBooking.agreed_fare_pkr || liveBooking.total_bill_pkr).toLocaleString()}
                     </div>
                     <div className={`text-[11px] ${liveLoc ? 'text-emerald-400 font-semibold' : 'text-amber-400'}`}>
                       {liveLoc

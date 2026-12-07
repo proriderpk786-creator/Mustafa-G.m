@@ -223,6 +223,20 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       } else {
         pendingIceRef.current.push(data.candidate);
       }
+    } else if (event === 'call:busy') {
+      cleanupCallMedia();
+      setPendingOffer(null);
+      setCallState('idle');
+      toast.warning(
+        String(
+          data?.message ||
+            tr(
+              lang,
+              'Line busy: user is currently in another call or active ride.',
+              'لائن مصروف ہے: صارف اس وقت دوسری کال یا رائیڈ پر ہے۔'
+            )
+        )
+      );
     } else if (event === 'call:hangup' || event === 'call:reject') {
       cleanupCallMedia();
       setPendingOffer(null);

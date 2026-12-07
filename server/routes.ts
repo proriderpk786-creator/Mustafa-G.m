@@ -17,6 +17,7 @@ import {
   type UserRole,
 } from './auth.ts';
 import {
+  computeRecommendedMapViewport,
   emitToApprovedOnlinePartners,
   emitToRole,
   emitToUser,
@@ -89,6 +90,256 @@ function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: num
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getPartnerActiveTrip(partnerId: string): any | null {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM bookings
+         WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+         ORDER BY updated_at DESC LIMIT 1`
+      )
+      .get(partnerId) || null
+  );
+}
+
+export function refreshPartnerBusyState(partnerId?: string | null): boolean {
+  if (!partnerId) return false;
+  const active = getPartnerActiveTrip(partnerId);
+  db.prepare(
+    `UPDATE partner_profiles SET is_busy = ?, active_booking_id = ?, updated_at = datetime('now') WHERE user_id = ?`
+  ).run(active ? 1 : 0, active ? active.id : null, partnerId);
+  return Boolean(active);
+}
+
+function runPredictiveChainAssignment(triggerBookingId?: string): Array<{
+  bookingId: string;
+  chainedPartnerId: string;
+  afterBookingId: string;
+  scoreKm: number;
+}> {
+  const assignments: Array<{
+    bookingId: string;
+    chainedPartnerId: string;
+    afterBookingId: string;
+    scoreKm: number;
+  }> = [];
+
+  try {
+    const openBookings = (triggerBookingId
+      ? db
+          .prepare(
+            `SELECT b.*, fc.name AS vehicle_category_name
+             FROM bookings b
+             JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+             WHERE b.id = ? AND b.booking_mode = 'go_now'
+               AND b.status IN ('searching', 'negotiating')
+               AND b.partner_id IS NULL
+               AND (b.chained_partner_id IS NULL OR b.chained_partner_id = '')`
+          )
+          .all(triggerBookingId)
+      : db
+          .prepare(
+            `SELECT b.*, fc.name AS vehicle_category_name
+             FROM bookings b
+             JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+             WHERE b.booking_mode = 'go_now'
+               AND b.status IN ('searching', 'negotiating')
+               AND b.partner_id IS NULL
+               AND (b.chained_partner_id IS NULL OR b.chained_partner_id = '')
+               AND datetime(b.created_at) > datetime('now', '-5 minutes')
+             ORDER BY b.created_at ASC
+             LIMIT 15`
+          )
+          .all()) as any[];
+
+    if (openBookings.length === 0) return assignments;
+
+    const busyCandidates = db
+      .prepare(
+        `SELECT b.id AS active_booking_id, b.partner_id, b.dropoff_lat, b.dropoff_lng,
+                b.distance_km AS active_distance_km, b.status AS active_status,
+                pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name
+         FROM bookings b
+         JOIN partner_profiles pp ON pp.user_id = b.partner_id
+         JOIN users u ON u.id = b.partner_id
+         WHERE b.status IN ('arrived', 'started')
+           AND b.booking_mode = 'go_now'
+           AND COALESCE(u.status, 'active') != 'suspended'
+           AND pp.verification_status = 'approved'
+           AND pp.is_online = 1
+           AND NOT EXISTS (
+             SELECT 1 FROM bookings b2
+             WHERE b2.chained_partner_id = b.partner_id
+               AND b2.status IN ('searching', 'negotiating')
+               AND b2.partner_id IS NULL
+           )`
+      )
+      .all() as Array<{
+      active_booking_id: string;
+      partner_id: string;
+      dropoff_lat: number;
+      dropoff_lng: number;
+      active_distance_km: number;
+      active_status: string;
+      current_lat: number | null;
+      current_lng: number | null;
+      vehicle_category_id: string | null;
+      vehicle_name: string | null;
+    }>;
+
+    if (busyCandidates.length === 0) return assignments;
+
+    const idleOnline = db
+      .prepare(
+        `SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name
+         FROM partner_profiles pp
+         JOIN users u ON u.id = pp.user_id
+         WHERE COALESCE(u.status, 'active') != 'suspended'
+           AND pp.verification_status = 'approved'
+           AND pp.is_online = 1
+           AND NOT EXISTS (
+             SELECT 1 FROM bookings b3
+             WHERE b3.partner_id = pp.user_id AND b3.status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+           )`
+      )
+      .all() as Array<{
+      user_id: string;
+      current_lat: number | null;
+      current_lng: number | null;
+      vehicle_category_id: string | null;
+      vehicle_name: string | null;
+    }>;
+
+    const assignedPartnerIds = new Set<string>();
+
+    for (const bk of openBookings) {
+      const pLat = Number(bk.pickup_lat);
+      const pLng = Number(bk.pickup_lng);
+      if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) continue;
+
+      const closestIdleDist = idleOnline
+        .filter((p) => isSameFleetCategory(p.vehicle_category_id, p.vehicle_name, bk.vehicle_category_id, bk.vehicle_category_name))
+        .map((p) => {
+          const lat = Number(p.current_lat);
+          const lng = Number(p.current_lng);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) {
+            return 9999;
+          }
+          return haversineDistanceKm(pLat, pLng, lat, lng);
+        })
+        .sort((a, b) => a - b)[0];
+
+      // Prefer an immediate idle driver if one is already right next to pickup (< 1.8 km)
+      if (Number.isFinite(closestIdleDist) && closestIdleDist <= 1.8) {
+        continue;
+      }
+
+      let best: {
+        partnerId: string;
+        activeBookingId: string;
+        score: number;
+        deadheadKm: number;
+        remainingKm: number;
+      } | null = null;
+
+      for (const cand of busyCandidates) {
+        if (assignedPartnerIds.has(cand.partner_id)) continue;
+        if (!isSameFleetCategory(cand.vehicle_category_id, cand.vehicle_name, bk.vehicle_category_id, bk.vehicle_category_name)) {
+          continue;
+        }
+        const skipped = db
+          .prepare(`SELECT 1 FROM booking_skips WHERE booking_id = ? AND partner_id = ? LIMIT 1`)
+          .get(bk.id, cand.partner_id);
+        if (skipped) continue;
+
+        const dropLat = Number(cand.dropoff_lat);
+        const dropLng = Number(cand.dropoff_lng);
+        if (!Number.isFinite(dropLat) || !Number.isFinite(dropLng)) continue;
+
+        const deadheadKm = haversineDistanceKm(dropLat, dropLng, pLat, pLng);
+        if (deadheadKm > 8.0) continue;
+
+        const drvLat = Number(cand.current_lat);
+        const drvLng = Number(cand.current_lng);
+        const hasGps =
+          Number.isFinite(drvLat) &&
+          Number.isFinite(drvLng) &&
+          (Math.abs(drvLat) >= 0.001 || Math.abs(drvLng) >= 0.001);
+        const remainingKm = hasGps
+          ? haversineDistanceKm(drvLat, drvLng, dropLat, dropLng)
+          : Math.min(4.5, Math.max(1.0, Number(cand.active_distance_km || 5) * 0.35));
+
+        if (remainingKm > 6.0) continue;
+
+        const score = Math.round((remainingKm * 1.1 + deadheadKm * 1.6) * 100) / 100;
+        if (Number.isFinite(closestIdleDist) && closestIdleDist < score * 0.85) {
+          continue;
+        }
+        if (!best || score < best.score) {
+          best = {
+            partnerId: cand.partner_id,
+            activeBookingId: cand.active_booking_id,
+            score,
+            deadheadKm: Math.round(deadheadKm * 10) / 10,
+            remainingKm: Math.round(remainingKm * 10) / 10,
+          };
+        }
+      }
+
+      if (best) {
+        const upd = db
+          .prepare(
+            `UPDATE bookings
+             SET chained_partner_id = ?, chained_after_booking_id = ?, chained_score = ?, chained_assigned_at = datetime('now'), updated_at = datetime('now')
+             WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL AND (chained_partner_id IS NULL OR chained_partner_id = '')`
+          )
+          .run(best.partnerId, best.activeBookingId, best.score, bk.id);
+
+        if (upd.changes === 1) {
+          assignedPartnerIds.add(best.partnerId);
+          assignments.push({
+            bookingId: bk.id,
+            chainedPartnerId: best.partnerId,
+            afterBookingId: best.activeBookingId,
+            scoreKm: best.score,
+          });
+          createNotification(
+            best.partnerId,
+            'partner',
+            'Predictive Chain Ride',
+            `Next Ride Chained (${bk.id})`,
+            `Zero-wait next ride queued (${best.deadheadKm} km from current drop-off) · Fare Rs. ${Number(bk.proposed_fare_pkr || 0).toLocaleString()}. Auto-activates when you complete ${best.activeBookingId}.`,
+            bk.id
+          );
+          emitToUser(best.partnerId, 'partner', 'booking:chained', {
+            ...bk,
+            chained_partner_id: best.partnerId,
+            chained_after_booking_id: best.activeBookingId,
+            chained_score: best.score,
+            driver_distance_km: best.deadheadKm,
+            is_chained_for_me: true,
+          });
+          emitToUser(bk.passenger_id, 'passenger', 'booking:updated', {
+            bookingId: bk.id,
+            status: bk.status,
+            chainedPartnerQueued: true,
+          });
+          emitToRole('admin', 'booking:chained', {
+            bookingId: bk.id,
+            chainedPartnerId: best.partnerId,
+            afterBookingId: best.activeBookingId,
+            scoreKm: best.score,
+          });
+        }
+      }
+    }
+  } catch {
+    // non-fatal predictive dispatch guard
+  }
+
+  return assignments;
 }
 
 function getPartnerWalletBalance(partnerId: string): number {
@@ -934,6 +1185,20 @@ export function registerAppRoutes(app: Express) {
     }
   });
 
+  const normalizePkPhone = (raw: string): string => {
+    const digits = String(raw || '').replace(/\D+/g, '');
+    if (digits.startsWith('92') && digits.length === 12) return `0${digits.slice(2)}`;
+    if (digits.startsWith('92') && digits.length === 11) return `0${digits.slice(2)}`;
+    return digits;
+  };
+
+  const findUserByNormalizedPhone = (role: string, rawPhone: string): any => {
+    const norm = normalizePkPhone(rawPhone);
+    if (!norm || norm.length < 10) return null;
+    const rows = db.prepare('SELECT * FROM users WHERE role = ?').all(role) as any[];
+    return rows.find((r) => normalizePkPhone(r.phone) === norm || normalizePkPhone(r.whatsapp) === norm) || null;
+  };
+
   // ===========================================================================
   // STRICTLY SEPARATED AUTHENTICATION ENDPOINTS
   // ===========================================================================
@@ -969,16 +1234,16 @@ export function registerAppRoutes(app: Express) {
 
     const cleanPhone = rawPhone || `E-${crypto.randomBytes(4).toString('hex')}`;
     if (rawPhone) {
-      const partnerPhone = db
-        .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
-        .get(cleanPhone, 'partner');
+      const partnerPhone =
+        db.prepare('SELECT id FROM users WHERE phone = ? AND role = ?').get(cleanPhone, 'partner') ||
+        findUserByNormalizedPhone('partner', cleanPhone);
       if (partnerPhone) {
         res.status(409).json({ error: 'This mobile number is already registered as a Driver/Pro Partner and cannot be used for Passenger.' });
         return;
       }
-      const existingPhone = db
-        .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
-        .get(cleanPhone, 'passenger');
+      const existingPhone =
+        db.prepare('SELECT id FROM users WHERE phone = ? AND role = ?').get(cleanPhone, 'passenger') ||
+        findUserByNormalizedPhone('passenger', cleanPhone);
       if (existingPhone) {
         res.status(409).json({ error: 'A Passenger account with this mobile number already exists.' });
         return;
@@ -1082,18 +1347,18 @@ export function registerAppRoutes(app: Express) {
 
     const cleanPhone = rawPhone || `E-${crypto.randomBytes(4).toString('hex')}`;
     if (rawPhone) {
-      const passengerPhone = db
-        .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
-        .get(cleanPhone, 'passenger');
+      const passengerPhone =
+        db.prepare('SELECT id FROM users WHERE phone = ? AND role = ?').get(cleanPhone, 'passenger') ||
+        findUserByNormalizedPhone('passenger', cleanPhone);
       if (passengerPhone) {
         res.status(409).json({ error: 'This mobile number is already registered as a Passenger and cannot be used for Driver.' });
         return;
       }
-      const existing = db
-        .prepare('SELECT id FROM users WHERE phone = ? AND role = ?')
-        .get(cleanPhone, 'partner');
+      const existing =
+        db.prepare('SELECT id FROM users WHERE phone = ? AND role = ?').get(cleanPhone, 'partner') ||
+        findUserByNormalizedPhone('partner', cleanPhone);
       if (existing) {
-        res.status(409).json({ error: 'A Pro Partner account with this mobile number already exists.' });
+        res.status(409).json({ error: 'A Pro Partner account with this mobile number already exists. Please sign in instead.' });
         return;
       }
     }
@@ -1160,12 +1425,6 @@ export function registerAppRoutes(app: Express) {
     const partnerProfile = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(user.id);
     res.json({ token, user: safeUser, partnerProfile });
   });
-
-  const normalizePkPhone = (raw: string): string => {
-    const digits = String(raw || '').replace(/\D+/g, '');
-    if (digits.startsWith('92') && digits.length === 12) return `0${digits.slice(2)}`;
-    return digits;
-  };
 
   const validateStrongPassword = (pw: string): string | null => {
     if (pw.length < 10) return 'Password must be at least 10 characters long.';
@@ -1727,6 +1986,11 @@ export function registerAppRoutes(app: Express) {
                COALESCE(u.phone, '') AS partner_phone,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
+               COALESCE(
+                 NULLIF(pp.avatar_url, ''),
+                 (SELECT pd.file_data_url FROM partner_documents pd WHERE pd.partner_id = b.partner_id AND pd.doc_type = 'profile_photo' LIMIT 1),
+                 ''
+               ) AS partner_selfie_url,
                NULLIF(COALESCE(NULLIF(b.partner_lat, 0), NULLIF(pp.current_lat, 0)), 0) AS partner_lat,
                NULLIF(COALESCE(NULLIF(b.partner_lng, 0), NULLIF(pp.current_lng, 0)), 0) AS partner_lng,
                br.rating AS my_rating,
@@ -1743,7 +2007,13 @@ export function registerAppRoutes(app: Express) {
       .all(req.auth!.sub);
 
     const offersStmt = db.prepare(`
-      SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number, COALESCE((SELECT ROUND(AVG(rating), 1) FROM booking_ratings WHERE partner_id = bo.partner_id), 5.0) AS partner_rating, pp.avatar_url AS partner_avatar_url
+      SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number,
+             COALESCE((SELECT ROUND(AVG(rating), 1) FROM booking_ratings WHERE partner_id = bo.partner_id), 5.0) AS partner_rating,
+             COALESCE(
+               NULLIF(pp.avatar_url, ''),
+               (SELECT pd.file_data_url FROM partner_documents pd WHERE pd.partner_id = bo.partner_id AND pd.doc_type = 'profile_photo' LIMIT 1),
+               ''
+             ) AS partner_avatar_url
       FROM booking_offers bo
       JOIN users u ON u.id = bo.partner_id
       LEFT JOIN partner_profiles pp ON pp.user_id = bo.partner_id
@@ -1758,16 +2028,137 @@ export function registerAppRoutes(app: Express) {
       ORDER BY created_at DESC
     `);
 
-    const enriched = rows.map((r: any) => ({
-      ...r,
-      partner_masked_number: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
-      partner_phone: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
-      schedule_days: JSON.parse(r.schedule_days_json || '[]'),
-      offers: offersStmt.all(r.id),
-      transactions: txStmt.all(r.id, req.auth!.sub),
-    }));
+    const enriched = rows.map((r: any) => {
+      const paxLat = Number(r.passenger_lat_live || r.pickup_lat);
+      const paxLng = Number(r.passenger_lng_live || r.pickup_lng);
+      const isConfirmedActive = ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(r.status || ''));
+      const mapViewport = isConfirmedActive
+        ? computeRecommendedMapViewport(paxLat, paxLng, r.partner_lat, r.partner_lng)
+        : null;
+      return {
+        ...r,
+        partner_masked_number: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
+        partner_phone: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
+        map_viewport: mapViewport,
+        schedule_days: JSON.parse(r.schedule_days_json || '[]'),
+        offers: offersStmt.all(r.id),
+        transactions: txStmt.all(r.id, req.auth!.sub),
+      };
+    });
 
     res.json({ bookings: enriched });
+  });
+
+  app.post('/api/passenger/bookings/:id/location', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const lat = Number(req.body?.lat);
+    const lng = Number(req.body?.lng);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lng) > 180 ||
+      (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)
+    ) {
+      res.status(400).json({ error: 'Valid GPS coordinates required.' });
+      return;
+    }
+    const booking = db
+      .prepare(
+        `SELECT b.id, b.passenger_id, b.partner_id, b.partner_lat, b.partner_lng, b.status, pp.current_lat, pp.current_lng
+         FROM bookings b
+         LEFT JOIN partner_profiles pp ON pp.user_id = b.partner_id
+         WHERE b.id = ? AND b.passenger_id = ?`
+      )
+      .get(req.params.id, req.auth!.sub) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    db.prepare(
+      `UPDATE bookings SET passenger_lat_live = ?, passenger_lng_live = ?, passenger_location_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`
+    ).run(lat, lng, booking.id);
+    const drvLat = Number(booking.partner_lat || booking.current_lat);
+    const drvLng = Number(booking.partner_lng || booking.current_lng);
+    const mapViewport = computeRecommendedMapViewport(lat, lng, drvLat, drvLng);
+    if (booking.partner_id) {
+      emitToUser(booking.partner_id, 'partner', 'passenger:location', {
+        bookingId: booking.id,
+        passengerId: req.auth!.sub,
+        lat,
+        lng,
+        mapViewport,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    res.json({ ok: true, mapViewport });
+  });
+
+  app.get('/api/bookings/:id/live-dispatch-state', requireAuth, (req: AuthedRequest, res: Response) => {
+    const booking = db
+      .prepare(
+        `SELECT b.*,
+                fc.name AS vehicle_category_name,
+                u.full_name AS partner_name,
+                u.phone AS partner_phone,
+                pu.full_name AS passenger_name,
+                pu.phone AS passenger_phone,
+                pp.vehicle_name AS partner_vehicle_name,
+                pp.vehicle_number AS partner_vehicle_number,
+                pp.is_busy AS partner_is_busy,
+                COALESCE(
+                  NULLIF(pp.avatar_url, ''),
+                  (SELECT pd.file_data_url FROM partner_documents pd WHERE pd.partner_id = b.partner_id AND pd.doc_type = 'profile_photo' LIMIT 1),
+                  ''
+                ) AS partner_selfie_url,
+                NULLIF(COALESCE(NULLIF(b.partner_lat, 0), NULLIF(pp.current_lat, 0)), 0) AS live_partner_lat,
+                NULLIF(COALESCE(NULLIF(b.partner_lng, 0), NULLIF(pp.current_lng, 0)), 0) AS live_partner_lng
+         FROM bookings b
+         JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+         JOIN users pu ON pu.id = b.passenger_id
+         LEFT JOIN users u ON u.id = b.partner_id
+         LEFT JOIN partner_profiles pp ON pp.user_id = b.partner_id
+         WHERE b.id = ?`
+      )
+      .get(req.params.id) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    const isAdmin = req.auth!.role === 'admin';
+    const isPassenger = req.auth!.role === 'passenger' && booking.passenger_id === req.auth!.sub;
+    const isPartner = req.auth!.role === 'partner' && booking.partner_id === req.auth!.sub;
+    if (!isAdmin && !isPassenger && !isPartner) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    const paxLat = Number(booking.passenger_lat_live || booking.pickup_lat);
+    const paxLng = Number(booking.passenger_lng_live || booking.pickup_lng);
+    const mapViewport = computeRecommendedMapViewport(paxLat, paxLng, booking.live_partner_lat, booking.live_partner_lng);
+    res.json({
+      bookingId: booking.id,
+      status: booking.status,
+      farePkr: Number(booking.agreed_fare_pkr || booking.proposed_fare_pkr || 0),
+      passengerLive: { lat: paxLat, lng: paxLng },
+      driverLive:
+        booking.live_partner_lat && booking.live_partner_lng
+          ? { lat: Number(booking.live_partner_lat), lng: Number(booking.live_partner_lng) }
+          : null,
+      mapViewport,
+      driverCard: booking.partner_id
+        ? {
+            partnerId: booking.partner_id,
+            name: booking.partner_name || 'Pro Captain',
+            selfieUrl: booking.partner_selfie_url || '',
+            vehicleModel: booking.partner_vehicle_name || booking.vehicle_category_name || '',
+            numberPlate: booking.partner_vehicle_number || '',
+            farePkr: Number(booking.agreed_fare_pkr || booking.proposed_fare_pkr || 0),
+            maskedNumber: maskPhoneNumber(booking.partner_phone, booking.id),
+            isBusy: Boolean(booking.partner_is_busy),
+          }
+        : null,
+      chainedPartnerId: booking.chained_partner_id || null,
+      chainedAfterBookingId: booking.chained_after_booking_id || null,
+    });
   });
 
   app.post('/api/passenger/bookings', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -1965,6 +2356,12 @@ export function registerAppRoutes(app: Express) {
           JOIN users u ON u.id = pp.user_id
           WHERE COALESCE(u.status, 'active') != 'suspended'
             AND pp.is_online = 1
+            AND COALESCE(pp.is_busy, 0) = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM bookings b2
+              WHERE b2.partner_id = pp.user_id
+                AND b2.status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+            )
         `)
         .all() as Array<{
           user_id: string;
@@ -2076,7 +2473,15 @@ export function registerAppRoutes(app: Express) {
     );
     emitToRole('admin', 'booking:created', created);
 
-    res.status(201).json({ booking: created });
+    let responseBooking = created;
+    if (bookingMode === 'go_now' && (!priorityPartnerId || (priorityDistanceKm !== null && priorityDistanceKm > 1.8))) {
+      const chained = runPredictiveChainAssignment(bookingId);
+      if (chained.length > 0) {
+        responseBooking = (db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId) as any) || created;
+      }
+    }
+
+    res.status(201).json({ booking: responseBooking });
   });
 
   app.post('/api/passenger/bookings/:id/counter', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -2139,6 +2544,7 @@ export function registerAppRoutes(app: Express) {
       const upd = db.prepare(`
         UPDATE bookings
         SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+            chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
             status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
         WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
       `).run(offer.partner_id, offer.amount_pkr, offer.amount_pkr, commissionPct, commissionPkr, bookingId);
@@ -2164,6 +2570,8 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    refreshPartnerBusyState(offer.partner_id);
+
     createNotification(
       offer.partner_id,
       'partner',
@@ -2187,8 +2595,9 @@ export function registerAppRoutes(app: Express) {
       bookingId
     );
 
-    emitToUser(offer.partner_id, 'partner', 'booking:updated', { bookingId, status: 'confirmed' });
-    emitToApprovedOnlinePartners('booking:updated', { bookingId, status: 'confirmed' });
+    emitToUser(offer.partner_id, 'partner', 'booking:updated', { bookingId, status: 'confirmed', partnerBusy: true });
+    emitToApprovedOnlinePartners('booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true }, booking.vehicle_category_id, false);
+    emitToRole('partner', 'booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true });
     emitToRole('admin', 'booking:updated', { bookingId, status: 'confirmed' });
     res.json({ confirmed: true, commissionDeductedPkr: deductionMode === 'on_accept' && booking.booking_mode === 'go_now' ? commissionPkr : 0 });
   });
@@ -2210,10 +2619,36 @@ export function registerAppRoutes(app: Express) {
       res.status(400).json({ error: 'This booking cannot be cancelled once the trip has started or completed.' });
       return;
     }
-    db.prepare(`UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(
-      booking.id
-    );
+    const releasedChained = db
+      .prepare(`SELECT id FROM bookings WHERE chained_after_booking_id = ? AND status IN ('searching', 'negotiating')`)
+      .all(booking.id) as Array<{ id: string }>;
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE bookings
+        SET status = 'cancelled',
+            cancelled_at = datetime('now'),
+            chained_partner_id = NULL,
+            chained_after_booking_id = NULL,
+            chained_score = NULL,
+            chained_assigned_at = NULL,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(booking.id);
+
+      db.prepare(`
+        UPDATE bookings
+        SET chained_partner_id = NULL,
+            chained_after_booking_id = NULL,
+            chained_score = NULL,
+            chained_assigned_at = NULL,
+            updated_at = datetime('now')
+        WHERE chained_after_booking_id = ?
+      `).run(booking.id);
+    })();
+
     if (booking.partner_id) {
+      refreshPartnerBusyState(booking.partner_id);
       createNotification(
         booking.partner_id,
         'partner',
@@ -2223,6 +2658,12 @@ export function registerAppRoutes(app: Express) {
         booking.id
       );
       emitToUser(booking.partner_id, 'partner', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+    }
+    if (booking.chained_partner_id) {
+      emitToUser(booking.chained_partner_id, 'partner', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+    }
+    if (releasedChained.length > 0) {
+      runPredictiveChainAssignment();
     }
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
     res.json({ cancelled: true });
@@ -2625,7 +3066,9 @@ export function registerAppRoutes(app: Express) {
     ).c;
 
     let nextStatus = current.verification_status || 'incomplete';
-    if (!isDraft) {
+    if (nextStatus === 'approved') {
+      nextStatus = 'approved';
+    } else if (!isDraft) {
       if (['not_registered', 'incomplete', 'rejected', 'documents_pending', 'under_review'].includes(nextStatus)) {
         nextStatus = docsCount >= 1 ? 'under_review' : 'documents_pending';
       }
@@ -2720,17 +3163,21 @@ export function registerAppRoutes(app: Express) {
 
     const defaultPublic = docType === 'profile_photo' || docType === 'vehicle_photo' ? 1 : 0;
     const resolvedPublic = typeof isPublic === 'boolean' ? (isPublic ? 1 : 0) : defaultPublic;
+    const current = db.prepare('SELECT verification_status FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
+    const alreadyApproved = current?.verification_status === 'approved';
+    const docStatus = alreadyApproved ? 'approved' : 'pending';
+    const docNotes = alreadyApproved ? 'Verified by Super Admin' : '';
 
     db.prepare(`
-      INSERT INTO partner_documents (id, partner_id, doc_type, file_name, file_data_url, status, expiry_date, is_public)
-      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
+      INSERT INTO partner_documents (id, partner_id, doc_type, file_name, file_data_url, status, expiry_date, is_public, review_notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(partner_id, doc_type) DO UPDATE SET
         file_name = excluded.file_name,
         file_data_url = excluded.file_data_url,
-        status = 'pending',
+        status = excluded.status,
         expiry_date = excluded.expiry_date,
         is_public = excluded.is_public,
-        review_notes = '',
+        review_notes = excluded.review_notes,
         uploaded_at = datetime('now')
     `).run(
       genId('DOC'),
@@ -2738,8 +3185,10 @@ export function registerAppRoutes(app: Express) {
       docType,
       String(fileName),
       String(fileDataUrl),
+      docStatus,
       expiryDate ? String(expiryDate) : '',
-      resolvedPublic
+      resolvedPublic,
+      docNotes
     );
 
     if (docType === 'profile_photo') {
@@ -2749,9 +3198,10 @@ export function registerAppRoutes(app: Express) {
       );
     }
 
-    const current = db.prepare('SELECT verification_status FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
     let nextStatus = current?.verification_status || 'under_review';
-    if (current && ['not_registered', 'incomplete', 'documents_pending', 'rejected'].includes(current.verification_status)) {
+    if (alreadyApproved) {
+      nextStatus = 'approved';
+    } else if (current && ['not_registered', 'incomplete', 'documents_pending', 'rejected'].includes(current.verification_status)) {
       nextStatus = 'under_review';
       db.prepare(`UPDATE partner_profiles SET verification_status = 'under_review', updated_at = datetime('now') WHERE user_id = ?`).run(
         req.auth!.sub
@@ -2990,11 +3440,45 @@ export function registerAppRoutes(app: Express) {
       .get(req.auth!.sub) as { vehicle_category_id: string | null; vehicle_name: string | null } | undefined;
 
     const activeTrips = db
-      .prepare(`SELECT id, passenger_id FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`)
-      .all(req.auth!.sub) as Array<{ id: string; passenger_id: string }>;
+      .prepare(`
+        SELECT id, passenger_id, pickup_lat, pickup_lng, passenger_lat_live, passenger_lng_live, dropoff_lat, dropoff_lng, status
+        FROM bookings
+        WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+      `)
+      .all(req.auth!.sub) as Array<{
+        id: string;
+        passenger_id: string;
+        pickup_lat: number;
+        pickup_lng: number;
+        passenger_lat_live: number | null;
+        passenger_lng_live: number | null;
+        dropoff_lat: number;
+        dropoff_lng: number;
+        status: string;
+      }>;
+
+    let nearingDropoff = false;
     for (const t of activeTrips) {
+      const paxLat = Number(t.passenger_lat_live || t.pickup_lat);
+      const paxLng = Number(t.passenger_lng_live || t.pickup_lng);
+      const mapViewport = computeRecommendedMapViewport(paxLat, paxLng, lat, lng);
       emitToUser(t.passenger_id, 'passenger', 'partner:location', {
         bookingId: t.id,
+        partnerId: req.auth!.sub,
+        lat,
+        lng,
+        mapViewport,
+        vehicleCategoryId: partnerRow?.vehicle_category_id || '',
+        vehicle: partnerRow?.vehicle_name || '',
+        timestamp: new Date().toISOString(),
+      });
+      if (['arrived', 'started'].includes(t.status) && Number.isFinite(Number(t.dropoff_lat)) && Number.isFinite(Number(t.dropoff_lng))) {
+        const remKm = haversineDistanceKm(lat, lng, Number(t.dropoff_lat), Number(t.dropoff_lng));
+        if (remKm <= 4.5) nearingDropoff = true;
+      }
+    }
+    if (activeTrips.length === 0) {
+      emitToRole('passenger', 'partner:location', {
         partnerId: req.auth!.sub,
         lat,
         lng,
@@ -3003,22 +3487,18 @@ export function registerAppRoutes(app: Express) {
         timestamp: new Date().toISOString(),
       });
     }
-    emitToRole('passenger', 'partner:location', {
-      partnerId: req.auth!.sub,
-      lat,
-      lng,
-      vehicleCategoryId: partnerRow?.vehicle_category_id || '',
-      vehicle: partnerRow?.vehicle_name || '',
-      timestamp: new Date().toISOString(),
-    });
     emitToRole('admin', 'partner:location', {
       partnerId: req.auth!.sub,
       lat,
       lng,
+      isBusy: activeTrips.length > 0,
       vehicleCategoryId: partnerRow?.vehicle_category_id || '',
       vehicle: partnerRow?.vehicle_name || '',
       timestamp: new Date().toISOString(),
     });
+    if (nearingDropoff) {
+      runPredictiveChainAssignment();
+    }
     res.json({ ok: true });
   });
 
@@ -3087,12 +3567,52 @@ export function registerAppRoutes(app: Express) {
 
     const partnerCategory = normalizeFleetCategoryId(profile?.vehicle_category_id, profile?.vehicle_name);
 
+    const activeTrip = getPartnerActiveTrip(req.auth!.sub);
+    const isBusy = Boolean(activeTrip);
+
+    const chainedRow = db
+      .prepare(`
+        SELECT b.*,
+               fc.name AS vehicle_category_name,
+               u.full_name AS passenger_first_label
+        FROM bookings b
+        JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+        JOIN users u ON u.id = b.passenger_id
+        WHERE b.chained_partner_id = ?
+          AND b.status IN ('searching', 'negotiating')
+          AND b.partner_id IS NULL
+        ORDER BY b.chained_assigned_at DESC
+        LIMIT 1
+      `)
+      .get(req.auth!.sub) as any;
+
+    let chainedRide: any = null;
+    if (chainedRow) {
+      const refLat = Number(activeTrip?.dropoff_lat || profile?.current_lat);
+      const refLng = Number(activeTrip?.dropoff_lng || profile?.current_lng);
+      const deadheadDist =
+        Number.isFinite(refLat) &&
+        Number.isFinite(refLng) &&
+        Number.isFinite(Number(chainedRow.pickup_lat)) &&
+        Number.isFinite(Number(chainedRow.pickup_lng))
+          ? Math.round(haversineDistanceKm(refLat, refLng, Number(chainedRow.pickup_lat), Number(chainedRow.pickup_lng)) * 10) / 10
+          : null;
+      chainedRide = {
+        ...chainedRow,
+        schedule_days: JSON.parse(chainedRow.schedule_days_json || '[]'),
+        is_chained_for_me: true,
+        driver_distance_km: deadheadDist,
+        passenger_display: String(chainedRow.passenger_first_label || 'Passenger').split(' ')[0],
+      };
+    }
+
     const filtered = rows
       .filter(
         (r) =>
           Boolean(partnerCategory) &&
           normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name) === partnerCategory
       )
+      .filter((r) => !isBusy || r.booking_mode === 'schedule')
       .filter(
         (r) =>
           r.booking_mode === 'go_now' ||
@@ -3134,6 +3654,9 @@ export function registerAppRoutes(app: Express) {
       minRequiredWalletPkr,
       instantCommissionPct,
       commissionDeductionMode,
+      isBusy,
+      activeTripId: activeTrip?.id || null,
+      chainedRide,
       requests: filtered,
     });
   });
@@ -3141,8 +3664,17 @@ export function registerAppRoutes(app: Express) {
   app.post('/api/partner/requests/:id/accept', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     const profile = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
     const partnerUser = db.prepare('SELECT id, full_name, phone, whatsapp, city FROM users WHERE id = ?').get(req.auth!.sub) as any;
-    if (profile && profile.verification_status !== 'approved') {
-      db.prepare(`UPDATE partner_profiles SET verification_status = 'approved' WHERE user_id = ?`).run(req.auth!.sub);
+    if (!profile || ['rejected', 'suspended'].includes(profile.verification_status)) {
+      res.status(403).json({ error: 'Your Pro Partner verification is not active. Please contact Admin.' });
+      return;
+    }
+    if (profile.verification_status !== 'approved') {
+      if (req.body?.cloudApproved === true) {
+        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
+      } else {
+        res.status(403).json({ error: 'Document verification approval by Super Admin is required before accepting rides.' });
+        return;
+      }
     }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
     if (!booking) {
@@ -3169,15 +3701,26 @@ export function registerAppRoutes(app: Express) {
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
     // =========================================================================
-    // CASE A: INSTANT BOOKING (go_now) -> Unrestricted Direct Driver Acceptance
+    // CASE A: INSTANT BOOKING (go_now) -> Direct Driver Acceptance (Busy Guarded)
     // =========================================================================
     if (booking.booking_mode === 'go_now') {
+      const activeTrip = getPartnerActiveTrip(req.auth!.sub);
+      if (activeTrip && booking.chained_partner_id !== req.auth!.sub) {
+        res.status(409).json({
+          code: 'DRIVER_BUSY',
+          activeTripId: activeTrip.id,
+          error: 'You are currently busy on an active trip. Incoming general ride calls are blocked until drop-off.',
+        });
+        return;
+      }
+
       let updatedChanges = 0;
       let deducted = false;
       db.transaction(() => {
         const upd = db.prepare(`
           UPDATE bookings
           SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+              chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
               status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
           WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
         `).run(req.auth!.sub, agreed, agreed, commissionPct, commissionPkr, booking.id);
@@ -3202,6 +3745,7 @@ export function registerAppRoutes(app: Express) {
         return;
       }
 
+      refreshPartnerBusyState(req.auth!.sub);
       const newBalancePkr = getPartnerWalletBalance(req.auth!.sub);
 
       createNotification(
@@ -3220,8 +3764,9 @@ export function registerAppRoutes(app: Express) {
         booking.id
       );
 
-      emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
-      emitToApprovedOnlinePartners('booking:updated', { bookingId: booking.id, status: 'confirmed' }, booking.vehicle_category_id);
+      emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub });
+      emitToApprovedOnlinePartners('booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true }, booking.vehicle_category_id, false);
+      emitToRole('partner', 'booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true });
       emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
 
       res.json({
@@ -3332,12 +3877,30 @@ export function registerAppRoutes(app: Express) {
 
   app.post('/api/partner/requests/:id/offer', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     const profile = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
-    if (profile && profile.verification_status !== 'approved') {
-      db.prepare(`UPDATE partner_profiles SET verification_status = 'approved' WHERE user_id = ?`).run(req.auth!.sub);
+    if (!profile || ['rejected', 'suspended'].includes(profile.verification_status)) {
+      res.status(403).json({ error: 'Your Pro Partner account is not eligible to send offers.' });
+      return;
+    }
+    if (profile.verification_status !== 'approved') {
+      if (req.body?.cloudApproved === true) {
+        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
+      } else {
+        res.status(403).json({ error: 'Document verification approval is required before sending fare offers.' });
+        return;
+      }
     }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
     if (!booking || !['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
       res.status(409).json({ error: 'This booking is no longer open for offers.' });
+      return;
+    }
+    const activeTrip = getPartnerActiveTrip(req.auth!.sub);
+    if (activeTrip && booking.chained_partner_id !== req.auth!.sub) {
+      res.status(409).json({
+        code: 'DRIVER_BUSY',
+        activeTripId: activeTrip.id,
+        error: 'You are currently on an active trip. Sending new fare offers is paused until drop-off.',
+      });
       return;
     }
     const offerFleet = db.prepare('SELECT name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
@@ -3416,7 +3979,52 @@ export function registerAppRoutes(app: Express) {
       passenger_phone: maskPhoneNumber(r.passenger_phone, r.id),
       schedule_days: JSON.parse(r.schedule_days_json || '[]'),
     }));
-    res.json({ trips });
+
+    const activeTrip = getPartnerActiveTrip(req.auth!.sub);
+    const chainedRow = db
+      .prepare(`
+        SELECT b.*,
+               fc.name AS vehicle_category_name,
+               u.full_name AS passenger_first_label
+        FROM bookings b
+        JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+        JOIN users u ON u.id = b.passenger_id
+        WHERE b.chained_partner_id = ?
+          AND b.status IN ('searching', 'negotiating')
+          AND b.partner_id IS NULL
+        ORDER BY b.chained_assigned_at DESC
+        LIMIT 1
+      `)
+      .get(req.auth!.sub) as any;
+    let chainedRide: any = null;
+    if (chainedRow) {
+      const profileGps = db
+        .prepare(`SELECT current_lat, current_lng FROM partner_profiles WHERE user_id = ?`)
+        .get(req.auth!.sub) as { current_lat: number | null; current_lng: number | null } | undefined;
+      const refLat = Number(activeTrip?.dropoff_lat || profileGps?.current_lat);
+      const refLng = Number(activeTrip?.dropoff_lng || profileGps?.current_lng);
+      const deadheadDist =
+        Number.isFinite(refLat) &&
+        Number.isFinite(refLng) &&
+        Number.isFinite(Number(chainedRow.pickup_lat)) &&
+        Number.isFinite(Number(chainedRow.pickup_lng))
+          ? Math.round(haversineDistanceKm(refLat, refLng, Number(chainedRow.pickup_lat), Number(chainedRow.pickup_lng)) * 10) / 10
+          : null;
+      chainedRide = {
+        ...chainedRow,
+        schedule_days: JSON.parse(chainedRow.schedule_days_json || '[]'),
+        is_chained_for_me: true,
+        driver_distance_km: deadheadDist,
+        passenger_display: String(chainedRow.passenger_first_label || 'Passenger').split(' ')[0],
+      };
+    }
+
+    res.json({
+      trips,
+      isBusy: Boolean(activeTrip),
+      activeTripId: activeTrip?.id || null,
+      chainedRide,
+    });
   });
 
   // ===========================================================================
@@ -3594,7 +4202,7 @@ export function registerAppRoutes(app: Express) {
 
   // Strict server-side trip state machine!
   app.post('/api/partner/trips/:id/transition', requireRole('partner'), (req: AuthedRequest, res: Response) => {
-    const { nextStatus } = req.body || {};
+    const { nextStatus, lat, lng } = req.body || {};
     const booking = db
       .prepare('SELECT * FROM bookings WHERE id = ? AND partner_id = ?')
       .get(req.params.id, req.auth!.sub) as any;
@@ -3617,22 +4225,74 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    const passedLat = Number(lat);
+    const passedLng = Number(lng);
+    const hasPassedGps =
+      Number.isFinite(passedLat) &&
+      Number.isFinite(passedLng) &&
+      Math.abs(passedLat) <= 90 &&
+      Math.abs(passedLng) <= 180 &&
+      (Math.abs(passedLat) >= 0.001 || Math.abs(passedLng) >= 0.001);
+
+    if (hasPassedGps) {
+      db.prepare(
+        `UPDATE partner_profiles SET current_lat = ?, current_lng = ?, last_location_at = datetime('now') WHERE user_id = ?`
+      ).run(passedLat, passedLng, req.auth!.sub);
+      db.prepare(
+        `UPDATE bookings SET partner_lat = ?, partner_lng = ?, updated_at = datetime('now') WHERE id = ?`
+      ).run(passedLat, passedLng, booking.id);
+    }
+
+    const partnerProfile = db.prepare('SELECT current_lat, current_lng FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
+    const driverLat = hasPassedGps ? passedLat : Number(partnerProfile?.current_lat);
+    const driverLng = hasPassedGps ? passedLng : Number(partnerProfile?.current_lng);
+    const hasValidDriverGps =
+      Number.isFinite(driverLat) &&
+      Number.isFinite(driverLng) &&
+      (Math.abs(driverLat) >= 0.001 || Math.abs(driverLng) >= 0.001);
+
     if (nextStatus === 'arrived') {
-      const requireProximity = getSetting('require_driver_proximity_for_arrived', '0') === '1';
-      if (requireProximity) {
-        const partnerProfile = db.prepare('SELECT current_lat, current_lng FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
-        const driverLat = Number(partnerProfile?.current_lat);
-        const driverLng = Number(partnerProfile?.current_lng);
-        const pickupLat = Number(booking.pickup_lat);
-        const pickupLng = Number(booking.pickup_lng);
-        if (Number.isFinite(driverLat) && Number.isFinite(driverLng) && Number.isFinite(pickupLat) && Number.isFinite(pickupLng)) {
-          const distKm = haversineDistanceKm(driverLat, driverLng, pickupLat, pickupLng);
-          if (distKm > 0.5) {
-            res.status(400).json({
-              error: `You are approximately ${distKm.toFixed(1)} km away from pickup. Please reach within 500 meters of the pickup point before marking arrived.`,
-            });
-            return;
-          }
+      if (!hasValidDriverGps) {
+        res.status(400).json({
+          code: 'GPS_REQUIRED_FOR_ARRIVED',
+          error: 'Live GPS location is required within 350 meters of pickup to mark Arrived.',
+        });
+        return;
+      }
+      const pickupLat = Number(booking.pickup_lat);
+      const pickupLng = Number(booking.pickup_lng);
+      if (Number.isFinite(pickupLat) && Number.isFinite(pickupLng)) {
+        const distKm = haversineDistanceKm(driverLat, driverLng, pickupLat, pickupLng);
+        if (distKm > 0.35) {
+          res.status(400).json({
+            code: 'PROXIMITY_PICKUP_TOO_FAR',
+            distanceKm: Number(distKm.toFixed(2)),
+            error: `You are ${Math.round(distKm * 1000)}m (${distKm.toFixed(2)} km) away from pickup. Move within 350 meters of the pickup point before marking Arrived.`,
+          });
+          return;
+        }
+      }
+    }
+
+    if (nextStatus === 'completed') {
+      if (!hasValidDriverGps) {
+        res.status(400).json({
+          code: 'GPS_REQUIRED_FOR_COMPLETE',
+          error: 'Live GPS location is required within 450 meters of the drop-off destination to Complete Ride.',
+        });
+        return;
+      }
+      const dropoffLat = Number(booking.dropoff_lat);
+      const dropoffLng = Number(booking.dropoff_lng);
+      if (Number.isFinite(dropoffLat) && Number.isFinite(dropoffLng)) {
+        const distKm = haversineDistanceKm(driverLat, driverLng, dropoffLat, dropoffLng);
+        if (distKm > 0.45) {
+          res.status(400).json({
+            code: 'PROXIMITY_DROPOFF_TOO_FAR',
+            distanceKm: Number(distKm.toFixed(2)),
+            error: `You are ${Math.round(distKm * 1000)}m (${distKm.toFixed(2)} km) away from the drop-off destination. Reach within 450 meters to Complete Ride.`,
+          });
+          return;
         }
       }
     }
@@ -3645,12 +4305,65 @@ export function registerAppRoutes(app: Express) {
     };
     const tsCol = tsFieldMap[nextStatus];
 
+    let promotedChainedBooking: any = null;
     if (nextStatus === 'completed') {
-      db.prepare(`
-        UPDATE bookings
-        SET status = 'completed', completed_at = datetime('now'), actual_dropoff_time = time('now'), updated_at = datetime('now')
-        WHERE id = ?
-      `).run(booking.id);
+      db.transaction(() => {
+        db.prepare(`
+          UPDATE bookings
+          SET status = 'completed', completed_at = datetime('now'), actual_dropoff_time = time('now'), updated_at = datetime('now')
+          WHERE id = ?
+        `).run(booking.id);
+
+        const chainedCandidate = db
+          .prepare(`
+            SELECT b.*, fc.commission_pct AS fleet_commission_pct, fc.name AS vehicle_category_name
+            FROM bookings b
+            JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+            WHERE b.chained_partner_id = ?
+              AND b.chained_after_booking_id = ?
+              AND b.status IN ('searching', 'negotiating')
+              AND b.partner_id IS NULL
+            ORDER BY b.chained_assigned_at ASC
+            LIMIT 1
+          `)
+          .get(req.auth!.sub, booking.id) as any;
+
+        if (chainedCandidate) {
+          const agreed = Number(chainedCandidate.proposed_fare_pkr || 0);
+          const commPct = resolveCommissionRate(Number(chainedCandidate.fleet_commission_pct || 15));
+          const commPkr = Math.round((agreed * commPct) / 100);
+          const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
+          const walletBal = getPartnerWalletBalance(req.auth!.sub);
+
+          const promUpd = db.prepare(`
+            UPDATE bookings
+            SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+                chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
+                status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
+            WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
+          `).run(req.auth!.sub, agreed, agreed, commPct, commPkr, chainedCandidate.id);
+
+          if (promUpd.changes === 1) {
+            db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND status = 'pending'`).run(chainedCandidate.id);
+            if (deductionMode === 'on_accept' && walletBal >= commPkr) {
+              deductCommissionIfNeeded(
+                chainedCandidate.id,
+                req.auth!.sub,
+                commPkr,
+                'wallet',
+                `Predictive chained ride commission (${commPct}%) deducted for ${chainedCandidate.id}`
+              );
+            }
+            promotedChainedBooking = db.prepare(`
+              SELECT b.*, fc.name AS vehicle_category_name, u.full_name AS passenger_name, u.phone AS passenger_phone
+              FROM bookings b
+              JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+              JOIN users u ON u.id = b.passenger_id
+              WHERE b.id = ?
+            `).get(chainedCandidate.id);
+          }
+        }
+      })();
     } else if (nextStatus === 'arrived' && booking.status === 'confirmed') {
       db.prepare(`
         UPDATE bookings
@@ -3663,6 +4376,11 @@ export function registerAppRoutes(app: Express) {
         SET status = ?, ${tsCol} = datetime('now'), updated_at = datetime('now')
         WHERE id = ?
       `).run(nextStatus, booking.id);
+    }
+
+    const isStillBusy = refreshPartnerBusyState(req.auth!.sub);
+    if (nextStatus === 'arrived' || nextStatus === 'started') {
+      runPredictiveChainAssignment();
     }
 
     const statusLabels: Record<string, string> = {
@@ -3684,7 +4402,76 @@ export function registerAppRoutes(app: Express) {
     emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: nextStatus });
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: nextStatus });
 
-    res.json({ status: nextStatus });
+    if (promotedChainedBooking) {
+      const driverRow = db.prepare(`SELECT full_name FROM users WHERE id = ?`).get(req.auth!.sub) as any;
+      createNotification(
+        promotedChainedBooking.passenger_id,
+        'passenger',
+        'Booking Updates',
+        `Pro Partner Assigned (${promotedChainedBooking.id})`,
+        `${driverRow?.full_name || 'Your Pro Partner'} finished a nearby drop-off and is heading to pick you up at Rs. ${Number(promotedChainedBooking.agreed_fare_pkr || 0).toLocaleString()}.`,
+        promotedChainedBooking.id
+      );
+      createNotification(
+        req.auth!.sub,
+        'partner',
+        'Predictive Chain Ride',
+        `Chained Ride Active (${promotedChainedBooking.id})`,
+        `Your queued next ride is now Confirmed & Active! Head to pickup (${promotedChainedBooking.pickup_address}).`,
+        promotedChainedBooking.id
+      );
+      const maskedPromo = {
+        ...promotedChainedBooking,
+        passenger_masked_number: maskPhoneNumber(promotedChainedBooking.passenger_phone, promotedChainedBooking.id),
+        passenger_phone: maskPhoneNumber(promotedChainedBooking.passenger_phone, promotedChainedBooking.id),
+        schedule_days: JSON.parse(promotedChainedBooking.schedule_days_json || '[]'),
+      };
+      emitToUser(promotedChainedBooking.passenger_id, 'passenger', 'booking:updated', {
+        bookingId: promotedChainedBooking.id,
+        status: 'confirmed',
+        chainPromoted: true,
+      });
+      emitToUser(req.auth!.sub, 'partner', 'booking:chain_promoted', maskedPromo);
+      emitToApprovedOnlinePartners(
+        'booking:updated',
+        { bookingId: promotedChainedBooking.id, status: 'confirmed' },
+        promotedChainedBooking.vehicle_category_id
+      );
+      emitToRole('admin', 'booking:updated', { bookingId: promotedChainedBooking.id, status: 'confirmed', chainPromoted: true });
+      promotedChainedBooking = maskedPromo;
+    }
+
+    res.json({ status: nextStatus, isBusy: isStillBusy, promotedChainedBooking });
+  });
+
+  app.post('/api/partner/chained-rides/:id/decline', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const booking = db
+      .prepare(`SELECT id, passenger_id, chained_partner_id FROM bookings WHERE id = ?`)
+      .get(req.params.id) as any;
+    if (!booking || booking.chained_partner_id !== req.auth!.sub) {
+      res.status(404).json({ error: 'Chained ride assignment not found for your account.' });
+      return;
+    }
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE bookings
+        SET chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL, updated_at = datetime('now')
+        WHERE id = ? AND chained_partner_id = ?
+      `).run(booking.id, req.auth!.sub);
+      db.prepare(`INSERT OR IGNORE INTO booking_skips (booking_id, partner_id) VALUES (?, ?)`).run(
+        booking.id,
+        req.auth!.sub
+      );
+    })();
+
+    const reassigned = runPredictiveChainAssignment(booking.id);
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id, chainedDeclinedBy: req.auth!.sub });
+    res.json({ declined: true, reassignedCount: reassigned.length });
+  });
+
+  app.post('/api/ai/predictive-chain-dispatch', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    const assignments = runPredictiveChainAssignment();
+    res.json({ ok: true, assignedCount: assignments.length, assignments });
   });
 
   app.post('/api/partner/trips/:id/record-cash-payment', requireRole('partner'), (req: AuthedRequest, res: Response) => {
@@ -4037,6 +4824,14 @@ If a field is not present in this specific image, return empty string "" for tha
       let existing = db
         .prepare('SELECT * FROM users WHERE role = ? AND lower(email) = lower(?)')
         .get(targetRole, cleanEmail) as any;
+
+      if (!existing && req.body?.phone) {
+        existing = findUserByNormalizedPhone(targetRole, String(req.body.phone));
+        if (existing && (!existing.email || existing.email.trim() === '')) {
+          db.prepare('UPDATE users SET email = ? WHERE id = ?').run(cleanEmail, existing.id);
+          existing = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id) as any;
+        }
+      }
 
       if (!existing) {
         const newId = genId(targetRole === 'passenger' ? 'PSG' : 'PRT');

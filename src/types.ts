@@ -393,6 +393,7 @@ export interface Booking {
   payment_status: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
   status: BookingStatus;
   partner_name?: string;
+  partner_selfie_url?: string;
   partner_vehicle_name?: string;
   partner_vehicle_number?: string;
   partner_vehicle_category_id?: string;
@@ -407,6 +408,23 @@ export interface Booking {
   partner_avg_rating?: number | null;
   partner_lat?: number | null;
   partner_lng?: number | null;
+  passenger_lat_live?: number | null;
+  passenger_lng_live?: number | null;
+  chained_partner_id?: string | null;
+  chained_after_booking_id?: string | null;
+  chained_score?: number | null;
+  chained_assigned_at?: string | null;
+  is_chained_for_me?: boolean;
+  map_viewport?: {
+    centerLat: number;
+    centerLng: number;
+    zoom: number;
+    swLat: number;
+    swLng: number;
+    neLat: number;
+    neLng: number;
+    distanceKm?: number;
+  } | null;
   passenger_name?: string;
   passenger_phone?: string;
   passenger_masked_number?: string;

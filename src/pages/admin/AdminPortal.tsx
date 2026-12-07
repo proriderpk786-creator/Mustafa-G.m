@@ -259,9 +259,20 @@ function mergeDocs(baseDocs: any[], incomingDocs: any[]): any[] {
   return Array.from(byType.values());
 }
 
+function normalizeAdminPhone(raw?: string | null): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0092') && digits.length >= 13) return `0${digits.slice(4)}`;
+  if (digits.startsWith('92') && digits.length === 12) return `0${digits.slice(2)}`;
+  if (digits.startsWith('3') && digits.length === 10) return `0${digits}`;
+  return digits;
+}
+
 function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationCloud[], localList: any[]): any[] {
   const resultMap = new Map<string, any>();
   const emailToKey = new Map<string, string>();
+  const phoneToKey = new Map<string, string>();
+  const uidToKey = new Map<string, string>();
 
   const PRE_REVIEW = new Set(['incomplete', 'documents_pending', 'under_review']);
   const DECISIVE = new Set(['approved', 'rejected', 'suspended']);
@@ -307,8 +318,21 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
   const upsert = (raw: any, sourceLabel: string) => {
     if (!raw) return;
     const uid = String(raw.user_id || raw.id || '').trim();
+    const cloudUid = String(raw.cloud_uid || '').trim();
     const emailKey = String(raw.email || '').trim().toLowerCase();
-    const existingKey = (uid && resultMap.has(uid) ? uid : '') || (emailKey && emailToKey.get(emailKey)) || uid || emailKey;
+    const normPhone = normalizeAdminPhone(raw.phone);
+    const cleanRawPhone = normPhone && !String(raw.phone || '').startsWith('P-') && !String(raw.phone || '').startsWith('G-') ? normPhone : '';
+
+    const existingKey =
+      (uid && resultMap.has(uid) ? uid : '') ||
+      (uid && uidToKey.get(uid)) ||
+      (cloudUid && resultMap.has(cloudUid) ? cloudUid : '') ||
+      (cloudUid && uidToKey.get(cloudUid)) ||
+      (emailKey && emailToKey.get(emailKey)) ||
+      (cleanRawPhone && phoneToKey.get(cleanRawPhone)) ||
+      uid ||
+      emailKey ||
+      cleanRawPhone;
     if (!existingKey) return;
 
     const existing = resultMap.get(existingKey);
@@ -316,6 +340,16 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
     const normalizedServices = Array.isArray(raw.service_eligibility)
       ? raw.service_eligibility
       : ['pick_and_drop'];
+
+    const pickRealPhone = (cur?: string, inc?: string) => {
+      const c = String(cur || '').trim();
+      const i = String(inc || '').trim();
+      const cSynthetic = !c || c.startsWith('P-') || c.startsWith('G-') || c.startsWith('R-');
+      const iSynthetic = !i || i.startsWith('P-') || i.startsWith('G-') || i.startsWith('R-');
+      if (!cSynthetic) return c;
+      if (!iSynthetic) return i;
+      return c || i;
+    };
 
     if (!existing) {
       resultMap.set(existingKey, {
@@ -328,14 +362,13 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
         documents: normalizedDocs,
         source: raw.source || sourceLabel,
       });
-      if (emailKey) emailToKey.set(emailKey, existingKey);
     } else {
       resultMap.set(existingKey, {
         ...existing,
         full_name: existing.full_name || raw.full_name,
         email: existing.email || raw.email,
-        phone: existing.phone || raw.phone,
-        reference_phone: existing.reference_phone || raw.reference_phone,
+        phone: pickRealPhone(existing.phone, raw.phone),
+        reference_phone: pickRealPhone(existing.reference_phone, raw.reference_phone),
         operating_city: existing.operating_city || raw.operating_city,
         cnic_number: existing.cnic_number || raw.cnic_number,
         cnic_expiry: existing.cnic_expiry || raw.cnic_expiry,
@@ -360,10 +393,11 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
           existing.service_eligibility?.length ? existing.service_eligibility : normalizedServices,
         documents: mergeDocs(existing.documents, normalizedDocs),
       });
-      if (emailKey && !emailToKey.has(emailKey)) {
-        emailToKey.set(emailKey, existingKey);
-      }
     }
+    if (uid) uidToKey.set(uid, existingKey);
+    if (cloudUid) uidToKey.set(cloudUid, existingKey);
+    if (emailKey && !emailToKey.has(emailKey)) emailToKey.set(emailKey, existingKey);
+    if (cleanRawPhone && !phoneToKey.has(cleanRawPhone)) phoneToKey.set(cleanRawPhone, existingKey);
   };
 
   for (const p of expressList || []) upsert(p, 'server');

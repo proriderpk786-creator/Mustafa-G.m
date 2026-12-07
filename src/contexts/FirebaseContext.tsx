@@ -155,6 +155,7 @@ export interface AvailableRideCloud {
   partnerPhone?: string | null;
   partnerVehicleName?: string | null;
   partnerVehicleNumber?: string | null;
+  partnerSelfieUrl?: string | null;
   partnerLat?: number | null;
   partnerLng?: number | null;
   bookingMode: 'go_now' | 'schedule';
@@ -284,6 +285,7 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
     partner_phone: cr.partnerPhone || undefined,
     partner_vehicle_name: cr.partnerVehicleName || undefined,
     partner_vehicle_number: cr.partnerVehicleNumber || undefined,
+    partner_selfie_url: cr.partnerSelfieUrl || undefined,
     partner_lat:
       typeof cr.partnerLat === 'number' &&
       Number.isFinite(cr.partnerLat) &&
@@ -540,6 +542,7 @@ interface FirebaseContextValue {
       partnerPhone?: string;
       partnerVehicleName?: string;
       partnerVehicleNumber?: string;
+      partnerSelfieUrl?: string;
       agreedFarePkr?: number;
     }
   ) => Promise<boolean>;
@@ -1679,10 +1682,16 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (existingData?.verificationStatus === 'suspended') {
           return false;
         }
-        const docsTotal = Math.max(0, Math.min(12, Number(input.docsCount ?? existingData?.docsCount ?? 0)));
+        const existingDocsCount = Number(existingData?.docsCount ?? 0);
+        const docsTotal = Math.max(
+          existingDocsCount,
+          Math.max(0, Math.min(12, Number(input.docsCount ?? existingDocsCount)))
+        );
         let nextStatus: PartnerApplicationCloud['verificationStatus'] =
           existingData?.verificationStatus || 'incomplete';
-        if (input.isSubmit) {
+        if (nextStatus === 'approved') {
+          nextStatus = 'approved';
+        } else if (input.isSubmit) {
           if (['incomplete', 'documents_pending', 'rejected', 'under_review'].includes(nextStatus)) {
             nextStatus = docsTotal >= 1 ? 'under_review' : 'documents_pending';
           }
@@ -1797,15 +1806,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const currentAppSnap = await getDoc(appRef);
         const currentApp = currentAppSnap.exists() ? (currentAppSnap.data() as PartnerApplicationCloud) : null;
         if (currentApp && currentApp.verificationStatus !== 'suspended') {
-          const nextStatus = ['incomplete', 'documents_pending', 'rejected'].includes(currentApp.verificationStatus)
-            ? 'under_review'
-            : currentApp.verificationStatus;
+          const nextStatus =
+            currentApp.verificationStatus === 'approved'
+              ? 'approved'
+              : ['incomplete', 'documents_pending', 'rejected'].includes(currentApp.verificationStatus)
+              ? 'under_review'
+              : currentApp.verificationStatus;
           await setDoc(
             appRef,
             {
               ...currentApp,
               verificationStatus: nextStatus,
-              docsCount: docsSnap.size,
+              docsCount: Math.max(Number(currentApp.docsCount || 0), docsSnap.size),
               updatedAt: serverTimestamp(),
             },
             { merge: true }
@@ -2270,6 +2282,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         partnerPhone?: string;
         partnerVehicleName?: string;
         partnerVehicleNumber?: string;
+        partnerSelfieUrl?: string;
         agreedFarePkr?: number;
       }
     ): Promise<boolean> => {
@@ -2289,6 +2302,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           Math.min(10_000_000, Number(partnerInfo.agreedFarePkr ?? current.proposedFarePkr) || 500)
         );
         const cleanPhone = (partnerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
+        const rawSelfie = String(partnerInfo.partnerSelfieUrl || firebaseUser.photoURL || '').trim();
+        const cleanSelfieUrl =
+          rawSelfie.length > 0 && rawSelfie.length <= 500 && /^(https?:\/\/|\/assets\/)/i.test(rawSelfie)
+            ? rawSelfie
+            : '';
         await updateDoc(ref, {
           status: 'confirmed',
           partnerId: firebaseUser.uid,
@@ -2297,6 +2315,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
           partnerVehicleName: (partnerInfo.partnerVehicleName || '').trim().slice(0, 120),
           partnerVehicleNumber: (partnerInfo.partnerVehicleNumber || '').trim().slice(0, 40),
+          ...(cleanSelfieUrl ? { partnerSelfieUrl: cleanSelfieUrl } : {}),
           agreedFarePkr: agreedFare,
           updatedAt: serverTimestamp(),
         });

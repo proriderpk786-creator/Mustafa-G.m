@@ -11,6 +11,94 @@ interface ConnectedClient {
 }
 
 const clients = new Set<ConnectedClient>();
+const activeCallBookingByUser = new Map<string, string>();
+
+function haversineKmWs(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export interface ComputedMapViewport {
+  centerLat: number;
+  centerLng: number;
+  zoom: number;
+  swLat: number;
+  swLng: number;
+  neLat: number;
+  neLng: number;
+  distanceKm: number;
+}
+
+export function computeRecommendedMapViewport(
+  latA?: number | null,
+  lngA?: number | null,
+  latB?: number | null,
+  lngB?: number | null
+): ComputedMapViewport | null {
+  const aLat = Number(latA);
+  const aLng = Number(lngA);
+  const bLat = Number(latB);
+  const bLng = Number(lngB);
+  if (
+    !Number.isFinite(aLat) ||
+    !Number.isFinite(aLng) ||
+    !Number.isFinite(bLat) ||
+    !Number.isFinite(bLng) ||
+    (Math.abs(aLat) < 0.001 && Math.abs(aLng) < 0.001) ||
+    (Math.abs(bLat) < 0.001 && Math.abs(bLng) < 0.001)
+  ) {
+    return null;
+  }
+
+  const minLat = Math.min(aLat, bLat);
+  const maxLat = Math.max(aLat, bLat);
+  const minLng = Math.min(aLng, bLng);
+  const maxLng = Math.max(aLng, bLng);
+  const latPad = Math.max(0.0025, (maxLat - minLat) * 0.18);
+  const lngPad = Math.max(0.0025, (maxLng - minLng) * 0.18);
+  const distanceKm = Math.round(haversineKmWs(aLat, aLng, bLat, bLng) * 100) / 100;
+
+  let zoom = 14;
+  if (distanceKm < 0.35) zoom = 16;
+  else if (distanceKm < 1.0) zoom = 15;
+  else if (distanceKm < 2.8) zoom = 14;
+  else if (distanceKm < 6.5) zoom = 13;
+  else if (distanceKm < 14.0) zoom = 12;
+  else if (distanceKm < 32.0) zoom = 11;
+  else zoom = 10;
+
+  return {
+    centerLat: Number(((minLat + maxLat) / 2).toFixed(6)),
+    centerLng: Number(((minLng + maxLng) / 2).toFixed(6)),
+    zoom,
+    swLat: Number((minLat - latPad).toFixed(6)),
+    swLng: Number((minLng - lngPad).toFixed(6)),
+    neLat: Number((maxLat + latPad).toFixed(6)),
+    neLng: Number((maxLng + lngPad).toFixed(6)),
+    distanceKm,
+  };
+}
+
+function isPartnerBusyInDb(partnerId: string, excludeBookingId?: string): boolean {
+  const row = excludeBookingId
+    ? db
+        .prepare(
+          `SELECT 1 FROM bookings WHERE partner_id = ? AND id != ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') LIMIT 1`
+        )
+        .get(partnerId, excludeBookingId)
+    : db
+        .prepare(
+          `SELECT 1 FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') LIMIT 1`
+        )
+        .get(partnerId);
+  return Boolean(row);
+}
 
 const FLEET_ALIAS_MAP: Record<string, string> = {
   'fleet-economy': 'fleet-economy',
@@ -157,16 +245,29 @@ export function attachWebSocketServer(httpServer: HttpServer) {
 
               const activeTrips = db
                 .prepare(
-                  `SELECT id, passenger_id FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`
+                  `SELECT id, passenger_id, pickup_lat, pickup_lng, passenger_lat_live, passenger_lng_live
+                   FROM bookings
+                   WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')`
                 )
-                .all(client.userId) as Array<{ id: string; passenger_id: string }>;
+                .all(client.userId) as Array<{
+                id: string;
+                passenger_id: string;
+                pickup_lat: number;
+                pickup_lng: number;
+                passenger_lat_live: number | null;
+                passenger_lng_live: number | null;
+              }>;
 
               for (const trip of activeTrips) {
+                const paxLat = Number(trip.passenger_lat_live || trip.pickup_lat);
+                const paxLng = Number(trip.passenger_lng_live || trip.pickup_lng);
+                const mapViewport = computeRecommendedMapViewport(paxLat, paxLng, lat, lng);
                 emitToUser(trip.passenger_id, 'passenger', 'partner:location', {
                   bookingId: trip.id,
                   partnerId: client.userId,
                   lat,
                   lng,
+                  mapViewport,
                   vehicleCategoryId: partner.vehicle_category_id || '',
                   vehicle: partner.vehicle_name || '',
                   timestamp: new Date().toISOString(),
@@ -176,18 +277,77 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                 partnerId: client.userId,
                 lat,
                 lng,
+                isBusy: activeTrips.length > 0,
                 vehicleCategoryId: partner.vehicle_category_id || '',
                 vehicle: partner.vehicle_name || '',
                 timestamp: new Date().toISOString(),
               });
-              emitToRole('passenger', 'partner:location', {
-                partnerId: client.userId,
-                lat,
-                lng,
-                vehicleCategoryId: partner.vehicle_category_id || '',
-                vehicle: partner.vehicle_name || '',
-                timestamp: new Date().toISOString(),
-              });
+              // Only show on open idle passenger radar if driver is NOT currently busy on another active trip
+              if (activeTrips.length === 0) {
+                emitToRole('passenger', 'partner:location', {
+                  partnerId: client.userId,
+                  lat,
+                  lng,
+                  vehicleCategoryId: partner.vehicle_category_id || '',
+                  vehicle: partner.vehicle_name || '',
+                  timestamp: new Date().toISOString(),
+                });
+              }
+            }
+          }
+        } else if (msg.event === 'passenger:location' && client.role === 'passenger' && msg.data) {
+          const lat = Number(msg.data.lat);
+          const lng = Number(msg.data.lng);
+          const requestedBookingId = typeof msg.data.bookingId === 'string' ? msg.data.bookingId.trim() : '';
+          if (
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            Math.abs(lat) <= 90 &&
+            Math.abs(lng) <= 180 &&
+            (Math.abs(lat) >= 0.001 || Math.abs(lng) >= 0.001)
+          ) {
+            const activeTrips = requestedBookingId
+              ? (db
+                  .prepare(
+                    `SELECT b.id, b.partner_id, b.partner_lat, b.partner_lng, pp.current_lat, pp.current_lng
+                     FROM bookings b
+                     LEFT JOIN partner_profiles pp ON pp.user_id = b.partner_id
+                     WHERE b.id = ? AND b.passenger_id = ? AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')`
+                  )
+                  .all(requestedBookingId, client.userId) as any[])
+              : (db
+                  .prepare(
+                    `SELECT b.id, b.partner_id, b.partner_lat, b.partner_lng, pp.current_lat, pp.current_lng
+                     FROM bookings b
+                     LEFT JOIN partner_profiles pp ON pp.user_id = b.partner_id
+                     WHERE b.passenger_id = ? AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')`
+                  )
+                  .all(client.userId) as any[]);
+
+            for (const trip of activeTrips) {
+              db.prepare(
+                `UPDATE bookings SET passenger_lat_live = ?, passenger_lng_live = ?, passenger_location_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`
+              ).run(lat, lng, trip.id);
+              const drvLat = Number(trip.partner_lat || trip.current_lat);
+              const drvLng = Number(trip.partner_lng || trip.current_lng);
+              const mapViewport = computeRecommendedMapViewport(lat, lng, drvLat, drvLng);
+              if (trip.partner_id) {
+                emitToUser(trip.partner_id, 'partner', 'passenger:location', {
+                  bookingId: trip.id,
+                  passengerId: client.userId,
+                  lat,
+                  lng,
+                  mapViewport,
+                  timestamp: new Date().toISOString(),
+                });
+              }
+              if (mapViewport) {
+                emitToUser(client.userId, 'passenger', 'map:viewport', {
+                  bookingId: trip.id,
+                  mapViewport,
+                  timestamp: new Date().toISOString(),
+                });
+              }
             }
           }
         } else if (
@@ -223,6 +383,33 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             }
 
             if (targetUserId && targetRole) {
+              if (msg.event === 'call:offer') {
+                const targetCallBooking = activeCallBookingByUser.get(targetUserId);
+                const partnerBusyDifferentTrip =
+                  targetRole === 'partner' &&
+                  (isPartnerBusyInDb(targetUserId, bookingId) ||
+                    ['completed', 'cancelled'].includes(booking.status));
+                if ((targetCallBooking && targetCallBooking !== bookingId) || partnerBusyDifferentTrip) {
+                  emitToUser(client.userId, client.role, 'call:busy', {
+                    bookingId,
+                    reason: partnerBusyDifferentTrip ? 'driver_on_active_ride' : 'recipient_busy_on_call',
+                    timestamp: new Date().toISOString(),
+                  });
+                  return;
+                }
+                activeCallBookingByUser.set(client.userId, bookingId);
+              } else if (msg.event === 'call:answer') {
+                activeCallBookingByUser.set(client.userId, bookingId);
+                activeCallBookingByUser.set(targetUserId, bookingId);
+              } else if (msg.event === 'call:hangup' || msg.event === 'call:reject') {
+                if (activeCallBookingByUser.get(client.userId) === bookingId) {
+                  activeCallBookingByUser.delete(client.userId);
+                }
+                if (activeCallBookingByUser.get(targetUserId) === bookingId) {
+                  activeCallBookingByUser.delete(targetUserId);
+                }
+              }
+
               emitToUser(targetUserId, targetRole, msg.event, {
                 ...msg.data,
                 bookingId,
@@ -240,6 +427,9 @@ export function attachWebSocketServer(httpServer: HttpServer) {
 
     ws.on('close', () => {
       clients.delete(client);
+      if (activeCallBookingByUser.get(client.userId)) {
+        activeCallBookingByUser.delete(client.userId);
+      }
     });
   });
 
@@ -337,19 +527,32 @@ export function emitToRole(role: UserRole, event: string, data: unknown) {
 export function emitToApprovedOnlinePartners(
   event: string,
   data: unknown,
-  requiredVehicleCategoryId?: string | null
+  requiredVehicleCategoryId?: string | null,
+  excludeBusy: boolean = event === 'booking:created'
 ) {
   const approvedOnline = db
     .prepare(
-      `SELECT user_id, vehicle_category_id, vehicle_name FROM partner_profiles WHERE verification_status = 'approved' AND is_online = 1`
+      `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy,
+              EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
+       FROM partner_profiles pp
+       WHERE pp.verification_status = 'approved' AND pp.is_online = 1`
     )
-    .all() as Array<{ user_id: string; vehicle_category_id: string | null; vehicle_name: string | null }>;
+    .all() as Array<{
+    user_id: string;
+    vehicle_category_id: string | null;
+    vehicle_name: string | null;
+    is_busy: number;
+    has_active_trip: number;
+  }>;
   const targetCat = requiredVehicleCategoryId
     ? normalizeFleetCategoryId(requiredVehicleCategoryId)
     : '';
   const allowedIds = new Set(
     approvedOnline
       .filter((r) => {
+        if (excludeBusy && (r.is_busy === 1 || r.has_active_trip === 1)) {
+          return false;
+        }
         if (!targetCat) return true;
         return normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_name) === targetCat;
       })

@@ -303,6 +303,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const [demandData, setDemandData] = useState<DemandMapData | null>(null);
   const [supportBookingId, setSupportBookingId] = useState('');
   const [livePartnerLocations, setLivePartnerLocations] = useState<Record<string, { lat: number; lng: number }>>({});
+  const [passengerLiveLocation, setPassengerLiveLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const lastPassengerLocPushRef = useRef<number>(0);
   const [bellSound, setBellSound] = useState<RideBellSoundId>(() => getSavedRideBellSound('passenger'));
   const [quickBellOpen, setQuickBellOpen] = useState(false);
   const bellSoundRef = useRef(bellSound);
@@ -414,7 +416,18 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       for (const cb of cloudMapped) {
         if (cb?.id) {
           const existing = mergedMap.get(cb.id);
-          mergedMap.set(cb.id, existing ? { ...existing, ...cb } : cb);
+          mergedMap.set(
+            cb.id,
+            existing
+              ? {
+                  ...existing,
+                  ...cb,
+                  partner_selfie_url: cb.partner_selfie_url || existing.partner_selfie_url,
+                  partner_masked_number: existing.partner_masked_number || cb.partner_masked_number,
+                  map_viewport: existing.map_viewport || cb.map_viewport,
+                }
+              : cb
+          );
         }
       }
       const combined = Array.from(mergedMap.values())
@@ -458,7 +471,18 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         for (const cb of cloudMapped) {
           if (cb?.id) {
             const existing = mergedMap.get(cb.id);
-            mergedMap.set(cb.id, existing ? { ...existing, ...cb } : cb);
+            mergedMap.set(
+              cb.id,
+              existing
+                ? {
+                    ...existing,
+                    ...cb,
+                    partner_selfie_url: cb.partner_selfie_url || existing.partner_selfie_url,
+                    partner_masked_number: existing.partner_masked_number || cb.partner_masked_number,
+                    map_viewport: existing.map_viewport || cb.map_viewport,
+                  }
+                : cb
+            );
           }
         }
         return Array.from(mergedMap.values())
@@ -554,7 +578,18 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       for (const cb of cloudMapped) {
         if (!cb?.id) continue;
         const existing = map.get(cb.id);
-        map.set(cb.id, existing ? { ...existing, ...cb } : cb);
+        map.set(
+          cb.id,
+          existing
+            ? {
+                ...existing,
+                ...cb,
+                partner_selfie_url: cb.partner_selfie_url || existing.partner_selfie_url,
+                partner_masked_number: existing.partner_masked_number || cb.partner_masked_number,
+                map_viewport: existing.map_viewport || cb.map_viewport,
+              }
+            : cb
+        );
       }
       const next = Array.from(map.values())
         .filter((b) => !isPassengerRideRetentionExpired(b))
@@ -694,12 +729,18 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return () => window.removeEventListener('pr:bell-updated', onBellUpdated);
   }, []);
 
-  useRoleWebSocket('passenger', token, (event, data) => {
+  const wsRef = useRoleWebSocket('passenger', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
       playRideBell(bellSoundRef.current);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
+    } else if (event === 'map:viewport' && data?.bookingId && data?.viewport) {
+      setBookings((prev) =>
+        (Array.isArray(prev) ? prev : []).map((b) =>
+          b.id === data.bookingId ? { ...b, map_viewport: data.viewport } : b
+        )
+      );
     } else if (event === 'partner:location') {
       const validCoord = extractValidGpsCoord(data?.lat, data?.lng);
       if (validCoord && data?.bookingId) {
@@ -708,24 +749,76 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           [data.bookingId]: validCoord,
         }));
       }
+      if (data?.bookingId && data?.mapViewport) {
+        setBookings((prev) =>
+          (Array.isArray(prev) ? prev : []).map((b) =>
+            b.id === data.bookingId ? { ...b, map_viewport: data.mapViewport } : b
+          )
+        );
+      }
       if (validCoord && data?.partnerId) {
         window.dispatchEvent(new CustomEvent('pr:live-driver-location', { detail: { ...data, ...validCoord } }));
       }
     } else if (
-      ['booking:offer', 'booking:updated', 'notification:new'].includes(event)
+      ['booking:offer', 'booking:updated', 'booking:chain_promoted', 'notification:new'].includes(event)
     ) {
-      if (event === 'booking:offer' || event === 'booking:updated') {
+      if (event === 'booking:offer' || event === 'booking:updated' || event === 'booking:chain_promoted') {
         playRideBell(bellSoundRef.current);
-        if (event === 'booking:updated' && data?.status === 'confirmed') {
+        if ((event === 'booking:updated' || event === 'booking:chain_promoted') && data?.status === 'confirmed') {
           sendRideBrowserNotification(
             tr(lang, 'Booking Confirmed!', 'بُکنگ کنفرم ہو گئی!'),
-            tr(lang, 'Your ride is now in Active bookings.', 'آپ کی رائیڈ اب ایکٹیو بکنگز میں شامل ہو گئی ہے۔')
+            tr(lang, 'Your captain has been assigned and is heading your way.', 'آپ کا کیپٹن مقرر ہو گیا ہے اور آپ کی طرف آ رہا ہے۔')
           );
         }
       }
       void loadAll();
     }
   });
+
+  // Stream live passenger GPS during confirmed/active rides so both driver & map viewport auto-zoom stay synced
+  const activeConfirmedBookingId = useMemo(() => {
+    const active = (Array.isArray(bookings) ? bookings : []).find((b) =>
+      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(b?.status || '').toLowerCase())
+    );
+    return active?.id || null;
+  }, [bookings]);
+
+  useEffect(() => {
+    if (!token || !activeConfirmedBookingId || typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (!activeConfirmedBookingId) setPassengerLiveLocation(null);
+      return;
+    }
+    const pushPassengerGps = (lat: number, lng: number) => {
+      const valid = extractValidGpsCoord(lat, lng);
+      if (!valid) return;
+      setPassengerLiveLocation(valid);
+      const now = Date.now();
+      if (now - lastPassengerLocPushRef.current < 4000) return;
+      lastPassengerLocPushRef.current = now;
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            event: 'passenger:location',
+            data: { bookingId: activeConfirmedBookingId, lat: valid.lat, lng: valid.lng },
+          })
+        );
+      } else if (!token.startsWith('pr_fb_')) {
+        void apiRequest(`/api/passenger/bookings/${activeConfirmedBookingId}/location`, {
+          method: 'POST',
+          role: 'passenger',
+          body: { lat: valid.lat, lng: valid.lng },
+        }).catch(() => {});
+      }
+    };
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => pushPassengerGps(pos.coords.latitude, pos.coords.longitude),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [token, activeConfirmedBookingId, wsRef]);
 
   const handleBookingCreated = useCallback(
     (created: Booking) => {
@@ -1276,6 +1369,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 )
               }
               livePartnerLocations={mergedLivePartnerLocations}
+              passengerLiveLocation={passengerLiveLocation}
               onRefreshBookings={loadAll}
               onBookingCreated={handleBookingCreated}
               onFullScreenChange={setBookingFullScreen}
@@ -1294,6 +1388,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 passengerName={effectiveUser.full_name}
                 initialTab={bookingsSubTab}
                 livePartnerLocations={mergedLivePartnerLocations}
+                passengerLiveLocation={passengerLiveLocation}
                 onRefresh={loadAll}
                 onOpenSupport={(bkId) => {
                   setSupportBookingId(bkId);
