@@ -32,37 +32,6 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
   const { homeLayout, isDark } = useTheme();
   const [heroImgStage, setHeroImgStage] = useState<'primary' | 'fallback' | 'failed'>('primary');
 
-  const ExploreWebsiteBanner = (
-    <button
-      type="button"
-      onClick={() => onNavigate('/website')}
-      className="pr-preserve-light pr-no-recolor group w-full text-start rounded-2xl bg-gradient-to-r from-[#FDE047] via-[#F4C430] to-[#D4A017] text-[#0D0D10] p-4 sm:p-5 border-2 border-[#FFF3B0] shadow-[0_6px_24px_rgba(244,196,48,0.35)] hover:brightness-105 transition-all flex items-center justify-between gap-3.5 min-h-[76px]"
-    >
-      <div className="flex items-center gap-3.5 min-w-0">
-        <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0 shadow-md">
-          <Compass className="w-5 h-5 sm:w-6 sm:h-6" />
-        </div>
-        <div className="min-w-0">
-          <div className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#0D0D10] leading-snug">
-            {tr(lang, 'Visit Official Website', 'آفیشل ویب سائٹ دیکھیں')}
-          </div>
-          <p className="text-xs sm:text-sm text-[#1F1A0C] font-medium mt-0.5 leading-snug">
-            {tr(
-              lang,
-              'Explore fleet tariffs, monthly packages & book directly inside the website',
-              'گاڑیوں کے ریٹس، ماہانہ پیکیجز دیکھیں اور ویب سائٹ سے فوراً بکنگ کریں'
-            )}
-          </p>
-        </div>
-      </div>
-      <ArrowRight
-        className={`w-5 h-5 text-[#0D0D10] shrink-0 transition-transform ${
-          lang === 'ur' ? 'rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1'
-        }`}
-      />
-    </button>
-  );
-
   const TopBar = (
     <header
       className={`w-full border-b backdrop-blur sticky top-0 z-30 transition-colors ${
@@ -94,16 +63,6 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
           <button
             type="button"
-            onClick={() => onNavigate('/website')}
-            className={`font-bold underline underline-offset-4 ${
-              isDark ? 'text-[#F4C430] hover:text-white' : 'text-[#0D0D10] hover:text-[#B8860B]'
-            }`}
-          >
-            {t(lang, 'exploreWebsite')}
-          </button>
-          <span aria-hidden="true">·</span>
-          <button
-            type="button"
             onClick={() => onNavigate('/about')}
             className={`font-bold ${isDark ? 'text-white hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#B8860B]'}`}
           >
@@ -119,6 +78,16 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
           </button>
           <span aria-hidden="true">·</span>
           <span>{tr(lang, 'PKR (Rs.)', 'روپے (PKR)')}</span>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('/website')}
+            className={`font-bold underline underline-offset-4 ${
+              isDark ? 'text-[#F4C430] hover:text-white' : 'text-[#0D0D10] hover:text-[#B8860B]'
+            }`}
+          >
+            {tr(lang, 'Visit Website', 'ویب سائٹ ملاحظہ کریں')}
+          </button>
         </div>
         <div className="flex items-center gap-3">
           <span>{t(lang, 'needHelp')}:</span>
@@ -248,34 +217,8 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
                 </h2>
               </div>
 
-              {/* 1. BLACK Official Website Button with WHITE Text */}
-              <button
-                type="button"
-                onClick={() => onNavigate('/website')}
-                className="group w-full min-h-[50px] sm:min-h-[56px] px-4 py-2.5 rounded-xl sm:rounded-2xl bg-[#0D0D10] hover:bg-[#17171E] text-white border-2 border-[#D4A017]/80 shadow-[0_6px_22px_rgba(0,0,0,0.65)] active:scale-[0.98] transition-all flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#1C180D] border border-[#D4A017]/60 text-[#F4C430] flex items-center justify-center shrink-0 shadow-md">
-                    <Compass className="w-5 h-5" />
-                  </div>
-                  <div className="text-start min-w-0">
-                    <div className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight whitespace-nowrap truncate">
-                      {tr(lang, 'Visit Official Website', 'ویب سائٹ دیکھیں (Visit Website)')}
-                    </div>
-                    <div className="text-[11px] font-medium text-zinc-200 whitespace-nowrap truncate">
-                      {tr(lang, 'Fares, Packages & Instant Info', 'کرایہ، ماہانہ پیکیجز اور مکمل معلومات')}
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight
-                  className={`w-5 h-5 text-[#F4C430] shrink-0 transition-transform ${
-                    lang === 'ur' ? 'rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1'
-                  }`}
-                />
-              </button>
-
-               {/* 2. Role Buttons: GOLDEN Passenger (Black Text) | WHITE Driver (Black Text) with prominent highlight & pulse signal */}
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+               {/* Role Buttons: GOLDEN Passenger (Black Text) | WHITE Driver (Black Text) with prominent highlight & pulse signal */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 pt-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -401,8 +344,6 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:gap-3.5 pt-1">
-                {ExploreWebsiteBanner}
-
                 <button
                   type="button"
                   onClick={() => onNavigate('/passenger')}
@@ -501,8 +442,6 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ lang, onChangeLang, on
           </div>
 
           {HeroImageBox('max-h-[360px]')}
-
-          {ExploreWebsiteBanner}
 
           {/* Two Column Structured Grid: For Passengers | For Pro Partners */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

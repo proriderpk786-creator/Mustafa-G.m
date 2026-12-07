@@ -23,7 +23,7 @@ import type { Language } from '../types';
 import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
-type CopilotPersona = 'passenger' | 'partner' | 'general';
+type CopilotPersona = 'passenger' | 'partner' | 'general' | 'admin';
 type CopilotTab = 'chat' | 'voice';
 type GroundingTool = 'chat' | 'maps' | 'search';
 type ReasoningDepth = 'fast' | 'general' | 'deep';
@@ -110,19 +110,36 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const [depth, setDepth] = useState<ReasoningDepth>('general');
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [showThreads, setShowThreads] = useState(false);
+  const [isHidden, setIsHidden] = useState(false);
 
-  const getWelcomeText = (l: Language) =>
-    persona === 'partner'
-      ? tr(
-          l,
-          'Assalam-o-Alaikum Pro Partner! Ask me about busy routes, Google Maps hotspots, today’s live Pakistan fuel rates via Google Search, or speak directly using the mic.',
-          'السلام علیکم پرو پارٹنر! مجھ سے مصروف روٹس، گوگل میپس ہاٹ اسپاٹس، آج کے پیٹرول ریٹس پوچھیں یا مائیک سے براہِ راست بات کریں۔'
-        )
-      : tr(
-          l,
-          'Assalam-o-Alaikum! I am your PRO RIDER AI Concierge. Ask me about rides, compare fares, discover nearby landmarks via Google Maps, check live traffic/fuel prices via Google Search, or switch to Live Voice.',
-          'السلام علیکم! میں آپ کا پرو رائیڈر اے آئی اسسٹنٹ ہوں۔ سفر، کرایوں، گوگل میپس لوکیشنز اور پیٹرول ریٹس کے بارے میں پوچھیں یا لائیو وائس کال شروع کریں۔'
-        );
+  const getWelcomeText = (l: Language) => {
+    if (persona === 'admin') {
+      return tr(
+        l,
+        'Assalam-o-Alaikum GM Sahib! Welcome to PRO RIDER AI Admin Control Center. How can I help you manage dispatches, partners, and live operations today?',
+        'السلام علیکم جی ایم صاحب! پرو رائیڈر اے آئی ایڈمن کنٹرول سینٹر میں خوش آمدید۔ آج ہم آپ کی کیا مدد کر سکتے ہیں؟'
+      );
+    }
+    if (persona === 'partner') {
+      return tr(
+        l,
+        'Assalam-o-Alaikum Pro Partner! Welcome to PRO RIDER AI. How can we help you today with your rides and earnings?',
+        'السلام علیکم پرو پارٹنر! پرو رائیڈر اے آئی میں خوش آمدید۔ آج ہم آپ کی رائیڈز اور کمائی میں کیا مدد کر سکتے ہیں؟'
+      );
+    }
+    if (persona === 'passenger') {
+      return tr(
+        l,
+        'Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can we help you book your ride today?',
+        'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج ہم آپ کی سواری بُک کرنے میں کیا مدد کر سکتے ہیں؟'
+      );
+    }
+    return tr(
+      l,
+      'Welcome to PRO RIDER AI! How can we help you today? Ask me about tariffs, booking, or partner registration.',
+      'پرو رائیڈر اے آئی میں خوش آمدید! آج ہم آپ کی کیا مدد کر سکتے ہیں؟'
+    );
+  };
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -406,7 +423,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     try {
       let threadId = activeThreadId;
       if (firebaseUser?.emailVerified && !threadId) {
-        threadId = await createAiThread(persona, depth, prompt);
+        threadId = await createAiThread(persona === 'admin' ? 'general' : persona, depth, prompt);
         if (threadId) setActiveThreadId(threadId);
       }
       if (threadId) {
@@ -505,32 +522,42 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
   return (
     <>
-      {/* Sculpted Executive AI Concierge & Voice Launcher */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={tr(lang, 'Open PRO RIDER AI Copilot', 'پرو رائیڈر اے آئی کھولیں')}
-        className={`pr-preserve-light group ${
-          showFloatingOnMobile ? 'inline-flex' : 'hidden md:inline-flex'
-        } fixed bottom-5 sm:bottom-6 ${
-          lang === 'ur' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-        } z-40 items-center gap-3 pl-2 pr-4 py-2 rounded-2xl bg-gradient-to-br from-[#191A20] via-[#0D0D10] to-[#241C08] text-white border border-[#D4A017]/80 ring-1 ring-[#F4C430]/20 shadow-[0_12px_32px_-6px_rgba(212,160,23,0.4),0_8px_20px_-4px_rgba(0,0,0,0.45)] hover:border-[#F4C430] hover:-translate-y-0.5 transition-all duration-200 active:scale-95`}
-      >
-        <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F4C430] via-[#D4A017] to-[#9E730B] text-[#0D0D10] flex items-center justify-center shrink-0 shadow-inner group-hover:scale-105 transition-transform">
-          <Sparkles className="w-4 h-4" />
-        </span>
-        <span className="flex flex-col text-start leading-tight">
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#F4C430]">
-            PRO RIDER AI
-          </span>
-          <span className="text-xs font-bold text-white">
-            {tr(lang, 'Smart Help & Voice', 'اے آئی اسسٹنٹ اور وائس')}
-          </span>
-        </span>
-        <span className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[#F4C430]">
-          <Mic className="w-3.5 h-3.5" />
-        </span>
-      </button>
+      {/* Sleek Circular Gold AI Assistant Button with Hide/Close Option */}
+      {!isHidden && (
+        <div className={`fixed bottom-40 sm:bottom-44 ${lang === 'ur' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-40 ${showFloatingOnMobile ? 'flex' : 'hidden md:flex'} items-center gap-2`}>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label={tr(lang, 'Open PRO RIDER AI Copilot', 'پرو رائیڈر اے آئی کھولیں')}
+            className="group relative w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] shadow-[0_8px_30px_rgba(244,196,48,0.6)] flex items-center justify-center hover:scale-110 transition-all active:scale-95 border-2 border-white cursor-pointer"
+          >
+            <Sparkles className="w-6 h-6 text-[#0D0D10] group-hover:rotate-12 transition-transform" />
+            <span className="absolute -bottom-5 whitespace-nowrap px-2 py-0.5 rounded-full bg-black/85 text-[#F4C430] text-[9px] font-black uppercase tracking-wider shadow-md backdrop-blur-xs">
+              {tr(lang, 'AI Assistant', 'اے آئی اسسٹنٹ')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsHidden(true)}
+            aria-label={tr(lang, 'Hide Assistant Button', 'اسسٹنٹ بٹن چھپائیں')}
+            className="w-6 h-6 rounded-full bg-black/80 text-zinc-300 hover:text-white flex items-center justify-center text-xs border border-zinc-700 shadow-md cursor-pointer -mt-4"
+            title={tr(lang, 'Hide Assistant', 'چھپائیں')}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {isHidden && (
+        <button
+          type="button"
+          onClick={() => setIsHidden(false)}
+          className={`fixed bottom-20 sm:bottom-6 ${lang === 'ur' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-40 px-3 py-1.5 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-[11px] font-bold shadow-lg flex items-center gap-1.5 cursor-pointer hover:bg-black`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>{tr(lang, 'Show AI Assistant', 'اے آئی اسسٹنٹ دکھائیں')}</span>
+        </button>
+      )}
 
       {/* Slide-over Copilot Panel */}
       {open && (

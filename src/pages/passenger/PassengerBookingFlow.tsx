@@ -3647,49 +3647,6 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </button>
 
               {liveConfirmed && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => triggerExternalUrl(directWaUrl)}
-                    className="py-3.5 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Share2 className="w-4 h-4" />
-                    {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShareModalBooking(liveConfirmed)}
-                    className={`py-3.5 px-3 rounded-2xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-colors ${
-                      isDark
-                        ? 'border-[#D4A017]/50 bg-[#181820] text-[#F4C430] hover:bg-zinc-900'
-                        : 'border-[#D4A017]/50 bg-amber-50 text-[#0D0D10] hover:bg-amber-100'
-                    }`}
-                  >
-                    <MapPin className="w-4 h-4 text-[#D4A017]" />
-                    {tr(lang, 'Share Ride', 'رائیڈ شیئر کریں')}
-                  </button>
-                </div>
-              )}
-
-              <a
-                href={directWaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`w-full py-3 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-colors ${
-                  isDark
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                }`}
-              >
-                <Phone className="w-3.5 h-3.5 fill-current" />
-                {tr(
-                  lang,
-                  `Open WhatsApp Chat (${OFFICIAL_WHATSAPP_DISPLAY})`,
-                  `ڈائریکٹ واٹس ایپ چیٹ (${OFFICIAL_WHATSAPP_DISPLAY})`
-                )}
-              </a>
-
-              {liveConfirmed && (
                 <button
                   type="button"
                   onClick={() => setInvoiceModalBooking(liveConfirmed)}
@@ -3698,32 +3655,33 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   }`}
                 >
                   <FileText className="w-4 h-4 text-[#D4A017]" />
-                  {tr(lang, 'View & Print Digital Invoice', 'ڈیجیٹل انوائس دیکھیں / پرنٹ')}
+                  {tr(lang, 'Open Invoice', 'اوپن انوائس')}
+                </button>
+              )}
+
+              {liveConfirmed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackedBookingId(liveConfirmed.id);
+                    setViewActiveTripTab(true);
+                  }}
+                  className={`w-full py-3.5 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-colors ${
+                    isDark ? 'border-[#D4A017]/60 bg-[#1F190D] text-[#F4C430] hover:bg-[#2A220F]' : 'border-[#D4A017] bg-[#FEF9E7] text-[#0D0D10] hover:bg-[#FEF3D0]'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4 text-[#D4A017]" />
+                  {tr(lang, 'Track My Ride', 'ٹریک مائی رائڈ')}
                 </button>
               )}
 
               <button
                 type="button"
-                onClick={() => {
-                  resetWizardInputs(bookingMode);
-                  setCurrentStep(0);
-                }}
-                className={`w-full py-3 rounded-2xl border font-semibold text-xs transition-colors ${
-                  isDark ? 'border-zinc-800 text-zinc-400 hover:text-white' : 'border-zinc-200 text-zinc-700 hover:bg-zinc-50'
-                }`}
+                onClick={handleCancelBooking}
+                className="w-full py-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 font-bold text-xs transition-colors flex items-center justify-center gap-2"
               >
-                {tr(lang, 'Book Another Ride', 'ایک اور رائیڈ بُک کریں')}
+                {tr(lang, 'Cancel Ride', 'کنسل رائڈ')}
               </button>
-
-              {liveStage === 'pending' && (
-                <button
-                  type="button"
-                  onClick={handleCancelBooking}
-                  className="w-full py-2.5 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 font-bold text-xs transition-colors"
-                >
-                  {tr(lang, 'Cancel Request', 'درخواست منسوخ کریں')}
-                </button>
-              )}
             </motion.div>
           </div>
         );

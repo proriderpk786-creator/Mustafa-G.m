@@ -1087,6 +1087,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
 
+  // Force Firestore connection test and sync refresh on window focus / online event (fixes PWA Play Store refresh sync)
+  useEffect(() => {
+    const handleRefreshSync = () => {
+      if (typeof window !== 'undefined' && navigator.onLine) {
+        testFirestoreConnection().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', handleRefreshSync);
+    window.addEventListener('online', handleRefreshSync);
+    return () => {
+      window.removeEventListener('focus', handleRefreshSync);
+      window.removeEventListener('online', handleRefreshSync);
+    };
+  }, []);
+
   // Hydrate Partner's own Monthly application status + Passenger's Monthly applicant counts (quota-safe, event-driven)
   const scheduleOpenKey = availableRidesRaw
     .filter((r) => r.bookingMode === 'schedule')
