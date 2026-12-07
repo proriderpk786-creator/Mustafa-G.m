@@ -26,12 +26,23 @@ import {
 import {
   getGeminiClient,
   runAiChat,
+  runDriverAssistanceAnalysis,
+  runDynamicPricingAnalysis,
   runMapsGrounding,
+  runPredictiveRoutingAnalysis,
+  runSafetyMonitoringAnalysis,
   runSearchGrounding,
   transcribeAudioBuffer,
   type AiPersona,
   type ChatDepth,
 } from './gemini.ts';
+
+function maskPhoneNumber(rawPhone?: string | null, bookingId?: string | null): string {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  const tail = digits.length >= 4 ? digits.slice(-4) : '7782';
+  const bkSuffix = bookingId ? String(bookingId).slice(-4).toUpperCase() : 'MASK';
+  return `PR-${bkSuffix} · ••••${tail}`;
+}
 
 function genId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
@@ -1749,6 +1760,8 @@ export function registerAppRoutes(app: Express) {
 
     const enriched = rows.map((r: any) => ({
       ...r,
+      partner_masked_number: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
+      partner_phone: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
       schedule_days: JSON.parse(r.schedule_days_json || '[]'),
       offers: offersStmt.all(r.id),
       transactions: txStmt.all(r.id, req.auth!.sub),
@@ -3399,6 +3412,8 @@ export function registerAppRoutes(app: Express) {
       .all(req.auth!.sub) as any[];
     const trips = rows.map((r) => ({
       ...r,
+      passenger_masked_number: maskPhoneNumber(r.passenger_phone, r.id),
+      passenger_phone: maskPhoneNumber(r.passenger_phone, r.id),
       schedule_days: JSON.parse(r.schedule_days_json || '[]'),
     }));
     res.json({ trips });
@@ -4216,5 +4231,351 @@ If a field is not present in this specific image, return empty string "" for tha
       const formatted = formatGeminiError(err, 'Audio transcription failed.');
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  // ===========================================================================
+  // NUMBER MASKING: REAL-TIME SECURE RIDE CHAT & VOICE NOTES
+  // ===========================================================================
+  app.get('/api/bookings/:id/messages', requireAuth, (req: AuthedRequest, res: Response) => {
+    const bookingId = String(req.params.id || '').trim();
+    const booking = db.prepare('SELECT id, passenger_id, partner_id FROM bookings WHERE id = ?').get(bookingId) as
+      | { id: string; passenger_id: string; partner_id: string | null }
+      | undefined;
+
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+
+    const isAdmin = req.auth!.role === 'admin';
+    const isPassenger = req.auth!.role === 'passenger' && booking.passenger_id === req.auth!.sub;
+    const isPartner = req.auth!.role === 'partner' && booking.partner_id === req.auth!.sub;
+    if (!isAdmin && !isPassenger && !isPartner) {
+      res.status(403).json({ error: 'Forbidden: you are not a participant of this ride.' });
+      return;
+    }
+
+    const rows = db
+      .prepare('SELECT * FROM ride_messages WHERE booking_id = ? ORDER BY created_at ASC LIMIT 200')
+      .all(bookingId);
+    res.json({ messages: rows });
+  });
+
+  app.post('/api/bookings/:id/messages', requireAuth, (req: AuthedRequest, res: Response) => {
+    const bookingId = String(req.params.id || '').trim();
+    const booking = db.prepare('SELECT id, passenger_id, partner_id FROM bookings WHERE id = ?').get(bookingId) as
+      | { id: string; passenger_id: string; partner_id: string | null }
+      | undefined;
+
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+
+    const isPassenger = req.auth!.role === 'passenger' && booking.passenger_id === req.auth!.sub;
+    const isPartner = req.auth!.role === 'partner' && booking.partner_id === req.auth!.sub;
+    if (!isPassenger && !isPartner) {
+      res.status(403).json({ error: 'Only assigned ride participants can send messages.' });
+      return;
+    }
+
+    const { msgType, body, audioDataUrl, durationSec } = req.body || {};
+    const cleanType = msgType === 'voice' ? 'voice' : 'text';
+    const cleanBody = String(body || '').trim().slice(0, 2000);
+    const cleanAudio =
+      cleanType === 'voice' && typeof audioDataUrl === 'string' && audioDataUrl.startsWith('data:audio/')
+        ? audioDataUrl.slice(0, 450000)
+        : '';
+    const cleanDur = Math.max(0, Math.min(300, Math.round(Number(durationSec) || 0)));
+
+    if (cleanType === 'text' && !cleanBody) {
+      res.status(400).json({ error: 'Message text is required.' });
+      return;
+    }
+    if (cleanType === 'voice' && !cleanAudio && !cleanBody) {
+      res.status(400).json({ error: 'Voice note audio payload is required.' });
+      return;
+    }
+
+    const id = genId('MSG');
+    const senderRole = isPartner ? 'partner' : 'passenger';
+    db.prepare(`
+      INSERT INTO ride_messages (id, booking_id, sender_id, sender_role, msg_type, body, audio_data_url, duration_sec)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, bookingId, req.auth!.sub, senderRole, cleanType, cleanBody, cleanAudio, cleanDur);
+
+    const saved = db.prepare('SELECT * FROM ride_messages WHERE id = ?').get(id) as any;
+
+    const peerId = isPassenger ? booking.partner_id : booking.passenger_id;
+    const peerRole: UserRole = isPassenger ? 'partner' : 'passenger';
+    if (peerId) {
+      emitToUser(peerId, peerRole, 'ride:message', saved);
+    }
+
+    res.status(201).json({ message: saved });
+  });
+
+  // ===========================================================================
+  // FOUR PILLARS OF GEMINI AUTONOMOUS TRANSPORT ECOSYSTEM (LIVE SERVER APIs)
+  // ===========================================================================
+  app.post('/api/ai/predictive-route', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const { city, pickupLabel, dropoffLabel, distanceKm, durationMin, lang } = req.body || {};
+    if (!pickupLabel || !dropoffLabel) {
+      res.status(400).json({ error: 'Pickup and drop-off labels are required for predictive routing.' });
+      return;
+    }
+    const safeLang = lang === 'ur' ? 'ur' : 'en';
+    const hourOfDay = new Date().getHours();
+    try {
+      const result = await runPredictiveRoutingAnalysis({
+        city: String(city || 'Islamabad / Rawalpindi').slice(0, 80),
+        pickupLabel: String(pickupLabel).slice(0, 200),
+        dropoffLabel: String(dropoffLabel).slice(0, 200),
+        distanceKm: Math.max(0.5, Number(distanceKm) || 10),
+        durationMin: Math.max(2, Number(durationMin) || 18),
+        hourOfDay,
+        lang: safeLang,
+      });
+      res.json({ ...result.data, modelUsed: result.modelUsed, generatedAt: new Date().toISOString() });
+    } catch (err: any) {
+      const formatted = formatGeminiError(err, 'Predictive routing analysis failed.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/safety-monitor', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const { bookingId, eventType, city, speedKmh, acousticLevelDb, audioTranscript, notes, lat, lng, lang } =
+      req.body || {};
+    const safeLang = lang === 'ur' ? 'ur' : 'en';
+    const allowedTypes = ['sos', 'acoustic_anomaly', 'route_deviation', 'fatigue_alert', 'vision_check'] as const;
+    const cleanType = allowedTypes.includes(eventType) ? eventType : 'vision_check';
+
+    try {
+      const result = await runSafetyMonitoringAnalysis({
+        eventType: cleanType,
+        city: String(city || 'Islamabad').slice(0, 80),
+        speedKmh: Math.max(0, Math.min(220, Number(speedKmh) || 45)),
+        acousticLevelDb: Math.max(20, Math.min(130, Number(acousticLevelDb) || 58)),
+        audioTranscript: audioTranscript ? String(audioTranscript).slice(0, 500) : undefined,
+        notes: notes ? String(notes).slice(0, 500) : undefined,
+        lang: safeLang,
+      });
+
+      const analysis = result.data;
+      const severity: 'info' | 'warning' | 'critical' =
+        cleanType === 'sos' || analysis.status === 'critical'
+          ? 'critical'
+          : analysis.anomalyDetected || analysis.status === 'warning'
+          ? 'warning'
+          : 'info';
+
+      const eventId = genId('SAF');
+      const reporterRole = req.auth!.role === 'partner' ? 'partner' : req.auth!.role === 'admin' ? 'admin' : 'passenger';
+      const cleanBookingId = bookingId ? String(bookingId).slice(0, 64) : null;
+      const numLat = Number.isFinite(Number(lat)) ? Number(lat) : null;
+      const numLng = Number.isFinite(Number(lng)) ? Number(lng) : null;
+
+      db.prepare(`
+        INSERT INTO ride_safety_events (id, booking_id, reporter_id, reporter_role, event_type, severity, summary, ai_guidance, lat, lng, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        eventId,
+        cleanBookingId,
+        req.auth!.sub,
+        reporterRole,
+        cleanType,
+        severity,
+        analysis.actionRequired || `${cleanType} check triggered`,
+        analysis.recommendedResponse || '',
+        numLat,
+        numLng,
+        severity === 'info' ? 'resolved' : 'open'
+      );
+
+      const savedEvent = db.prepare('SELECT * FROM ride_safety_events WHERE id = ?').get(eventId);
+      if (severity !== 'info') {
+        emitToRole('admin', 'safety:alert', savedEvent);
+        notifyAdmins(
+          'Safety Shield Alert',
+          severity === 'critical'
+            ? `CRITICAL Safety Alert (${cleanBookingId || 'Platform'})`
+            : `Safety Anomaly Detected (${cleanBookingId || 'Platform'})`,
+          analysis.recommendedResponse || analysis.actionRequired,
+          cleanBookingId || undefined
+        );
+      }
+
+      res.json({
+        event: savedEvent,
+        ...analysis,
+        modelUsed: result.modelUsed,
+      });
+    } catch (err: any) {
+      const formatted = formatGeminiError(err, 'Safety monitor check failed.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/dynamic-pricing', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const { city, serviceType, vehicleName, baseFarePkr, weatherCondition, lang } = req.body || {};
+    const safeLang = lang === 'ur' ? 'ur' : 'en';
+    const cleanBase = Math.max(50, Number(baseFarePkr) || 500);
+
+    const onlineRow = db
+      .prepare(`SELECT COUNT(*) AS c FROM partner_profiles WHERE verification_status = 'approved' AND is_online = 1`)
+      .get() as { c: number };
+    const demandRow = db
+      .prepare(`SELECT COUNT(*) AS c FROM bookings WHERE status IN ('searching', 'negotiating')`)
+      .get() as { c: number };
+
+    try {
+      const result = await runDynamicPricingAnalysis({
+        city: String(city || 'Islamabad').slice(0, 80),
+        serviceType: String(serviceType || 'pick_and_drop').slice(0, 40),
+        vehicleName: String(vehicleName || 'Economy').slice(0, 80),
+        baseFarePkr: cleanBase,
+        weatherCondition: String(weatherCondition || 'clear').slice(0, 40),
+        onlinePartnersCount: Number(onlineRow?.c || 0),
+        activeDemandCount: Number(demandRow?.c || 0),
+        hourOfDay: new Date().getHours(),
+        lang: safeLang,
+      });
+
+      const clampedMult = Math.max(1.0, Math.min(1.6, Number(result.data.multiplier) || 1.0));
+      const adjustedFare = Math.round(cleanBase * clampedMult);
+
+      res.json({
+        ...result.data,
+        multiplier: Number(clampedMult.toFixed(2)),
+        recommendedFarePkr: adjustedFare,
+        liveSupplyCount: Number(onlineRow?.c || 0),
+        liveDemandCount: Number(demandRow?.c || 0),
+        modelUsed: result.modelUsed,
+      });
+    } catch (err: any) {
+      const formatted = formatGeminiError(err, 'Dynamic pricing analysis failed.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/ai/driver-assistance', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const { partnerId, partnerName, continuousDriveMins, harshEvents, lang } = req.body || {};
+    const safeLang = lang === 'ur' ? 'ur' : 'en';
+
+    const targetPartnerId =
+      req.auth!.role === 'admin' && partnerId ? String(partnerId) : req.auth!.sub;
+
+    const partnerUser = db.prepare('SELECT full_name FROM users WHERE id = ?').get(targetPartnerId) as
+      | { full_name: string }
+      | undefined;
+    const tripsTodayRow = db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM bookings WHERE partner_id = ? AND status = 'completed' AND date(completed_at) = date('now')`
+      )
+      .get(targetPartnerId) as { c: number } | undefined;
+
+    const driveMins = Math.max(0, Math.min(960, Math.round(Number(continuousDriveMins) || 35)));
+    const harsh = Math.max(0, Math.min(100, Math.round(Number(harshEvents) || 0)));
+
+    try {
+      const result = await runDriverAssistanceAnalysis({
+        partnerName: String(partnerName || partnerUser?.full_name || 'Pro Captain').slice(0, 80),
+        continuousDriveMins: driveMins,
+        tripsToday: Number(tripsTodayRow?.c || 0),
+        harshEvents: harsh,
+        hourOfDay: new Date().getHours(),
+        lang: safeLang,
+      });
+
+      const analysis = result.data;
+      const safeStatus: 'alert' | 'break_recommended' | 'critical' =
+        analysis.fatigueStatus === 'critical'
+          ? 'critical'
+          : analysis.fatigueStatus === 'break_recommended'
+          ? 'break_recommended'
+          : 'alert';
+      const safeScore = Math.max(0, Math.min(100, Math.round(Number(analysis.fatigueScore) || 15)));
+
+      if (partnerUser) {
+        db.prepare(`
+          INSERT INTO driver_telemetry (partner_id, continuous_drive_mins, harsh_events_count, fatigue_score, fatigue_status, last_ai_tip, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+          ON CONFLICT(partner_id) DO UPDATE SET
+            continuous_drive_mins = excluded.continuous_drive_mins,
+            harsh_events_count = excluded.harsh_events_count,
+            fatigue_score = excluded.fatigue_score,
+            fatigue_status = excluded.fatigue_status,
+            last_ai_tip = excluded.last_ai_tip,
+            updated_at = datetime('now')
+        `).run(targetPartnerId, driveMins, harsh, safeScore, safeStatus, analysis.interventionMessage || '');
+      }
+
+      if (safeStatus === 'critical') {
+        const eventId = genId('FTG');
+        db.prepare(`
+          INSERT INTO ride_safety_events (id, booking_id, reporter_id, reporter_role, event_type, severity, summary, ai_guidance, status)
+          VALUES (?, NULL, ?, 'partner', 'fatigue_alert', 'critical', ?, ?, 'open')
+        `).run(
+          eventId,
+          targetPartnerId,
+          `Fatigue score ${safeScore}% after ${driveMins}m online`,
+          analysis.interventionMessage || 'Immediate 15-minute rest break recommended.'
+        );
+        emitToRole('admin', 'safety:alert', db.prepare('SELECT * FROM ride_safety_events WHERE id = ?').get(eventId));
+      }
+
+      res.json({
+        ...analysis,
+        fatigueScore: safeScore,
+        fatigueStatus: safeStatus,
+        tripsToday: Number(tripsTodayRow?.c || 0),
+        modelUsed: result.modelUsed,
+      });
+    } catch (err: any) {
+      const formatted = formatGeminiError(err, 'Driver fatigue analysis failed.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/api/admin/ecosystem-overview', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    const onlinePartners = (
+      db
+        .prepare(`SELECT COUNT(*) AS c FROM partner_profiles WHERE verification_status = 'approved' AND is_online = 1`)
+        .get() as { c: number }
+    ).c;
+    const searchingRides = (
+      db.prepare(`SELECT COUNT(*) AS c FROM bookings WHERE status IN ('searching', 'negotiating')`).get() as { c: number }
+    ).c;
+    const activeTrips = (
+      db
+        .prepare(`SELECT COUNT(*) AS c FROM bookings WHERE status IN ('confirmed', 'on_the_way', 'arrived', 'started')`)
+        .get() as { c: number }
+    ).c;
+    const safetyEvents = db
+      .prepare(`SELECT * FROM ride_safety_events ORDER BY created_at DESC LIMIT 25`)
+      .all();
+    const driverTelemetry = db
+      .prepare(`
+        SELECT dt.*, u.full_name AS partner_name, pp.operating_city
+        FROM driver_telemetry dt
+        JOIN users u ON u.id = dt.partner_id
+        LEFT JOIN partner_profiles pp ON pp.user_id = dt.partner_id
+        ORDER BY dt.updated_at DESC
+        LIMIT 25
+      `)
+      .all();
+
+    res.json({
+      metrics: { onlinePartners, searchingRides, activeTrips },
+      safetyEvents,
+      driverTelemetry,
+    });
+  });
+
+  app.post('/api/admin/safety-events/:id/resolve', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    db.prepare(`UPDATE ride_safety_events SET status = 'resolved' WHERE id = ?`).run(id);
+    emitToRole('admin', 'safety:resolved', { id });
+    res.json({ resolved: true, id });
   });
 }

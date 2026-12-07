@@ -30,6 +30,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageSquare,
   Moon,
   Navigation,
   Phone,
@@ -65,6 +66,11 @@ import {
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
 import { LuxuryMonogram } from '../../components/BrandMark';
+import {
+  SecureCallAndChatModal,
+  formatMaskedPhone,
+  type IncomingCallPayload,
+} from '../../components/SecureCallAndChatModal';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePickerModal } from '../../components/ThemeSwitcher';
@@ -215,6 +221,13 @@ export const PassengerBookingsView: React.FC<{
   const [shareBooking, setShareBooking] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [trackingBooking, setTrackingBooking] = useState<Booking | null>(null);
+  const [secureCommTarget, setSecureCommTarget] = useState<{
+    booking: Booking;
+    tab: 'call' | 'chat';
+    incomingOffer?: IncomingCallPayload | null;
+  } | null>(null);
+  const [safetyCheckingId, setSafetyCheckingId] = useState<string | null>(null);
+  const [safetyResultByBooking, setSafetyResultByBooking] = useState<Record<string, string>>({});
   const [expandedActionsId, setExpandedActionsId] = useState<string | null>(null);
   const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
   const [driverPreview, setDriverPreview] = useState<{
@@ -222,6 +235,51 @@ export const PassengerBookingsView: React.FC<{
     error?: string;
     data?: any;
   } | null>(null);
+
+  useEffect(() => {
+    const onIncomingCall = (ev: Event) => {
+      const detail = (ev as CustomEvent<IncomingCallPayload>).detail;
+      if (!detail?.bookingId) return;
+      const match = (bookings || []).find((b) => b.id === detail.bookingId);
+      if (match) {
+        setSecureCommTarget({ booking: match, tab: 'call', incomingOffer: detail });
+      }
+    };
+    window.addEventListener('pr:incoming-ride-call', onIncomingCall);
+    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+  }, [bookings]);
+
+  const handleSafetyCheck = async (targetBooking: Booking, liveLat?: number, liveLng?: number) => {
+    setSafetyCheckingId(targetBooking.id);
+    try {
+      const res = await apiRequest<{ recommendedResponse?: string; actionRequired?: string }>(
+        '/api/ai/safety-monitor',
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: {
+            bookingId: targetBooking.id,
+            eventType: 'sos',
+            city: 'Islamabad / Rawalpindi',
+            lat: liveLat ?? targetBooking.pickup_lat,
+            lng: liveLng ?? targetBooking.pickup_lng,
+            notes: 'Passenger initiated live ride Safety Shield SOS alert.',
+            lang,
+          },
+        }
+      );
+      const msg =
+        res?.recommendedResponse ||
+        res?.actionRequired ||
+        tr(lang, 'Safety Alert dispatched to Admin Command Center.', 'حفاظتی الرٹ ایڈمن کنٹرول سینٹر کو بھیج دیا گیا۔');
+      setSafetyResultByBooking((prev) => ({ ...prev, [targetBooking.id]: msg }));
+      toast.warning(msg);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Safety monitor check failed.', 'سیفٹی چیک مکمل نہیں ہو سکا۔'));
+    } finally {
+      setSafetyCheckingId(null);
+    }
+  };
 
   const openDriverPublicProfile = async (partnerId: string) => {
     setDriverPreview({ loading: true });
@@ -726,14 +784,29 @@ export const PassengerBookingsView: React.FC<{
                               {[b.partner_vehicle_name, b.partner_vehicle_number].filter(Boolean).join(' · ')}
                             </span>
                           )}
-                          {isActive && b.partner_phone && (
-                            <a
-                              href={`tel:${b.partner_phone}`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
-                            >
-                              <Phone className="w-3 h-3" />
-                              {tr(lang, 'Call', 'کال')}
-                            </a>
+                          {isActive && (b.partner_masked_number || b.partner_phone || b.partner_id) && (
+                            <div className="inline-flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 font-mono text-[10px] font-bold">
+                                <ShieldCheck className="w-3 h-3" />
+                                {formatMaskedPhone(b.partner_masked_number || b.partner_phone, b.id)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSecureCommTarget({ booking: b, tab: 'call' })}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                              >
+                                <Phone className="w-3 h-3" />
+                                {tr(lang, 'Masked Call', 'محفوظ کال')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSecureCommTarget({ booking: b, tab: 'chat' })}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] text-[11px] font-bold"
+                              >
+                                <MessageSquare className="w-3 h-3" />
+                                {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
+                              </button>
+                            </div>
                           )}
                         </div>
                       ) : isPending ? (
@@ -1216,28 +1289,55 @@ export const PassengerBookingsView: React.FC<{
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {liveBooking.partner_phone && (
-                    <a
-                      href={`tel:${liveBooking.partner_phone}`}
-                      className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-500 font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{formatMaskedPhone(liveBooking.partner_masked_number || liveBooking.partner_phone, liveBooking.id)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'call' })}
+                      className="flex-1 min-w-[115px] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
                     >
                       <Phone className="w-3.5 h-3.5" />
-                      {tr(lang, 'Call Captain', 'کیپٹن کو کال کریں')}
-                    </a>
+                      {tr(lang, 'Masked Call', 'محفوظ کال')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'chat' })}
+                      className="flex-1 min-w-[115px] py-2.5 px-3 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safetyCheckingId === liveBooking.id}
+                      onClick={() => void handleSafetyCheck(liveBooking, liveLoc?.lat, liveLoc?.lng)}
+                      className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      {tr(lang, 'Safety SOS', 'سیفٹی SOS')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => triggerExternalUrl(buildBookingWhatsAppUrl(liveBooking, { passengerName }))}
+                      className={`flex-1 min-w-[130px] py-2.5 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                        isDark
+                          ? 'bg-zinc-800 border-zinc-700 text-zinc-100 hover:bg-zinc-700'
+                          : 'bg-zinc-100 border-zinc-300 text-zinc-900 hover:bg-zinc-200'
+                      }`}
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-emerald-500" />
+                      {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر کریں')}
+                    </button>
+                  </div>
+                  {safetyResultByBooking[liveBooking.id] && (
+                    <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-[11px] text-rose-200">
+                      {safetyResultByBooking[liveBooking.id]}
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => triggerExternalUrl(buildBookingWhatsAppUrl(liveBooking, { passengerName }))}
-                    className={`flex-1 min-w-[140px] py-2.5 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
-                      isDark
-                        ? 'bg-zinc-800 border-zinc-700 text-zinc-100 hover:bg-zinc-700'
-                        : 'bg-zinc-100 border-zinc-300 text-zinc-900 hover:bg-zinc-200'
-                    }`}
-                  >
-                    <Share2 className="w-3.5 h-3.5 text-emerald-500" />
-                    {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر کریں')}
-                  </button>
                 </div>
               </div>
             </div>
@@ -1351,6 +1451,20 @@ export const PassengerBookingsView: React.FC<{
             )}
           </div>
         </div>
+      )}
+      {secureCommTarget && (
+        <SecureCallAndChatModal
+          isOpen={Boolean(secureCommTarget)}
+          bookingId={secureCommTarget.booking.id}
+          role="passenger"
+          peerName={secureCommTarget.booking.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')}
+          peerRoleLabel={tr(lang, 'Assigned Captain · Privacy Masked', 'مقرر شدہ کیپٹن · نمبر پوشیدہ')}
+          maskedNumber={secureCommTarget.booking.partner_masked_number || secureCommTarget.booking.partner_phone}
+          initialTab={secureCommTarget.tab}
+          incomingOffer={secureCommTarget.incomingOffer || null}
+          lang={lang}
+          onClose={() => setSecureCommTarget(null)}
+        />
       )}
     </div>
   );

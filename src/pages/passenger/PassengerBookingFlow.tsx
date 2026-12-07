@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Brain,
   Calendar,
   Check,
   CheckCircle2,
@@ -12,11 +13,16 @@ import {
   FileText,
   Loader2,
   MapPin,
+  MessageSquare,
   Minus,
   Phone,
   Plus,
+  Route,
   Share2,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  TrendingUp,
   Users,
   Fuel,
   CarFront,
@@ -38,6 +44,11 @@ import {
 import { LuxuryMonogram, VehicleImage } from '../../components/BrandMark';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
+import {
+  SecureCallAndChatModal,
+  formatMaskedPhone,
+  type IncomingCallPayload,
+} from '../../components/SecureCallAndChatModal';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { StreetMap } from '../../components/StreetMap';
 import { LookingForCaptainFullScreenView } from './LookingForCaptainFullScreenView';
@@ -264,12 +275,148 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     setNotes('');
     setShowReviewModal(false);
     setSubmitError(null);
+    setPredictiveRoute(null);
+    setDynamicPricing(null);
   };
 
   // Secondary Active Trip Drawer State
   const [shareModalBooking, setShareModalBooking] = useState<Booking | null>(null);
   const [invoiceModalBooking, setInvoiceModalBooking] = useState<Booking | null>(null);
   const [viewActiveTripTab, setViewActiveTripTab] = useState(false);
+
+  // Number Masking & In-App Comm Modal + 4-Pillar AI States (Pillars 1, 2, 3)
+  const [secureCommTarget, setSecureCommTarget] = useState<{
+    booking: Booking;
+    tab: 'call' | 'chat';
+    incomingOffer?: IncomingCallPayload | null;
+  } | null>(null);
+  const [predictiveRoute, setPredictiveRoute] = useState<{
+    recommendedCorridor: string;
+    alternateCorridor: string;
+    congestionScore: number;
+    estimatedTimeSavedMin: number;
+    fuelEfficiencyGainPct: number;
+    advisorySummary: string;
+  } | null>(null);
+  const [predictiveLoading, setPredictiveLoading] = useState(false);
+  const [safetyChecking, setSafetyChecking] = useState(false);
+  const [safetyFeedback, setSafetyFeedback] = useState<{ status: string; message: string } | null>(null);
+  const [dynamicPricing, setDynamicPricing] = useState<{
+    multiplier: number;
+    demandLevel: string;
+    recommendedFarePkr: number;
+    liveSupplyCount?: number;
+    liveDemandCount?: number;
+    rationale: string;
+  } | null>(null);
+  const [dynamicPricingLoading, setDynamicPricingLoading] = useState(false);
+
+  useEffect(() => {
+    const onIncomingCall = (ev: Event) => {
+      const detail = (ev as CustomEvent<IncomingCallPayload>).detail;
+      if (!detail?.bookingId) return;
+      const match = (bookings || []).find((b) => b.id === detail.bookingId);
+      if (match) {
+        setSecureCommTarget({ booking: match, tab: 'call', incomingOffer: detail });
+      }
+    };
+    window.addEventListener('pr:incoming-ride-call', onIncomingCall);
+    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+  }, [bookings]);
+
+  const handleRunPredictiveRoute = async (
+    pLabel: string,
+    dLabel: string,
+    distKm: number,
+    durMin: number
+  ) => {
+    if (!pLabel || !dLabel || predictiveLoading) return;
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
+    setPredictiveLoading(true);
+    try {
+      const res = await apiRequest<any>('/api/ai/predictive-route', {
+        method: 'POST',
+        role: 'passenger',
+        body: {
+          city: 'Islamabad / Rawalpindi',
+          pickupLabel: pLabel,
+          dropoffLabel: dLabel,
+          distanceKm: distKm,
+          durationMin: durMin,
+          lang,
+        },
+      });
+      setPredictiveRoute(res);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Predictive route analysis unavailable.', 'پریڈکٹیو روٹ دستیاب نہیں ہے۔'));
+    } finally {
+      setPredictiveLoading(false);
+    }
+  };
+
+  const handleRunDynamicPricing = async (baseFare: number, vName: string) => {
+    if (dynamicPricingLoading) return;
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
+    setDynamicPricingLoading(true);
+    try {
+      const res = await apiRequest<any>('/api/ai/dynamic-pricing', {
+        method: 'POST',
+        role: 'passenger',
+        body: {
+          city: 'Islamabad / Rawalpindi',
+          serviceType,
+          vehicleName: vName,
+          baseFarePkr: baseFare,
+          weatherCondition: 'clear',
+          lang,
+        },
+      });
+      setDynamicPricing(res);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Dynamic pricing check failed.', 'ڈائنامک پرائسنگ دستیاب نہیں ہے۔'));
+    } finally {
+      setDynamicPricingLoading(false);
+    }
+  };
+
+  const handleTriggerSafetyShield = async (bId: string, lat?: number, lng?: number) => {
+    if (safetyChecking) return;
+    setSafetyChecking(true);
+    try {
+      const res = await apiRequest<{ status?: string; actionRequired?: string; recommendedResponse?: string }>(
+        '/api/ai/safety-monitor',
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: {
+            bookingId: bId,
+            eventType: 'sos',
+            city: 'Islamabad / Rawalpindi',
+            lat,
+            lng,
+            notes: 'Passenger pressed Safety Shield SOS on active tracking map.',
+            lang,
+          },
+        }
+      );
+      const msg =
+        res?.recommendedResponse ||
+        res?.actionRequired ||
+        tr(lang, 'Safety Alert dispatched to Admin Command Center.', 'حفاظتی الرٹ ایڈمن کنٹرول سینٹر کو بھیج دیا گیا۔');
+      setSafetyFeedback({ status: res?.status || 'warning', message: msg });
+      toast.warning(msg);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Safety monitor check failed.', 'سیفٹی مانیٹر سے رابطہ نہیں ہو سکا۔'));
+    } finally {
+      setSafetyChecking(false);
+    }
+  };
 
   // End-of-Ride Rating Modal + Transition Tracking
   const [completionRatingBooking, setCompletionRatingBooking] = useState<Booking | null>(null);
@@ -1382,14 +1529,31 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     <span>{tr(lang, 'Home', 'ہوم')}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setShareModalBooking(tb)}
-                    className="pointer-events-auto pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold shadow-md"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    {tr(lang, 'Share Status', 'شیئر کریں')}
-                  </button>
+                  <div className="flex items-center gap-2 pointer-events-auto">
+                    {!isCompleted && !isCancelled && (
+                      <button
+                        type="button"
+                        disabled={safetyChecking}
+                        onClick={() => void handleTriggerSafetyShield(tb.id, pLat, pLng)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-md disabled:opacity-60"
+                      >
+                        {safetyChecking ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                        )}
+                        <span>{tr(lang, 'Safety SOS', 'سیفٹی SOS')}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShareModalBooking(tb)}
+                      className="pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-b from-[#DFB02D] via-[#C89211] to-[#9E6E05] border border-[#F5D36C]/70 text-[#0D0D10] text-xs font-extrabold shadow-md"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      {tr(lang, 'Share Status', 'شیئر کریں')}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1498,25 +1662,77 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   </motion.div>
                 )}
 
-                {/* Driver Contact + Vehicle Summary */}
+                {/* Driver Contact (Masked Number + In-App Call & Chat/Voice) */}
                 {tb.partner_name && (
-                  <div className={`px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                  <div className={`px-3 py-2.5 rounded-lg border space-y-2 text-xs ${
                     isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
                   }`}>
-                    <div className="min-w-0">
-                      <span className="font-bold truncate block text-sm">{tb.partner_name}</span>
-                      <span className="text-[11px] text-zinc-400 truncate block">
-                        {tb.partner_vehicle_name || tb.vehicle_category_name || 'Verified Captain'}
-                        {tb.partner_vehicle_number ? ` · ${tb.partner_vehicle_number}` : ''}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold truncate block text-sm">{tb.partner_name}</span>
+                        <span className="text-[11px] text-zinc-400 truncate block">
+                          {tb.partner_vehicle_name || tb.vehicle_category_name || 'Verified Captain'}
+                          {tb.partner_vehicle_number ? ` · ${tb.partner_vehicle_number}` : ''}
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-emerald-500 inline-flex items-center gap-1 mt-0.5">
+                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                          {formatMaskedPhone(tb.partner_masked_number || tb.partner_phone, tb.id)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSecureCommTarget({ booking: tb, tab: 'call' })}
+                          className="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>{tr(lang, 'Call', 'کال')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSecureCommTarget({ booking: tb, tab: 'chat' })}
+                          className="px-2.5 py-2 rounded-lg bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-extrabold text-xs inline-flex items-center gap-1"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>{tr(lang, 'Chat', 'چیٹ')}</span>
+                        </button>
+                      </div>
                     </div>
-                    <a
-                      href={`tel:${tb.partner_phone || '03125007782'}`}
-                      className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5 shrink-0"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>{tr(lang, 'Call Captain', 'کال کریں')}</span>
-                    </a>
+
+                    {!isCompleted && !isCancelled && (
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-700/20">
+                        <button
+                          type="button"
+                          disabled={predictiveLoading}
+                          onClick={() =>
+                            void handleRunPredictiveRoute(
+                              tb.pickup_address,
+                              tb.dropoff_address,
+                              tb.distance_km || 12,
+                              tb.duration_min || 22
+                            )
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D4A017] hover:underline disabled:opacity-50"
+                        >
+                          {predictiveLoading ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Route className="w-3 h-3" />
+                          )}
+                          <span>{tr(lang, 'Gemini AI Smart Route', 'جیمنائی اسمارٹ روٹ')}</span>
+                        </button>
+                        {predictiveRoute && (
+                          <span className="text-[10px] font-mono text-emerald-500 font-bold truncate">
+                            {predictiveRoute.recommendedCorridor} (-{predictiveRoute.estimatedTimeSavedMin}m)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {safetyFeedback && (
+                      <div className="rounded-lg bg-rose-950/60 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200">
+                        {safetyFeedback.message}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2653,7 +2869,42 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   </p>
                 </div>
               </div>
+              {pickup?.label && dropoff?.label && (
+                <button
+                  type="button"
+                  disabled={predictiveLoading}
+                  onClick={() =>
+                    void handleRunPredictiveRoute(
+                      pickup.label,
+                      dropoff.label,
+                      route?.distanceKm || 18.4,
+                      route?.durationMin || 21
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A017]/15 border border-[#D4A017]/50 text-[#D4A017] text-[11px] font-bold hover:bg-[#D4A017]/25 disabled:opacity-50"
+                >
+                  {predictiveLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>{tr(lang, 'AI Smart Route Check', 'اے آئی اسمارٹ روٹ چیک')}</span>
+                </button>
+              )}
             </div>
+
+            {predictiveRoute && (
+              <div className={`rounded-xl border p-3 text-xs space-y-1 ${
+                isDark ? 'bg-[#17140B] border-[#D4A017]/40 text-zinc-200' : 'bg-amber-50/70 border-[#D4A017]/50 text-[#0D0D10]'
+              }`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#D4A017]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Route className="w-3.5 h-3.5" />
+                    {predictiveRoute.recommendedCorridor}
+                  </span>
+                  <span className="font-mono text-[11px] text-emerald-500">
+                    -{predictiveRoute.estimatedTimeSavedMin} min · +{predictiveRoute.fuelEfficiencyGainPct}% fuel
+                  </span>
+                </div>
+                <p className="text-[11px] opacity-85">{predictiveRoute.advisorySummary}</p>
+              </div>
+            )}
 
             {/* 2-Column Side-by-Side Fleet Boxes (Pairs left & right on ALL screen sizes) */}
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
@@ -2942,6 +3193,53 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     >
                       <Plus className="w-4 h-4" />
                     </button>
+                  </div>
+
+                  {/* Pillar 3: Live Gemini Dynamic Pricing & Supply-Demand Check */}
+                  <div className="pt-2 border-t border-zinc-700/20 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold inline-flex items-center gap-1.5 text-[#D4A017]">
+                        <TrendingUp className="w-3.5 h-3.5" />
+                        {tr(lang, 'Gemini Dynamic Fare Intelligence', 'جیمنائی ڈائنامک کرایہ انٹیلی جنس')}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={dynamicPricingLoading}
+                        onClick={() => void handleRunDynamicPricing(referenceFare, selectedVehicle?.name || 'Economy')}
+                        className="px-2.5 py-1 rounded-lg bg-[#D4A017] text-[#0D0D10] font-extrabold text-[10px] hover:brightness-105 disabled:opacity-50"
+                      >
+                        {dynamicPricingLoading
+                          ? tr(lang, 'Analyzing...', 'تجزیہ جاری...')
+                          : tr(lang, 'Check Live Demand', 'لائیو ڈیمانڈ چیک')}
+                      </button>
+                    </div>
+                    {dynamicPricing && (
+                      <div className={`rounded-xl border p-2.5 text-[11px] space-y-1 ${
+                        isDark ? 'bg-[#0D0D10] border-[#D4A017]/40 text-zinc-200' : 'bg-white border-[#D4A017]/40 text-[#0D0D10]'
+                      }`}>
+                        <div className="flex items-center justify-between font-mono font-bold">
+                          <span className="text-[#D4A017]">
+                            {dynamicPricing.multiplier}x · {dynamicPricing.demandLevel.toUpperCase()}
+                          </span>
+                          <span className="text-emerald-500">
+                            {tr(lang, 'Suggested:', 'تجویز کردہ:')} Rs {Number(dynamicPricing.recommendedFarePkr || 0).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="opacity-80">{dynamicPricing.rationale}</p>
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="text-[10px] opacity-70 font-mono">
+                            {tr(lang, 'Drivers:', 'ڈرائیورز:')} {dynamicPricing.liveSupplyCount ?? 0} · {tr(lang, 'Demand:', 'طلب:')} {dynamicPricing.liveDemandCount ?? 0}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setOfferedFare(Number(dynamicPricing.recommendedFarePkr || referenceFare))}
+                            className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]"
+                          >
+                            {tr(lang, 'Apply Rate', 'لاگو کریں')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -3595,14 +3893,29 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         {liveConfirmed.partner_vehicle_name || liveConfirmed.vehicle_category_name || 'Vehicle'}
                         {liveConfirmed.partner_vehicle_number ? ` · ${liveConfirmed.partner_vehicle_number}` : ''}
                       </p>
+                      <p className="text-[10px] font-mono font-bold text-emerald-500 inline-flex items-center gap-1 mt-0.5">
+                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                        <span>{formatMaskedPhone(liveConfirmed.partner_masked_number || liveConfirmed.partner_phone, liveConfirmed.id)}</span>
+                      </p>
                     </div>
-                    <a
-                      href={`tel:${liveConfirmed.partner_phone || '03125007782'}`}
-                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>{tr(lang, 'Call', 'کال')}</span>
-                    </a>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSecureCommTarget({ booking: liveConfirmed, tab: 'call' })}
+                        className="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{tr(lang, 'Call', 'کال')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSecureCommTarget({ booking: liveConfirmed, tab: 'chat' })}
+                        className="px-2.5 py-2 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] text-xs font-extrabold inline-flex items-center gap-1"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{tr(lang, 'Chat', 'چیٹ')}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <button
@@ -3815,6 +4128,20 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             </div>
           </motion.div>
         </div>
+      )}
+      {secureCommTarget && (
+        <SecureCallAndChatModal
+          isOpen={Boolean(secureCommTarget)}
+          bookingId={secureCommTarget.booking.id}
+          role="passenger"
+          peerName={secureCommTarget.booking.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')}
+          peerRoleLabel={tr(lang, 'Assigned Captain · Privacy Masked', 'مقرر شدہ کیپٹن · نمبر پوشیدہ')}
+          maskedNumber={secureCommTarget.booking.partner_masked_number || secureCommTarget.booking.partner_phone}
+          initialTab={secureCommTarget.tab}
+          incomingOffer={secureCommTarget.incomingOffer || null}
+          lang={lang}
+          onClose={() => setSecureCommTarget(null)}
+        />
       )}
     </div>
   );

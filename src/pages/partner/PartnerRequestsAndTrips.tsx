@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Activity,
+  AlertTriangle,
   Bell,
   CalendarDays,
   Car,
@@ -14,6 +16,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageSquare,
   Moon,
   MoreVertical,
   Navigation,
@@ -22,6 +25,8 @@ import {
   PhoneOff,
   Power,
   Radio,
+  Route,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Star,
@@ -44,6 +49,11 @@ import {
 import { LuxuryMonogram } from '../../components/BrandMark';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
+import {
+  SecureCallAndChatModal,
+  formatMaskedPhone,
+  type IncomingCallPayload,
+} from '../../components/SecureCallAndChatModal';
 import { StreetMap, type MapFocusTarget } from '../../components/StreetMap';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -333,6 +343,70 @@ export const PartnerRequestsView: React.FC<{
   const ringedRideIdsRef = useRef<Set<string>>(new Set());
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
+
+  // Pillar 4 (Intelligent Driver Fatigue Assistant) + Masked In-App Comm in Active Ride Overlay
+  const onlineStartedAtRef = useRef<number | null>(profile.is_online === 1 ? Date.now() : null);
+  const [fatigueReport, setFatigueReport] = useState<{
+    fatigueScore: number;
+    fatigueStatus: 'alert' | 'break_recommended' | 'critical';
+    breakRecommendedMin: number;
+    interventionMessage: string;
+  } | null>(null);
+  const [fatigueLoading, setFatigueLoading] = useState(false);
+  const [instantCommTarget, setInstantCommTarget] = useState<{
+    booking: Booking;
+    tab: 'call' | 'chat';
+    incomingOffer?: IncomingCallPayload | null;
+  } | null>(null);
+  const [instantSafetyBusy, setInstantSafetyBusy] = useState(false);
+
+  useEffect(() => {
+    if (profile.is_online === 1) {
+      if (!onlineStartedAtRef.current) onlineStartedAtRef.current = Date.now();
+    } else {
+      onlineStartedAtRef.current = null;
+    }
+  }, [profile.is_online]);
+
+  useEffect(() => {
+    const onIncomingCall = (ev: Event) => {
+      const detail = (ev as CustomEvent<IncomingCallPayload>).detail;
+      if (!detail?.bookingId || !activeInstantAcceptedRide || detail.bookingId !== activeInstantAcceptedRide.id) {
+        return;
+      }
+      setInstantCommTarget({ booking: activeInstantAcceptedRide, tab: 'call', incomingOffer: detail });
+    };
+    window.addEventListener('pr:incoming-ride-call', onIncomingCall);
+    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+  }, [activeInstantAcceptedRide]);
+
+  const handleRunFatigueCheck = async () => {
+    if (fatigueLoading) return;
+    setFatigueLoading(true);
+    const continuousDriveMins = onlineStartedAtRef.current
+      ? Math.max(5, Math.round((Date.now() - onlineStartedAtRef.current) / 60000))
+      : 15;
+    try {
+      const res = await apiRequest<any>('/api/ai/driver-assistance', {
+        method: 'POST',
+        role: 'partner',
+        body: {
+          partnerName: profile.handle || profile.vehicle_name || 'Pro Captain',
+          continuousDriveMins,
+          harshEvents: 0,
+          lang,
+        },
+      });
+      setFatigueReport(res);
+      if (res?.fatigueStatus && res.fatigueStatus !== 'alert') {
+        toast.warning(res.interventionMessage || tr(lang, 'Rest break recommended.', 'آرام کا وقفہ تجویز کیا گیا ہے۔'));
+      }
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Driver fatigue monitor unavailable.', 'ڈرائیور تھکن مانیٹر دستیاب نہیں ہے۔'));
+    } finally {
+      setFatigueLoading(false);
+    }
+  };
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowMs(Date.now()), 5000);
@@ -1327,6 +1401,58 @@ export const PartnerRequestsView: React.FC<{
         );
       })()}
 
+      {/* Pillar 4: Gemini Driver Fatigue & Wellness Assistant */}
+      {profile.is_online === 1 && (
+        <div
+          className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            fatigueReport?.fatigueStatus === 'critical'
+              ? 'bg-red-950/60 border-red-500/60 text-red-100'
+              : fatigueReport?.fatigueStatus === 'break_recommended'
+              ? 'bg-amber-950/50 border-amber-500/50 text-amber-100'
+              : isDark
+              ? 'bg-[#12131A] border-[#D4A017]/30 text-white'
+              : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-xl bg-[#D4A017]/15 border border-[#D4A017]/40 flex items-center justify-center shrink-0">
+              <Activity className="w-4 h-4 text-[#D4A017]" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-[#D4A017]">
+                  {tr(lang, 'Gemini Fatigue Shield (Pillar 4)', 'جیمنائی ڈرائیور تھکن اسسٹنٹ')}
+                </span>
+                {fatigueReport && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400">
+                    {fatigueReport.fatigueStatus.toUpperCase()} · {fatigueReport.fatigueScore}%
+                  </span>
+                )}
+              </div>
+              <p className={`text-[11px] mt-0.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                {fatigueReport
+                  ? fatigueReport.interventionMessage
+                  : tr(
+                      lang,
+                      'Monitors driving stamina and alerts you early when a rest break is needed.',
+                      'ڈرائیونگ کے دورانیے کی نگرانی کرتا ہے اور تھکن سے بچاؤ کے لیے بروقت وقفے کا مشورہ دیتا ہے۔'
+                    )}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={fatigueLoading}
+            onClick={() => void handleRunFatigueCheck()}
+            className="px-3 py-2 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] text-xs font-extrabold shrink-0 disabled:opacity-60"
+          >
+            {fatigueLoading
+              ? tr(lang, 'Scanning...', 'جانچ جاری...')
+              : tr(lang, 'Check Stamina', 'تھکن چیک کریں')}
+          </button>
+        </div>
+      )}
+
       {/* 2. Clean Section Heading + Active Fleet Category + Instant Booking Opt-In Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -2255,6 +2381,15 @@ export const PartnerRequestsView: React.FC<{
                       <span className="inline-flex items-center gap-1 text-xs text-[#F4C430]">
                         <Star className="w-3.5 h-3.5 fill-current" /> 4.85 · {trService(lang, activeInstantAcceptedRide.service_type)}
                       </span>
+                      <div className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1 mt-0.5">
+                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                        <span>
+                          {formatMaskedPhone(
+                            activeInstantAcceptedRide.passenger_masked_number || activeInstantAcceptedRide.passenger_phone,
+                            activeInstantAcceptedRide.id
+                          )}
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <div className="text-right font-mono shrink-0">
@@ -2265,6 +2400,59 @@ export const PartnerRequestsView: React.FC<{
                       {tr(lang, '10% Commission Applied', '10% کمیشن لاگو')}
                     </div>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setInstantCommTarget({ booking: activeInstantAcceptedRide, tab: 'call' })}
+                    className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{tr(lang, 'Masked Call', 'محفوظ کال')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInstantCommTarget({ booking: activeInstantAcceptedRide, tab: 'chat' })}
+                    className="py-2 px-2.5 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{tr(lang, 'Chat / Voice', 'چیٹ / وائس')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={instantSafetyBusy}
+                    onClick={async () => {
+                      setInstantSafetyBusy(true);
+                      try {
+                        const res = await apiRequest<{ recommendedResponse?: string; actionRequired?: string }>(
+                          '/api/ai/safety-monitor',
+                          {
+                            method: 'POST',
+                            role: 'partner',
+                            body: {
+                              bookingId: activeInstantAcceptedRide.id,
+                              eventType: 'sos',
+                              city: profile.operating_city || 'Islamabad',
+                              lat: driverGps?.lat ?? activeInstantAcceptedRide.pickup_lat,
+                              lng: driverGps?.lng ?? activeInstantAcceptedRide.pickup_lng,
+                              notes: 'Captain triggered active trip Safety SOS check.',
+                              lang,
+                            },
+                          }
+                        );
+                        toast.warning(res?.recommendedResponse || res?.actionRequired || tr(lang, 'Safety Alert dispatched.', 'سیفٹی الرٹ بھیج دیا گیا۔'));
+                      } catch (err: any) {
+                        toast.error(err?.message || tr(lang, 'Safety alert failed.', 'سیفٹی الرٹ نہیں جا سکا۔'));
+                      } finally {
+                        setInstantSafetyBusy(false);
+                      }
+                    }}
+                    className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-[11px] inline-flex items-center justify-center gap-1 disabled:opacity-60"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>{tr(lang, 'Safety SOS', 'سیفٹی SOS')}</span>
+                  </button>
                 </div>
 
                 <div className="space-y-1.5 text-xs pt-2 border-t border-zinc-800/80">
@@ -2452,6 +2640,20 @@ export const PartnerRequestsView: React.FC<{
           </div>
         </div>
       )}
+      {instantCommTarget && (
+        <SecureCallAndChatModal
+          isOpen={Boolean(instantCommTarget)}
+          bookingId={instantCommTarget.booking.id}
+          role="partner"
+          peerName={instantCommTarget.booking.passenger_name || tr(lang, 'Passenger', 'مسافر')}
+          peerRoleLabel={tr(lang, 'Passenger · Privacy Masked', 'مسافر · نمبر پوشیدہ')}
+          maskedNumber={instantCommTarget.booking.passenger_masked_number || instantCommTarget.booking.passenger_phone}
+          initialTab={instantCommTarget.tab}
+          incomingOffer={instantCommTarget.incomingOffer || null}
+          lang={lang}
+          onClose={() => setInstantCommTarget(null)}
+        />
+      )}
     </div>
   );
 };
@@ -2482,6 +2684,82 @@ export const PartnerTripsView: React.FC<{
   const [transitionEvent, setTransitionEvent] = useState<BookingTransitionEvent | null>(null);
   const [highlightedTripId, setHighlightedTripId] = useState<string | null>(null);
   const prevTripStatusMapRef = useRef<Map<string, string> | null>(null);
+
+  const [secureCommTarget, setSecureCommTarget] = useState<{
+    booking: Booking;
+    tab: 'call' | 'chat';
+    incomingOffer?: IncomingCallPayload | null;
+  } | null>(null);
+  const [smartRouteByTrip, setSmartRouteByTrip] = useState<Record<string, {
+    recommendedCorridor: string;
+    estimatedTimeSavedMin: number;
+    advisorySummary: string;
+  }>>({});
+  const [smartRouteBusyId, setSmartRouteBusyId] = useState<string | null>(null);
+  const [safetyBusyId, setSafetyBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onIncomingCall = (ev: Event) => {
+      const detail = (ev as CustomEvent<IncomingCallPayload>).detail;
+      if (!detail?.bookingId) return;
+      const match = (trips || []).find((tItem) => tItem.id === detail.bookingId);
+      if (match) {
+        setSecureCommTarget({ booking: match, tab: 'call', incomingOffer: detail });
+      }
+    };
+    window.addEventListener('pr:incoming-ride-call', onIncomingCall);
+    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+  }, [trips]);
+
+  const handleFetchSmartRoute = async (trip: Booking) => {
+    setSmartRouteBusyId(trip.id);
+    try {
+      const res = await apiRequest<any>('/api/ai/predictive-route', {
+        method: 'POST',
+        role: 'partner',
+        body: {
+          city: 'Islamabad / Rawalpindi',
+          pickupLabel: trip.pickup_address,
+          dropoffLabel: trip.dropoff_address,
+          distanceKm: trip.distance_km || 12,
+          durationMin: trip.duration_min || 22,
+          lang,
+        },
+      });
+      setSmartRouteByTrip((prev) => ({ ...prev, [trip.id]: res }));
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'AI smart route unavailable.', 'اسمارٹ روٹ دستیاب نہیں ہے۔'));
+    } finally {
+      setSmartRouteBusyId(null);
+    }
+  };
+
+  const handleTriggerSafetySos = async (trip: Booking) => {
+    setSafetyBusyId(trip.id);
+    try {
+      const res = await apiRequest<{ recommendedResponse?: string; actionRequired?: string }>(
+        '/api/ai/safety-monitor',
+        {
+          method: 'POST',
+          role: 'partner',
+          body: {
+            bookingId: trip.id,
+            eventType: 'sos',
+            city: 'Islamabad / Rawalpindi',
+            lat: trip.pickup_lat,
+            lng: trip.pickup_lng,
+            notes: 'Driver initiated live Safety Shield SOS on trip.',
+            lang,
+          },
+        }
+      );
+      toast.warning(res?.recommendedResponse || res?.actionRequired || tr(lang, 'Safety Alert dispatched to Admin.', 'حفاظتی الرٹ ایڈمن کو بھیج دیا گیا۔'));
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Could not trigger Safety Alert.', 'سیفٹی الرٹ نہیں جا سکا۔'));
+    } finally {
+      setSafetyBusyId(null);
+    }
+  };
 
   useEffect(() => {
     if (initialTab) {
@@ -2783,14 +3061,29 @@ export const PartnerTripsView: React.FC<{
                           <span className={`font-bold ${isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>{trip.id}</span>
                           <span aria-hidden="true">·</span>
                           <span>{tr(lang, 'Passenger:', 'مسافر:')} {trip.passenger_name}</span>
-                          {trip.passenger_phone && (
-                            <a
-                              href={`tel:${trip.passenger_phone}`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700"
-                            >
-                              <Phone className="w-2.5 h-2.5" />
-                              {tr(lang, 'Call', 'کال')}
-                            </a>
+                          {['confirmed', 'on_the_way', 'arrived', 'started'].includes(trip.status) && (
+                            <span className="inline-flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 font-mono text-[10px] font-bold">
+                                <ShieldCheck className="w-2.5 h-2.5" />
+                                {formatMaskedPhone(trip.passenger_masked_number || trip.passenger_phone, trip.id)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSecureCommTarget({ booking: trip, tab: 'call' })}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700"
+                              >
+                                <Phone className="w-2.5 h-2.5" />
+                                {tr(lang, 'Masked Call', 'محفوظ کال')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSecureCommTarget({ booking: trip, tab: 'chat' })}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4A017] text-[#0D0D10] text-[10px] font-bold hover:bg-[#EAB308]"
+                              >
+                                <MessageSquare className="w-2.5 h-2.5" />
+                                {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
+                              </button>
+                            </span>
                           )}
                           <span aria-hidden="true">·</span>
                           <AnimatedStatusBadge status={trip.status} lang={lang} />
@@ -2907,6 +3200,34 @@ export const PartnerTripsView: React.FC<{
                         <Download className="w-3.5 h-3.5 text-[#D4A017]" />
                         {tr(lang, 'Trip PDF Invoice', 'ٹرپ پی ڈی ایف بل')}
                       </button>
+                      {['confirmed', 'on_the_way', 'arrived', 'started'].includes(trip.status) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={smartRouteBusyId === trip.id}
+                            onClick={() => void handleFetchSmartRoute(trip)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors disabled:opacity-50 ${
+                              isDark
+                                ? 'border-[#D4A017]/50 bg-[#1B170B] text-[#F4C430] hover:bg-[#2A220F]'
+                                : 'border-[#D4A017] bg-[#FFFBEB] text-[#0D0D10] hover:bg-amber-100'
+                            }`}
+                          >
+                            <Route className="w-3.5 h-3.5 text-[#D4A017]" />
+                            {smartRouteBusyId === trip.id
+                              ? tr(lang, 'Routing...', 'روٹنگ...')
+                              : tr(lang, 'AI Smart Route', 'اے آئی اسمارٹ روٹ')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={safetyBusyId === trip.id}
+                            onClick={() => void handleTriggerSafetySos(trip)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            {tr(lang, 'Safety SOS', 'سیفٹی SOS')}
+                          </button>
+                        </>
+                      )}
                       {trip.booking_mode === 'schedule' && tab !== 'schedule' && (
                         <button
                           type="button"
@@ -2928,6 +3249,23 @@ export const PartnerTripsView: React.FC<{
                         </button>
                       )}
                     </div>
+
+                    {smartRouteByTrip[trip.id] && (
+                      <div className={`rounded-xl border p-3 text-xs space-y-1 ${
+                        isDark ? 'bg-[#17140B] border-[#D4A017]/40 text-zinc-200' : 'bg-amber-50/70 border-[#D4A017]/50 text-[#0D0D10]'
+                      }`}>
+                        <div className="flex items-center justify-between font-bold text-[#D4A017]">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Route className="w-3.5 h-3.5" />
+                            {smartRouteByTrip[trip.id].recommendedCorridor}
+                          </span>
+                          <span className="font-mono text-[11px] text-emerald-500">
+                            -{smartRouteByTrip[trip.id].estimatedTimeSavedMin} min
+                          </span>
+                        </div>
+                        <p className="text-[11px] opacity-85">{smartRouteByTrip[trip.id].advisorySummary}</p>
+                      </div>
+                    )}
 
                     <AnimatePresence initial={false}>
                       {trip.booking_mode === 'schedule' && (tab === 'schedule' || expandedCalendarId === trip.id) && (
@@ -2963,6 +3301,20 @@ export const PartnerTripsView: React.FC<{
         lang={lang}
         onClose={() => setInvoiceBooking(null)}
       />
+      {secureCommTarget && (
+        <SecureCallAndChatModal
+          isOpen={Boolean(secureCommTarget)}
+          bookingId={secureCommTarget.booking.id}
+          role="partner"
+          peerName={secureCommTarget.booking.passenger_name || tr(lang, 'Passenger', 'مسافر')}
+          peerRoleLabel={tr(lang, 'Passenger · Privacy Masked', 'مسافر · نمبر پوشیدہ')}
+          maskedNumber={secureCommTarget.booking.passenger_masked_number || secureCommTarget.booking.passenger_phone}
+          initialTab={secureCommTarget.tab}
+          incomingOffer={secureCommTarget.incomingOffer || null}
+          lang={lang}
+          onClose={() => setSecureCommTarget(null)}
+        />
+      )}
     </div>
   );
 };

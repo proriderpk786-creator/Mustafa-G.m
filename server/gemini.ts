@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
 
 export function getGeminiClient(apiVersion: 'v1' | 'v1beta' = 'v1beta'): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -345,3 +345,206 @@ export async function createLiveGeminiSession(params: {
 
   return session;
 }
+
+// =============================================================================
+// FOUR PILLARS OF GEMINI AUTONOMOUS TRANSPORT ECOSYSTEM (Structured JSON Core)
+// =============================================================================
+async function runStructuredJsonPrompt<T>(params: {
+  prompt: string;
+  systemInstruction: string;
+  responseSchema: Record<string, any>;
+}): Promise<{ data: T; modelUsed: string }> {
+  const ai = getGeminiClient('v1beta');
+
+  const execWithModel = async (modelName: string) => {
+    const config: Record<string, any> = {
+      systemInstruction: params.systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema: params.responseSchema,
+    };
+    if (modelName === 'gemini-4-hydrogen') {
+      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+    }
+    const resp = await ai.models.generateContent({
+      model: modelName,
+      contents: params.prompt,
+      config,
+    });
+    const raw = (resp.text || '{}').replace(/```json/gi, '').replace(/```/g, '').trim();
+    return {
+      data: JSON.parse(raw) as T,
+      modelUsed: modelName,
+    };
+  };
+
+  try {
+    return await Promise.race([
+      execWithModel('gemini-4-hydrogen'),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('503 primary model latency timeout')), 12000)
+      ),
+    ]);
+  } catch (err: any) {
+    if (!isTransientDemandError(err)) throw err;
+    return await execWithModel('gemini-3.1-flash-lite');
+  }
+}
+
+export interface PredictiveRouteAnalysis {
+  recommendedCorridor: string;
+  alternateCorridor: string;
+  congestionScore: number;
+  estimatedTimeSavedMin: number;
+  fuelEfficiencyGainPct: number;
+  advisorySummary: string;
+}
+
+export async function runPredictiveRoutingAnalysis(params: {
+  city: string;
+  pickupLabel: string;
+  dropoffLabel: string;
+  distanceKm: number;
+  durationMin: number;
+  hourOfDay: number;
+  lang?: 'en' | 'ur';
+}) {
+  const langRule =
+    params.lang === 'ur'
+      ? 'Write recommendedCorridor, alternateCorridor, and advisorySummary in natural Urdu script (اردو).'
+      : 'Write recommendedCorridor, alternateCorridor, and advisorySummary concisely in English.';
+  return runStructuredJsonPrompt<PredictiveRouteAnalysis>({
+    systemInstruction: `You are PRO RIDER AI Pillar 1 Predictive Routing Engine for Pakistan cities (Islamabad, Rawalpindi, Lahore, Karachi). Analyze origin, destination, distance, and peak-hour mobility trends. ${langRule}`,
+    prompt: `City: ${params.city}. Origin: "${params.pickupLabel}". Destination: "${params.dropoffLabel}". Distance: ${params.distanceKm} km, Nominal ETA: ${params.durationMin} min, Local Hour (24h): ${params.hourOfDay}. Suggest optimal highway/expressway corridor, alternate bypass, congestionScore (0-100), estimatedTimeSavedMin (0-35), fuelEfficiencyGainPct (2-25), and 2-sentence driver/passenger advisory.`,
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        recommendedCorridor: { type: Type.STRING },
+        alternateCorridor: { type: Type.STRING },
+        congestionScore: { type: Type.NUMBER },
+        estimatedTimeSavedMin: { type: Type.NUMBER },
+        fuelEfficiencyGainPct: { type: Type.NUMBER },
+        advisorySummary: { type: Type.STRING },
+      },
+      required: [
+        'recommendedCorridor',
+        'alternateCorridor',
+        'congestionScore',
+        'estimatedTimeSavedMin',
+        'fuelEfficiencyGainPct',
+        'advisorySummary',
+      ],
+    },
+  });
+}
+
+export interface SafetyMonitorAnalysis {
+  status: 'secure' | 'warning' | 'critical';
+  riskScore: number;
+  anomalyDetected: boolean;
+  actionRequired: string;
+  recommendedResponse: string;
+}
+
+export async function runSafetyMonitoringAnalysis(params: {
+  eventType: string;
+  city: string;
+  speedKmh: number;
+  acousticLevelDb: number;
+  audioTranscript?: string;
+  notes?: string;
+  lang?: 'en' | 'ur';
+}) {
+  const langRule =
+    params.lang === 'ur'
+      ? 'Write actionRequired and recommendedResponse in clear Urdu script (اردو).'
+      : 'Write actionRequired and recommendedResponse in clear English.';
+  return runStructuredJsonPrompt<SafetyMonitorAnalysis>({
+    systemInstruction: `You are PRO RIDER AI Pillar 2 Multi-Dimensional Safety Monitoring System evaluating telemetry, acoustic alerts, vision cues, and emergency distress triggers during live trips. ${langRule}`,
+    prompt: `Trigger Type: ${params.eventType}. City: ${params.city}. Vehicle Speed: ${params.speedKmh} km/h. Cabin Acoustic dB: ${params.acousticLevelDb} dB. Voice/Distress Audio: "${params.audioTranscript || 'none'}". Operator Notes: "${params.notes || 'routine check'}". Classify status ('secure', 'warning', or 'critical'), riskScore (0-100), anomalyDetected boolean, immediate actionRequired, and passenger/admin recommendedResponse.`,
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        status: { type: Type.STRING },
+        riskScore: { type: Type.NUMBER },
+        anomalyDetected: { type: Type.BOOLEAN },
+        actionRequired: { type: Type.STRING },
+        recommendedResponse: { type: Type.STRING },
+      },
+      required: ['status', 'riskScore', 'anomalyDetected', 'actionRequired', 'recommendedResponse'],
+    },
+  });
+}
+
+export interface DynamicPricingAnalysis {
+  multiplier: number;
+  demandLevel: 'normal' | 'moderate' | 'peak' | 'weather_surge';
+  recommendedFarePkr: number;
+  rationale: string;
+}
+
+export async function runDynamicPricingAnalysis(params: {
+  city: string;
+  serviceType: string;
+  vehicleName: string;
+  baseFarePkr: number;
+  weatherCondition: string;
+  onlinePartnersCount: number;
+  activeDemandCount: number;
+  hourOfDay: number;
+  lang?: 'en' | 'ur';
+}) {
+  const langRule =
+    params.lang === 'ur'
+      ? 'Write rationale in clear Urdu script (اردو).'
+      : 'Write rationale in clear English.';
+  return runStructuredJsonPrompt<DynamicPricingAnalysis>({
+    systemInstruction: `You are PRO RIDER AI Pillar 3 Dynamic Pricing Engine for Pakistan mobility. Keep multiplier realistic and fair between 1.0 and 1.6 based on real-time supply vs demand and weather. ${langRule}`,
+    prompt: `City: ${params.city}. Service: ${params.serviceType}. Vehicle: ${params.vehicleName}. Base Fare: Rs ${params.baseFarePkr}. Weather: ${params.weatherCondition}. Live Online Drivers: ${params.onlinePartnersCount}. Live Searching Rides: ${params.activeDemandCount}. Hour: ${params.hourOfDay}. Compute fair multiplier (1.0 to 1.6), demandLevel ('normal' | 'moderate' | 'peak' | 'weather_surge'), rounded recommendedFarePkr, and brief transparent rationale.`,
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        multiplier: { type: Type.NUMBER },
+        demandLevel: { type: Type.STRING },
+        recommendedFarePkr: { type: Type.NUMBER },
+        rationale: { type: Type.STRING },
+      },
+      required: ['multiplier', 'demandLevel', 'recommendedFarePkr', 'rationale'],
+    },
+  });
+}
+
+export interface DriverAssistanceAnalysis {
+  fatigueScore: number;
+  fatigueStatus: 'alert' | 'break_recommended' | 'critical';
+  breakRecommendedMin: number;
+  interventionMessage: string;
+}
+
+export async function runDriverAssistanceAnalysis(params: {
+  partnerName: string;
+  continuousDriveMins: number;
+  tripsToday: number;
+  harshEvents: number;
+  hourOfDay: number;
+  lang?: 'en' | 'ur';
+}) {
+  const langRule =
+    params.lang === 'ur'
+      ? 'Write interventionMessage warmly in Urdu script (اردو).'
+      : 'Write interventionMessage warmly in English.';
+  return runStructuredJsonPrompt<DriverAssistanceAnalysis>({
+    systemInstruction: `You are PRO RIDER AI Pillar 4 Intelligent Driver Assistance evaluating biometric/behavioral fatigue patterns and driving duration to prevent drowsiness accidents. ${langRule}`,
+    prompt: `Captain: ${params.partnerName}. Continuous Online Driving: ${params.continuousDriveMins} mins. Completed Trips Today: ${params.tripsToday}. Harsh Braking/Speed Variance Events: ${params.harshEvents}. Local Hour (24h): ${params.hourOfDay}. Return fatigueScore (0-100), fatigueStatus ('alert' | 'break_recommended' | 'critical'), breakRecommendedMin (0-30), and helpful active interventionMessage.`,
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        fatigueScore: { type: Type.NUMBER },
+        fatigueStatus: { type: Type.STRING },
+        breakRecommendedMin: { type: Type.NUMBER },
+        interventionMessage: { type: Type.STRING },
+      },
+      required: ['fatigueScore', 'fatigueStatus', 'breakRecommendedMin', 'interventionMessage'],
+    },
+  });
+}
+

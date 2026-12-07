@@ -369,6 +369,48 @@ export function initDatabase() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS ride_messages (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+      sender_id TEXT NOT NULL,
+      sender_role TEXT NOT NULL CHECK(sender_role IN ('passenger', 'partner', 'system')),
+      msg_type TEXT NOT NULL DEFAULT 'text' CHECK(msg_type IN ('text', 'voice', 'system')),
+      body TEXT NOT NULL DEFAULT '',
+      audio_data_url TEXT DEFAULT '',
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ride_messages_booking ON ride_messages(booking_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS ride_safety_events (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT,
+      reporter_id TEXT NOT NULL,
+      reporter_role TEXT NOT NULL CHECK(reporter_role IN ('passenger', 'partner', 'admin', 'system')),
+      event_type TEXT NOT NULL CHECK(event_type IN ('sos', 'acoustic_anomaly', 'route_deviation', 'fatigue_alert', 'vision_check')),
+      severity TEXT NOT NULL DEFAULT 'warning' CHECK(severity IN ('info', 'warning', 'critical')),
+      summary TEXT NOT NULL,
+      ai_guidance TEXT NOT NULL DEFAULT '',
+      lat REAL,
+      lng REAL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'acknowledged', 'resolved')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_safety_events_status ON ride_safety_events(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS driver_telemetry (
+      partner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      session_started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      continuous_drive_mins INTEGER NOT NULL DEFAULT 0,
+      harsh_events_count INTEGER NOT NULL DEFAULT 0,
+      fatigue_score INTEGER NOT NULL DEFAULT 10,
+      fatigue_status TEXT NOT NULL DEFAULT 'alert' CHECK(fatigue_status IN ('alert', 'break_recommended', 'critical')),
+      last_ai_tip TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Safe schema migrations for existing SQLite databases

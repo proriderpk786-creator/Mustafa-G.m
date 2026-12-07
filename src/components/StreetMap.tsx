@@ -435,7 +435,13 @@ const MapController: React.FC<{
     }
 
     if (!pickup || !dropoff) {
-      if (pickup && !dropoff) {
+      const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
+      if (pickup && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng) && BoundsCtor) {
+        const bounds = new BoundsCtor();
+        bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+        bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+        map.fitBounds(bounds, 64);
+      } else if (pickup && !dropoff) {
         map.panTo({ lat: pickup.lat, lng: pickup.lng });
         map.setZoom(14);
       } else if (dropoff && !pickup) {
@@ -443,24 +449,45 @@ const MapController: React.FC<{
         map.setZoom(14);
       } else if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
         map.panTo({ lat: livePartner.lat, lng: livePartner.lng });
+        map.setZoom(15);
       }
       return;
     }
 
     let cancelled = false;
 
-    const drawFallbackRoute = () => {
+    const fitWithLivePartner = (extraCoords?: Array<[number, number]>, routeViewport?: any) => {
       const BoundsCtor = coreLib?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
-      if (!mapsLib || !route || route.coordinates.length < 2) {
-        if (BoundsCtor) {
-          const bounds = new BoundsCtor();
-          bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+      if (BoundsCtor) {
+        const bounds = new BoundsCtor();
+        bounds.extend({ lat: pickup.lat, lng: pickup.lng });
+        if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+          bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
+          // When driver is approaching pickup, keep pickup & driver tightly framed; also include dropoff unless huge detour
           bounds.extend({ lat: dropoff.lat, lng: dropoff.lng });
-          if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
-            bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
-          }
-          map.fitBounds(bounds, 52);
+        } else {
+          bounds.extend({ lat: dropoff.lat, lng: dropoff.lng });
         }
+        if (Array.isArray(extraCoords)) {
+          extraCoords.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+        }
+        map.fitBounds(bounds, 56);
+        const gEvent = (window as any).google?.maps?.event;
+        if (gEvent?.addListenerOnce) {
+          gEvent.addListenerOnce(map, 'bounds_changed', () => {
+            if ((map.getZoom() ?? 15) > 16) {
+              map.setZoom(16);
+            }
+          });
+        }
+      } else if (routeViewport) {
+        map.fitBounds(routeViewport, 56);
+      }
+    };
+
+    const drawFallbackRoute = () => {
+      if (!mapsLib || !route || route.coordinates.length < 2) {
+        fitWithLivePartner();
         return;
       }
       const line = new mapsLib.Polyline({
@@ -471,11 +498,7 @@ const MapController: React.FC<{
         map,
       });
       fallbackPolylineRef.current = line;
-      if (BoundsCtor) {
-        const bounds = new BoundsCtor();
-        route.coordinates.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
-        map.fitBounds(bounds, 48);
-      }
+      fitWithLivePartner(route.coordinates);
     };
 
     if (!routesLib || !(routesLib as any).Route) {
@@ -511,10 +534,6 @@ const MapController: React.FC<{
         });
         polylinesRef.current = createdPolylines;
 
-        if (primaryRoute.viewport) {
-          map.fitBounds(primaryRoute.viewport, 48);
-        }
-
         const pathCoords: [number, number][] = [];
         for (const poly of createdPolylines) {
           const pts = poly.getPath().getArray();
@@ -522,6 +541,7 @@ const MapController: React.FC<{
             pathCoords.push([pt.lat(), pt.lng()]);
           }
         }
+        fitWithLivePartner(pathCoords, primaryRoute.viewport);
         const distMeters = Number(primaryRoute.distanceMeters || 0);
         const durMillis = Number(primaryRoute.durationMillis || 0);
         if (distMeters > 0 && onRouteComputedRef.current) {
@@ -932,12 +952,14 @@ const LeafletFallbackMap: React.FC<{
     });
 
     if (!centerPinMode) {
+      const fitPts: [number, number][] = [...boundsPts];
       if (route && route.coordinates.length >= 2) {
-        map.fitBounds(route.coordinates as L.LatLngBoundsExpression, { padding: [46, 46] });
-      } else if (boundsPts.length >= 2) {
-        map.fitBounds(boundsPts as L.LatLngBoundsExpression, { padding: [46, 46] });
-      } else if (boundsPts.length === 1) {
-        map.setView(boundsPts[0], 15);
+        route.coordinates.forEach((c) => fitPts.push(c));
+      }
+      if (fitPts.length >= 2) {
+        map.fitBounds(fitPts as L.LatLngBoundsExpression, { padding: [56, 56], maxZoom: 16, animate: true });
+      } else if (fitPts.length === 1) {
+        map.setView(fitPts[0], 15);
       }
     }
   }, [pickup, dropoff, route, livePartner, partnerMarkers, hotspots, demandPoints, demandAudience, showHotspots, centerPinMode, hideMarkers, onSelectHotspot]);

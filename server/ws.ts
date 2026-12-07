@@ -190,6 +190,48 @@ export function attachWebSocketServer(httpServer: HttpServer) {
               });
             }
           }
+        } else if (
+          msg.event &&
+          [
+            'call:offer',
+            'call:answer',
+            'call:ice',
+            'call:hangup',
+            'call:reject',
+            'call:ringing',
+            'ride:chat_typing',
+          ].includes(msg.event) &&
+          msg.data &&
+          typeof msg.data.bookingId === 'string'
+        ) {
+          const bookingId = String(msg.data.bookingId).trim();
+          const booking = db
+            .prepare('SELECT id, passenger_id, partner_id, status FROM bookings WHERE id = ?')
+            .get(bookingId) as
+            | { id: string; passenger_id: string; partner_id: string | null; status: string }
+            | undefined;
+
+          if (booking && booking.partner_id) {
+            let targetUserId: string | null = null;
+            let targetRole: UserRole | null = null;
+            if (client.role === 'passenger' && booking.passenger_id === client.userId) {
+              targetUserId = booking.partner_id;
+              targetRole = 'partner';
+            } else if (client.role === 'partner' && booking.partner_id === client.userId) {
+              targetUserId = booking.passenger_id;
+              targetRole = 'passenger';
+            }
+
+            if (targetUserId && targetRole) {
+              emitToUser(targetUserId, targetRole, msg.event, {
+                ...msg.data,
+                bookingId,
+                fromUserId: client.userId,
+                fromRole: client.role,
+                timestamp: new Date().toISOString(),
+              });
+            }
+          }
         }
       } catch {
         // ignore malformed WS frames

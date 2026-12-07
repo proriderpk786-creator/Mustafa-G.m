@@ -697,6 +697,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   useRoleWebSocket('passenger', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
+    } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
+      playRideBell(bellSoundRef.current);
+      window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
     } else if (event === 'partner:location') {
       const validCoord = extractValidGpsCoord(data?.lat, data?.lng);
       if (validCoord && data?.bookingId) {

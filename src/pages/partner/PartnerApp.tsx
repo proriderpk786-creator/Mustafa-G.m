@@ -1127,6 +1127,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
+    } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
+      playRideBell(bellSoundRef.current);
+      window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
     } else if (event === 'booking:priority') {
       if (canRingInstant && matchesWsCategory) {
         playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');

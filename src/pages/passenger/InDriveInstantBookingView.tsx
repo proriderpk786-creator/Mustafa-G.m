@@ -10,10 +10,12 @@ import {
   FileText,
   Loader2,
   MapPin,
+  MessageSquare,
   Minus,
   Phone,
   Plus,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Star,
   User,
@@ -22,6 +24,11 @@ import {
 } from 'lucide-react';
 import { StreetMap } from '../../components/StreetMap';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
+import {
+  SecureCallAndChatModal,
+  formatMaskedPhone,
+  type IncomingCallPayload,
+} from '../../components/SecureCallAndChatModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -127,12 +134,31 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cancellingRide, setCancellingRide] = useState(false);
 
+  // Number masking, in-app masked call/chat modal & Pillar 2 Safety Shield state
+  const [secureCommTarget, setSecureCommTarget] = useState<{
+    booking: Booking;
+    tab: 'call' | 'chat';
+    incomingOffer?: IncomingCallPayload | null;
+  } | null>(null);
+  const [safetyChecking, setSafetyChecking] = useState(false);
+  const [safetyFeedback, setSafetyFeedback] = useState<{ status: string; message: string } | null>(null);
+
   // End-of-Ride Captain Rating Modal
   const [completionRatingBooking, setCompletionRatingBooking] = useState<Booking | null>(null);
   const [completionRatingStars, setCompletionRatingStars] = useState<number>(5);
   const [completionRatingComment, setCompletionRatingComment] = useState<string>('');
   const [submittingCompletionRating, setSubmittingCompletionRating] = useState(false);
   const promptedRatingIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const onIncomingCall = (ev: Event) => {
+      const detail = (ev as CustomEvent<IncomingCallPayload>).detail;
+      if (!detail?.bookingId || !activeBooking || detail.bookingId !== activeBooking.id) return;
+      setSecureCommTarget({ booking: activeBooking, tab: 'call', incomingOffer: detail });
+    };
+    window.addEventListener('pr:incoming-ride-call', onIncomingCall);
+    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+  }, [activeBooking]);
 
   // Geocode pin moving state
   const [isMapPinMoving, setIsMapPinMoving] = useState(false);
@@ -1021,7 +1047,44 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   ? haversineKm(liveLoc.lat, liveLoc.lng, validTarget.lat, validTarget.lng)
                   : null;
               const etaMins = distKm !== null ? Math.max(1, Math.round((distKm / 35) * 60)) : null;
-              const driverPhone = activeBooking.partner_phone || '03125007782';
+              const maskedCaptainContact = formatMaskedPhone(
+                activeBooking.partner_masked_number || activeBooking.partner_phone,
+                activeBooking.id
+              );
+
+              const handleTriggerSafetyShield = async () => {
+                if (safetyChecking) return;
+                setSafetyChecking(true);
+                try {
+                  const res = await apiRequest<{
+                    status?: string;
+                    actionRequired?: string;
+                    recommendedResponse?: string;
+                  }>('/api/ai/safety-monitor', {
+                    method: 'POST',
+                    role: 'passenger',
+                    body: {
+                      bookingId: activeBooking.id,
+                      eventType: 'sos',
+                      city: 'Islamabad / Rawalpindi',
+                      lat: liveLoc?.lat ?? activeBooking.pickup_lat,
+                      lng: liveLoc?.lng ?? activeBooking.pickup_lng,
+                      notes: 'Passenger triggered live Safety Shield SOS check during active instant ride.',
+                      lang,
+                    },
+                  });
+                  const msg =
+                    res?.recommendedResponse ||
+                    res?.actionRequired ||
+                    tr(lang, 'Safety Alert dispatched to Admin Command Center.', 'حفاظتی الرٹ ایڈمن کمانڈ سینٹر کو بھیج دیا گیا ہے۔');
+                  setSafetyFeedback({ status: res?.status || 'warning', message: msg });
+                  toast.warning(msg);
+                } catch (err: any) {
+                  toast.error(err?.message || tr(lang, 'Could not reach Safety Monitor.', 'سیفٹی مانیٹر سے رابطہ نہیں ہو سکا۔'));
+                } finally {
+                  setSafetyChecking(false);
+                }
+              };
 
               return (
                 <div className="space-y-3.5">
@@ -1067,63 +1130,101 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     </span>
                   </div>
 
-                  {/* Driver & Vehicle Details Card (With Call Captain) */}
-                  <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                  {/* Driver & Vehicle Details Card (Masked In-App Call & Chat/Voice) */}
+                  <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
                     isDark ? 'bg-[#181820] border-zinc-700/60' : 'bg-[#FAF7F0] border-zinc-200'
                   }`}>
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-full bg-zinc-800 border-2 border-[#D4A017] flex items-center justify-center text-white shrink-0 font-bold">
-                        <User className="w-6 h-6 text-[#F4C430]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="font-display font-bold text-sm text-white truncate">
-                            {activeBooking.partner_name || 'Pro Captain'}
-                          </h4>
-                          <span className="text-xs text-[#F4C430] inline-flex items-center gap-0.5 shrink-0">
-                            <Star className="w-3 h-3 fill-current" /> 4.9
-                          </span>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-full bg-zinc-800 border-2 border-[#D4A017] flex items-center justify-center text-white shrink-0 font-bold">
+                          <User className="w-6 h-6 text-[#F4C430]" />
                         </div>
-                        <p className="text-xs text-zinc-300 font-semibold truncate">
-                          {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Toyota Corolla'}
-                          {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
-                        </p>
-                        <p className="text-[11px] text-emerald-400 font-bold">
-                          {activeBooking.status === 'completed'
-                            ? tr(lang, 'Thank you for riding with Pro Rider AI', 'پرو رائیڈر کے ساتھ سفر کرنے کا شکریہ')
-                            : activeBooking.status === 'cancelled'
-                            ? tr(lang, 'This ride was cancelled', 'یہ رائیڈ منسوخ کر دی گئی')
-                            : etaMins !== null && distKm !== null
-                            ? activeBooking.status === 'started'
-                              ? `~${etaMins} min to destination (${distKm.toFixed(1)} km)`
-                              : `~${etaMins} min to pickup (${distKm.toFixed(1)} km)`
-                            : tr(lang, 'Captain GPS syncing...', 'کیپٹن لوکیشن کنیکٹ ہو رہی ہے...')}
-                        </p>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h4 className={`font-display font-bold text-sm truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                              {activeBooking.partner_name || 'Pro Captain'}
+                            </h4>
+                            <span className="text-xs text-[#F4C430] inline-flex items-center gap-0.5 shrink-0">
+                              <Star className="w-3 h-3 fill-current" /> 4.9
+                            </span>
+                          </div>
+                          <p className={`text-xs font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                            {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Toyota Corolla'}
+                            {activeBooking.partner_vehicle_number ? ` · ${activeBooking.partner_vehicle_number}` : ''}
+                          </p>
+                          <p className="text-[10px] font-mono text-emerald-500 font-bold flex items-center gap-1 mt-0.5">
+                            <ShieldCheck className="w-3 h-3 shrink-0" />
+                            <span>{maskedCaptainContact}</span>
+                          </p>
+                          <p className="text-[11px] text-emerald-400 font-bold">
+                            {activeBooking.status === 'completed'
+                              ? tr(lang, 'Thank you for riding with Pro Rider AI', 'پرو رائیڈر کے ساتھ سفر کرنے کا شکریہ')
+                              : activeBooking.status === 'cancelled'
+                              ? tr(lang, 'This ride was cancelled', 'یہ رائیڈ منسوخ کر دی گئی')
+                              : etaMins !== null && distKm !== null
+                              ? activeBooking.status === 'started'
+                                ? `~${etaMins} min to destination (${distKm.toFixed(1)} km)`
+                                : `~${etaMins} min to pickup (${distKm.toFixed(1)} km)`
+                              : tr(lang, 'Captain GPS syncing...', 'کیپٹن لوکیشن کنیکٹ ہو رہی ہے...')}
+                          </p>
+                        </div>
                       </div>
                     </div>
 
-                    <a
-                      href={`tel:${driverPhone}`}
-                      className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-md shrink-0 active:scale-95 transition-transform"
-                    >
-                      <Phone className="w-3.5 h-3.5 fill-current" />
-                      <span>{tr(lang, 'Call', 'کال')}</span>
-                    </a>
+                    {!isFinished && (
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setSecureCommTarget({ booking: activeBooking, tab: 'call' })}
+                          className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span className="truncate">{tr(lang, 'Masked Call', 'محفوظ کال')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSecureCommTarget({ booking: activeBooking, tab: 'chat' })}
+                          className="py-2 px-2.5 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span className="truncate">{tr(lang, 'Chat / Voice', 'چیٹ / وائس')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={safetyChecking}
+                          onClick={() => void handleTriggerSafetyShield()}
+                          className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-[11px] inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform disabled:opacity-60"
+                        >
+                          {safetyChecking ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                          )}
+                          <span className="truncate">{tr(lang, 'Safety SOS', 'سیفٹی SOS')}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {safetyFeedback && (
+                      <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-[11px] text-rose-200">
+                        {safetyFeedback.message}
+                      </div>
+                    )}
                   </div>
 
                   {/* Pickup & Dropoff Strip */}
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#14141A] border-zinc-800' : 'bg-white border-zinc-200'}`}>
                       <span className="text-emerald-400 font-bold block text-[10px] uppercase">Pickup</span>
-                      <span className="font-semibold truncate block text-white">{activeBooking.pickup_address}</span>
+                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{activeBooking.pickup_address}</span>
                     </div>
                     <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#14141A] border-zinc-800' : 'bg-white border-zinc-200'}`}>
                       <span className="text-red-400 font-bold block text-[10px] uppercase">Drop-off</span>
-                      <span className="font-semibold truncate block text-white">{activeBooking.dropoff_address}</span>
+                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{activeBooking.dropoff_address}</span>
                     </div>
                   </div>
 
-                  {/* Actions: Clean Share WhatsApp & View Active Bookings (NO PDF download button) */}
+                  {/* Actions: Clean Share WhatsApp & View Active Bookings */}
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
@@ -1262,6 +1363,20 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             </div>
           </div>
         </div>
+      )}
+      {secureCommTarget && (
+        <SecureCallAndChatModal
+          isOpen={Boolean(secureCommTarget)}
+          bookingId={secureCommTarget.booking.id}
+          role="passenger"
+          peerName={secureCommTarget.booking.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')}
+          peerRoleLabel={tr(lang, 'Assigned Captain · Privacy Masked', 'مقرر شدہ کیپٹن · نمبر پوشیدہ')}
+          maskedNumber={secureCommTarget.booking.partner_masked_number || secureCommTarget.booking.partner_phone}
+          initialTab={secureCommTarget.tab}
+          incomingOffer={secureCommTarget.incomingOffer || null}
+          lang={lang}
+          onClose={() => setSecureCommTarget(null)}
+        />
       )}
     </div>
   );

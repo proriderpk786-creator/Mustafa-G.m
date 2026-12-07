@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Brain,
   Car,
   CheckCircle2,
   ClipboardList,
@@ -35,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandMark';
+import { GeminiAutonomousEcosystemModal } from '../../components/GeminiAutonomousEcosystemModal';
 import { GoogleSheetsSyncPanel } from '../../components/GoogleSheetsSyncPanel';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePreferencesPanel, ThemeQuickToggle } from '../../components/ThemeSwitcher';
@@ -783,6 +785,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [ringModalOpen, setRingModalOpen] = useState(false);
   const [ringDraftSec, setRingDraftSec] = useState<number>(5);
   const [savingRingSec, setSavingRingSec] = useState(false);
+  const [ecosystemOpen, setEcosystemOpen] = useState(false);
+  const [ecosystemPillar, setEcosystemPillar] = useState<1 | 2 | 3 | 4>(1);
+  const [openSafetyAlertsCount, setOpenSafetyAlertsCount] = useState(0);
   const [previewDoc, setPreviewDoc] = useState<{
     title: string;
     dataUrl: string;
@@ -1125,9 +1130,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   }, [token, adminUser, currentPath, onNavigate]);
 
-  useRoleWebSocket('admin', token, (event) => {
+  const loadSafetyBadgeCount = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await runAdminApi(() =>
+        apiRequest<{ safetyEvents?: Array<{ status: string }> }>('/api/admin/ecosystem-overview', {
+          role: 'admin',
+        })
+      );
+      const count = Array.isArray(res?.safetyEvents)
+        ? res.safetyEvents.filter((ev) => ev.status === 'open').length
+        : 0;
+      setOpenSafetyAlertsCount(count);
+    } catch {
+      // silent fallback
+    }
+  }, [token, runAdminApi]);
+
+  useEffect(() => {
+    if (token) {
+      void loadSafetyBadgeCount();
+    }
+  }, [token, loadSafetyBadgeCount]);
+
+  useRoleWebSocket('admin', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
+      return;
+    }
+    if (event === 'safety:alert') {
+      void loadSafetyBadgeCount();
+      toast.warning(
+        (typeof data?.summary === 'string' && data.summary) ||
+          tr(lang, 'Live Safety Shield Alert received!', 'لائیو سیفٹی شیلڈ الرٹ موصول ہوا ہے!')
+      );
+      return;
+    }
+    if (event === 'safety:resolved') {
+      void loadSafetyBadgeCount();
       return;
     }
     if (
@@ -2231,6 +2271,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 : 5}s
             </span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEcosystemPillar(openSafetyAlertsCount > 0 ? 2 : 1);
+              setEcosystemOpen(true);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-300"
+            title={tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}
+          >
+            <Brain className="w-3.5 h-3.5" />
+            {openSafetyAlertsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-mono font-black">
+                {openSafetyAlertsCount}
+              </span>
+            )}
+          </button>
           <ThemeQuickToggle lang={lang} dark />
           {onChangeLang && <LanguageToggle lang={lang} onChange={onChangeLang} dark />}
           <button
@@ -2337,6 +2393,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 : 5}s
             </span>
           </button>
+
+          {/* Quick Launch: Gemini 4-Pillar Autonomous Ecosystem */}
+          <button
+            type="button"
+            onClick={() => {
+              setEcosystemPillar(openSafetyAlertsCount > 0 ? 2 : 1);
+              setEcosystemOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 hover:bg-emerald-900/60 transition-colors"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Brain className="w-4 h-4 shrink-0 text-emerald-400" />
+              <span className="truncate">{tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}</span>
+            </span>
+            {openSafetyAlertsCount > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-red-600 text-white shrink-0">
+                {openSafetyAlertsCount}
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 shrink-0">
+                {tr(lang, 'Live', 'لائیو')}
+              </span>
+            )}
+          </button>
         </div>
 
         <div className="pt-4 border-t border-zinc-800 space-y-2 mt-4">
@@ -2418,14 +2499,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
                 {tr(lang, 'Operations Control Center', 'آپریشنز کنٹرول سینٹر')}
               </h1>
-              <button
-                type="button"
-                onClick={() => void loadAll()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 shadow-xs"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                {tr(lang, 'Refresh Live Data', 'ڈیٹا تازہ کریں')}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEcosystemPillar(openSafetyAlertsCount > 0 ? 2 : 1);
+                    setEcosystemOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0D0D10] text-emerald-300 border border-emerald-500/40 text-xs font-bold hover:bg-zinc-900 shadow-xs"
+                >
+                  <Brain className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}</span>
+                  {openSafetyAlertsCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-mono font-black">
+                      {openSafetyAlertsCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void loadAll();
+                    void loadSafetyBadgeCount();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 shadow-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {tr(lang, 'Refresh Live Data', 'ڈیٹا تازہ کریں')}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -3795,6 +3897,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           </div>
         </div>
       )}
+
+      <GeminiAutonomousEcosystemModal
+        isOpen={ecosystemOpen}
+        initialPillar={ecosystemPillar}
+        lang={lang}
+        onClose={() => setEcosystemOpen(false)}
+        onSafetyUpdated={() => void loadSafetyBadgeCount()}
+      />
     </div>
   );
 };

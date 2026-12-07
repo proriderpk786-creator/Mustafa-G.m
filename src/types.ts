@@ -409,7 +409,9 @@ export interface Booking {
   partner_lng?: number | null;
   passenger_name?: string;
   passenger_phone?: string;
+  passenger_masked_number?: string;
   partner_phone?: string;
+  partner_masked_number?: string;
   passenger_display?: string;
   base_fare_pkr?: number;
   rate_per_km_pkr?: number;
