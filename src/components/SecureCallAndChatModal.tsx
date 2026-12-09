@@ -246,6 +246,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
           ? tr(lang, 'Call was declined.', 'کال مسترد کر دی گئی۔')
           : tr(lang, 'Secure call ended.', 'محفوظ کال ختم ہو گئی۔')
       );
+      window.setTimeout(() => onClose(), 300);
     }
   });
 
@@ -343,6 +344,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
     cleanupCallMedia();
     setPendingOffer(null);
     setCallState('ended');
+    onClose();
   };
 
   const toggleMute = () => {
@@ -467,17 +469,12 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[9996] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3"
-      onClick={() => {
-        if (callState === 'calling' || callState === 'connected') endOrDeclineCall();
-        onClose();
-      }}
+      className="fixed inset-0 z-[9996] w-full h-[100dvh] bg-[#0D0D10] flex flex-col overflow-hidden"
     >
       <audio ref={remoteAudioRef} autoPlay className="hidden" />
       <div
-        onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border flex flex-col ${
-          isDark ? 'bg-[#131419] border-[#D4A017]/50 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+        className={`w-full h-full flex flex-col overflow-hidden ${
+          isDark ? 'bg-[#131419] text-white' : 'bg-white text-[#0D0D10]'
         }`}
       >
         {/* Header */}
@@ -499,18 +496,21 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (callState === 'calling' || callState === 'connected') endOrDeclineCall();
-              onClose();
+              if (callState === 'calling' || callState === 'connected' || callState === 'incoming') {
+                endOrDeclineCall();
+              } else {
+                onClose();
+              }
             }}
-            className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white"
+            className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white flex items-center justify-center"
             aria-label={tr(lang, 'Close', 'بند کریں')}
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tab switch */}
-        <div className="grid grid-cols-2 bg-zinc-900 border-b border-zinc-800 p-1 text-xs font-bold text-center">
+        <div className="grid grid-cols-2 bg-zinc-900 border-b border-zinc-800 p-1.5 text-xs font-bold text-center shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('call')}
@@ -535,7 +535,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
         {/* Call Tab View */}
         {activeTab === 'call' && (
-          <div className="p-6 sm:p-8 flex flex-col items-center justify-center space-y-6 bg-gradient-to-b from-[#0D0D10] to-[#16171C]">
+          <div className="flex-1 p-6 sm:p-10 flex flex-col items-center justify-center space-y-8 bg-gradient-to-b from-[#0D0D10] via-[#121318] to-[#16171C]">
             <div className="relative">
               <div
                 className={`w-24 h-24 rounded-full bg-gradient-to-br from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] flex items-center justify-center font-display font-black text-3xl shadow-[0_0_40px_rgba(244,196,48,0.4)] ${

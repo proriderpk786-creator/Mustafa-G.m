@@ -2,7 +2,24 @@ import economyImg from '../assets/images/fleet_economy_1794584047757.jpg';
 import comfortImg from '../assets/images/fleet_comfort_1794584048991.jpg';
 import sedanImg from '../assets/images/fleet_sedan_1794584048087.jpg';
 import premiumImg from '../assets/images/fleet_premium_1794584050155.jpg';
-import type { PublicConfig } from '../types';
+import type { PublicConfig, UiControlsConfig } from '../types';
+
+export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
+  aiAssistantEnabled: true,
+  aiPassengerEnabled: true,
+  aiPartnerEnabled: true,
+  welcomeHeroStyle: 'simple',
+  welcomeHeroImageUrl: '',
+  heroShowOverlayText: false,
+  heroShowServiceTiles: false,
+  heroShowWebsiteButton: true,
+  authShowGoogle: true,
+  authShowEmail: true,
+  authShowPhoneOtp: true,
+  authShowFacebookComingSoon: false,
+  authShowComingSoonFooter: false,
+  authShowHeroBannerText: false,
+};
 
 export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
   brand: 'PRO RIDER AI',
@@ -24,6 +41,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
     forceGlobal: false,
     updatedAt: 0,
   },
+  uiControls: DEFAULT_UI_CONTROLS,
   fleet: [
     {
       id: 'fleet-economy',

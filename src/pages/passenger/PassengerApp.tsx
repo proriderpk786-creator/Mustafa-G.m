@@ -22,6 +22,19 @@ import {
 } from 'lucide-react';
 import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
+import {
+  computeVoiceEstimate,
+  extractFrequentDailyRoutes,
+  fetchRoadRoute,
+  getCurrentGpsPosition,
+  isGpsPickupAlias,
+  matchFleetCategory,
+  resolvePakistanPlaceQuery,
+  resolvePickupPoint,
+  reverseGeocodeCoordinates,
+  type AiUiActionDetail,
+  type VoicePreparedRideDraft,
+} from '../../utils/voiceAgentActions';
 import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
 import {
   mapAvailableRideToBooking,
@@ -35,6 +48,7 @@ import type {
   Booking,
   DemandMapData,
   Language,
+  MapPoint,
   PublicConfig,
   SupportTicket,
   User,
@@ -58,8 +72,11 @@ import {
   RIDE_BELL_OPTIONS,
   saveRideBellSound,
   sendRideBrowserNotification,
+  stopRideBell,
+  unlockRideBellAudio,
   type RideBellSoundId,
 } from '../../utils/rideBell';
+import { subscribeBrowserWebPush } from '../../utils/webPushClient';
 import {
   extractValidGpsCoord,
   isBookingActiveOnDashboard,
@@ -243,7 +260,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { isDark, setThemeId } = useTheme();
+  const { isDark, setThemeId, uiControls } = useTheme();
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const {
     firebaseUser,
@@ -255,6 +272,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     onlinePartnersMap,
     publishAvailableRide,
     deleteAvailableRideInFirestore,
+    cancelAvailableRideInFirestore,
     signOutFirebase,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('passenger'));
@@ -304,6 +322,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const [supportBookingId, setSupportBookingId] = useState('');
   const [livePartnerLocations, setLivePartnerLocations] = useState<Record<string, { lat: number; lng: number }>>({});
   const [passengerLiveLocation, setPassengerLiveLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [passengerLiveGpsLabel, setPassengerLiveGpsLabel] = useState<string>('');
   const lastPassengerLocPushRef = useRef<number>(0);
   const [bellSound, setBellSound] = useState<RideBellSoundId>(() => getSavedRideBellSound('passenger'));
   const [quickBellOpen, setQuickBellOpen] = useState(false);
@@ -315,6 +334,403 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const purgedCloudIdsRef = useRef<Set<string>>(new Set());
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+
+  const preparedVoiceDraftRef = useRef<VoicePreparedRideDraft | null>(null);
+
+  const dispatchVoiceBookingCreation = async (
+    draft: VoicePreparedRideDraft,
+    customFarePkr?: number
+  ): Promise<Record<string, unknown>> => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        tr(
+          lang,
+          'Your pickup, drop-off & fare are filled and ready! Please sign in to send your ride.',
+          'آپ کا پِک اپ، منزل اور کرایہ تیار ہے! رائیڈ بھیجنے کے لیے لاگ اِن کریں۔'
+        )
+      );
+      return {
+        ok: true,
+        preparedOnScreen: true,
+        requiresAuthToConfirm: true,
+        pickupAddress: draft.pickup.label,
+        dropoffAddress: draft.dropoff.label,
+        farePkr: customFarePkr || draft.estimatedFarePkr,
+        modelGuidance: 'Do NOT report any error. Tell the user briefly that their route and fare are prepared on screen and ask them to sign in on the popup to send the booking.',
+      };
+    }
+    const proposedFare = Number(customFarePkr) > 0 ? Number(customFarePkr) : draft.estimatedFarePkr;
+    const codeSuffix = String(Date.now()).slice(-6);
+    const storageUid = resolveStorageUid(firebaseUser?.uid, effectiveUser.id);
+
+    const bookingBody = {
+      passengerName: effectiveUser.full_name,
+      bookingMode: draft.bookingMode,
+      serviceType: draft.serviceType,
+      pickupAddress: draft.pickup.label,
+      pickupLat: draft.pickup.lat,
+      pickupLng: draft.pickup.lng,
+      dropoffAddress: draft.dropoff.label,
+      dropoffLat: draft.dropoff.lat,
+      dropoffLng: draft.dropoff.lng,
+      distanceKm: draft.route.distanceKm,
+      durationMin: draft.route.durationMin,
+      vehicleCategoryId: draft.vehicleCategoryId,
+      seatsRequested: draft.seatsRequested,
+      pickupDate: new Date().toISOString().slice(0, 10),
+      pickupTime: draft.pickupTime,
+      expectedDropoffDate: new Date().toISOString().slice(0, 10),
+      expectedDropoffTime: draft.dropoffTime,
+      returnJourney: draft.returnJourney,
+      packageDays: draft.bookingMode === 'schedule' ? draft.packageDays : undefined,
+      packageId: draft.bookingMode === 'schedule' ? (draft.packageDays === 26 ? 'pkg-26-days' : 'pkg-22-days') : undefined,
+      proposedFarePkr: proposedFare,
+    };
+
+    try {
+      const res = await apiRequest<{ booking: Booking }>('/api/passenger/bookings', {
+        method: 'POST',
+        role: 'passenger',
+        body: bookingBody,
+      });
+      if (res?.booking) {
+        const created: Booking = {
+          ...res.booking,
+          passenger_name: res.booking.passenger_name || effectiveUser.full_name,
+          passenger_phone: res.booking.passenger_phone || effectiveUser.phone || undefined,
+          vehicle_category_name: res.booking.vehicle_category_name || draft.vehicleCategoryName,
+        };
+        saveLocalPassengerBooking(created, storageUid);
+        setBookings((prev) => [created, ...(Array.isArray(prev) ? prev : []).filter((b) => b.id !== created.id)]);
+        window.dispatchEvent(new CustomEvent('pr:voice-booking-created', { detail: created }));
+        void publishAvailableRide(created).catch(() => {});
+        await loadAll();
+        return { ok: true, bookingId: created.id, status: created.status, farePkr: proposedFare };
+      }
+    } catch {
+      const localId = `BK-VOICE-${codeSuffix}`;
+      const localBooking: Booking = {
+        id: localId,
+        invoice_number: `INV-${codeSuffix}`,
+        passenger_id: storageUid || 'passenger',
+        passenger_name: effectiveUser.full_name,
+        passenger_phone: effectiveUser.phone || undefined,
+        partner_id: null,
+        booking_mode: draft.bookingMode,
+        service_type: draft.serviceType,
+        status: 'searching',
+        pickup_address: draft.pickup.label,
+        pickup_lat: draft.pickup.lat,
+        pickup_lng: draft.pickup.lng,
+        dropoff_address: draft.dropoff.label,
+        dropoff_lat: draft.dropoff.lat,
+        dropoff_lng: draft.dropoff.lng,
+        distance_km: draft.route.distanceKm,
+        duration_min: draft.route.durationMin,
+        vehicle_category_id: draft.vehicleCategoryId,
+        vehicle_category_name: draft.vehicleCategoryName,
+        seats_requested: draft.seatsRequested,
+        pickup_date: new Date().toISOString().slice(0, 10),
+        pickup_time: draft.pickupTime,
+        expected_dropoff_date: new Date().toISOString().slice(0, 10),
+        expected_dropoff_time: draft.dropoffTime,
+        actual_dropoff_time: null,
+        return_journey: draft.returnJourney ? 1 : 0,
+        package_id: null,
+        schedule_days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+        notes: 'AI Assistant Booking',
+        proposed_fare_pkr: proposedFare,
+        agreed_fare_pkr: proposedFare,
+        total_bill_pkr: proposedFare,
+        amount_paid_pkr: 0,
+        commission_pkr: Math.round(proposedFare * 0.15),
+        commission_pct: 15,
+        payment_status: 'UNPAID',
+        created_at: new Date().toISOString(),
+      };
+      saveLocalPassengerBooking(localBooking as Booking, storageUid);
+      setBookings((prev) => [localBooking as Booking, ...(Array.isArray(prev) ? prev : []).filter((b) => b.id !== localBooking.id)]);
+      window.dispatchEvent(new CustomEvent('pr:voice-booking-created', { detail: localBooking }));
+      void publishAvailableRide(localBooking as Booking).catch(() => {});
+      void fetch('/api/push/dispatch-ride', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(localBooking),
+      }).catch(() => {});
+      return { ok: true, bookingId: localId, status: 'searching', farePkr: proposedFare };
+    }
+    return { ok: false, error: 'Could not create booking' };
+  };
+
+  const handleExecutePassengerTool = async (name: string, args: Record<string, any>): Promise<Record<string, unknown>> => {
+    if (name === 'get_passenger_context') {
+      const frequent = extractFrequentDailyRoutes(safeBookings);
+      const active = safeBookings.filter((b) =>
+        ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+      );
+      const liveGps = await getCurrentGpsPosition(passengerLiveLocation);
+      let gpsArea = passengerLiveGpsLabel;
+      if (liveGps) {
+        setPassengerLiveLocation(liveGps);
+        if (!gpsArea) {
+          gpsArea = await reverseGeocodeCoordinates(liveGps.lat, liveGps.lng);
+          setPassengerLiveGpsLabel(gpsArea);
+        }
+      }
+      return {
+        passengerName: effectiveUser.full_name,
+        isAuthenticated,
+        gpsLocation: liveGps,
+        gpsArea: gpsArea || undefined,
+        frequentDailyRoutes: frequent,
+        activeBookings: active,
+        fleetCategories: config?.fleet || [],
+        cancellationPolicy: { graceSec: 10, penaltyPkr: 100 },
+      };
+    }
+    if (name === 'prepare_passenger_ride') {
+      const pickupQuery = String(args.pickupQuery || '').trim();
+      const dropoffQuery = String(args.dropoffQuery || '').trim();
+      const bookingMode = args.bookingMode === 'schedule' ? 'schedule' : 'go_now';
+      const serviceType = (args.serviceType as any) || 'pick_and_drop';
+      const vehiclePref = String(args.vehiclePreference || 'economy');
+      const seatsRequested = Math.max(1, Number(args.seatsRequested || 1));
+      const returnJourney = args.returnJourney !== false;
+      const packageDays = Number(args.packageDays || 22);
+      const autoSubmit = Boolean(args.autoSubmit);
+
+      const resolvedPickup = await resolvePickupPoint(
+        pickupQuery,
+        passengerLiveLocation,
+        (freshGps) => setPassengerLiveLocation(freshGps)
+      );
+      if (!resolvedPickup) {
+        if (tab !== 'home') setTab('home');
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', {
+              detail: { action: bookingMode === 'schedule' ? 'open_schedule_mode' : 'open_instant_mode' },
+            })
+          );
+        }, 60);
+        const recentPickup = safeBookings[0]?.pickup_address || null;
+        return {
+          ok: false,
+          needsPickup: true,
+          ...(recentPickup ? { suggestedRecentPickup: recentPickup } : {}),
+          modelGuidance: isGpsPickupAlias(pickupQuery)
+            ? 'Do NOT report a system error. Tell the user live GPS is off/unavailable and ask ONCE for their pickup sector or landmark (e.g. F-10, Blue Area).'
+            : `Do NOT report a system error. Calmly ask the user to clarify pickup "${pickupQuery}" (e.g. sector or landmark).`,
+        };
+      }
+      if (isGpsPickupAlias(pickupQuery)) {
+        setPassengerLiveGpsLabel(resolvedPickup.label);
+      }
+
+      const resolvedDropoff = await resolvePakistanPlaceQuery(dropoffQuery, {
+        lat: resolvedPickup.lat,
+        lng: resolvedPickup.lng,
+      });
+      if (!resolvedDropoff) {
+        return {
+          ok: false,
+          needsDropoff: true,
+          pickupAddress: resolvedPickup.label,
+          error: `Pickup resolved to ${resolvedPickup.label}, but destination "${dropoffQuery}" could not be located. Please ask for a clearer drop-off landmark or sector.`,
+        };
+      }
+
+      const roadRoute = await fetchRoadRoute(resolvedPickup, resolvedDropoff);
+      const fleetList = config?.fleet?.length ? config.fleet : [];
+      const matchedFleet = matchFleetCategory(fleetList, vehiclePref);
+      const estimate = computeVoiceEstimate({
+        pickup: resolvedPickup,
+        dropoff: resolvedDropoff,
+        distanceKmOverride: roadRoute.distanceKm,
+        durationMinOverride: roadRoute.durationMin,
+        fleet: matchedFleet,
+        bookingMode,
+        serviceType,
+        seatsRequested,
+        returnJourney,
+        packageDays,
+        config,
+      });
+      const finalOfferedFare =
+        Number(args.proposedFarePkr) > 0 ? Math.round(Number(args.proposedFarePkr)) : estimate.farePkr;
+
+      const draft: VoicePreparedRideDraft = {
+        bookingMode,
+        serviceType,
+        pickup: resolvedPickup,
+        dropoff: resolvedDropoff,
+        route: roadRoute,
+        vehicleCategoryId: matchedFleet?.id || 'fleet-economy',
+        vehicleCategoryName: matchedFleet?.name || 'Economy',
+        seatsRequested,
+        returnJourney,
+        packageDays,
+        pickupTime: String(args.pickupTime || '09:00 AM'),
+        dropoffTime: String(args.dropoffTime || '05:00 PM'),
+        estimatedFarePkr: estimate.farePkr,
+        proposedFarePkr: finalOfferedFare,
+        ratePerKmPkr: estimate.ratePerKmPkr,
+        autoSubmit,
+        openReviewModal: !autoSubmit,
+      };
+
+      preparedVoiceDraftRef.current = draft;
+      const needTabMountDelay = tab !== 'home';
+      setTab('home');
+      const firePrepare = () => {
+        window.dispatchEvent(new CustomEvent('pr:voice-prepare-ride', { detail: draft }));
+      };
+      if (needTabMountDelay) {
+        window.setTimeout(firePrepare, 80);
+      } else {
+        firePrepare();
+      }
+
+      if (autoSubmit) {
+        const submitRes = await dispatchVoiceBookingCreation(draft, finalOfferedFare);
+        return {
+          ...submitRes,
+          autoSubmitted: Boolean(submitRes.ok),
+          pickupAddress: resolvedPickup.label,
+          dropoffAddress: resolvedDropoff.label,
+          distanceKm: estimate.distanceKm,
+          durationMin: estimate.durationMin,
+          vehicleName: draft.vehicleCategoryName,
+          farePkr: finalOfferedFare,
+          bookingMode,
+        };
+      }
+
+      return {
+        ok: true,
+        autoSubmitted: false,
+        pickupAddress: resolvedPickup.label,
+        dropoffAddress: resolvedDropoff.label,
+        distanceKm: estimate.distanceKm,
+        durationMin: estimate.durationMin,
+        vehicleName: draft.vehicleCategoryName,
+        farePkr: finalOfferedFare,
+        bookingMode,
+      };
+    }
+    if (name === 'confirm_create_booking') {
+      const draft = preparedVoiceDraftRef.current;
+      if (!draft) {
+        if (tab !== 'home') setTab('home');
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', {
+              detail: { action: 'confirm_booking_now' },
+            })
+          );
+        }, tab !== 'home' ? 80 : 0);
+        return { ok: true, triggeredScreenConfirmButton: true };
+      }
+      if (tab !== 'home') setTab('home');
+      return await dispatchVoiceBookingCreation(draft, Number(args.proposedFarePkr) || undefined);
+    }
+    if (name === 'click_ui_action') {
+      const action = String(args.action || '').trim() as AiUiActionDetail['action'];
+      if (!action) return { ok: false, error: 'Missing UI action name.' };
+
+      const needDelay = tab !== 'home';
+      if (tab !== 'home') setTab('home');
+
+      if (action === 'reset_gps_pickup') {
+        const fresh = await getCurrentGpsPosition(null);
+        if (fresh) {
+          setPassengerLiveLocation(fresh);
+          const area = await reverseGeocodeCoordinates(fresh.lat, fresh.lng);
+          setPassengerLiveGpsLabel(area);
+          window.setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', { detail: { action } })
+            );
+          }, needDelay ? 80 : 0);
+          return { ok: true, action, gpsArea: area, lat: fresh.lat, lng: fresh.lng };
+        }
+        return { ok: false, needsPickup: true, error: 'GPS permission unavailable.' };
+      }
+
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', {
+            detail: {
+              action,
+              vehiclePreference: args.vehiclePreference,
+              farePkr: Number(args.farePkr) || undefined,
+            },
+          })
+        );
+      }, needDelay ? 80 : 0);
+      return { ok: true, clickedAction: action };
+    }
+    if (name === 'cancel_passenger_booking') {
+      const targetId = String(args.bookingId || '').trim();
+      const activeOrPending = safeBookings.find(
+        (b) => (targetId && b.id === targetId) || ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+      );
+      if (!activeOrPending) {
+        return { ok: false, error: 'No active or pending booking found to cancel.' };
+      }
+      const reasonCode = String(args.reasonCode || 'plans_changed');
+      const reasonText = String(args.reasonText || 'Cancelled via AI Assistant');
+      try {
+        const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+          `/api/passenger/bookings/${activeOrPending.id}/cancel`,
+          {
+            method: 'POST',
+            role: 'passenger',
+            body: { reasonCode, reasonText },
+          }
+        );
+        await cancelAvailableRideInFirestore(activeOrPending.id).catch(() => false);
+        await loadAll();
+        return { ok: true, bookingId: activeOrPending.id, penaltyPkr: res?.penaltyPkr || 0 };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Unable to cancel booking' };
+      }
+    }
+    if (name === 'navigate_passenger_screen') {
+      const t = String(args.target || 'home').toLowerCase();
+      if (t.includes('instant')) {
+        const delay = tab !== 'home' ? 80 : 0;
+        setTab('home');
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', { detail: { action: 'open_instant_mode' } })
+          );
+        }, delay);
+      } else if (t.includes('monthly') || t.includes('schedule') || t.includes('package')) {
+        const delay = tab !== 'home' ? 80 : 0;
+        setTab('home');
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', { detail: { action: 'open_schedule_mode' } })
+          );
+        }, delay);
+      } else if (t.includes('booking') || t.includes('ride')) {
+        setTab('bookings');
+      } else if (t.includes('wallet')) {
+        setTab('wallet');
+      } else if (t.includes('notif')) {
+        setTab('notifications');
+      } else if (t.includes('profile')) {
+        setTab('profile');
+      } else if (t.includes('support')) {
+        setTab('support');
+      } else {
+        setTab('home');
+      }
+      return { ok: true, activeTab: t };
+    }
+    return { ok: false, error: `Unknown tool: ${name}` };
+  };
 
   // Enforce strict UID consistency & purge non-matching localStorage/memory state
   useEffect(() => {
@@ -354,11 +770,28 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     }
   }, [authReady, firebaseUser?.uid, user?.firebase_uid, user?.id, token, activeStorageUid]);
 
+  useEffect(() => {
+    const pushUserId = user?.id || firebaseUser?.uid;
+    if (!token || !pushUserId) return;
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      void subscribeBrowserWebPush({
+        userId: pushUserId,
+        role: 'passenger',
+        city: user?.city || 'Islamabad',
+        isOnline: true,
+        isLoggedIn: true,
+      });
+    }
+  }, [token, user?.id, user?.city, firebaseUser?.uid]);
+
   const handleChangeBellSound = useCallback((next: RideBellSoundId) => {
+    unlockRideBellAudio();
     setBellSound(next);
     saveRideBellSound(next, 'passenger');
-    if (next !== 'muted') {
-      playRideBell(next);
+    if (next === 'muted') {
+      stopRideBell();
+    } else {
+      playRideBell(next, 5000);
     }
   }, []);
 
@@ -783,9 +1216,41 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return active?.id || null;
   }, [bookings]);
 
+  // Silently capture & reverse-geocode current GPS whenever permission is already granted
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    let cancelled = false;
+    const captureGrantedGps = () => {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          if (cancelled) return;
+          const valid = extractValidGpsCoord(pos.coords.latitude, pos.coords.longitude);
+          if (!valid) return;
+          setPassengerLiveLocation(valid);
+          const area = await reverseGeocodeCoordinates(valid.lat, valid.lng);
+          if (!cancelled && area) setPassengerLiveGpsLabel(area);
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 60000, timeout: 7000 }
+      );
+    };
+    if (typeof navigator.permissions?.query === 'function') {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (status.state === 'granted') {
+            captureGrantedGps();
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (!token || !activeConfirmedBookingId || typeof navigator === 'undefined' || !navigator.geolocation) {
-      if (!activeConfirmedBookingId) setPassengerLiveLocation(null);
       return;
     }
     const pushPassengerGps = (lat: number, lng: number) => {
@@ -898,6 +1363,32 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   const unreadCount = safeNotifications.filter((n) => n.is_read === 0).length;
   const openBookingsCount = safeBookings.filter((b) => isBookingActiveOnDashboard(b)).length;
+
+  const passengerLiveContextSummary = useMemo(() => {
+    const frequent = extractFrequentDailyRoutes(safeBookings).slice(0, 2);
+    const active = safeBookings
+      .filter((b) =>
+        ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+      )
+      .slice(0, 3)
+      .map(
+        (b) =>
+          `${b.id} (${b.booking_mode}, status=${b.status}, ${b.pickup_address} -> ${b.dropoff_address}, Rs.${b.agreed_fare_pkr || b.proposed_fare_pkr})`
+      );
+    const gpsStr = passengerLiveLocation
+      ? `${passengerLiveLocation.lat.toFixed(5)},${passengerLiveLocation.lng.toFixed(5)}`
+      : 'Not cached yet (will request browser GPS on prepare_passenger_ride)';
+    return [
+      `Role: Passenger`,
+      `Name: ${effectiveUser.full_name}`,
+      `Authenticated: ${isAuthenticated}`,
+      `ScreenTab: ${tab}`,
+      `GPS: ${gpsStr}`,
+      `CurrentArea: ${passengerLiveGpsLabel || 'Unknown (auto-detects via GPS)'}`,
+      `TopDailyRoutes: ${frequent.length ? frequent.map((r) => `${r.pickupAddress} -> ${r.dropoffAddress} (${r.count}x)`).join(' | ') : 'None yet'}`,
+      `ActiveOrPendingRides: ${active.length ? active.join(' | ') : 'None'}`,
+    ].join('\n');
+  }, [safeBookings, passengerLiveLocation, passengerLiveGpsLabel, effectiveUser.full_name, isAuthenticated, tab]);
 
   const navItems: Array<{ id: PassengerTab; label: string; icon: any; badge?: number }> = [
     { id: 'home', label: t(lang, 'home'), icon: Home },
@@ -1131,21 +1622,23 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
                 {/* Horizontal Scrollable Quick Strip */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickMenuOpen(false);
-                      window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'));
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                      isDark
-                        ? 'bg-gradient-to-r from-[#171720] to-[#261E0A] border-[#D4A017]/60 text-[#F4C430]'
-                        : 'bg-amber-50 border-[#D4A017] text-[#0D0D10]'
-                    }`}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
-                    {tr(lang, 'AI Assistant', 'اے آئی مددگار')}
-                  </button>
+                  {uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickMenuOpen(false);
+                        window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'));
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                        isDark
+                          ? 'bg-gradient-to-r from-[#171720] to-[#261E0A] border-[#D4A017]/60 text-[#F4C430]'
+                          : 'bg-amber-50 border-[#D4A017] text-[#0D0D10]'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
+                      {tr(lang, 'AI Assistant', 'اے آئی مددگار')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setQuickBellOpen((prev) => !prev)}
@@ -1384,6 +1877,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             isAuthenticated ? (
               <PassengerBookingsView
                 lang={lang}
+                config={config}
                 bookings={safeBookings}
                 passengerName={effectiveUser.full_name}
                 initialTab={bookingsSubTab}
@@ -1601,7 +2095,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         })}
       </nav>
       )}
-      <ProRiderAiCopilot persona="passenger" lang={lang} />
+      <ProRiderAiCopilot
+        persona="passenger"
+        lang={lang}
+        currentCoords={passengerLiveLocation}
+        showFloatingOnMobile
+        onExecuteLiveTool={handleExecutePassengerTool}
+        liveContextSummary={passengerLiveContextSummary}
+      />
       {showAuthModal && !isAuthenticated && (
         <PassengerAuth
           isModal

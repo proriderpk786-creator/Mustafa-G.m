@@ -21,6 +21,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
 import type { Language } from '../types';
 import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
+import type { LiveToolCallPayload, LiveToolExecutor } from '../utils/voiceAgentActions';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
 type CopilotPersona = 'passenger' | 'partner' | 'general' | 'admin';
@@ -35,6 +36,8 @@ interface ChatMessage {
   mode: 'fast' | 'general' | 'deep' | 'maps' | 'search' | 'voice';
   places?: GroundedPlace[];
   sources?: GroundedSource[];
+  executedActions?: string[];
+  hasPreparedRide?: boolean;
 }
 
 interface ProRiderAiCopilotProps {
@@ -42,6 +45,9 @@ interface ProRiderAiCopilotProps {
   lang: Language;
   currentCoords?: { lat: number; lng: number } | null;
   showFloatingOnMobile?: boolean;
+  onExecuteLiveTool?: LiveToolExecutor;
+  liveDispatchAlert?: { id: string; text: string } | null;
+  liveContextSummary?: string;
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -95,14 +101,79 @@ function downsampleTo16kInt16(input: Float32Array, inputSampleRate: number): Int
   return out;
 }
 
+const CLIENT_DEVA_RE = /[\u0900-\u097F]/;
+const CLIENT_DEVA_MAP: Record<string, string> = {
+  'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'ee', 'उ': 'u', 'ऊ': 'oo', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au',
+  'ा': 'a', 'ि': 'i', 'ी': 'ee', 'ु': 'u', 'ू': 'oo', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ँ': 'n', 'ः': 'h',
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh',
+  'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n',
+  'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v',
+  'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h', '।': '. ', '॥': '. ',
+};
+
+const CLIENT_HINDI_URDU_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/جانکاریاں/g, 'معلومات'],
+  [/جانکاری/g, 'معلومات'],
+  [/سہایتا/g, 'مدد'],
+  [/کرپیا|کروپیہ/g, 'براہِ کرم'],
+  [/سمسیائیں/g, 'مسائل'],
+  [/سمسیا/g, 'مسئلہ'],
+  [/انوسار/g, 'مطابق'],
+  [/سمپرک/g, 'رابطہ'],
+  [/سویدھائیں|سویدھاؤں/g, 'سہولیات'],
+  [/سویدھا/g, 'سہولت'],
+];
+
+function sanitizeNoDevanagariClient(text: string): string {
+  if (!text) return text;
+  let result = text;
+  if (CLIENT_DEVA_RE.test(result)) {
+    let out = '';
+    for (let i = 0; i < result.length; i++) {
+      const ch = result[i];
+      const code = ch.charCodeAt(0);
+      if (code < 0x0900 || code > 0x097f) {
+        out += ch;
+        continue;
+      }
+      if (ch === '्' || ch === '़') continue;
+      out += CLIENT_DEVA_MAP[ch] || '';
+    }
+    result = out.replace(/[\u0900-\u097F]/g, '').replace(/\s{2,}/g, ' ');
+  }
+  for (const [pattern, replacement] of CLIENT_HINDI_URDU_REPLACEMENTS) {
+    result = result.replace(pattern, replacement);
+  }
+  return result;
+}
+
 export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   persona,
   lang,
   currentCoords = { lat: 33.6844, lng: 73.0479 },
   showFloatingOnMobile = false,
+  onExecuteLiveTool,
+  liveDispatchAlert = null,
+  liveContextSummary = '',
 }) => {
   const { firebaseUser, aiThreads, createAiThread, saveAiMessage, fetchThreadMessages } = useFirebase();
-  const { isDark } = useTheme();
+  const { isDark, uiControls } = useTheme();
+  const isAiEnabledForPersona =
+    persona === 'admin'
+      ? true
+      : uiControls.aiAssistantEnabled &&
+        (persona === 'passenger'
+          ? uiControls.aiPassengerEnabled
+          : persona === 'partner'
+          ? uiControls.aiPartnerEnabled
+          : true);
+  const onExecuteLiveToolRef = useRef<LiveToolExecutor | undefined>(onExecuteLiveTool);
+  onExecuteLiveToolRef.current = onExecuteLiveTool;
+  const liveContextSummaryRef = useRef<string>(liveContextSummary);
+  liveContextSummaryRef.current = liveContextSummary;
+  const lastSentContextRef = useRef<string>('');
+  const lastReadToolCacheRef = useRef<{ name: string; ts: number; data: Record<string, unknown> } | null>(null);
+  const sentDispatchAlertIdsRef = useRef<Set<string>>(new Set());
 
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CopilotTab>('chat');
@@ -110,7 +181,6 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const [depth, setDepth] = useState<ReasoningDepth>('general');
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [showThreads, setShowThreads] = useState(false);
-  const [isHidden, setIsHidden] = useState(false);
 
   const getWelcomeText = (l: Language) => {
     if (persona === 'admin') {
@@ -164,7 +234,9 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   // Live Voice API State
   const [voiceState, setVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
   const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [voiceCaptions, setVoiceCaptions] = useState<Array<{ id: string; speaker: 'You' | 'PRO RIDER AI'; text: string }>>([]);
+  const [voiceCaptions, setVoiceCaptions] = useState<
+    Array<{ id: string; speaker: 'You' | 'PRO RIDER AI' | 'Action'; text: string }>
+  >([]);
   const liveWsRef = useRef<WebSocket | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -174,14 +246,47 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
 
   useEffect(() => {
+    if (
+      voiceState !== 'live' ||
+      !liveDispatchAlert?.id ||
+      !liveDispatchAlert?.text ||
+      sentDispatchAlertIdsRef.current.has(liveDispatchAlert.id)
+    ) {
+      return;
+    }
+    const ws = liveWsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    sentDispatchAlertIdsRef.current.add(liveDispatchAlert.id);
+    ws.send(JSON.stringify({ type: 'dispatchAlert', text: liveDispatchAlert.text }));
+  }, [voiceState, liveDispatchAlert?.id, liveDispatchAlert?.text]);
+
+  useEffect(() => {
+    const summary = (liveContextSummary || '').trim();
+    if (voiceState !== 'live' || !summary || summary === lastSentContextRef.current) return;
+    const ws = liveWsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    lastSentContextRef.current = summary;
+    ws.send(JSON.stringify({ type: 'contextUpdate', systemInstruction: summary }));
+  }, [voiceState, liveContextSummary]);
+
+  useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, open, activeTab]);
 
   useEffect(() => {
-    const onOpen = () => setOpen(true);
+    if (!isAiEnabledForPersona) {
+      stopLiveVoice();
+      setOpen(false);
+    }
+  }, [isAiEnabledForPersona]);
+
+  useEffect(() => {
+    const onOpen = () => {
+      if (isAiEnabledForPersona) setOpen(true);
+    };
     window.addEventListener('open-prorider-ai-copilot', onOpen);
     return () => window.removeEventListener('open-prorider-ai-copilot', onOpen);
-  }, []);
+  }, [isAiEnabledForPersona]);
 
   const stopPlaybackQueue = () => {
     for (const src of activeSourcesRef.current) {
@@ -305,28 +410,110 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             data?: string;
             text?: string;
             message?: string;
+            status?: string;
+            calls?: LiveToolCallPayload[];
           };
           if (msg.type === 'ready') {
             setVoiceState('live');
+            const initialSummary = (liveContextSummaryRef.current || '').trim();
+            if (initialSummary) {
+              lastSentContextRef.current = initialSummary;
+              ws.send(JSON.stringify({ type: 'contextUpdate', systemInstruction: initialSummary }));
+            }
+            if (
+              liveDispatchAlert?.id &&
+              liveDispatchAlert?.text &&
+              !sentDispatchAlertIdsRef.current.has(liveDispatchAlert.id)
+            ) {
+              sentDispatchAlertIdsRef.current.add(liveDispatchAlert.id);
+              ws.send(JSON.stringify({ type: 'dispatchAlert', text: liveDispatchAlert.text }));
+            }
           } else if (msg.type === 'audio' && msg.data) {
             enqueuePcm24kAudio(msg.data);
           } else if (msg.type === 'interrupted') {
             stopPlaybackQueue();
+          } else if (msg.type === 'toolCall' && Array.isArray(msg.calls)) {
+            void (async () => {
+              for (const call of msg.calls || []) {
+                const fnName = String(call?.name || '').trim();
+                if (!fnName) continue;
+                const isReadTool = fnName === 'get_passenger_context' || fnName === 'get_driver_context';
+                let response: Record<string, unknown> = { ok: false, error: 'Action handler unavailable' };
+
+                if (
+                  isReadTool &&
+                  lastReadToolCacheRef.current?.name === fnName &&
+                  Date.now() - lastReadToolCacheRef.current.ts < 4000
+                ) {
+                  response = {
+                    ...lastReadToolCacheRef.current.data,
+                    _deduped: true,
+                    instruction: 'Context already loaded. Answer the user directly now without calling this read tool again.',
+                  };
+                } else {
+                  setVoiceCaptions((prev) => [
+                    ...prev.slice(-14),
+                    {
+                      id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                      speaker: 'Action',
+                      text: fnName.replace(/_/g, ' '),
+                    },
+                  ]);
+                  try {
+                    if (onExecuteLiveToolRef.current) {
+                      response = await onExecuteLiveToolRef.current(fnName, call.args || {});
+                      if (isReadTool) {
+                        lastReadToolCacheRef.current = { name: fnName, ts: Date.now(), data: response };
+                      }
+                      const shouldRevealUi = [
+                        'prepare_passenger_ride',
+                        'confirm_create_booking',
+                        'click_ui_action',
+                        'navigate_passenger_screen',
+                        'set_driver_online_status',
+                        'navigate_partner_screen',
+                        'accept_ride_request',
+                        'update_trip_stage',
+                      ].includes(fnName);
+                      if (shouldRevealUi && response?.ok) {
+                        setOpen(false);
+                      }
+                    }
+                  } catch (toolErr: any) {
+                    response = { ok: false, error: toolErr?.message || 'Tool execution error' };
+                  }
+                }
+                if (liveWsRef.current && liveWsRef.current.readyState === WebSocket.OPEN) {
+                  liveWsRef.current.send(
+                    JSON.stringify({
+                      type: 'toolResponse',
+                      id: call.id,
+                      name: fnName,
+                      response,
+                    })
+                  );
+                }
+              }
+            })();
           } else if (msg.type === 'inputTranscript' && msg.text) {
+            const cleanText = sanitizeNoDevanagariClient(msg.text);
+            if (!cleanText) return;
             setVoiceCaptions((prev) => {
               const last = prev[prev.length - 1];
               if (last && last.speaker === 'You') {
-                return [...prev.slice(0, -1), { ...last, text: `${last.text}${msg.text}` }];
+                return [...prev.slice(0, -1), { ...last, text: `${last.text}${cleanText}` }];
               }
-              return [...prev.slice(-14), { id: `u_${Date.now()}`, speaker: 'You', text: msg.text! }];
+              return [...prev.slice(-14), { id: `u_${Date.now()}`, speaker: 'You', text: cleanText }];
             });
           } else if (msg.type === 'outputTranscript' && msg.text) {
+            const cleanText = sanitizeNoDevanagariClient(msg.text);
+            if (!cleanText) return;
             setVoiceCaptions((prev) => {
               const last = prev[prev.length - 1];
               if (last && last.speaker === 'PRO RIDER AI') {
-                return [...prev.slice(0, -1), { ...last, text: `${last.text}${msg.text}` }];
+                return [...prev.slice(0, -1), { ...last, text: `${last.text}${cleanText}` }];
               }
-              return [...prev.slice(-14), { id: `a_${Date.now()}`, speaker: 'PRO RIDER AI', text: msg.text! }];
+              return [...prev.slice(-14), { id: `a_${Date.now()}`, speaker: 'PRO RIDER AI', text: cleanText }];
             });
           } else if (msg.type === 'error') {
             setVoiceError(msg.message || 'Voice stream interrupted.');
@@ -437,6 +624,9 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       let replyText = '';
       let replyPlaces: GroundedPlace[] | undefined;
       let replySources: GroundedSource[] | undefined;
+      const executedActions: string[] = [];
+      let hasPreparedRide = false;
+      let shouldClosePanel = false;
       const replyMode: ChatMessage['mode'] = effectiveTool === 'chat' ? depth : effectiveTool;
 
       if (effectiveTool === 'maps') {
@@ -459,24 +649,152 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         replyText = res.text || 'Here is what Google Search found:';
         replySources = res.sources;
       } else {
-        const res = await apiRequest<{ text: string }>('/api/ai/chat', {
+        const chatHistoryPayload = nextHistory
+          .filter((m) => m.id !== 'welcome-msg')
+          .slice(-10)
+          .map((m) => ({
+            role: m.sender === 'user' ? ('user' as const) : ('model' as const),
+            text: m.text,
+          }));
+
+        let chatRes = await apiRequest<{
+          text: string;
+          toolCalls?: LiveToolCallPayload[];
+          previousModelContent?: any;
+        }>('/api/ai/chat', {
           method: 'POST',
           body: {
             message: prompt,
             depth,
-            persona,
+            persona: persona === 'admin' ? 'general' : persona,
             lang,
-            history: nextHistory
-              .filter((m) => m.id !== 'welcome-msg')
-              .slice(-10)
-              .map((m) => ({
-                role: m.sender === 'user' ? 'user' : 'model',
-                text: m.text,
-              })),
+            clientContext: liveContextSummaryRef.current || undefined,
+            history: chatHistoryPayload,
           },
         });
-        replyText = res.text;
+
+        let loopRound = 0;
+        const seenReadTools = new Set<string>();
+        let lastToolResponses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
+        while (
+          Array.isArray(chatRes.toolCalls) &&
+          chatRes.toolCalls.length > 0 &&
+          onExecuteLiveToolRef.current &&
+          loopRound < 2
+        ) {
+          loopRound += 1;
+          const toolResponses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
+          for (const call of chatRes.toolCalls) {
+            const fnName = String(call?.name || '').trim();
+            if (!fnName) continue;
+            const isReadTool = fnName === 'get_driver_context' || fnName === 'get_passenger_context';
+            let toolResult: Record<string, unknown> = { ok: false, error: 'Tool unavailable' };
+            if (isReadTool && seenReadTools.has(fnName) && lastReadToolCacheRef.current?.name === fnName) {
+              toolResult = {
+                ...lastReadToolCacheRef.current.data,
+                instruction: 'Already retrieved context. Respond to the user now in text without repeating this tool.',
+              };
+            } else {
+              try {
+                toolResult = await onExecuteLiveToolRef.current(fnName, call.args || {});
+                if (isReadTool) {
+                  seenReadTools.add(fnName);
+                  lastReadToolCacheRef.current = { name: fnName, ts: Date.now(), data: toolResult };
+                }
+              } catch (toolErr: any) {
+                toolResult = { ok: false, error: toolErr?.message || 'Unable to update screen right now.' };
+              }
+            }
+            executedActions.push(fnName.replace(/_/g, ' '));
+            if (fnName === 'prepare_passenger_ride' && toolResult?.ok) {
+              hasPreparedRide = true;
+              if (toolResult.autoSubmitted || call.args?.autoSubmit) {
+                shouldClosePanel = true;
+              }
+            }
+            if (
+              [
+                'confirm_create_booking',
+                'navigate_passenger_screen',
+                'click_ui_action',
+                'set_driver_online_status',
+                'navigate_partner_screen',
+                'accept_ride_request',
+                'update_trip_stage',
+              ].includes(fnName) &&
+              toolResult?.ok
+            ) {
+              shouldClosePanel = true;
+            }
+            toolResponses.push({
+              id: call.id,
+              name: fnName,
+              response: toolResult,
+            });
+          }
+          lastToolResponses = toolResponses;
+
+          if (chatRes.previousModelContent && toolResponses.length > 0) {
+            try {
+              chatRes = await apiRequest<{
+                text: string;
+                toolCalls?: LiveToolCallPayload[];
+                previousModelContent?: any;
+              }>('/api/ai/chat', {
+                method: 'POST',
+                body: {
+                  message: prompt,
+                  depth,
+                  persona: persona === 'admin' ? 'general' : persona,
+                  lang,
+                  clientContext: liveContextSummaryRef.current || undefined,
+                  history: chatHistoryPayload,
+                  toolTurnContinuation: {
+                    originalUserMessage: prompt,
+                    previousModelContent: chatRes.previousModelContent,
+                    toolResponses,
+                    disableTools: loopRound >= 1,
+                  },
+                },
+              });
+            } catch {
+              break;
+            }
+          } else {
+            break;
+          }
+        }
+
+        const firstOk = lastToolResponses.find((r) => r.response?.ok)?.response;
+        const firstNeedsInput = lastToolResponses.find((r) => r.response?.needsPickup || r.response?.needsDropoff)?.response;
+        const fallbackSummary = firstOk?.requiresAuthToConfirm
+          ? tr(
+              lang,
+              `Your route from ${firstOk.pickupAddress || 'pickup'} to ${firstOk.dropoffAddress || 'destination'} (Rs. ${firstOk.farePkr || ''}) is ready on screen. Please sign in on the popup to dispatch it!`,
+              `آپ کا روٹ (${firstOk.pickupAddress || 'پِک اپ'} تا ${firstOk.dropoffAddress || 'منزل'} — کرایہ ${firstOk.farePkr || ''} روپے) اسکرین پر تیار ہے! بُکنگ بھیجنے کے لیے سامنے موجود سائن اِن بٹن سے لاگ اِن کریں۔`
+            )
+          : firstOk?.bookingId
+          ? tr(lang, `Done! Booking ${firstOk.bookingId} has been dispatched.`, `مکمل! آپ کی رائیڈ بُکنگ (${firstOk.bookingId}) بھیج دی گئی ہے۔`)
+          : firstOk?.pickupAddress && firstOk?.dropoffAddress
+          ? tr(
+              lang,
+              `Route ready from ${firstOk.pickupAddress} to ${firstOk.dropoffAddress} (Est. Rs. ${firstOk.farePkr || ''}). Confirm on screen or say "Yes, book it".`,
+              `آپ کی سواری کا روٹ (${firstOk.pickupAddress} تا ${firstOk.dropoffAddress}، تخمینی کرایہ ${firstOk.farePkr || ''} روپے) اسکرین پر تیار ہے! کنفرم کرنے کے لیے "ہاں بک کر دیں" کہیں یا بٹن دبائیں۔`
+            )
+          : firstNeedsInput?.needsPickup
+          ? tr(
+              lang,
+              'Your live GPS is currently unavailable. Please tell me your pickup sector or landmark (e.g., F-10 Markaz or Blue Area).',
+              'اس وقت لائیو جی پی ایس دستیاب نہیں ہے۔ براہِ کرم اپنا پِک اپ سیکٹر یا مشہور جگہ بتا دیں (مثلاً ایف-10 مرکز یا بلیو ایریا)۔'
+            )
+          : executedActions.length > 0
+          ? tr(lang, 'Screen updated for you.', 'آپ کی اسکرین اپ ڈیٹ کر دی گئی ہے۔')
+          : '';
+
+        replyText = chatRes.text?.trim() || fallbackSummary;
       }
+
+      replyText = sanitizeNoDevanagariClient(replyText);
 
       const aiMsg: ChatMessage = {
         id: `ai_${Date.now()}`,
@@ -485,8 +803,14 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         mode: replyMode,
         places: replyPlaces,
         sources: replySources,
+        ...(executedActions.length > 0 ? { executedActions } : {}),
+        ...(hasPreparedRide ? { hasPreparedRide: true } : {}),
       };
       setMessages((prev) => [...prev, aiMsg]);
+
+      if (shouldClosePanel) {
+        window.setTimeout(() => setOpen(false), 750);
+      }
 
       if (threadId) {
         void saveAiMessage(threadId, {
@@ -504,58 +828,115 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         isNotFoundOrOfflineError(err)
           ? tr(
               lang,
-              'AI Help server endpoint (/api/ai) is unreachable (404/offline). Ensure your live server or deployment has API routes and GEMINI_API_KEY active.',
-              'اے آئی ہیلپ سرور تک رسائی نہیں ہو سکی (404/آف لائن)۔ براہِ کرم انٹرنیٹ کنکشن اور لائیو سرور پر GEMINI_API_KEY کی دستیابی چیک کریں۔'
+              'Unable to reach AI service right now. Please check your internet connection and try again.',
+              'اس وقت انٹرنیٹ یا سرور سے رابطہ نہیں ہو سکا، براہِ کرم کنکشن چیک کر کے دوبارہ کوشش کریں۔'
             )
           : isQuota && effectiveTool !== 'chat'
           ? tr(
               lang,
-              'Google Maps/Search Grounding quota is limited on the current key. Tap "Use AI Chat" for instant AI help.',
-              'موجودہ اے آئی کی (Key) پر گوگل سرچ/میپس گراؤنڈنگ کی حد پوری ہو چکی ہے — فوری جواب کے لیے "اے آئی چیٹ استعمال کریں" دبائیں۔'
+              'Google Maps/Search quota is currently full. Switch to "AI Chat" for instant answers.',
+              'میپس/سرچ کی حد پوری ہو چکی ہے — فوری جواب کے لیے "اے آئی چیٹ" استعمال کریں۔'
             )
-          : rawMsg || tr(lang, 'AI service temporarily unavailable.', 'اے آئی سروس عارضی طور پر دستیاب نہیں ہے، براہِ کرم دوبارہ کوشش کریں۔')
+          : tr(lang, 'Could not get a response right now. Please try once more.', 'اس وقت جواب موصول نہیں ہو سکا، براہِ کرم دوبارہ بھیجیں۔')
       );
     } finally {
       setSending(false);
     }
   };
 
+  const lastCaption = voiceCaptions.length > 0 ? voiceCaptions[voiceCaptions.length - 1] : null;
+
+  if (!isAiEnabledForPersona) {
+    return null;
+  }
+
   return (
     <>
-      {/* Sleek Circular Gold AI Assistant Button with Hide/Close Option */}
-      {!isHidden && (
-        <div className={`fixed bottom-40 sm:bottom-44 ${lang === 'ur' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-40 ${showFloatingOnMobile ? 'flex' : 'hidden md:flex'} items-center gap-2`}>
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label={tr(lang, 'Open PRO RIDER AI Copilot', 'پرو رائیڈر اے آئی کھولیں')}
-            className="group relative w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] shadow-[0_8px_30px_rgba(244,196,48,0.6)] flex items-center justify-center hover:scale-110 transition-all active:scale-95 border-2 border-white cursor-pointer"
-          >
-            <Sparkles className="w-6 h-6 text-[#0D0D10] group-hover:rotate-12 transition-transform" />
-            <span className="absolute -bottom-5 whitespace-nowrap px-2 py-0.5 rounded-full bg-black/85 text-[#F4C430] text-[9px] font-black uppercase tracking-wider shadow-md backdrop-blur-xs">
-              {tr(lang, 'AI Assistant', 'اے آئی اسسٹنٹ')}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsHidden(true)}
-            aria-label={tr(lang, 'Hide Assistant Button', 'اسسٹنٹ بٹن چھپائیں')}
-            className="w-6 h-6 rounded-full bg-black/80 text-zinc-300 hover:text-white flex items-center justify-center text-xs border border-zinc-700 shadow-md cursor-pointer -mt-4"
-            title={tr(lang, 'Hide Assistant', 'چھپائیں')}
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {isHidden && (
+      {/* Minimalist Floating Circular Live Voice Orb (only shown when Live Voice is active/connecting & sheet minimized) */}
+      {(voiceState === 'live' || voiceState === 'connecting' || Boolean(voiceError)) && !open && (
         <button
           type="button"
-          onClick={() => setIsHidden(false)}
-          className={`fixed bottom-20 sm:bottom-6 ${lang === 'ur' ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-40 px-3 py-1.5 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-[11px] font-bold shadow-lg flex items-center gap-1.5 cursor-pointer hover:bg-black`}
+          onClick={() => {
+            setActiveTab('voice');
+            setOpen(true);
+          }}
+          aria-label={
+            voiceState === 'live'
+              ? tr(lang, 'PRO RIDER Live Voice active — tap to view', 'لائیو وائس فعال ہے — تفصیل دیکھیں')
+              : voiceState === 'connecting'
+              ? tr(lang, 'Connecting Live Voice...', 'لائیو وائس کنیکٹ ہو رہی ہے...')
+              : tr(lang, 'Voice notice — tap to open', 'وائس الرٹ — تفصیل دیکھیں')
+          }
+          title={
+            lastCaption
+              ? `${lastCaption.speaker === 'You' ? tr(lang, 'You', 'آپ') : 'AI'}: ${lastCaption.text}`
+              : voiceState === 'live'
+              ? tr(lang, 'Listening — tap to view or talk', 'سن رہا ہوں — تفصیل کے لیے ٹیپ کریں')
+              : tr(lang, 'Connecting Voice...', 'کنیکٹ ہو رہا ہے...')
+          }
+          className={`fixed top-16 ${
+            lang === 'ur' ? 'left-3.5 sm:left-6' : 'right-3.5 sm:right-6'
+          } z-[45] w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-transform active:scale-95 cursor-pointer ${
+            voiceError
+              ? 'bg-red-600 border-2 border-white text-white'
+              : 'bg-[#0D0D10] border-2 border-[#F4C430] text-[#F4C430]'
+          }`}
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>{tr(lang, 'Show AI Assistant', 'اے آئی اسسٹنٹ دکھائیں')}</span>
+          {voiceState === 'live' && (
+            <span
+              aria-hidden="true"
+              className="absolute -inset-1.5 rounded-full border-2 border-emerald-400/70 animate-ping pointer-events-none"
+            />
+          )}
+          {voiceState === 'connecting' ? (
+            <Loader2 className="w-6 h-6 animate-spin text-[#F4C430]" />
+          ) : voiceError ? (
+            <Mic className="w-6 h-6 text-white" />
+          ) : (
+            <Radio className="w-6 h-6 text-emerald-400 animate-pulse" />
+          )}
+        </button>
+      )}
+
+      {/* Single Clean Floating AI Mic Launcher (Zero clutter — 1 tap starts/stops Live Voice directly) */}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => void startLiveVoice()}
+          aria-label={
+            voiceState === 'live' || voiceState === 'connecting'
+              ? tr(lang, 'Stop Live Voice', 'لائیو وائس بند کریں')
+              : tr(lang, 'AI Voice Assistant', 'اے آئی وائس اسسٹنٹ')
+          }
+          title={
+            voiceState === 'live' || voiceState === 'connecting'
+              ? tr(lang, 'Tap to Stop Voice', 'بند کرنے کے لیے ٹیپ کریں')
+              : tr(lang, 'Tap to Speak with AI', 'اے آئی سے بات کرنے کے لیے ٹیپ کریں')
+          }
+          className={`fixed bottom-20 sm:bottom-6 ${lang === 'ur' ? 'left-3.5 sm:left-6' : 'right-3.5 sm:right-6'} z-40 ${
+            showFloatingOnMobile ? 'inline-flex' : 'hidden md:inline-flex'
+          } items-center gap-2 min-h-[46px] px-3.5 rounded-full border-2 shadow-[0_10px_28px_rgba(0,0,0,0.42)] transition-all active:scale-95 cursor-pointer ${
+            voiceState === 'live'
+              ? 'bg-red-600 text-white border-white animate-pulse'
+              : voiceState === 'connecting'
+              ? 'bg-[#D4A017] text-[#0D0D10] border-white'
+              : 'bg-[#0D0D10] text-[#F4C430] border-[#D4A017] hover:scale-105'
+          }`}
+        >
+          {voiceState === 'connecting' ? (
+            <Loader2 className="w-4.5 h-4.5 animate-spin shrink-0" />
+          ) : voiceState === 'live' ? (
+            <PhoneOff className="w-4.5 h-4.5 shrink-0" />
+          ) : (
+            <Mic className="w-4.5 h-4.5 text-[#F4C430] shrink-0" />
+          )}
+          <span className="text-xs font-extrabold tracking-wide whitespace-nowrap">
+            {voiceState === 'live'
+              ? tr(lang, 'Stop Voice', 'بند کریں')
+              : voiceState === 'connecting'
+              ? tr(lang, 'Connecting...', 'کنیکٹ...')
+              : tr(lang, 'AI Voice', 'اے آئی وائس')}
+          </span>
         </button>
       )}
 
@@ -602,12 +983,9 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    stopLiveVoice();
-                    setOpen(false);
-                  }}
-                  aria-label={tr(lang, 'Close Copilot', 'اسسٹنٹ بند کریں')}
-                  className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-200"
+                  onClick={() => setOpen(false)}
+                  aria-label={tr(lang, 'Close or Minimize Copilot', 'اسسٹنٹ بند یا چھوٹا کریں')}
+                  className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -805,6 +1183,18 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 >
                   {messages.map((m) => (
                     <div key={m.id} className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
+                      {m.executedActions && m.executedActions.length > 0 && (
+                        <div className="mb-1 flex flex-wrap gap-1">
+                          {m.executedActions.map((act, aIdx) => (
+                            <span
+                              key={`${m.id}-act-${aIdx}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#D4A017]/20 border border-[#D4A017]/50 text-[#D4A017] text-[10px] font-bold"
+                            >
+                              ⚡ {act}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <div
                         dir="auto"
                         className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
@@ -818,6 +1208,32 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         }`}
                       >
                         {m.text}
+                        {m.hasPreparedRide && persona === 'passenger' && (
+                          <div className="mt-2.5 pt-2 border-t border-zinc-500/20 flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleSendChat(
+                                  undefined,
+                                  tr(lang, 'Confirm and book this ride now', 'ہاں ابھی رائیڈ بُک اور کنفرم کر دیں'),
+                                  'chat'
+                                );
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] font-extrabold text-[11px] hover:brightness-105 cursor-pointer"
+                            >
+                              {tr(lang, 'Confirm & Book Now', 'ابھی کنفرم اور بُک کریں')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOpen(false)}
+                              className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                                isDark ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'border-zinc-300 text-zinc-800 hover:bg-zinc-50'
+                              }`}
+                            >
+                              {tr(lang, 'View on Screen', 'اسکرین پر دیکھیں')}
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {/* Google Maps Grounding Cards */}
@@ -1155,48 +1571,140 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         )}
                       </p>
                     ) : (
-                      voiceCaptions.map((cap) => (
-                        <div key={cap.id} className="text-xs leading-relaxed">
-                          <span
-                            className={
-                              cap.speaker === 'You'
-                                ? isDark
-                                  ? 'text-zinc-400 font-bold'
-                                  : 'text-zinc-600 font-bold'
-                                : 'text-[#D4A017] font-bold'
-                            }
-                          >
-                            {cap.speaker === 'You' ? tr(lang, 'You', 'آپ') : tr(lang, 'PRO RIDER AI', 'پرو رائیڈر اے آئی')}:{' '}
-                          </span>
-                          <span className={isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}>{cap.text}</span>
-                        </div>
-                      ))
+                      voiceCaptions.map((cap) =>
+                        cap.speaker === 'Action' ? (
+                          <div key={cap.id} className="py-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                                isDark
+                                  ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                                  : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                              }`}
+                            >
+                              <Sparkles className="w-2.5 h-2.5" />
+                              {cap.text}
+                            </span>
+                          </div>
+                        ) : (
+                          <div key={cap.id} className="text-xs leading-relaxed">
+                            <span
+                              className={
+                                cap.speaker === 'You'
+                                  ? isDark
+                                    ? 'text-zinc-400 font-bold'
+                                    : 'text-zinc-600 font-bold'
+                                  : 'text-[#D4A017] font-bold'
+                              }
+                            >
+                              {cap.speaker === 'You' ? tr(lang, 'You', 'آپ') : tr(lang, 'PRO RIDER AI', 'پرو رائیڈر اے آئی')}:{' '}
+                            </span>
+                            <span className={isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}>{cap.text}</span>
+                          </div>
+                        )
+                      )
                     )}
                   </div>
                 </div>
 
                 {voiceState === 'live' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      liveWsRef.current?.send(
-                        JSON.stringify({
-                          type: 'text',
-                          text:
-                            persona === 'partner'
-                              ? 'Give me a quick 2-sentence tip to maximize ride requests in Islamabad today.'
-                              : 'Briefly explain how Pick & Drop, Ride Sharing, and Fuel Sharing save money in Pakistan.',
-                        })
-                      );
-                    }}
-                    className={`pr-no-recolor w-full py-2.5 rounded-xl border text-xs font-semibold transition-colors ${
-                      isDark
-                        ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
-                        : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
-                    }`}
-                  >
-                    {tr(lang, 'Ask Quick Spoken Tip', 'فوری صوتی مشورہ سنیں')}
-                  </button>
+                  persona === 'passenger' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          liveWsRef.current?.send(
+                            JSON.stringify({
+                              type: 'text',
+                              text: 'I want to book my daily ride.',
+                            })
+                          );
+                        }}
+                        className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors ${
+                          isDark
+                            ? 'bg-zinc-900 border-[#D4A017]/50 text-[#F4C430] hover:bg-zinc-800'
+                            : 'bg-white border-[#D4A017]/60 text-[#0D0D10] hover:bg-amber-50'
+                        }`}
+                      >
+                        {tr(lang, 'Book Daily Ride', 'روزانہ کی رائیڈ بُک کریں')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          liveWsRef.current?.send(
+                            JSON.stringify({
+                              type: 'text',
+                              text: 'Check my current ride status or help me book a Monthly Package.',
+                            })
+                          );
+                        }}
+                        className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                          isDark
+                            ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
+                            : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
+                        }`}
+                      >
+                        {tr(lang, 'Ride Status / Package', 'رائیڈ اسٹیٹس / پیکیج')}
+                      </button>
+                    </div>
+                  ) : persona === 'partner' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          liveWsRef.current?.send(
+                            JSON.stringify({
+                              type: 'text',
+                              text: 'Read my incoming or available ride requests aloud and ask if I want to accept or skip.',
+                            })
+                          );
+                        }}
+                        className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors ${
+                          isDark
+                            ? 'bg-zinc-900 border-[#D4A017]/50 text-[#F4C430] hover:bg-zinc-800'
+                            : 'bg-white border-[#D4A017]/60 text-[#0D0D10] hover:bg-amber-50'
+                        }`}
+                      >
+                        {tr(lang, 'Read Open Rides', 'نئی رائیڈز سنیں')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          liveWsRef.current?.send(
+                            JSON.stringify({
+                              type: 'text',
+                              text: 'Check my active trip status and what stage is next.',
+                            })
+                          );
+                        }}
+                        className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                          isDark
+                            ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
+                            : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
+                        }`}
+                      >
+                        {tr(lang, 'Active Trip Status', 'موجودہ رائیڈ اسٹیٹس')}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        liveWsRef.current?.send(
+                          JSON.stringify({
+                            type: 'text',
+                            text: 'Briefly explain how Pick & Drop, Ride Sharing, and Fuel Sharing save money in Pakistan.',
+                          })
+                        );
+                      }}
+                      className={`pr-no-recolor w-full py-2.5 rounded-xl border text-xs font-semibold transition-colors ${
+                        isDark
+                          ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
+                          : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
+                      }`}
+                    >
+                      {tr(lang, 'Ask Quick Spoken Tip', 'فوری صوتی مشورہ سنیں')}
+                    </button>
+                  )
                 )}
               </div>
             )}

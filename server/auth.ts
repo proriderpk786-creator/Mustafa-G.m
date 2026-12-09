@@ -134,3 +134,19 @@ export function requireRole(role: UserRole) {
     });
   };
 }
+
+export function tryAuthenticateRequest(req: Request): AuthTokenPayload | null {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const payload = verifyAuthToken(token);
+  if (!payload) return null;
+  const user = db
+    .prepare('SELECT id, role, status, token_version FROM users WHERE id = ?')
+    .get(payload.sub) as
+    | { id: string; role: UserRole; status: string; token_version: number }
+    | undefined;
+  if (!user || user.role !== payload.role || user.status === 'suspended') return null;
+  if (typeof payload.tv === 'number' && payload.tv !== user.token_version) return null;
+  return payload;
+}
+

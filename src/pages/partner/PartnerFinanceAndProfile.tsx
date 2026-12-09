@@ -1204,6 +1204,21 @@ export const PartnerProfileView: React.FC<{
               </div>
               <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
             </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                window.history.pushState({}, '', '/delete-account');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-red-50 text-red-600"
+            >
+              <div className="flex items-center gap-3">
+                <Trash2 className="w-4 h-4 text-red-500" />
+                <span className="text-xs font-semibold">{tr(lang, 'Request Account Deletion', 'اکاؤنٹ حذف کرنے کی درخواست')}</span>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-red-400 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+            </button>
           </div>
         </div>
 

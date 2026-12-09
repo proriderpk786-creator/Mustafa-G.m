@@ -1,5 +1,5 @@
 import React from 'react';
-import { PhoneCall, ShieldCheck } from 'lucide-react';
+import { PhoneCall, ShieldCheck, Trash2 } from 'lucide-react';
 import { BrandLogo, LanguageToggle, ThemeModeToggle } from '../components/BrandMark';
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
@@ -162,6 +162,41 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               </p>
               <p className={`text-xs font-extrabold tracking-wider uppercase ${kickerColor}`}>
                 PRO RIDER AI — Smart Travel, Shared Journey.
+              </p>
+            </div>
+
+            {/* Account & Data Deletion Section (Play Store Compliance) */}
+            <div
+              className={`rounded-2xl p-5 border space-y-3 ${
+                isDark
+                  ? 'bg-[#181920] border-[#D4A017]/35'
+                  : 'bg-[#FAF8F2] border-[#D4A017]/40'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className={`font-display text-base sm:text-lg font-extrabold ${headingColor}`}>
+                    {tr(lang, 'Account & Data Deletion', 'اکاؤنٹ اور ڈیٹا حذف کرنے کا طریقہ')}
+                  </h2>
+                  <p className={`text-xs leading-relaxed ${bodyColor}`}>
+                    {tr(
+                      lang,
+                      'You can request permanent deletion of your PRO RIDER AI Passenger or Pro Partner account and personal data (profile, saved locations, CNIC/vehicle documents) at any time via our dedicated deletion portal.',
+                      'آپ کسی بھی وقت اپنے PRO RIDER AI مسافر یا پرو پارٹنر اکاؤنٹ اور ذاتی ڈیٹا (پروفائل، محفوظ مقامات، شناختی کارڈ اور گاڑی کے کاغذات) کو مستقل حذف کرنے کی درخواست دے سکتے ہیں۔'
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/delete-account')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {tr(lang, 'Request Account Deletion', 'اکاؤنٹ ڈیلیٹ کرنے کی درخواست')}
+                </button>
+              </div>
+              <p className={`text-[11px] font-mono ${mutedColor}`}>
+                {tr(lang, 'Public Deletion URL Path:', 'پبلک ڈیلیشن لنک:')} /delete-account
               </p>
             </div>
 

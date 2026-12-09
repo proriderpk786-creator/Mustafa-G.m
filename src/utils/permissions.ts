@@ -418,7 +418,12 @@ export async function requestAppPermission(
     let restoreTone: RideBellSoundId = role === 'passenger' ? 'soft_gold' : 'classic_bell';
     try {
       const savedLast = localStorage.getItem(`${LAST_ACTIVE_BELL_PREFIX}${role}`);
-      if (savedLast === 'classic_bell' || savedLast === 'urgent_dispatch' || savedLast === 'soft_gold') {
+      if (
+        savedLast === 'classic_bell' ||
+        savedLast === 'urgent_dispatch' ||
+        savedLast === 'soft_gold' ||
+        savedLast === 'pak_chime'
+      ) {
         restoreTone = savedLast;
       }
     } catch {

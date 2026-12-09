@@ -1,4 +1,13 @@
-import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
+import {
+  Behavior,
+  FunctionDeclaration,
+  GoogleGenAI,
+  InteractionStatus,
+  LiveServerMessage,
+  Modality,
+  ThinkingLevel,
+  Type,
+} from '@google/genai';
 
 export function getGeminiClient(apiVersion: 'v1' | 'v1beta' = 'v1beta'): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -16,24 +25,72 @@ export function getGeminiClient(apiVersion: 'v1' | 'v1beta' = 'v1beta'): GoogleG
   });
 }
 
+let _liveAiClient: GoogleGenAI | null = null;
+export function getLiveGeminiClient(): GoogleGenAI {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is missing from the server environment.');
+  }
+  if (!_liveAiClient) {
+    _liveAiClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return _liveAiClient;
+}
+
 export type ChatDepth = 'fast' | 'general' | 'deep';
 export type AiPersona = 'passenger' | 'partner' | 'general';
+
+const HINDI_URDU_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/جانکاریاں/g, 'معلومات'],
+  [/جانکاری/g, 'معلومات'],
+  [/سہایتا/g, 'مدد'],
+  [/کرپیا|کروپیہ/g, 'براہِ کرم'],
+  [/سمسیائیں/g, 'مسائل'],
+  [/سمسیا/g, 'مسئلہ'],
+  [/انوسار/g, 'مطابق'],
+  [/سمپرک/g, 'رابطہ'],
+  [/سویدھائیں|سویدھاؤں/g, 'سہولیات'],
+  [/سویدھا/g, 'سہولت'],
+  [/وشیش/g, 'خاص'],
+  [/دھنیواد/g, 'شکریہ'],
+  [/سواگت/g, 'خوش آمدید'],
+];
+
+export function sanitizePakistaniUrdu(text: string): string {
+  if (!text) return text;
+  let cleaned = text.replace(/[\u0900-\u097F]+/g, ' ');
+  for (const [pattern, replacement] of HINDI_URDU_REPLACEMENTS) {
+    cleaned = cleaned.replace(pattern, replacement);
+  }
+  return cleaned.replace(/\s{2,}/g, ' ').trim();
+}
 
 export function buildSystemInstruction(persona: AiPersona, lang: 'en' | 'ur' = 'en'): string {
   const roleGuidance =
     persona === 'partner'
-      ? 'You are PRO RIDER AI Partner Co-Pilot helping verified Pro Partner drivers in Pakistan with route efficiency, fuel savings, CNIC/licence/vehicle verification compliance, profile privacy visibility settings, Bell/Heatmap/Accept-Details-Cancel ride workflow, PKR fare fairness, and trip best practices.'
+      ? 'You are PRO RIDER AI Partner Co-Pilot helping Pro Partner drivers in Pakistan with benefits, onboarding, route efficiency, fuel savings, CNIC/licence/vehicle verification, profile privacy settings, Bell/Heatmap/Accept ride workflow, PKR earnings, and trip best practices.'
       : persona === 'passenger'
       ? 'You are PRO RIDER AI Passenger Travel Concierge helping riders in Pakistan choose between Go Now, Schedule, Pick & Drop, Ride Sharing, Fuel Sharing, and Monthly Packages across Islamabad, Rawalpindi, Lahore, and Karachi, plus booking guidance and travel tips.'
       : 'You are PRO RIDER AI Assistant — Pakistan smart mobility platform ("Travel with Trust") supporting Passengers and Pro Partners across Pick & Drop, Ride Sharing, Fuel Sharing, Go Now, Scheduled Rides, and Monthly Packages.';
 
   const platformFacts =
-    'Platform knowledge: Fleet includes Motorcycle, Auto Rickshaw, Economy Sedan, Executive Sedan, SUV 4x4, HiAce / Luxury Van 7-Seater, and Coaster. Drivers upload CNIC, Driving Licence, Vehicle Registration, Live Selfie, and Vehicle Photo in Partner Docs & Profile, and can toggle public visibility for each item in Profile Privacy. Official Support WhatsApp/Phone: 03125007782. Official Email: ProRider.pk786@gmail.com. Currency: Pakistani Rupees (PKR / Rs.). Never reveal internal admin secrets or passwords.';
+    'Platform knowledge: Fleet includes Motorcycle, Auto Rickshaw, Economy Sedan, Executive Sedan, SUV 4x4, HiAce / Luxury Van 7-Seater, and Coaster. ' +
+    'Driver (Pro Partner) Benefits & Facilities: (1) Three earning modes — Pick & Drop, Ride Sharing, and Fuel Sharing; (2) Fixed 22-day or 26-day Monthly Trip Packages for guaranteed regular daily income; (3) Full freedom to go Online/Offline anytime with zero forced rides; (4) Live High-Demand Heatmap Zones and Chained Rides (next ride queued near drop-off so zero idle time); (5) Transparent PKR Digital Wallet with Bank, JazzCash, and EasyPaisa withdrawals; (6) Offer/Counter-offer fare flexibility and hands-free AI Voice & Chat Co-Pilot; (7) Per-document Privacy Locks in Profile for CNIC, Selfie, and Vehicle photos. Drivers upload CNIC, Driving Licence, Vehicle Registration, Live Selfie, and Vehicle Photo in Partner Docs & Profile. ' +
+    'Passenger Benefits: Go Now instant rides, Scheduled/Monthly Packages (1-way or 2-way return journey), fair offer-your-own-fare pricing, live GPS tracking, SOS & trip safety shield. ' +
+    'Official Support WhatsApp/Phone: 03125007782. Official Email: ProRider.pk786@gmail.com. Currency: Pakistani Rupees (PKR / Rs.). Never reveal internal admin secrets or passwords.';
 
   const langRule =
     lang === 'ur'
-      ? 'Respond fluently, warmly, and clearly in clean Urdu script (اردو) when the user writes in Urdu, Roman Urdu, or asks in Urdu UI mode, or match English cleanly if the user writes in English. NEVER use Hindi/Devanagari.'
-      : 'Respond clearly and concisely in English, or in clean Urdu script (اردو) whenever the user writes in Urdu or Roman Urdu. Keep PKR amounts realistic for Pakistan.';
+      ? 'STRICT PAKISTANI URDU & ANTI-FILLER RULE: Respond ONLY in natural, polite Pakistani Urdu script (اردو / Nastaliq) or English. ABSOLUTELY NEVER use Hindi/Devanagari script (\\u0900-\\u097F) and NEVER use Hindi words such as جانکاری, سہایتا, کرپیا, سمسیا, انوسار, سمپرک, سویدھا — ALWAYS use Pakistani Urdu equivalents (معلومات, مدد, براہِ کرم, مسئلہ, مطابق, رابطہ, سہولت/سہولیات). NEVER say filler phrases like "میں چیک کر رہا ہوں", "آپ کی معلومات چیک کر رہا ہوں", "انتظار کریں", or fake claims like "سسٹم خراب ہے" / "سسٹم میں ایرر آ گیا ہے۔". Keep PKR amounts realistic for Pakistan.'
+      : 'STRICT LANGUAGE & ANTI-FILLER RULE: Respond clearly and concisely in English, or in natural Pakistani Urdu script (اردو) / Roman Urdu whenever the user writes Urdu. ABSOLUTELY NEVER output Hindi/Devanagari script (\\u0900-\\u097F) or Hindi vocabulary (use معلومات not جانکاری, سہولیات not سویدھائیں). NEVER say filler checking phrases ("Let me check", "میں چیک کر رہا ہوں") or claim the system has an error for normal requests.';
 
   return `${roleGuidance}\n${platformFacts}\n${langRule}`;
 }
@@ -42,9 +99,14 @@ function isTransientDemandError(err: any): boolean {
   const raw = String(err?.message || err || '').toLowerCase();
   return (
     raw.includes('503') ||
+    raw.includes('500') ||
     raw.includes('unavailable') ||
     raw.includes('high demand') ||
     raw.includes('overloaded') ||
+    raw.includes('timeout') ||
+    raw.includes('econnreset') ||
+    raw.includes('fetch failed') ||
+    raw.includes('internal') ||
     raw.includes('429') ||
     raw.includes('404') ||
     raw.includes('not_found') ||
@@ -54,37 +116,161 @@ function isTransientDemandError(err: any): boolean {
   );
 }
 
+export function buildChatActionInstruction(persona: AiPersona): string {
+  if (persona === 'passenger') {
+    return `
+Q&A DIRECT ANSWER FIRST:
+- For ANY informational question (fares, driver/passenger facilities, how Pick & Drop / Ride Sharing / Fuel Sharing / Monthly Packages work, helpline/support, safety), DO NOT CALL ANY TOOL — answer immediately and clearly from Platform knowledge without saying "I am checking" or "میں چیک کر رہا ہوں".
+
+ACTION-FIRST BOOKING & UI CONTROL RULES (DO NOT TANGLE USER):
+- You have direct UI automation tools! Never tell the user to hunt for buttons when you can fill/open them via tools.
+- Do NOT stall asking repetitive questions about daily routes, instant vs monthly mode, or vehicle class if the user gave a destination.
+- Defaults when unspecified: pickupQuery="current_location" (auto-uses live GPS), bookingMode="go_now" (use "schedule" ONLY if user mentions monthly/package/daily/ماہانہ/روزانہ), serviceType="pick_and_drop", vehiclePreference="economy".
+- When the user mentions ANY destination (e.g. "Blue Area jana hai", "میری لوکیشن سے سینٹورس کی رائیڈ بک کرو", "airport ride"):
+  * IMMEDIATELY call prepare_passenger_ride in this turn!
+  * Set autoSubmit=true ONLY if user explicitly tells you to book/dispatch/confirm right now (e.g. "بک کر دو", "کنفرم کر دو", "book now", "find driver"). Otherwise set autoSubmit=false so the app fills pickup, dropoff, route, and opens the Confirm Bill modal cleanly, and then ask ONE short yes/no confirmation question.
+- When user replies confirming ("ہاں", "جی کر دیں", "confirm", "yes", "book it"): IMMEDIATELY call confirm_create_booking!
+- For UI navigation or button triggers ("show my rides", "wallet kholo", "instant booking kholo", "reset GPS", "cancel"): call navigate_passenger_screen or click_ui_action directly.
+- If prepare_passenger_ride returns needsPickup=true, NEVER say there is a system error — calmly ask ONCE for their pickup sector or landmark.`;
+  }
+  if (persona === 'partner') {
+    return `
+Q&A DIRECT ANSWER FIRST (CRITICAL):
+- For ANY general or informational question (e.g., "ڈرائیور کے لیے کیا سہولت ہے؟", driver benefits, monthly packages, how earnings/withdrawals work, vehicle requirements, helpline), DO NOT CALL ANY TOOL! Answer directly and clearly in clean Pakistani Urdu or English from Platform knowledge right away. Never say "میں چیک کر رہا ہوں" or claim a system error.
+
+DRIVER HANDS-FREE UI CONTROL RULES (ONLY WHEN ASKED TO CHECK LIVE RIDES OR ACT):
+- Call get_driver_context ONLY when driver specifically asks about their current status, active trips, or incoming ride requests (at most ONCE per turn, never in a loop).
+- Use set_driver_online_status when driver asks to go online/offline ("آن لائن کر دو", "offline kar do").
+- Use accept_ride_request / skip_ride_request when approved/declined, update_trip_stage to advance trip status, and navigate_partner_screen to switch driver screens.`;
+  }
+  return '';
+}
+
+function stripLiveOnlyBehavior(tools: FunctionDeclaration[]): FunctionDeclaration[] {
+  return tools.map(({ behavior: _behavior, ...rest }) => rest);
+}
+
+export interface ChatToolContinuation {
+  originalUserMessage: string;
+  previousModelContent: any;
+  toolResponses: Array<{
+    id?: string;
+    name: string;
+    response: Record<string, unknown>;
+  }>;
+  disableTools?: boolean;
+}
+
 export async function runAiChat(params: {
   message: string;
   history?: Array<{ role: 'user' | 'model'; text: string }>;
   depth?: ChatDepth;
   persona?: AiPersona;
   lang?: 'en' | 'ur';
+  clientContext?: string;
+  toolTurnContinuation?: ChatToolContinuation;
 }) {
   const ai = getGeminiClient('v1beta');
   const depth = params.depth || 'general';
+  const persona = params.persona || 'general';
   const primaryModel = depth === 'fast' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-  const systemInstruction = buildSystemInstruction(params.persona || 'general', params.lang || 'en');
+  const baseSys = buildSystemInstruction(persona, params.lang || 'en');
+  const actionSys = buildChatActionInstruction(persona);
+  const contextSys = params.clientContext ? `\n\n[APP_LIVE_CONTEXT]\n${params.clientContext}` : '';
+  const systemInstruction = `${baseSys}${actionSys ? `\n${actionSys}` : ''}${contextSys}`;
+
   const cleanHistory = (params.history || []).slice(-16).map((h) => ({
     role: h.role,
     parts: [{ text: h.text }],
   }));
 
+  const chatTools =
+    params.toolTurnContinuation?.disableTools
+      ? undefined
+      : persona === 'passenger'
+      ? [{ functionDeclarations: stripLiveOnlyBehavior(PASSENGER_LIVE_TOOLS) }]
+      : persona === 'partner'
+      ? [{ functionDeclarations: stripLiveOnlyBehavior(PARTNER_LIVE_TOOLS) }]
+      : undefined;
+
   const sendWithModel = async (modelName: string) => {
-    const config: Record<string, any> = { systemInstruction };
+    const config: Record<string, any> = {
+      systemInstruction,
+      ...(chatTools ? { tools: chatTools } : {}),
+    };
     if (modelName === 'gemini-4-hydrogen') {
       config.thinkingConfig = {
         thinkingLevel: depth === 'deep' ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
       };
     }
+
+    if (params.toolTurnContinuation?.previousModelContent && Array.isArray(params.toolTurnContinuation?.toolResponses)) {
+      const responseParts = params.toolTurnContinuation.toolResponses.map((tr) => ({
+        functionResponse: {
+          ...(tr.id ? { id: tr.id } : {}),
+          name: tr.name,
+          response: tr.response || { ok: true },
+        },
+      }));
+      const origMsg = (params.toolTurnContinuation.originalUserMessage || params.message || 'Continue').trim();
+      const historyWithoutTrailingUser =
+        cleanHistory.length > 0 && cleanHistory[cleanHistory.length - 1]?.role === 'user'
+          ? cleanHistory.slice(0, -1)
+          : cleanHistory;
+      const contents = [
+        ...historyWithoutTrailingUser,
+        { role: 'user', parts: [{ text: origMsg }] },
+        params.toolTurnContinuation.previousModelContent,
+        { role: 'user', parts: responseParts },
+      ];
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents,
+        config,
+      });
+      const followCalls = params.toolTurnContinuation.disableTools ? [] : response.functionCalls || [];
+      return {
+        text: sanitizePakistaniUrdu(response.text || ''),
+        toolCalls: followCalls.map((c) => ({
+          id: c.id,
+          name: String(c.name || ''),
+          args: (c.args || {}) as Record<string, any>,
+        })),
+        previousModelContent: followCalls.length > 0 ? response.candidates?.[0]?.content || null : null,
+        modelUsed: modelName,
+        depth,
+      };
+    }
+
+    const chatHistoryForSession =
+      cleanHistory.length > 0 &&
+      cleanHistory[cleanHistory.length - 1]?.role === 'user' &&
+      cleanHistory[cleanHistory.length - 1]?.parts?.[0]?.text?.trim() === params.message.trim()
+        ? cleanHistory.slice(0, -1)
+        : cleanHistory;
+
     const chat = ai.chats.create({
       model: modelName,
       config,
-      history: cleanHistory,
+      history: chatHistoryForSession,
     });
     const response = await chat.sendMessage({ message: params.message });
+    const calls = response.functionCalls || [];
     return {
-      text: response.text || 'I could not generate a response right now. Please try again.',
+      text: sanitizePakistaniUrdu(
+        response.text ||
+          (calls.length > 0
+            ? ''
+            : params.lang === 'ur'
+            ? 'معذرت، براہِ کرم اپنا سوال یا منزل دوبارہ واضح لکھیں تاکہ میں فوری مدد کر سکوں۔'
+            : 'Please share your question or destination clearly so I can help you right away.')
+      ),
+      toolCalls: calls.map((c) => ({
+        id: c.id,
+        name: String(c.name || ''),
+        args: (c.args || {}) as Record<string, any>,
+      })),
+      previousModelContent: calls.length > 0 ? response.candidates?.[0]?.content || null : null,
       modelUsed: modelName,
       depth,
     };
@@ -120,7 +306,7 @@ export async function runMapsGrounding(params: {
   const ai = getGeminiClient('v1beta');
   const config: Record<string, any> = {
     tools: [{ googleMaps: {} }],
-    systemInstruction: `You are PRO RIDER AI Local Places Guide powered by Google Maps grounding. Give accurate, helpful place suggestions and landmarks in Pakistan (${params.lang === 'ur' ? 'reply in Urdu script if appropriate' : 'English'}). Do not invent places or URLs.`,
+    systemInstruction: `You are PRO RIDER AI Local Places Guide powered by Google Maps grounding. Give accurate, helpful place suggestions and landmarks in Pakistan (${params.lang === 'ur' ? 'reply ONLY in clean Urdu script اردو or English — NEVER output Devanagari/Hindi script' : 'English or clean Urdu script اردو, NEVER Devanagari'}). Do not invent places or URLs.`,
   };
 
   if (typeof params.lat === 'number' && typeof params.lng === 'number' && Number.isFinite(params.lat) && Number.isFinite(params.lng)) {
@@ -178,7 +364,7 @@ export async function runMapsGrounding(params: {
   }
 
   return {
-    text: response.text || '',
+    text: sanitizePakistaniUrdu(response.text || ''),
     places,
   };
 }
@@ -195,7 +381,7 @@ export async function runSearchGrounding(params: {
       contents: params.query,
       config: {
         tools: [{ googleSearch: {} }],
-        systemInstruction: `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Urdu or English matching the query' : 'English'}).`,
+        systemInstruction: `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Pakistani Urdu script اردو or English ONLY — use معلومات not جانکاری, NEVER output Devanagari/Hindi script' : 'English or Pakistani Urdu script اردو ONLY, NEVER Devanagari'}).`,
       },
     });
   } catch (err: any) {
@@ -207,7 +393,7 @@ export async function runSearchGrounding(params: {
         contents: params.query,
         config: {
           tools: [{ googleSearch: {} }],
-          systemInstruction: `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Urdu or English matching the query' : 'English'}).`,
+          systemInstruction: `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Pakistani Urdu script اردو or English ONLY — use معلومات not جانکاری, NEVER output Devanagari/Hindi script' : 'English or Pakistani Urdu script اردو ONLY, NEVER Devanagari'}).`,
         },
       });
     } else {
@@ -231,7 +417,7 @@ export async function runSearchGrounding(params: {
   }
 
   return {
-    text: response.text || '',
+    text: sanitizePakistaniUrdu(response.text || ''),
     sources,
   };
 }
@@ -253,8 +439,8 @@ export async function transcribeAudioBuffer(params: {
       {
         text:
           params.hintLang === 'ur'
-            ? 'Transcribe this spoken audio accurately into Urdu script or English as spoken (never Devanagari/Hindi). Output only the clean transcript. If silent or unintelligible, return an empty string.'
-            : 'Transcribe this spoken audio accurately. If the speaker speaks English or Urdu/Roman Urdu (e.g. Pakistan street names and sectors like F-10, Blue Area, Gulberg), transcribe clearly. Output only the clean transcript text. If silent or empty audio, return an empty string.',
+            ? 'Transcribe this spoken audio accurately into Urdu Nastaliq script (اردو) or English/Roman Urdu as spoken. ABSOLUTELY NEVER output Hindi/Devanagari script characters. Output only the clean transcript. If silent or unintelligible, return an empty string.'
+            : 'Transcribe this spoken audio accurately into English, Roman Urdu, or Urdu Nastaliq script (اردو) — NEVER output Hindi/Devanagari script. Preserve Pakistan street names and sectors like F-10, Blue Area, Gulberg. Output only the clean transcript text. If silent or empty audio, return an empty string.',
       },
     ],
   };
@@ -282,24 +468,342 @@ export async function transcribeAudioBuffer(params: {
   };
 }
 
+const PASSENGER_LIVE_TOOLS: FunctionDeclaration[] = [
+  {
+    name: 'get_passenger_context',
+    description:
+      'Returns passenger profile, GPS coordinates, recent & daily frequent routes (Home/Office commutes), active rides, and available fleet categories.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: 'prepare_passenger_ride',
+    description:
+      'Resolves pickup (using live GPS if pickupQuery="current_location" or omitted) and dropoff in Pakistan, computes real road route and PKR fare, fills the booking UI automatically, opens the ready confirmation screen, and optionally auto-submits when user explicitly commanded immediate booking.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        pickupQuery: {
+          type: Type.STRING,
+          description: 'Pickup sector/landmark or "current_location" to use passenger live GPS.',
+        },
+        dropoffQuery: {
+          type: Type.STRING,
+          description: 'Drop-off landmark/sector/destination.',
+        },
+        bookingMode: {
+          type: Type.STRING,
+          description: 'Either "go_now" for Instant Booking (default) or "schedule" for Monthly Trip Package.',
+        },
+        serviceType: {
+          type: Type.STRING,
+          description: 'One of "pick_and_drop", "ride_sharing", or "fuel_sharing". Defaults to "pick_and_drop".',
+        },
+        vehiclePreference: {
+          type: Type.STRING,
+          description: 'Vehicle preference e.g. "economy", "comfort", "sedan", "suv", "bike", "rickshaw", "van_7", "coaster".',
+        },
+        seatsRequested: {
+          type: Type.NUMBER,
+          description: 'Number of seats (1-15).',
+        },
+        returnJourney: {
+          type: Type.BOOLEAN,
+          description: 'For Monthly schedule packages: true for two-way pick and drop, false for one-way.',
+        },
+        packageDays: {
+          type: Type.NUMBER,
+          description: 'For Monthly schedule packages: 22 or 26 days.',
+        },
+        pickupTime: {
+          type: Type.STRING,
+          description: 'For Monthly packages: e.g. "08:30 AM".',
+        },
+        dropoffTime: {
+          type: Type.STRING,
+          description: 'For Monthly packages: e.g. "05:30 PM".',
+        },
+        proposedFarePkr: {
+          type: Type.NUMBER,
+          description: 'Optional custom offer fare in PKR if requested by passenger.',
+        },
+        autoSubmit: {
+          type: Type.BOOLEAN,
+          description: 'Set true ONLY when user explicitly ordered immediate dispatch/confirmation ("book now", "confirm karo", "بک کر دو", "ڈرائیور ڈھونڈو"). Otherwise false to show the ready bill/confirm screen.',
+        },
+      },
+      required: ['dropoffQuery', 'bookingMode'],
+    },
+  },
+  {
+    name: 'confirm_create_booking',
+    description:
+      'Presses the Confirm Booking button and dispatches the prepared passenger ride (Instant or Monthly Package) live to nearby Pro Partners.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingMode: {
+          type: Type.STRING,
+          description: 'Either "go_now" or "schedule".',
+        },
+        proposedFarePkr: {
+          type: Type.NUMBER,
+          description: 'Optional custom offer fare in PKR if passenger wants a specific fare.',
+        },
+      },
+      required: ['bookingMode'],
+    },
+  },
+  {
+    name: 'click_ui_action',
+    description:
+      'Clicks key booking UI buttons automatically inside the Passenger app: switch to Instant or Monthly mode, open Review/Bill modal, submit Confirm Booking, open Active Trip Map, reset GPS pickup, or open Cancel Ride dialog.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: {
+          type: Type.STRING,
+          description:
+            'One of: "open_instant_mode", "open_schedule_mode", "open_review_modal", "confirm_booking_now", "select_vehicle", "set_offer_fare", "open_active_trip_map", "open_cancel_modal", "reset_gps_pickup".',
+        },
+        vehiclePreference: {
+          type: Type.STRING,
+          description: 'Required when action="select_vehicle".',
+        },
+        farePkr: {
+          type: Type.NUMBER,
+          description: 'Required when action="set_offer_fare".',
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'cancel_passenger_booking',
+    description:
+      'Cancels the passenger active/pending booking with a mandatory reason. Warn passenger first if >10 seconds elapsed since driver accepted (Rs. 100 penalty applies).',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingId: {
+          type: Type.STRING,
+          description: 'Booking ID to cancel, or omit to cancel current active/pending booking.',
+        },
+        reasonCode: {
+          type: Type.STRING,
+          description:
+            'One of: "driver_demanded_extra_fare", "driver_not_moving", "want_different_vehicle", "location_issue", "plans_changed".',
+        },
+        reasonText: {
+          type: Type.STRING,
+          description: 'Human-readable cancellation reason.',
+        },
+      },
+      required: ['reasonCode', 'reasonText'],
+    },
+  },
+  {
+    name: 'navigate_passenger_screen',
+    description:
+      'Switches the visible screen in the Passenger app to Home, Instant Booking, Monthly Trip Package, My Rides, Wallet, Notifications, Profile, or Support.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        target: {
+          type: Type.STRING,
+          description: 'One of: "home", "instant_booking", "monthly_package", "my_rides", "wallet", "notifications", "profile", "support".',
+        },
+      },
+      required: ['target'],
+    },
+  },
+];
+
+const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
+  {
+    name: 'get_driver_context',
+    description:
+      'Returns driver online status, active trip, chained ride, incoming pending ride requests (with pickup, dropoff, fare PKR, vehicle), and whether Admin driverCancelEnabled is on.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: 'accept_ride_request',
+    description:
+      'Accepts an incoming Instant Booking ride (or submits counter offer / applies to Monthly package) after driver confirms verbally.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingId: {
+          type: Type.STRING,
+          description: 'Target booking ID from get_driver_context.',
+        },
+        counterOfferPkr: {
+          type: Type.NUMBER,
+          description: 'Optional counter-offer PKR fare if driver specifies a different fare.',
+        },
+      },
+      required: ['bookingId'],
+    },
+  },
+  {
+    name: 'skip_ride_request',
+    description: 'Skips or dismisses an incoming pending ride call cleanly when driver says skip/decline/no.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingId: {
+          type: Type.STRING,
+          description: 'Target booking ID to skip.',
+        },
+      },
+      required: ['bookingId'],
+    },
+  },
+  {
+    name: 'update_trip_stage',
+    description: 'Advances active trip stage hands-free while driving.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingId: {
+          type: Type.STRING,
+          description: 'Active trip booking ID.',
+        },
+        stage: {
+          type: Type.STRING,
+          description: 'One of "on_the_way", "arrived", "started", "completed".',
+        },
+      },
+      required: ['bookingId', 'stage'],
+    },
+  },
+  {
+    name: 'cancel_driver_trip',
+    description:
+      'Cancels an accepted driver trip (only works when Admin enabled driverCancelEnabled; triggers Rs. 100 penalty and requires 1 of 5 reasons).',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingId: {
+          type: Type.STRING,
+          description: 'Active trip booking ID.',
+        },
+        reasonCode: {
+          type: Type.STRING,
+          description:
+            'One of: "passenger_unreachable", "pickup_location_issue", "vehicle_issue", "heavy_traffic_blockage", "passenger_requested_cancel".',
+        },
+        reasonText: {
+          type: Type.STRING,
+          description: 'Reason text.',
+        },
+      },
+      required: ['reasonCode', 'reasonText'],
+    },
+  },
+  {
+    name: 'set_driver_online_status',
+    description: 'Turns the Pro Partner captain status Online or Offline automatically and activates/stops GPS dispatch.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        isOnline: {
+          type: Type.BOOLEAN,
+          description: 'True to go Online, false to go Offline.',
+        },
+      },
+      required: ['isOnline'],
+    },
+  },
+  {
+    name: 'navigate_partner_screen',
+    description: 'Switches the visible screen in the Pro Partner app to Requests, Trips, Wallet, Documents, Notifications, Profile, or Support.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        target: {
+          type: Type.STRING,
+          description: 'One of: "requests", "trips", "wallet", "documents", "notifications", "profile", "support".',
+        },
+      },
+      required: ['target'],
+    },
+  },
+];
+
 export async function createLiveGeminiSession(params: {
   persona: AiPersona;
   lang: 'en' | 'ur';
   onAudio: (base64Pcm24k: string) => void;
   onInputTranscript: (text: string) => void;
   onOutputTranscript: (text: string) => void;
+  onToolCall?: (calls: Array<{ id?: string; name?: string; args?: Record<string, any> }>) => void;
+  onInteractionStatus?: (status: string) => void;
   onTurnComplete: () => void;
   onInterrupted: () => void;
   onError: (message: string) => void;
   onClose: () => void;
 }) {
-  const ai = getGeminiClient('v1beta');
-  const systemInstruction = `${buildSystemInstruction(params.persona, params.lang)} Keep spoken replies natural, warm, concise (2-4 sentences), and easy to listen to while travelling.`;
+  const liveAi = getLiveGeminiClient();
+  const baseSys = buildSystemInstruction(params.persona, params.lang);
 
-  const session = await ai.live.connect({
-    model: 'gemini-3.8-live',
+  const agentBehavior =
+    params.persona === 'passenger'
+      ? `You are also PRO RIDER AI Hands-Free Booking & UI Automation Agent.
+CRITICAL ACTION-FIRST RULES (NO TANGLED CONVERSATION):
+- Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ, NEVER Hindi words like جانکاری / سہایتا / کرپیا or Devanagari script) or English.
+- For informational Q&A (fares, driver/passenger facilities, helpline, how booking works), answer immediately without calling tools and NEVER say filler/delay phrases ("I am checking", "میں چیک کر رہا ہوں", "سسٹم خراب ہے").
+- If the passenger names a destination (e.g. "Blue Area jana hai", "F-10 se Centaurus"), DO NOT stall asking about daily routes or package vs instant!
+- Default automatically: pickupQuery="current_location" (if pickup not stated), bookingMode="go_now" (unless they ask for monthly/package/schedule), vehiclePreference="economy" (unless stated).
+- IMMEDIATELY call prepare_passenger_ride (use autoSubmit=true ONLY if they explicitly command "book now / confirm karo / ابھی بک کر دو"; otherwise autoSubmit=false so the live screen & bill open immediately) -> state exact resolved Pickup, Drop-off, and PKR fare in 1 concise sentence -> ask once for final confirmation if not auto-submitted.
+- When user says yes/confirm/book it/ہاں کر دیں: immediately call confirm_create_booking!
+- Use navigate_passenger_screen and click_ui_action to switch screens or press buttons on demand.
+- Call get_passenger_context AT MOST ONCE if you genuinely need active ride IDs or daily routes not already in [APP_LIVE_CONTEXT]. Never loop.`
+      : params.persona === 'partner'
+      ? `You are also PRO RIDER AI Hands-Free Driver Co-Pilot for captains on the road.
+CRITICAL EXECUTION & ANTI-LOOP RULES:
+- Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ, NEVER Hindi words like جانکاری / سہایتا / کرپیا or Devanagari script) or English.
+- Keep spoken replies ultra-concise (1-2 short sentences) so the driver stays focused on the road.
+- For ANY general Q&A (e.g., driver facilities/benefits, monthly packages, earnings, registration), answer immediately from platform knowledge WITHOUT calling tools! NEVER say "میں چیک کر رہا ہوں" or claim a system error.
+- Call set_driver_online_status when driver asks to go online/offline, and navigate_partner_screen to switch driver tabs.
+- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests or active trips. NEVER repeat get_driver_context in a loop.
+- Upon receiving [LIVE_DISPATCH_ALERT] or incoming ride question, state Pickup, Drop-off, Vehicle, and PKR fare, and call accept_ride_request on "yes/accept/haan" or skip_ride_request on "skip/chhor dein".`
+      : 'Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات, zero Devanagari/Hindi words) or English. Never say filler checking phrases or claim system errors. Keep spoken replies natural, warm, and concise (1-3 sentences).';
+
+  const systemInstruction = `${baseSys}\n\n${agentBehavior}`;
+  const toolsList =
+    params.persona === 'passenger'
+      ? [{ functionDeclarations: PASSENGER_LIVE_TOOLS }]
+      : params.persona === 'partner'
+      ? [{ functionDeclarations: PARTNER_LIVE_TOOLS }]
+      : undefined;
+
+  const session = await liveAi.live.connect({
+    model: 'gemini-4-live',
     config: {
       responseModalities: [Modality.AUDIO],
+      thinkingConfig: {
+        thinkingLevel: params.persona === 'general' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+      },
+      ...(toolsList ? { tools: toolsList } : {}),
       speechConfig: {
         voiceConfig: {
           prebuiltVoiceConfig: { voiceName: 'Kore' },
@@ -311,10 +815,24 @@ export async function createLiveGeminiSession(params: {
     },
     callbacks: {
       onopen: () => {},
-      onmessage: (message: any) => {
+      onmessage: (message: LiveServerMessage) => {
+        const calls = message.toolCall?.functionCalls ?? [];
+        if (calls.length > 0 && params.onToolCall) {
+          params.onToolCall(
+            calls.map((c) => ({
+              id: c.id,
+              name: c.name,
+              args: (c.args || {}) as Record<string, any>,
+            }))
+          );
+        }
+
         const sc = message?.serverContent;
         if (!sc) return;
 
+        if (sc.interactionStatus && params.onInteractionStatus) {
+          params.onInteractionStatus(String(sc.interactionStatus));
+        }
         if (sc.interrupted) {
           params.onInterrupted();
         }
@@ -343,8 +861,10 @@ export async function createLiveGeminiSession(params: {
     },
   });
 
-  return session;
+  return { session, baseSystemInstruction: systemInstruction };
 }
+
+export { InteractionStatus };
 
 // =============================================================================
 // FOUR PILLARS OF GEMINI AUTONOMOUS TRANSPORT ECOSYSTEM (Structured JSON Core)

@@ -36,8 +36,10 @@ import type { Booking, BookingApplication, Language } from '../../types';
 
 interface BookingsManagementTabProps {
   bookings: Booking[];
+  settings?: Record<string, string>;
   lang?: Language;
   onReload: () => Promise<void>;
+  onUpdatePolicySettings?: (patch: Record<string, string>) => Promise<void>;
   onClearAllRides?: () => Promise<void>;
   onShowToast: (msg: string, type?: ToastType) => void;
 }
@@ -52,8 +54,10 @@ type CategoryFilter =
 
 export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   bookings,
+  settings = {},
   lang = 'en',
   onReload,
+  onUpdatePolicySettings,
   onClearAllRides,
   onShowToast,
 }) => {
@@ -77,7 +81,48 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [escrowAmountInput, setEscrowAmountInput] = useState<string>('');
   const [escrowMethod, setEscrowMethod] = useState<string>('jazzcash');
   const [escrowBusy, setEscrowBusy] = useState(false);
+  const [savingPolicyKey, setSavingPolicyKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const driverCancelEnabled = String(settings.driver_cancel_enabled || '0') === '1';
+  const penaltyEnabled = String(settings.cancellation_penalty_enabled ?? '1') !== '0';
+  const graceSec = Number(settings.cancellation_grace_sec || 10) || 10;
+  const penaltyPkr = Number(settings.min_cancellation_fee_pkr || 100) || 100;
+
+  const handleTogglePolicy = async (key: 'driver_cancel_enabled' | 'cancellation_penalty_enabled', nextVal: '0' | '1') => {
+    setSavingPolicyKey(key);
+    try {
+      if (onUpdatePolicySettings) {
+        await onUpdatePolicySettings({ [key]: nextVal });
+      } else {
+        await apiRequest('/api/admin/settings', {
+          method: 'PUT',
+          role: 'admin',
+          body: { [key]: nextVal },
+        });
+        await onReload();
+      }
+      if (key === 'driver_cancel_enabled') {
+        onShowToast(
+          nextVal === '1'
+            ? tr(lang, 'Driver Self-Cancel button ENABLED with reason & Rs. 100 penalty.', 'ڈرائیور کینسل بٹن فعال کر دیا گیا (وجہ اور 100 روپے پینلٹی کے ساتھ)۔')
+            : tr(lang, 'Driver Self-Cancel button DISABLED (Admin Panel control only).', 'ڈرائیور کینسل بٹن غیر فعال کر دیا گیا (کنٹرول صرف ایڈمن پینل میں)۔'),
+          'success'
+        );
+      } else {
+        onShowToast(
+          nextVal === '1'
+            ? tr(lang, `Cancellation penalty ENABLED (${graceSec}s grace / Rs. ${penaltyPkr}).`, `کینسلیشن پینلٹی فعال کر دی گئی (${graceSec} سیکنڈ / ${penaltyPkr} روپے)۔`)
+            : tr(lang, 'Cancellation penalty DISABLED.', 'کینسلیشن پینلٹی غیر فعال کر دی گئی۔'),
+          'success'
+        );
+      }
+    } catch (err: any) {
+      onShowToast(err?.message || tr(lang, 'Could not update policy setting.', 'پالیسی سیٹنگ محفوظ نہیں ہو سکی۔'), 'error');
+    } finally {
+      setSavingPolicyKey(null);
+    }
+  };
 
   React.useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 10000);
@@ -576,6 +621,91 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         </div>
       </div>
 
+      {/* Super Admin Cancellation & Penalty Policy Controls */}
+      <div className="rounded-2xl border border-[#D4A017]/50 bg-[#FFFDF7] p-4 grid grid-cols-1 md:grid-cols-2 gap-3 shadow-xs">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[#0D0D10]">
+                {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                  driverCancelEnabled
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-zinc-200 text-zinc-700'
+                }`}
+              >
+                {driverCancelEnabled ? tr(lang, 'Active', 'فعال') : tr(lang, 'Hidden', 'بند')}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              {driverCancelEnabled
+                ? tr(lang, `Drivers see Cancel Ride (reason mandatory + Rs. ${penaltyPkr} penalty).`, `ڈرائیور کو کینسل بٹن نظر آئے گا (وجہ لازمی + ${penaltyPkr} روپے پینلٹی)۔`)
+                : tr(lang, 'Hidden on Driver screen; only Admin can cancel trips here.', 'ڈرائیور اسکرین سے بند ہے؛ صرف ایڈمن یہاں سے رائیڈ ختم کر سکتا ہے۔')}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={savingPolicyKey === 'driver_cancel_enabled'}
+            onClick={() => void handleTogglePolicy('driver_cancel_enabled', driverCancelEnabled ? '0' : '1')}
+            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors disabled:opacity-50 ${
+              driverCancelEnabled
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : 'bg-[#0D0D10] hover:bg-zinc-800 text-[#D4A017]'
+            }`}
+          >
+            {savingPolicyKey === 'driver_cancel_enabled'
+              ? '...'
+              : driverCancelEnabled
+              ? tr(lang, 'Turn OFF', 'بند کریں')
+              : tr(lang, 'Turn ON', 'فعال کریں')}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[#0D0D10]">
+                {tr(lang, `Rs. ${penaltyPkr} Penalty (${graceSec}s Grace)`, `${penaltyPkr} روپے پینلٹی (${graceSec} سیکنڈ رعایت)`)}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                  penaltyEnabled
+                    ? 'bg-amber-100 text-[#8F6400]'
+                    : 'bg-zinc-200 text-zinc-700'
+                }`}
+              >
+                {penaltyEnabled ? tr(lang, 'Enforced', 'لاگو') : tr(lang, 'Off', 'بند')}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              {tr(
+                lang,
+                `Passenger pays Rs. ${penaltyPkr} if cancelling >${graceSec}s after driver accepts. Driver pays Rs. ${penaltyPkr} on cancel.`,
+                `ڈرائیور کے ایکسیپٹ کرنے کے ${graceSec} سیکنڈ بعد مسافر کینسل کرے یا ڈرائیور کینسل کرے تو ${penaltyPkr} روپے پینلٹی ہوگی۔`
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={savingPolicyKey === 'cancellation_penalty_enabled'}
+            onClick={() => void handleTogglePolicy('cancellation_penalty_enabled', penaltyEnabled ? '0' : '1')}
+            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors disabled:opacity-50 ${
+              penaltyEnabled
+                ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-300'
+                : 'bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10]'
+            }`}
+          >
+            {savingPolicyKey === 'cancellation_penalty_enabled'
+              ? '...'
+              : penaltyEnabled
+              ? tr(lang, 'Disable', 'بند کریں')
+              : tr(lang, 'Enable', 'لاگو کریں')}
+          </button>
+        </div>
+      </div>
+
       {/* Category Filter Strip with Live Counters */}
       <div className="flex flex-wrap items-center gap-2">
         {(
@@ -886,6 +1016,25 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                         >
                           {trBookingStatus(lang, b.status)}
                         </span>
+                        {b.status === 'cancelled' && (b.cancellation_reason || b.cancelled_by_role || Number(b.cancellation_penalty_pkr || 0) > 0) && (
+                          <div className="mt-1 space-y-0.5 text-[10px]">
+                            {b.cancelled_by_role && (
+                              <div className="font-bold text-zinc-600 uppercase">
+                                {tr(lang, 'By:', 'منسوخ کنندہ:')} {b.cancelled_by_role}
+                                {Number(b.cancellation_penalty_pkr || 0) > 0 && (
+                                  <span className="ml-1 text-red-700 font-mono">
+                                    · -Rs.{Number(b.cancellation_penalty_pkr)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {b.cancellation_reason && (
+                              <div className="text-zinc-500 max-w-[160px] mx-auto truncate" title={b.cancellation_reason}>
+                                {b.cancellation_reason}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       <td className="px-5 py-4 text-right">
@@ -1117,6 +1266,29 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 {activeSelectedBooking.notes && (
                   <div className="text-[11px] text-zinc-600 italic bg-white px-2.5 py-1.5 rounded-lg border border-zinc-200">
                     {tr(lang, 'Passenger Note:', 'مسافر کی ہدایت:')} {activeSelectedBooking.notes}
+                  </div>
+                )}
+                {(activeSelectedBooking.status === 'cancelled' ||
+                  activeSelectedBooking.cancellation_reason ||
+                  Number(activeSelectedBooking.cancellation_penalty_pkr || 0) > 0) && (
+                  <div className="text-[11px] bg-red-50 border border-red-200 rounded-xl px-3 py-2 space-y-1 text-red-900">
+                    <div className="flex items-center justify-between gap-2 font-bold">
+                      <span>
+                        {tr(lang, 'Cancelled By:', 'منسوخ کرنے والا:')}{' '}
+                        <span className="uppercase">{activeSelectedBooking.cancelled_by_role || 'user'}</span>
+                      </span>
+                      {Number(activeSelectedBooking.cancellation_penalty_pkr || 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-red-600 text-white font-mono text-[10px]">
+                          {tr(lang, 'Penalty:', 'پینلٹی:')} Rs. {Number(activeSelectedBooking.cancellation_penalty_pkr)}
+                        </span>
+                      )}
+                    </div>
+                    {activeSelectedBooking.cancellation_reason && (
+                      <div>
+                        <span className="font-semibold">{tr(lang, 'Reason:', 'وجہ:')}</span>{' '}
+                        {activeSelectedBooking.cancellation_reason}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

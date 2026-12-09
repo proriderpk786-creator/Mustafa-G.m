@@ -46,6 +46,7 @@ import {
   type BookingTransitionEvent,
 } from '../../components/BookingMotion';
 import { LuxuryMonogram } from '../../components/BrandMark';
+import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
 import {
@@ -55,6 +56,7 @@ import {
 } from '../../components/SecureCallAndChatModal';
 import { StreetMap, type MapFocusTarget } from '../../components/StreetMap';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, getRoleToken, isNotFoundOrOfflineError } from '../../utils/api';
@@ -72,8 +74,10 @@ import {
   normalizeFleetCategoryId,
 } from '../../utils/fleetCategory';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
-import { playRideBell, RIDE_BELL_OPTIONS, type RideBellSoundId } from '../../utils/rideBell';
-import type { Booking, DemandMapData, Language, PartnerProfile, RouteResult, ServiceZone } from '../../types';
+import { requestAppPermission } from '../../utils/permissions';
+import { playRideBell, RIDE_BELL_OPTIONS, stopRideBell, unlockRideBellAudio, type RideBellSoundId } from '../../utils/rideBell';
+import { sendTestPushToSelf, subscribeBrowserWebPush } from '../../utils/webPushClient';
+import type { Booking, DemandMapData, Language, PartnerProfile, PublicConfig, RouteResult, ServiceZone } from '../../types';
 
 function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -248,6 +252,7 @@ const DutySlideSwitch: React.FC<{
 
 export const PartnerRequestsView: React.FC<{
   lang?: Language;
+  config?: PublicConfig | null;
   approved: boolean;
   isBusy?: boolean;
   chainedRide?: Booking | null;
@@ -286,6 +291,7 @@ export const PartnerRequestsView: React.FC<{
   onLogout?: () => void;
 }> = ({
   lang = 'en',
+  config = null,
   approved,
   isBusy = false,
   chainedRide = null,
@@ -347,12 +353,27 @@ export const PartnerRequestsView: React.FC<{
     interventionMessage: string;
   } | null>(null);
   const [fatigueLoading, setFatigueLoading] = useState(false);
+  const [incomingNavMetrics, setIncomingNavMetrics] = useState<{
+    distanceKm: number;
+    durationMin: number;
+    hasTraffic: boolean;
+  } | null>(null);
+  const [activeRideNavMetrics, setActiveRideNavMetrics] = useState<{
+    distanceKm: number;
+    durationMin: number;
+    hasTraffic: boolean;
+  } | null>(null);
   const [instantCommTarget, setInstantCommTarget] = useState<{
     booking: Booking;
     tab: 'call' | 'chat';
     incomingOffer?: IncomingCallPayload | null;
   } | null>(null);
   const [instantSafetyBusy, setInstantSafetyBusy] = useState(false);
+  const [pushPermGranted, setPushPermGranted] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return true;
+    return Notification.permission === 'granted';
+  });
+  const [pushEnablingBusy, setPushEnablingBusy] = useState(false);
 
   useEffect(() => {
     if (profile.is_online === 1) {
@@ -374,6 +395,31 @@ export const PartnerRequestsView: React.FC<{
     return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
   }, [activeInstantAcceptedRide]);
 
+  useEffect(() => {
+    const onVoiceAccepted = (ev: Event) => {
+      const ride = (ev as CustomEvent<Booking>).detail;
+      if (!ride) return;
+      if (ride.booking_mode === 'go_now') {
+        setActiveInstantAcceptedRide(ride);
+        setInstantRideStage('on_the_way');
+      }
+      setNegotiationRide(null);
+    };
+    const onVoiceSkipped = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id: string }>).detail;
+      if (detail?.id) {
+        setLocallySkippedIds((prev) => [...prev, detail.id]);
+      }
+      setNegotiationRide(null);
+    };
+    window.addEventListener('pr:voice-partner-accepted', onVoiceAccepted as EventListener);
+    window.addEventListener('pr:voice-partner-skipped', onVoiceSkipped as EventListener);
+    return () => {
+      window.removeEventListener('pr:voice-partner-accepted', onVoiceAccepted as EventListener);
+      window.removeEventListener('pr:voice-partner-skipped', onVoiceSkipped as EventListener);
+    };
+  }, []);
+
   const handleRunFatigueCheck = async () => {
     if (fatigueLoading) return;
     setFatigueLoading(true);
@@ -394,6 +440,8 @@ export const PartnerRequestsView: React.FC<{
       setFatigueReport(res);
       if (res?.fatigueStatus && res.fatigueStatus !== 'alert') {
         toast.warning(res.interventionMessage || tr(lang, 'Rest break recommended.', 'آرام کا وقفہ تجویز کیا گیا ہے۔'));
+      } else {
+        toast.success(res?.interventionMessage || tr(lang, 'Stamina looks strong — safe driving!', 'تھکن چیک مکمل: آپ کی ڈرائیونگ بالکل ٹھیک ہے۔'));
       }
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Driver fatigue monitor unavailable.', 'ڈرائیور تھکن مانیٹر دستیاب نہیں ہے۔'));
@@ -477,30 +525,35 @@ export const PartnerRequestsView: React.FC<{
     const durationSec = effectiveRingSec;
     setRingSecondsLeft(durationSec);
     if (bellSoundRef.current !== 'muted') {
-      playRideBell(bellSoundRef.current);
+      playRideBell(bellSoundRef.current, Math.min(durationSec * 1000, 5000));
     }
-    const ringTimer = window.setInterval(() => {
-      if (bellSoundRef.current !== 'muted') {
-        playRideBell(bellSoundRef.current);
-      }
-    }, 3500);
+    const ringTimer =
+      durationSec > 5
+        ? window.setInterval(() => {
+            if (bellSoundRef.current !== 'muted') {
+              playRideBell(bellSoundRef.current, 5000);
+            }
+          }, 5000)
+        : null;
 
     const secTimer = window.setInterval(() => {
       setRingSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
 
     const stopRingTimeout = window.setTimeout(() => {
-      window.clearInterval(ringTimer);
+      if (ringTimer !== null) window.clearInterval(ringTimer);
       window.clearInterval(secTimer);
+      stopRideBell();
       ringedRideIdsRef.current.add(activeRideId);
       setNegotiationRide((curr) => (curr?.id === activeRideId ? null : curr));
       onDismissIncomingNotice?.();
     }, durationSec * 1000);
 
     return () => {
-      window.clearInterval(ringTimer);
+      if (ringTimer !== null) window.clearInterval(ringTimer);
       window.clearInterval(secTimer);
       window.clearTimeout(stopRingTimeout);
+      stopRideBell();
     };
   }, [negotiationRide?.id, profile.is_online, instantOptIn, effectiveRingSec, onDismissIncomingNotice]);
 
@@ -518,6 +571,7 @@ export const PartnerRequestsView: React.FC<{
   const [previewRoute, setPreviewRoute] = useState<RouteResult | null>(null);
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const toast = useToast();
+  const { uiControls } = useTheme();
   const {
     firebaseUser,
     acceptAvailableRideInFirestore,
@@ -528,7 +582,7 @@ export const PartnerRequestsView: React.FC<{
   } = useFirebase();
   const [offerDrafts, setOfferDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmCancelInstantId, setConfirmCancelInstantId] = useState<string | null>(null);
+  const [cancelModalInstantRide, setCancelModalInstantRide] = useState<Booking | null>(null);
   const [locallySkippedIds, setLocallySkippedIds] = useState<string[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterKey>('all');
   const [driverGps, setDriverGps] = useState<{ lat: number; lng: number } | null>(() =>
@@ -723,6 +777,7 @@ export const PartnerRequestsView: React.FC<{
   }, [visibleRequests, categoryFilter]);
 
   const handleAccept = async (bookingId: string, overrideFarePkr?: number) => {
+    stopRideBell();
     const targetRide = requests.find((r) => r.id === bookingId);
     const isMonthly = targetRide?.booking_mode === 'schedule';
     if (isMonthly && !approved) {
@@ -963,6 +1018,7 @@ export const PartnerRequestsView: React.FC<{
   };
 
   const handleCounter = async (bookingId: string, overrideAmount?: number) => {
+    stopRideBell();
     const targetRide = requests.find((r) => r.id === bookingId) || negotiationRide || detailsRequest;
     if (targetRide?.booking_mode !== 'go_now' && !approved) {
       toast.warning(
@@ -1019,6 +1075,7 @@ export const PartnerRequestsView: React.FC<{
   };
 
   const handleCancelDecline = async (bookingId: string) => {
+    stopRideBell();
     setBusyId(bookingId);
     setLocallySkippedIds((prev) => (prev.includes(bookingId) ? prev : [...prev, bookingId]));
     if (detailsRequest?.id === bookingId) setDetailsRequest(null);
@@ -1223,36 +1280,109 @@ export const PartnerRequestsView: React.FC<{
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const idx = RIDE_BELL_OPTIONS.findIndex((o) => o.id === bellSound);
-                      const nextOpt = RIDE_BELL_OPTIONS[(idx + 1) % RIDE_BELL_OPTIONS.length];
-                      onChangeBellSound(nextOpt.id);
-                      if (nextOpt.id !== 'muted') onTestBell();
-                    }}
-                    className="w-full text-start px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors hover:bg-[#FFF9E6] text-[#0D0D10]"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      {bellSound === 'muted' ? <VolumeX className="w-4 h-4 text-zinc-400" /> : <Volume2 className="w-4 h-4 text-[#D4A017]" />}
-                      <span>{tr(lang, 'Ride Bell', 'رائیڈ بیل')}</span>
-                    </span>
-                    <span className="text-[11px] font-bold text-[#B8860B]">
-                      {bellSound === 'muted' ? tr(lang, 'Muted', 'بند') : tr(lang, 'On', 'آن')}
-                    </span>
-                  </button>
+                  <div className="rounded-xl border border-[#D4A017]/30 bg-[#FFFDF7] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#0D0D10]">
+                        {bellSound === 'muted' ? <VolumeX className="w-3.5 h-3.5 text-zinc-400" /> : <Volume2 className="w-3.5 h-3.5 text-[#D4A017]" />}
+                        <span>{tr(lang, '5s Ringtone Tone', '5 سیکنڈ رائیڈ رنگ ٹون')}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          unlockRideBellAudio();
+                          const activeTone = bellSound === 'muted' ? 'classic_bell' : bellSound;
+                          if (bellSound === 'muted') onChangeBellSound(activeTone);
+                          else onTestBell();
+                          const perm = await requestAppPermission('notifications', 'partner');
+                          if (perm === 'granted') {
+                            setPushPermGranted(true);
+                            await subscribeBrowserWebPush({
+                              userId: profile.user_id,
+                              role: 'partner',
+                              lat: profile.current_lat ?? driverGps?.lat ?? null,
+                              lng: profile.current_lng ?? driverGps?.lng ?? null,
+                              city: profile.operating_city || 'Islamabad',
+                              vehicleCategoryId: profile.vehicle_category_id || '',
+                              vehicleName: profile.vehicle_name || '',
+                              isOnline: profile.is_online === 1,
+                              isLoggedIn: true,
+                            });
+                            await sendTestPushToSelf('partner', profile.user_id).catch(() => 0);
+                            toast.success(tr(lang, '5s Ringtone + Background Push Alert tested!', '5 سیکنڈ رنگ ٹون اور بیک گراؤنڈ پش الرٹ ٹیسٹ کر دیا گیا!'));
+                          } else {
+                            toast.info(tr(lang, 'Allow browser Notifications to get background alerts outside app.', 'ایپ سے باہر الرٹ کے لیے براؤزر نوٹیفکیشن آن کریں۔'));
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-[#D4A017] text-[#0D0D10] text-[10px] font-black hover:brightness-105"
+                      >
+                        {tr(lang, 'Test 5s Alert', '5s ٹیسٹ')}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {RIDE_BELL_OPTIONS.map((opt) => {
+                        const isSelected = bellSound === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              unlockRideBellAudio();
+                              onChangeBellSound(opt.id);
+                            }}
+                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold text-start truncate transition-colors ${
+                              isSelected
+                                ? 'bg-[#0D0D10] border-[#D4A017] text-[#F4C430]'
+                                : 'bg-white border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
+                            }`}
+                          >
+                            {tr(lang, opt.labelEn, opt.labelUr)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {onToggleInstantOptIn && (
+                    <button
+                      type="button"
+                      onClick={() => void onToggleInstantOptIn(!instantOptIn)}
+                      className="w-full text-start px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors hover:bg-[#FFF9E6] text-[#0D0D10]"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Zap className={`w-4 h-4 ${instantOptIn ? 'text-emerald-600' : 'text-zinc-400'}`} />
+                        <span>{tr(lang, 'Instant Ride Alerts', 'انسٹنٹ بکنگ الرٹس')}</span>
+                      </span>
+                      <span className={`text-[11px] font-black ${instantOptIn ? 'text-emerald-700' : 'text-zinc-500'}`}>
+                        {instantOptIn ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'بند')}
+                      </span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'));
+                      void onRefresh();
                     }}
                     className="w-full text-start px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2.5 transition-colors hover:bg-[#FFF9E6] text-[#0D0D10]"
                   >
-                    <Sparkles className="w-4 h-4 text-[#D4A017]" />
-                    <span>{tr(lang, 'AI Assistant', 'اے آئی اسسٹنٹ')}</span>
+                    <RefreshCw className="w-4 h-4 text-[#D4A017]" />
+                    <span>{tr(lang, 'Refresh Requests', 'درخواستیں تازہ کریں')}</span>
                   </button>
+
+                  {uiControls.aiAssistantEnabled && uiControls.aiPartnerEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'));
+                      }}
+                      className="w-full text-start px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2.5 transition-colors hover:bg-[#FFF9E6] text-[#0D0D10]"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#D4A017]" />
+                      <span>{tr(lang, 'AI Assistant', 'اے آئی اسسٹنٹ')}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1285,96 +1415,63 @@ export const PartnerRequestsView: React.FC<{
         </div>
       </div>
 
-      {/* Quick Driver Controls Strip (Category Filters + Sound + Heatmap + Wallet + Refresh) */}
-      <div className="rounded-2xl border border-[#D4A017]/35 bg-white p-2.5 space-y-2 shadow-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-          {[
-            { key: 'all' as CategoryFilterKey, en: 'All', ur: 'تمام', count: categoryCounts.all },
-            { key: 'instant' as CategoryFilterKey, en: 'Instant', ur: 'انسٹنٹ', count: categoryCounts.instant },
-            { key: 'pick_and_drop' as CategoryFilterKey, en: 'Pick & Drop', ur: 'پک اینڈ ڈراپ', count: categoryCounts.pick_and_drop },
-            { key: 'ride_sharing' as CategoryFilterKey, en: 'Ride Share', ur: 'رائیڈ شیئر', count: categoryCounts.ride_sharing },
-            { key: 'fuel_sharing' as CategoryFilterKey, en: 'Fuel Share', ur: 'فیول شیئر', count: categoryCounts.fuel_sharing },
-          ].map((cat) => {
-            const active = categoryFilter === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setCategoryFilter(cat.key)}
-                className={`pr-no-recolor shrink-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
-                  active
-                    ? 'pr-on-accent bg-gradient-to-r from-[#D4A017] to-[#F4C430] border-[#B8860B] text-[#0D0D10] shadow-xs'
-                    : 'bg-[#FAF7F2] border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
-                }`}
-              >
-                <span>{tr(lang, cat.en, cat.ur)}</span>
-                <span className={`font-mono text-[10px] font-black px-1.5 py-0.5 rounded-md ${
-                  active ? 'bg-[#0D0D10]/10 text-[#0D0D10]' : 'bg-white text-[#8C6504]'
-                }`}>
-                  {cat.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#E5DECD]/70">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {onChangeBellSound && onTestBell && (
-              <button
-                type="button"
-                onClick={() => {
-                  const idx = RIDE_BELL_OPTIONS.findIndex((o) => o.id === bellSound);
-                  const nextOpt = RIDE_BELL_OPTIONS[(idx + 1) % RIDE_BELL_OPTIONS.length];
-                  onChangeBellSound(nextOpt.id);
-                  if (nextOpt.id !== 'muted') onTestBell();
-                }}
-                className={`pr-no-recolor px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
-                  bellSound === 'muted'
-                    ? 'bg-zinc-100 border-zinc-300 text-zinc-700'
-                    : 'bg-[#FFF9E6] border-[#D4A017]/50 text-[#0D0D10]'
-                }`}
-              >
-                {bellSound === 'muted' ? <VolumeX className="w-3.5 h-3.5 text-zinc-500" /> : <Volume2 className="w-3.5 h-3.5 text-[#D4A017]" />}
-                <span>{bellSound === 'muted' ? tr(lang, 'Bell Off', 'بیل بند') : tr(lang, 'Bell On', 'بیل آن')}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setHeatmapModalOpen(true);
-                if (hottestZone) {
-                  setFocusTarget({ lat: hottestZone.lat, lng: hottestZone.lng, zoom: 13, ts: Date.now() });
-                }
-              }}
-              className="pr-no-recolor px-2.5 py-1 rounded-xl border border-[#D4A017]/50 bg-[#FFF9E6] text-[#0D0D10] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#FFF3CC]"
-            >
-              <Flame className="w-3.5 h-3.5 text-rose-600" />
-              <span>{tr(lang, 'Surge', 'سرج')} {hottestZone ? `${hottestZone.surgeMultiplier.toFixed(1)}x` : '1.4x'}</span>
-            </button>
-
-            {onGoToWallet && (
-              <button
-                type="button"
-                onClick={onGoToWallet}
-                className="pr-no-recolor px-2.5 py-1 rounded-xl border border-[#E5DECD] bg-[#FAF7F2] text-[#0D0D10] text-[11px] font-bold inline-flex items-center gap-1 hover:border-[#D4A017]"
-              >
-                <span className="font-mono font-black text-[#8C6504]">Rs. {Number(walletBalancePkr).toLocaleString()}</span>
-              </button>
-            )}
+      {/* 1-Tap Background Web Push + 5s Bell Activation Banner (Shown ONLY when browser permission isn't granted yet) */}
+      {!pushPermGranted && (
+        <div className="rounded-2xl border-2 border-[#D4A017] bg-gradient-to-r from-[#FFF8E1] via-white to-[#FFFDF7] p-3 sm:p-3.5 flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#D4A017]/20 border border-[#D4A017] flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5 text-[#B8860B] animate-bounce" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-[#0D0D10]">
+                {tr(lang, 'Enable 10 km Background Ride Alerts', '10 کلومیٹر بیک گراؤنڈ رائیڈ الرٹس آن کریں')}
+              </p>
+              <p className="text-[11px] text-zinc-600 leading-snug">
+                {tr(
+                  lang,
+                  'Receive 5s ringtone & push alerts even if you exit the app or switch screens.',
+                  'ایپ بند ہونے یا موبائل کی دوسری اسکرین پر ہونے کے باوجود 5 سیکنڈ رنگ ٹون اور نوٹیفکیشن حاصل کریں۔'
+                )}
+              </p>
+            </div>
           </div>
-
           <button
             type="button"
-            onClick={() => void onRefresh()}
-            className="pr-no-recolor px-2.5 py-1 rounded-xl border border-[#E5DECD] bg-white text-[#0D0D10] text-[11px] font-bold inline-flex items-center gap-1 hover:border-[#D4A017]"
+            disabled={pushEnablingBusy}
+            onClick={async () => {
+              setPushEnablingBusy(true);
+              try {
+                unlockRideBellAudio();
+                const res = await requestAppPermission('notifications', 'partner');
+                if (res === 'granted') {
+                  setPushPermGranted(true);
+                  await subscribeBrowserWebPush({
+                    userId: profile.user_id,
+                    role: 'partner',
+                    lat: profile.current_lat ?? driverGps?.lat ?? null,
+                    lng: profile.current_lng ?? driverGps?.lng ?? null,
+                    city: profile.operating_city || 'Islamabad',
+                    vehicleCategoryId: profile.vehicle_category_id || '',
+                    vehicleName: profile.vehicle_name || '',
+                    isOnline: profile.is_online === 1,
+                    isLoggedIn: true,
+                  });
+                  playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 5000);
+                  await sendTestPushToSelf('partner', profile.user_id).catch(() => 0);
+                  toast.success(tr(lang, 'Background Push & 5s Ringtone activated!', 'بیک گراؤنڈ نوٹیفکیشن اور 5 سیکنڈ رنگ ٹون 100% آن ہو گیا!'));
+                } else {
+                  toast.warning(tr(lang, 'Please allow Notifications in browser settings so rides alert you outside the app.', 'ایپ سے باہر الرٹس کے لیے براؤزر سیٹنگز میں Notifications کی اجازت دیں۔'));
+                }
+              } finally {
+                setPushEnablingBusy(false);
+              }
+            }}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-black shrink-0 hover:brightness-110 disabled:opacity-60"
           >
-            <RefreshCw className="w-3 h-3 text-[#D4A017]" />
-            <span>{tr(lang, 'Refresh', 'تازہ کریں')}</span>
+            {pushEnablingBusy ? tr(lang, 'Activating...', 'آن ہو رہا ہے...') : tr(lang, 'Enable Alerts', 'ابھی آن کریں')}
           </button>
         </div>
-      </div>
+      )}
 
       {/* Active Instant Ride Quick Re-open Banner (if driver minimized fullscreen map) */}
       {primaryActiveInstantTrip && !activeInstantAcceptedRide && (
@@ -1519,57 +1616,33 @@ export const PartnerRequestsView: React.FC<{
         </div>
       )}
 
-      {/* Pillar 4: Gemini Driver Fatigue & Wellness Assistant */}
+      {/* Compact Driver Fatigue Check Button */}
       {profile.is_online === 1 && (
-        <div
-          className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
-            fatigueReport?.fatigueStatus === 'critical'
-              ? 'bg-red-50 border-red-400 text-red-950'
-              : fatigueReport?.fatigueStatus === 'break_recommended'
-              ? 'bg-amber-50 border-amber-400 text-amber-950'
-              : 'bg-white border-[#D4A017]/35 text-[#0D0D10]'
-          }`}
-        >
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <div className="w-9 h-9 rounded-xl bg-[#FFF8E1] border border-[#D4A017]/50 flex items-center justify-center shrink-0">
-              <Activity className="w-4 h-4 text-[#B8860B]" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-black uppercase tracking-wider text-[#B8860B]">
-                  {tr(lang, 'Gemini Fatigue Shield (Pillar 4)', 'جیمنائی ڈرائیور تھکن اسسٹنٹ')}
-                </span>
-                {fatigueReport && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-700">
-                    {fatigueReport.fatigueStatus.toUpperCase()} · {fatigueReport.fatigueScore}%
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] mt-0.5 text-zinc-600">
-                {fatigueReport
-                  ? fatigueReport.interventionMessage
-                  : tr(
-                      lang,
-                      'Monitors driving stamina and alerts you early when a rest break is needed.',
-                      'ڈرائیونگ کے دورانیے کی نگرانی کرتا ہے اور تھکن سے بچاؤ کے لیے بروقت وقفے کا مشورہ دیتا ہے۔'
-                    )}
-              </p>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <button
             type="button"
             disabled={fatigueLoading}
             onClick={() => void handleRunFatigueCheck()}
-            className="px-3 py-2 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] text-xs font-extrabold shrink-0 disabled:opacity-60"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-extrabold transition-colors disabled:opacity-60 ${
+              fatigueReport?.fatigueStatus === 'critical'
+                ? 'bg-red-50 border-red-400 text-red-800'
+                : fatigueReport?.fatigueStatus === 'break_recommended'
+                ? 'bg-amber-50 border-amber-400 text-amber-900'
+                : 'bg-white border-[#D4A017]/50 text-[#0D0D10] hover:bg-[#FFF9E6]'
+            }`}
           >
-            {fatigueLoading
-              ? tr(lang, 'Scanning...', 'جانچ جاری...')
-              : tr(lang, 'Check Stamina', 'تھکن چیک کریں')}
+            <Activity className="w-3.5 h-3.5 text-[#B8860B] shrink-0" />
+            <span>{fatigueLoading ? '...' : 'Fatigue Check · تھکن چیک کریں'}</span>
           </button>
+          {fatigueReport && (
+            <span className="text-[10px] font-mono font-bold text-emerald-700">
+              {fatigueReport.fatigueScore}%
+            </span>
+          )}
         </div>
       )}
 
-      {/* 2. Clean Section Heading + Active Fleet Category + Instant Booking Opt-In Toggle */}
+      {/* 2. Clean Section Heading + Active Fleet Category (Controls moved cleanly inside 3-dots menu) */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-display text-base font-black tracking-tight uppercase text-[#0D0D10]">
@@ -1595,38 +1668,17 @@ export const PartnerRequestsView: React.FC<{
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          {onToggleInstantOptIn && (
-            <button
-              type="button"
-              onClick={() => void onToggleInstantOptIn(!instantOptIn)}
-              className={`pr-no-recolor inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-extrabold transition-all active:scale-95 ${
-                instantOptIn
-                  ? 'bg-emerald-600 border-emerald-700 text-white shadow-sm'
-                  : 'bg-white border-zinc-300 text-zinc-600 hover:border-[#D4A017]'
-              }`}
-              title={tr(lang, 'Toggle Instant Booking call alerts on or off', 'انسٹنٹ بکنگ کال الرٹس آن یا آف کریں')}
-            >
-              <Zap className={`w-3.5 h-3.5 ${instantOptIn ? 'text-amber-200' : 'text-zinc-400'}`} />
-              <span>
-                {instantOptIn
-                  ? tr(lang, 'Instant Rides: ON', 'انسٹنٹ بکنگ: آن')
-                  : tr(lang, 'Instant Rides: OFF', 'انسٹنٹ بکنگ: بند')}
-              </span>
-            </button>
-          )}
-          {categoryFilter !== 'all' && (
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('all')}
-              className="text-xs font-bold flex items-center gap-1 transition-colors text-[#9E730B] hover:text-[#0D0D10]"
-            >
-              <span>{filterLabels[categoryFilter]}</span>
-              <span>·</span>
-              <span className="underline">{tr(lang, 'Show All', 'تمام')}</span>
-            </button>
-          )}
-        </div>
+        {categoryFilter !== 'all' && (
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('all')}
+            className="text-xs font-bold flex items-center gap-1 transition-colors text-[#9E730B] hover:text-[#0D0D10]"
+          >
+            <span>{filterLabels[categoryFilter]}</span>
+            <span>·</span>
+            <span className="underline">{tr(lang, 'Show All', 'تمام')}</span>
+          </button>
+        )}
       </div>
 
       {/* 3. Elevated / Popped-Out Ride Request Cards */}
@@ -2158,36 +2210,37 @@ export const PartnerRequestsView: React.FC<{
         const ringPct = Math.max(4, Math.round((ringSecondsLeft / Math.max(1, effectiveRingSec)) * 100));
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="w-full max-w-md rounded-[28px] border-2 shadow-[0_0_50px_rgba(212,160,23,0.28)] overflow-hidden flex flex-col bg-white border-[#D4A017] text-[#0D0D10]">
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200">
+            <div className="w-full max-w-md max-h-[94dvh] rounded-[28px] border-2 shadow-[0_0_50px_rgba(212,160,23,0.28)] overflow-hidden flex flex-col bg-white border-[#D4A017] text-[#0D0D10]">
               {/* Top Phone-Call Header with Ringing Halo */}
-              <div className="relative px-6 pt-6 pb-5 bg-gradient-to-b from-[#FFF9E6] via-[#FFFDF7] to-white border-b border-[#D4A017]/35 text-center">
+              <div className="relative px-5 pt-4 pb-3.5 bg-gradient-to-b from-[#FFF9E6] via-[#FFFDF7] to-white border-b border-[#D4A017]/35 text-center shrink-0">
                 <button
                   type="button"
                   onClick={() => {
+                    stopRideBell();
                     ringedRideIdsRef.current.add(negotiationRide.id);
                     setNegotiationRide(null);
                     onDismissIncomingNotice?.();
                   }}
                   aria-label="Minimize incoming call"
-                  className="absolute top-4 right-4 p-1.5 rounded-full bg-white text-zinc-600 hover:text-[#0D0D10] border border-[#D4A017]/35"
+                  className="absolute top-3.5 right-3.5 p-1.5 rounded-full bg-white text-zinc-600 hover:text-[#0D0D10] border border-[#D4A017]/35"
                 >
                   <X className="w-4 h-4" />
                 </button>
 
                 {/* Pulsing Incoming Call Rings */}
-                <div className="relative w-20 h-20 mx-auto flex items-center justify-center mb-3">
+                <div className="relative w-14 h-14 mx-auto flex items-center justify-center mb-2">
                   <span className="absolute inset-0 rounded-full border-2 border-emerald-400/50 animate-ping" />
-                  <span className="absolute inset-1.5 rounded-full border border-[#D4A017]/60 animate-pulse" />
-                  <div className="relative z-10 w-16 h-16 rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center shadow-[0_0_24px_rgba(16,185,129,0.4)]">
-                    <PhoneIncoming className="w-7 h-7 animate-bounce" />
+                  <span className="absolute inset-1 rounded-full border border-[#D4A017]/60 animate-pulse" />
+                  <div className="relative z-10 w-12 h-12 rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center shadow-[0_0_24px_rgba(16,185,129,0.4)]">
+                    <PhoneIncoming className="w-5 h-5 animate-bounce" />
                   </div>
                 </div>
 
-                <p className="text-[11px] font-black uppercase tracking-[0.2em] text-emerald-700">
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-700">
                   {tr(lang, 'Incoming Instant Ride Call', 'نئی فوری رائیڈ کال آ رہی ہے')}
                 </p>
-                <h3 className="mt-1 font-display text-xl font-black text-[#0D0D10]">
+                <h3 className="mt-0.5 font-display text-lg font-black text-[#0D0D10]">
                   {negotiationRide.passenger_name || tr(lang, 'Passenger Request', 'مسافر درخواست')}
                 </h3>
                 <p className="text-xs text-[#B8860B] font-mono font-bold mt-0.5">
@@ -2195,7 +2248,7 @@ export const PartnerRequestsView: React.FC<{
                 </p>
 
                 {/* Configurable Call Alert Timer Bar */}
-                <div className="mt-4 space-y-1.5">
+                <div className="mt-2.5 space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-mono font-bold">
                     <span className="text-zinc-600">
                       {tr(lang, `${effectiveRingSec}s Call Alert`, `${effectiveRingSec} سیکنڈ کال الرٹ`)}
@@ -2213,21 +2266,62 @@ export const PartnerRequestsView: React.FC<{
                 </div>
               </div>
 
-              <div className="p-5 space-y-4 overflow-y-auto max-h-[55dvh]">
+              {/* Black Road Navigation Bar inside Incoming Call */}
+              <div className="px-4 py-2 bg-[#111827] text-white border-b border-zinc-800 flex items-center justify-between gap-2 text-[11px] shrink-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Navigation className="w-3.5 h-3.5 text-[#F4C430] shrink-0" />
+                  <span className="font-bold truncate">
+                    {tr(lang, 'Road Navigation to Pickup', 'پِک اپ تک روڈ نیویگیشن')}
+                  </span>
+                </div>
+                <span className={`font-mono font-extrabold shrink-0 ${incomingNavMetrics?.hasTraffic ? 'text-red-400' : 'text-emerald-400'}`}>
+                  {incomingNavMetrics
+                    ? `${incomingNavMetrics.distanceKm} km · ~${incomingNavMetrics.durationMin} min`
+                    : `${driverPickupKm} km ${tr(lang, 'away', 'دور')}`}
+                </span>
+              </div>
+
+              <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                {/* Live Compact Road Route Map Preview */}
+                <div className="rounded-2xl overflow-hidden border border-[#D4A017]/50">
+                  <StreetMap
+                    pickup={{
+                      label: negotiationRide.pickup_address,
+                      lat: negotiationRide.pickup_lat,
+                      lng: negotiationRide.pickup_lng,
+                    }}
+                    dropoff={{
+                      label: negotiationRide.dropoff_address,
+                      lat: negotiationRide.dropoff_lat,
+                      lng: negotiationRide.dropoff_lng,
+                    }}
+                    livePartner={driverGps ? { lat: driverGps.lat, lng: driverGps.lng, label: 'You' } : null}
+                    liveRouteTarget={driverGps ? 'pickup' : null}
+                    fitFocusMode="passenger_driver"
+                    zones={zones}
+                    demandData={demandData}
+                    demandAudience="partner"
+                    showDemandLayer={false}
+                    hideMapControls
+                    onNavMetrics={setIncomingNavMetrics}
+                    heightClass="h-[155px] sm:h-[180px]"
+                  />
+                </div>
+
                 {/* Route Summary */}
-                <div className="p-4 rounded-2xl border bg-[#FAF7F2] border-[#E5DECD] space-y-2.5 text-xs text-[#0D0D10]">
+                <div className="p-3.5 rounded-2xl border bg-[#FAF7F2] border-[#E5DECD] space-y-2 text-xs text-[#0D0D10]">
                   <div className="flex items-start gap-2.5">
                     <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1 shrink-0" />
                     <div className="min-w-0">
                       <span className="font-bold text-emerald-600 text-[10px] uppercase block">{tr(lang, 'Pickup', 'پِک اپ')}</span>
-                      <span className="font-semibold text-sm text-[#0D0D10] line-clamp-2">{negotiationRide.pickup_address}</span>
+                      <span className="font-semibold text-xs sm:text-sm text-[#0D0D10] line-clamp-2">{negotiationRide.pickup_address}</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <div className="w-2.5 h-2.5 rounded-full bg-rose-500 mt-1 shrink-0" />
                     <div className="min-w-0">
                       <span className="font-bold text-rose-600 text-[10px] uppercase block">{tr(lang, 'Drop-off', 'ڈراپ آف')}</span>
-                      <span className="font-semibold text-sm text-[#0D0D10] line-clamp-2">{negotiationRide.dropoff_address}</span>
+                      <span className="font-semibold text-xs sm:text-sm text-[#0D0D10] line-clamp-2">{negotiationRide.dropoff_address}</span>
                     </div>
                   </div>
                 </div>
@@ -2366,6 +2460,40 @@ export const PartnerRequestsView: React.FC<{
               </button>
             </div>
 
+            {/* Black Road Navigation Bar */}
+            <div className="px-4 py-2 bg-[#111827] text-white border-b border-zinc-800 flex items-center justify-between gap-2 text-xs shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Navigation className="w-4 h-4 text-[#F4C430] shrink-0" />
+                <span className="font-bold truncate">
+                  {instantRideStage === 'started'
+                    ? tr(lang, 'Road Navigation to Drop-off', 'منزل تک روڈ نیویگیشن')
+                    : tr(lang, 'Road Navigation to Pickup', 'پِک اپ تک روڈ نیویگیشن')}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 font-mono font-extrabold">
+                {activeRideNavMetrics ? (
+                  <>
+                    <span className={activeRideNavMetrics.hasTraffic ? 'text-red-400' : 'text-emerald-400'}>
+                      {activeRideNavMetrics.distanceKm} km · ~{activeRideNavMetrics.durationMin} min
+                    </span>
+                    {activeRideNavMetrics.hasTraffic && (
+                      <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black uppercase">
+                        {tr(lang, 'Traffic', 'رش')}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-[#F4C430]">
+                    {instantRideStage === 'started' && distToDropoffKm !== null
+                      ? `${distToDropoffKm.toFixed(1)} km`
+                      : distToPickupKm !== null
+                      ? `${distToPickupKm.toFixed(1)} km`
+                      : tr(lang, 'GPS Routing...', 'روٹ لوڈ ہو رہا ہے...')}
+                  </span>
+                )}
+              </div>
+            </div>
+
             <div className="p-0 sm:px-3 sm:pb-3 max-w-2xl mx-auto w-full flex-1 flex flex-col min-h-0">
               {/* Embedded Street Map - Edge-to-Edge & Tall */}
               <div className="relative w-full flex-1 min-h-[380px] sm:min-h-[460px] overflow-hidden sm:rounded-t-2xl border-b-2 border-[#D4A017]/50">
@@ -2389,6 +2517,7 @@ export const PartnerRequestsView: React.FC<{
                   demandAudience="partner"
                   showDemandLayer={false}
                   fullBleed
+                  onNavMetrics={setActiveRideNavMetrics}
                   heightClass="h-full min-h-[380px] w-full"
                 />
               </div>
@@ -2772,67 +2901,16 @@ export const PartnerRequestsView: React.FC<{
                     </div>
                   )}
 
-                  {instantRideStage !== 'completed' && (
-                    confirmCancelInstantId === activeInstantAcceptedRide.id ? (
-                      <div className="p-2.5 rounded-xl border border-red-300 bg-red-50 flex flex-wrap items-center justify-between gap-2 text-red-900">
-                        <span className="text-xs font-bold">
-                          {tr(lang, 'Cancel this ride?', 'کیا آپ واقعی یہ رائیڈ منسوخ کرنا چاہتے ہیں؟')}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={busyId === activeInstantAcceptedRide.id}
-                            onClick={() => setConfirmCancelInstantId(null)}
-                            className="pr-no-recolor px-3 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-800 text-xs font-bold"
-                          >
-                            {tr(lang, 'No', 'نہیں')}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === activeInstantAcceptedRide.id}
-                            onClick={async () => {
-                              const rideId = activeInstantAcceptedRide.id;
-                              setBusyId(rideId);
-                              const finishCancel = async () => {
-                                await cancelAvailableRideInFirestore(rideId).catch(() => false);
-                                setConfirmCancelInstantId(null);
-                                setActiveInstantAcceptedRide(null);
-                                toast.info(tr(lang, 'Ride cancelled cleanly.', 'رائیڈ منسوخ کر دی گئی۔'));
-                                await onRefresh();
-                              };
-                              try {
-                                await apiRequest(`/api/partner/trips/${rideId}/cancel`, {
-                                  method: 'POST',
-                                  role: 'partner',
-                                });
-                                await finishCancel();
-                              } catch (err: any) {
-                                if (isNotFoundOrOfflineError(err)) {
-                                  await finishCancel();
-                                } else {
-                                  toast.error(err?.message || tr(lang, 'Could not cancel ride.', 'رائیڈ منسوخ نہیں ہو سکی۔'));
-                                }
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            className="pr-no-recolor px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold disabled:opacity-50"
-                          >
-                            {tr(lang, 'Yes, Cancel', 'ہاں، منسوخ')}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busyId === activeInstantAcceptedRide.id}
-                        onClick={() => setConfirmCancelInstantId(activeInstantAcceptedRide.id)}
-                        className="pr-no-recolor w-full py-2 rounded-xl border border-red-300 bg-white hover:bg-red-50 text-red-700 font-bold text-xs flex items-center justify-center gap-1.5"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
-                      </button>
-                    )
+                  {instantRideStage !== 'completed' && Boolean(config?.driverCancelEnabled) && (
+                    <button
+                      type="button"
+                      disabled={busyId === activeInstantAcceptedRide.id}
+                      onClick={() => setCancelModalInstantRide(activeInstantAcceptedRide)}
+                      className="pr-no-recolor w-full py-2 rounded-xl border border-red-300 bg-white hover:bg-red-50 text-red-700 font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
+                    </button>
                   )}
 
                   {instantRideStage === 'completed' && (
@@ -2914,6 +2992,53 @@ export const PartnerRequestsView: React.FC<{
           onClose={() => setInstantCommTarget(null)}
         />
       )}
+      <CancellationReasonModal
+        isOpen={Boolean(cancelModalInstantRide)}
+        role="partner"
+        booking={cancelModalInstantRide}
+        config={config}
+        lang={lang}
+        busy={Boolean(cancelModalInstantRide && busyId === cancelModalInstantRide.id)}
+        onClose={() => setCancelModalInstantRide(null)}
+        onConfirmCancel={async (reasonCode, reasonText) => {
+          if (!cancelModalInstantRide) return;
+          const rideId = cancelModalInstantRide.id;
+          setBusyId(rideId);
+          const finishCancel = async (penaltyPkr = 0) => {
+            await cancelAvailableRideInFirestore(rideId).catch(() => false);
+            setCancelModalInstantRide(null);
+            setActiveInstantAcceptedRide(null);
+            if (penaltyPkr > 0) {
+              toast.warning(
+                tr(
+                  lang,
+                  `Ride cancelled. Rs. ${penaltyPkr} penalty deducted from your wallet.`,
+                  `رائیڈ منسوخ کر دی گئی۔ آپ کے والٹ سے ${penaltyPkr} روپے کی پینلٹی کٹ گئی ہے۔`
+                )
+              );
+            } else {
+              toast.info(tr(lang, 'Ride cancelled cleanly.', 'رائیڈ منسوخ کر دی گئی۔'));
+            }
+            await onRefresh();
+          };
+          try {
+            const res = await apiRequest(`/api/partner/trips/${rideId}/cancel`, {
+              method: 'POST',
+              role: 'partner',
+              body: { reasonCode, reasonText },
+            });
+            await finishCancel(Number(res?.penaltyPkr || 0));
+          } catch (err: any) {
+            if (isNotFoundOrOfflineError(err)) {
+              await finishCancel(0);
+            } else {
+              toast.error(err?.message || tr(lang, 'Could not cancel ride.', 'رائیڈ منسوخ نہیں ہو سکی۔'));
+            }
+          } finally {
+            setBusyId(null);
+          }
+        }}
+      />
     </div>
   );
 };
@@ -2921,6 +3046,7 @@ export const PartnerRequestsView: React.FC<{
 // Screens 22 & 23: Driver My Trips, Monthly Schedule & Strict Sequential Trip Management
 export const PartnerTripsView: React.FC<{
   lang?: Language;
+  config?: PublicConfig | null;
   trips: Booking[];
   chainedRide?: Booking | null;
   onDeclineChainedRide?: (bookingId: string) => Promise<void> | void;
@@ -2928,7 +3054,7 @@ export const PartnerTripsView: React.FC<{
   gpsSharing: boolean;
   onToggleGpsSharing: () => void;
   onRefresh: () => Promise<void>;
-}> = ({ lang = 'en', trips, chainedRide = null, onDeclineChainedRide, initialTab, gpsSharing, onToggleGpsSharing, onRefresh }) => {
+}> = ({ lang = 'en', config = null, trips, chainedRide = null, onDeclineChainedRide, initialTab, gpsSharing, onToggleGpsSharing, onRefresh }) => {
   const toast = useToast();
   const { updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore, cancelAvailableRideInFirestore } = useFirebase();
   const hasScheduleTrips = trips.some(
@@ -2940,7 +3066,7 @@ export const PartnerTripsView: React.FC<{
     initialTab || (hasScheduleTrips ? 'schedule' : 'active')
   );
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmCancelTripId, setConfirmCancelTripId] = useState<string | null>(null);
+  const [cancelModalTrip, setCancelModalTrip] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
   const [transitionEvent, setTransitionEvent] = useState<BookingTransitionEvent | null>(null);
@@ -3248,22 +3374,34 @@ export const PartnerTripsView: React.FC<{
     }
   };
 
-  const handleCancelTrip = async (tripId: string) => {
+  const handleCancelTrip = async (tripId: string, reasonCode?: string, reasonText?: string) => {
     setBusyId(tripId);
     try {
-      await apiRequest(`/api/partner/trips/${tripId}/cancel`, {
+      const res = await apiRequest(`/api/partner/trips/${tripId}/cancel`, {
         method: 'POST',
         role: 'partner',
+        body: { reasonCode, reasonText },
       });
       await cancelAvailableRideInFirestore(tripId).catch(() => false);
-      setConfirmCancelTripId(null);
-      toast.info(tr(lang, 'Trip cancelled cleanly.', 'ٹرپ منسوخ کر دیا گیا۔'));
+      setCancelModalTrip(null);
+      const penaltyPkr = Number(res?.penaltyPkr || 0);
+      if (penaltyPkr > 0) {
+        toast.warning(
+          tr(
+            lang,
+            `Trip cancelled. Rs. ${penaltyPkr} penalty deducted from your wallet.`,
+            `ٹرپ منسوخ کر دیا گیا۔ آپ کے والٹ سے ${penaltyPkr} روپے کی پینلٹی کٹ گئی ہے۔`
+          )
+        );
+      } else {
+        toast.info(tr(lang, 'Trip cancelled cleanly.', 'ٹرپ منسوخ کر دیا گیا۔'));
+      }
       await onRefresh();
     } catch (e: any) {
       if (isNotFoundOrOfflineError(e)) {
         const cancelledCloud = await cancelAvailableRideInFirestore(tripId).catch(() => false);
         if (cancelledCloud) {
-          setConfirmCancelTripId(null);
+          setCancelModalTrip(null);
           toast.info(tr(lang, 'Trip cancelled cleanly in Cloud.', 'ٹرپ کلاؤڈ پر منسوخ ہو گیا۔'));
           await onRefresh();
           return;
@@ -3637,31 +3775,11 @@ export const PartnerTripsView: React.FC<{
                             <ShieldAlert className="w-3.5 h-3.5" />
                             {tr(lang, 'Safety SOS', 'سیفٹی SOS')}
                           </button>
-                          {confirmCancelTripId === trip.id ? (
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-300 bg-red-50">
-                              <span className="text-[11px] font-bold text-red-800">{tr(lang, 'Cancel?', 'منسوخ؟')}</span>
-                              <button
-                                type="button"
-                                disabled={busyId === trip.id}
-                                onClick={() => void handleCancelTrip(trip.id)}
-                                className="pr-no-recolor px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-extrabold disabled:opacity-50"
-                              >
-                                {tr(lang, 'Yes', 'ہاں')}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyId === trip.id}
-                                onClick={() => setConfirmCancelTripId(null)}
-                                className="px-2 py-0.5 rounded bg-white border border-zinc-300 text-zinc-800 text-[11px] font-bold"
-                              >
-                                {tr(lang, 'No', 'نہیں')}
-                              </button>
-                            </div>
-                          ) : (
+                          {Boolean(config?.driverCancelEnabled) && (
                             <button
                               type="button"
                               disabled={busyId === trip.id}
-                              onClick={() => setConfirmCancelTripId(trip.id)}
+                              onClick={() => setCancelModalTrip(trip)}
                               className="pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-300 bg-white hover:bg-red-50 text-red-700 text-xs font-bold disabled:opacity-50"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -3753,6 +3871,20 @@ export const PartnerTripsView: React.FC<{
           onClose={() => setSecureCommTarget(null)}
         />
       )}
+      <CancellationReasonModal
+        isOpen={Boolean(cancelModalTrip)}
+        role="partner"
+        booking={cancelModalTrip}
+        config={config}
+        lang={lang}
+        busy={Boolean(cancelModalTrip && busyId === cancelModalTrip.id)}
+        onClose={() => setCancelModalTrip(null)}
+        onConfirmCancel={(reasonCode, reasonText) => {
+          if (cancelModalTrip) {
+            void handleCancelTrip(cancelModalTrip.id, reasonCode, reasonText);
+          }
+        }}
+      />
     </div>
   );
 };

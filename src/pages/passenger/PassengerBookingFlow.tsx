@@ -15,6 +15,7 @@ import {
   MapPin,
   MessageSquare,
   Minus,
+  Navigation,
   Phone,
   Plus,
   Route,
@@ -43,6 +44,7 @@ import {
   resolveBookingStageBucket,
 } from '../../components/BookingMotion';
 import { LuxuryMonogram, VehicleImage } from '../../components/BrandMark';
+import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
 import {
@@ -69,6 +71,11 @@ import type {
   ServiceType,
 } from '../../types';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  matchFleetCategory,
+  type AiUiActionDetail,
+  type VoicePreparedRideDraft,
+} from '../../utils/voiceAgentActions';
 import {
   buildBookingWhatsAppUrl,
   extractShortAreaName,
@@ -215,6 +222,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   // Routing State (computed dynamically once drop-off pin is placed)
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [activeNavMetrics, setActiveNavMetrics] = useState<{
+    distanceKm: number;
+    durationMin: number;
+    hasTraffic: boolean;
+  } | null>(null);
 
   // Step 3: Time Selection (must be explicitly confirmed via clock before advancing)
   const [pickupTime, setPickupTime] = useState('');
@@ -264,7 +276,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   // Step 7: Confirmed Receipt
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [lastWhatsAppUrl, setLastWhatsAppUrl] = useState<string | null>(null);
-  const [confirmCancelTrackingId, setConfirmCancelTrackingId] = useState<string | null>(null);
+  const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
   const [cancellingTrackingId, setCancellingTrackingId] = useState<string | null>(null);
 
   const resetWizardInputs = (mode: 'go_now' | 'schedule', pkgDays = 22) => {
@@ -329,6 +341,69 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     window.addEventListener('pr:incoming-ride-call', onIncomingCall);
     return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
   }, [bookings]);
+
+  const pendingAiOfferFareRef = useRef<number | null>(null);
+  const aiActionHandlerRef = useRef<((detail: AiUiActionDetail) => void) | null>(null);
+
+  useEffect(() => {
+    const onVoicePrepare = (ev: Event) => {
+      const draft = (ev as CustomEvent<VoicePreparedRideDraft>).detail;
+      if (!draft) return;
+      userTouchedPickupRef.current = true;
+      userTouchedDropoffRef.current = true;
+      setViewActiveTripTab(false);
+      setConfirmedBooking(null);
+      setBookingMode(draft.bookingMode);
+      setServiceType(draft.serviceType);
+      setPickup(draft.pickup);
+      setDropoff(draft.dropoff);
+      setRoute(draft.route);
+      setSelectedVehicleId(draft.vehicleCategoryId);
+      const customFare = Number(draft.proposedFarePkr || draft.estimatedFarePkr);
+      pendingAiOfferFareRef.current = customFare > 0 ? customFare : null;
+      setOfferedFare(customFare > 0 ? customFare : draft.estimatedFarePkr);
+      setStartDate(new Date().toISOString().slice(0, 10));
+      setPickupTime(draft.pickupTime || '09:00 AM');
+      setDropoffTime(draft.dropoffTime || '05:00 PM');
+      if (draft.bookingMode === 'go_now') {
+        setPassengersCount(1);
+        setCurrentStep(5);
+      } else {
+        setSelectedPackageDays(draft.packageDays || 22);
+        setReturnJourney(draft.returnJourney);
+        setPassengersCount(draft.seatsRequested || 1);
+        setCurrentStep(6);
+      }
+      if (draft.openReviewModal !== false && !draft.autoSubmit) {
+        window.setTimeout(() => {
+          setSubmitError(null);
+          setShowReviewModal(true);
+        }, 90);
+      }
+    };
+    const onVoiceCreated = (ev: Event) => {
+      const booking = (ev as CustomEvent<Booking>).detail;
+      if (!booking) return;
+      pendingAiOfferFareRef.current = null;
+      setShowReviewModal(false);
+      setViewActiveTripTab(false);
+      setConfirmedBooking(booking);
+      setCurrentStep(7);
+    };
+    const onAiUiAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<AiUiActionDetail>).detail;
+      if (!detail?.action) return;
+      aiActionHandlerRef.current?.(detail);
+    };
+    window.addEventListener('pr:voice-prepare-ride', onVoicePrepare);
+    window.addEventListener('pr:voice-booking-created', onVoiceCreated);
+    window.addEventListener('pr:ai-ui-action', onAiUiAction);
+    return () => {
+      window.removeEventListener('pr:voice-prepare-ride', onVoicePrepare);
+      window.removeEventListener('pr:voice-booking-created', onVoiceCreated);
+      window.removeEventListener('pr:ai-ui-action', onAiUiAction);
+    };
+  }, []);
 
   const handleRunPredictiveRoute = async (
     pLabel: string,
@@ -798,6 +873,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   }, [selectedVehicle, route?.distanceKm, returnJourney, selectedPackageDays, serviceType, bookingMode, passengersCount]);
 
   useEffect(() => {
+    if (pendingAiOfferFareRef.current && pendingAiOfferFareRef.current > 0) {
+      setOfferedFare(pendingAiOfferFareRef.current);
+      return;
+    }
     setOfferedFare(referenceFare);
   }, [referenceFare]);
 
@@ -1021,6 +1100,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         } catch {
           cloudPublish = { ok: false };
         }
+        void fetch('/api/push/dispatch-ride', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(localBooking),
+        }).catch(() => {});
         if (firebaseUser?.emailVerified) {
           void syncBookingSummary({
             bookingCode: localBooking.id,
@@ -1102,6 +1186,70 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
   confirmBookingFnRef.current = handleConfirmBooking;
 
+  aiActionHandlerRef.current = (detail: AiUiActionDetail) => {
+    if (detail.action === 'open_instant_mode') {
+      pendingAiOfferFareRef.current = null;
+      setViewActiveTripTab(false);
+      setBookingMode('go_now');
+      setServiceType('pick_and_drop');
+      resetWizardInputs('go_now');
+      setCurrentStep(1);
+    } else if (detail.action === 'open_schedule_mode') {
+      pendingAiOfferFareRef.current = null;
+      setViewActiveTripTab(false);
+      setBookingMode('schedule');
+      setServiceType(detail.serviceType || 'pick_and_drop');
+      resetWizardInputs('schedule', 22);
+      setCurrentStep(1);
+    } else if (detail.action === 'open_review_modal') {
+      setViewActiveTripTab(false);
+      if (pickup && dropoff) {
+        if (bookingMode === 'go_now' && currentStep < 5) setCurrentStep(5);
+        if (bookingMode === 'schedule' && currentStep < 6) setCurrentStep(6);
+        setSubmitError(null);
+        setShowReviewModal(true);
+      } else if (!pickup) {
+        setCurrentStep(1);
+      } else {
+        setCurrentStep(2);
+      }
+    } else if (detail.action === 'confirm_booking_now') {
+      void confirmBookingFnRef.current?.();
+    } else if (detail.action === 'select_vehicle') {
+      const sourceFleet = config?.fleet?.length ? config.fleet : DEFAULT_PUBLIC_CONFIG.fleet;
+      const matched = detail.vehicleCategoryId
+        ? sourceFleet.find((f) => f.id === detail.vehicleCategoryId)
+        : matchFleetCategory(sourceFleet, detail.vehiclePreference || 'economy');
+      if (matched) {
+        pendingAiOfferFareRef.current = null;
+        setSelectedVehicleId(matched.id);
+      }
+    } else if (detail.action === 'set_offer_fare' && Number(detail.farePkr) > 0) {
+      const nextFare = Math.max(minOfferFare || 100, Math.round(Number(detail.farePkr)));
+      pendingAiOfferFareRef.current = nextFare;
+      setOfferedFare(nextFare);
+    } else if (detail.action === 'open_active_trip_map') {
+      const target = activeBooking || confirmedBooking;
+      if (target) {
+        setTrackedBookingId(target.id);
+        setViewActiveTripTab(true);
+      }
+    } else if (detail.action === 'open_cancel_modal') {
+      const target = activeBooking || confirmedBooking;
+      if (target) {
+        setCancelModalBooking(target);
+      }
+    } else if (detail.action === 'reset_gps_pickup') {
+      userTouchedPickupRef.current = false;
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => handleLiveMapCenterChange('pickup', pos.coords.latitude, pos.coords.longitude),
+          () => {}
+        );
+      }
+    }
+  };
+
   useEffect(() => {
     if (isAuthenticated && pendingConfirmAfterAuthRef.current) {
       const pending = pendingConfirmAfterAuthRef.current;
@@ -1143,15 +1291,34 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }
   };
 
-  const handleCancelBooking = async (explicitBooking?: Booking) => {
-    const bookingToCancel = explicitBooking || confirmedBooking || activeBooking;
+  const handleCancelBooking = async (
+    explicitBooking?: Booking,
+    reasonCode?: string,
+    reasonText?: string
+  ) => {
+    const bookingToCancel = explicitBooking || cancelModalBooking || confirmedBooking || activeBooking;
     if (!bookingToCancel) return;
     setCancellingTrackingId(bookingToCancel.id);
-    const finalizeCancellation = async () => {
+    const finalizeCancellation = async (penaltyPkr = 0) => {
       await cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
-      updateLocalBookingEntry(bookingToCancel.id, { status: 'cancelled' });
-      toast.info(tr(lang, 'Ride request cancelled.', 'رائیڈ کی درخواست منسوخ کر دی گئی۔'));
-      setConfirmCancelTrackingId(null);
+      updateLocalBookingEntry(bookingToCancel.id, {
+        status: 'cancelled',
+        cancelled_by_role: 'passenger',
+        cancellation_reason: reasonText || reasonCode || '',
+        cancellation_penalty_pkr: penaltyPkr,
+      });
+      if (penaltyPkr > 0) {
+        toast.warning(
+          tr(
+            lang,
+            `Ride cancelled. A Rs. ${penaltyPkr} late-cancellation penalty was charged to your account.`,
+            `رائیڈ منسوخ ہو گئی۔ 10 سیکنڈ کے بعد منسوخ کرنے پر آپ کو ${penaltyPkr} روپے کی پینلٹی پڑی ہے۔`
+          )
+        );
+      } else {
+        toast.info(tr(lang, 'Ride request cancelled.', 'رائیڈ کی درخواست منسوخ کر دی گئی۔'));
+      }
+      setCancelModalBooking(null);
       setTrackedBookingId(null);
       setConfirmedBooking(null);
       setViewActiveTripTab(false);
@@ -1160,14 +1327,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       await onRefreshBookings();
     };
     try {
-      await apiRequest(`/api/passenger/bookings/${bookingToCancel.id}/cancel`, {
-        method: 'POST',
-        role: 'passenger',
-      });
-      await finalizeCancellation();
+      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+        `/api/passenger/bookings/${bookingToCancel.id}/cancel`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { reasonCode, reasonText },
+        }
+      );
+      await finalizeCancellation(Number(res?.penaltyPkr || 0));
     } catch (err: any) {
       if (isNotFoundOrOfflineError(err)) {
-        await finalizeCancellation();
+        await finalizeCancellation(0);
         return;
       }
       toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
@@ -1505,6 +1676,40 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               transition={{ duration: 0.2 }}
               className={`relative w-full h-[100dvh] md:h-screen flex flex-col overflow-hidden ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}
             >
+              {/* Crisp Black Road Navigation Bar */}
+              {!isFinished && (
+                <div className="px-4 py-2.5 bg-[#111827] text-white border-b border-zinc-800 flex items-center justify-between gap-2 text-xs shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Navigation className="w-4 h-4 text-[#F4C430] shrink-0" />
+                    <span className="font-bold truncate">
+                      {tb.status === 'started'
+                        ? tr(lang, 'Road Route to Drop-off', 'ڈراپ آف تک روڈ روٹ')
+                        : tr(lang, 'Captain Route to Your Pickup', 'کیپٹن کے آنے کا روڈ روٹ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 font-mono font-extrabold">
+                    {activeNavMetrics ? (
+                      <>
+                        <span className={activeNavMetrics.hasTraffic ? 'text-red-400' : 'text-emerald-400'}>
+                          {activeNavMetrics.distanceKm} km · ~{activeNavMetrics.durationMin} min
+                        </span>
+                        {activeNavMetrics.hasTraffic && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black uppercase">
+                            {tr(lang, 'Traffic', 'رش')}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-[#F4C430]">
+                        {livePartnerLoc
+                          ? `${distKm.toFixed(1)} km · ~${etaMins} min`
+                          : tr(lang, 'Syncing GPS...', 'جی پی ایس...')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Full-Bleed Map Taking Priority */}
               <div className="relative flex-1 min-h-[45vh]">
                 <StreetMap
@@ -1534,6 +1739,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   showDemandLayer={false}
                   controlsLayout="default"
                   fullBleed
+                  onNavMetrics={setActiveNavMetrics}
                   heightClass="h-full w-full"
                 />
 
@@ -1816,49 +2022,19 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 </div>
 
                 {['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(tb.status) && (
-                  confirmCancelTrackingId === tb.id ? (
-                    <div className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
-                      isDark ? 'bg-red-950/40 border-red-500/40 text-red-200' : 'bg-red-50 border-red-200 text-red-900'
-                    }`}>
-                      <span className="text-xs font-bold">
-                        {tr(lang, 'Cancel this active ride?', 'کیا آپ واقعی یہ رائیڈ منسوخ کرنا چاہتے ہیں؟')}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={cancellingTrackingId === tb.id}
-                          onClick={() => setConfirmCancelTrackingId(null)}
-                          className={`px-3 py-1.5 rounded-lg border text-xs font-bold ${
-                            isDark ? 'border-zinc-700 bg-zinc-800 text-zinc-200' : 'border-zinc-300 bg-white text-zinc-800'
-                          }`}
-                        >
-                          {tr(lang, 'Keep Ride', 'جاری رکھیں')}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={cancellingTrackingId === tb.id}
-                          onClick={() => void handleCancelBooking(tb)}
-                          className="pr-no-recolor px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-60"
-                        >
-                          {cancellingTrackingId === tb.id && <Loader2 className="w-3 h-3 animate-spin" />}
-                          <span>{tr(lang, 'Confirm Cancel', 'منسوخ کریں')}</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmCancelTrackingId(tb.id)}
-                      className={`w-full py-2.5 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        isDark
-                          ? 'border-red-500/40 bg-red-950/30 text-red-300 hover:bg-red-900/40'
-                          : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
-                      }`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
-                    </button>
-                  )
+                  <button
+                    type="button"
+                    disabled={cancellingTrackingId === tb.id}
+                    onClick={() => setCancelModalBooking(tb)}
+                    className={`w-full py-2.5 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
+                      isDark
+                        ? 'border-red-500/40 bg-red-950/30 text-red-300 hover:bg-red-900/40'
+                        : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                    }`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
+                  </button>
                 )}
               </div>
             </motion.div>
@@ -4100,7 +4276,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
               <button
                 type="button"
-                onClick={() => void handleCancelBooking()}
+                onClick={() => {
+                  const target = liveConfirmed || confirmedBooking || activeBooking;
+                  if (target) setCancelModalBooking(target);
+                }}
                 className="w-full py-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 font-bold text-xs transition-colors flex items-center justify-center gap-2"
               >
                 {tr(lang, 'Cancel Ride', 'کنسل رائڈ')}
@@ -4109,6 +4288,20 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           </div>
         );
       })()}
+
+      <CancellationReasonModal
+        isOpen={Boolean(cancelModalBooking)}
+        role="passenger"
+        booking={cancelModalBooking}
+        config={config}
+        lang={lang}
+        busy={Boolean(cancelModalBooking && cancellingTrackingId === cancelModalBooking.id)}
+        onClose={() => setCancelModalBooking(null)}
+        onConfirmCancel={async (reasonCode, reasonText) => {
+          if (!cancelModalBooking) return;
+          await handleCancelBooking(cancelModalBooking, reasonCode, reasonText);
+        }}
+      />
 
       {shareModalBooking && (
         <ShareTripStatusModal

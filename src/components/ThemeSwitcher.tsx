@@ -1,14 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight, LayoutTemplate, Palette, RefreshCw, ShieldCheck, Smartphone, Sparkles, X } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ChevronRight,
+  ImagePlus,
+  LayoutTemplate,
+  Lock,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   APP_THEMES,
   AUTH_LAYOUTS,
   HOME_LAYOUTS,
   useTheme,
 } from '../contexts/ThemeContext';
+import { DEFAULT_UI_CONTROLS } from '../config/defaultConfig';
 import { tr } from '../i18n/translations';
-import type { AppThemeId, AuthLayoutId, HomeLayoutId, Language } from '../types';
+import { compressAndReadUploadFile } from '../utils/imageUpload';
+import type { AppThemeId, AuthLayoutId, HomeLayoutId, Language, UiControlsConfig } from '../types';
 
 export const ThemeQuickToggle: React.FC<{
   lang: Language;
@@ -509,8 +526,38 @@ interface ThemePreferencesPanelProps {
     homeLayout: HomeLayoutId;
     authLayout: AuthLayoutId;
     forceGlobal: boolean;
+    uiControls?: UiControlsConfig;
   }) => Promise<void>;
 }
+
+const AdminToggleRow: React.FC<{
+  label: string;
+  desc?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}> = ({ label, desc, checked, onChange }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={() => onChange(!checked)}
+    className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border text-start transition-all flex items-center justify-between gap-3 ${
+      checked ? 'border-[#D4A017]/60 bg-amber-50/50' : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300'
+    }`}
+  >
+    <div className="min-w-0">
+      <div className="text-xs font-bold text-[#0D0D10]">{label}</div>
+      {desc && <div className="text-[11px] text-zinc-500 mt-0.5 leading-snug">{desc}</div>}
+    </div>
+    <span
+      className={`shrink-0 inline-flex items-center w-11 h-6 rounded-full p-0.5 transition-colors ${
+        checked ? 'bg-[#D4A017] justify-end' : 'bg-zinc-300 justify-start'
+      }`}
+    >
+      <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
+    </span>
+  </button>
+);
 
 export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
   lang,
@@ -521,6 +568,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
     themeId,
     homeLayout,
     authLayout,
+    uiControls,
     hasLocalOverride,
     adminDefaultConfig,
     setThemeId,
@@ -533,7 +581,21 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
   const [draftHome, setDraftHome] = useState<HomeLayoutId>(adminDefaultConfig.homeLayout || homeLayout);
   const [draftAuth, setDraftAuth] = useState<AuthLayoutId>(adminDefaultConfig.authLayout || authLayout);
   const [forceGlobal, setForceGlobal] = useState<boolean>(adminDefaultConfig.forceGlobal);
+  const [draftControls, setDraftControls] = useState<UiControlsConfig>(uiControls || DEFAULT_UI_CONTROLS);
+  const [uploadingHeroImg, setUploadingHeroImg] = useState(false);
+  const [heroImgError, setHeroImgError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraftTheme(adminDefaultConfig.themeId || themeId);
+    setDraftHome(adminDefaultConfig.homeLayout || homeLayout);
+    setDraftAuth(adminDefaultConfig.authLayout || authLayout);
+    setForceGlobal(adminDefaultConfig.forceGlobal);
+  }, [adminDefaultConfig]);
+
+  useEffect(() => {
+    setDraftControls(uiControls || DEFAULT_UI_CONTROLS);
+  }, [uiControls]);
 
   const activeTheme = isAdminStudio ? draftTheme : themeId;
   const activeHome = isAdminStudio ? draftHome : homeLayout;
@@ -554,6 +616,26 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
     if (isAdminStudio) setDraftAuth(id);
   };
 
+  const updateControl = <K extends keyof UiControlsConfig>(key: K, value: UiControlsConfig[K]) => {
+    setDraftControls((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleHeroFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setHeroImgError(null);
+    setUploadingHeroImg(true);
+    try {
+      const uploaded = await compressAndReadUploadFile(file, 1280, 0.82);
+      updateControl('welcomeHeroImageUrl', uploaded.dataUrl);
+    } catch (err: any) {
+      setHeroImgError(err?.message || tr(lang, 'Could not process selected image.', 'تصویر پراسیس نہیں ہو سکی۔'));
+    } finally {
+      setUploadingHeroImg(false);
+      e.target.value = '';
+    }
+  };
+
   const handleGlobalSave = async () => {
     if (!onAdminApplyGlobal) return;
     setSaving(true);
@@ -563,6 +645,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
         homeLayout: draftHome,
         authLayout: draftAuth,
         forceGlobal,
+        uiControls: draftControls,
       });
     } finally {
       setSaving(false);
@@ -715,6 +798,232 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
         </div>
       )}
 
+      {/* 4. AI Assistant Master Controls (Super Admin Exclusive) */}
+      {isAdminStudio && (
+        <div className="space-y-3 pt-4 border-t border-zinc-200">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+            <Bot className="w-4 h-4 text-[#D4A017]" />
+            {tr(lang, '4. AI Assistant Controls (ON / OFF)', '4. اے آئی اسسٹنٹ کنٹرولز (آن / آف)')}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <AdminToggleRow
+              label={tr(lang, 'Global AI Assistant', 'مکمل اے آئی سسٹم (Global)')}
+              desc={tr(lang, 'Master switch for AI Voice & Chat across website & apps', 'ویب سائٹ اور ایپس پر اے آئی وائس و چیٹ آن/آف کریں')}
+              checked={draftControls.aiAssistantEnabled}
+              onChange={(v) => updateControl('aiAssistantEnabled', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Passenger AI Copilot', 'مسافر اے آئی اسسٹنٹ')}
+              desc={tr(lang, 'Allow AI ride booking help in Passenger Portal', 'مسافر ایپ میں اے آئی بُکنگ مددگار دکھائیں')}
+              checked={draftControls.aiPassengerEnabled}
+              onChange={(v) => updateControl('aiPassengerEnabled', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Pro Partner AI Copilot', 'ڈرائیور اے آئی اسسٹنٹ')}
+              desc={tr(lang, 'Allow hands-free AI co-pilot in Driver Portal', 'ڈرائیور ایپ میں اے آئی وائس اور چیٹ دکھائیں')}
+              checked={draftControls.aiPartnerEnabled}
+              onChange={(v) => updateControl('aiPartnerEnabled', v)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 5. Welcome Hero Style, Custom Photo & Feature Visibility (Super Admin Exclusive) */}
+      {isAdminStudio && (
+        <div className="space-y-4 pt-4 border-t border-zinc-200">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+            <ImagePlus className="w-4 h-4 text-[#D4A017]" />
+            {tr(lang, '5. Welcome & Hero Page Studio + Photo Upload', '5. ویلکم / استقبالیہ پیج ڈیزائن اور تصویر سیٹنگ')}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setDraftControls((prev) => ({
+                  ...prev,
+                  welcomeHeroStyle: 'simple',
+                  heroShowOverlayText: false,
+                  heroShowServiceTiles: false,
+                }));
+              }}
+              className={`p-3.5 rounded-2xl border-2 text-start transition-all space-y-1 ${
+                draftControls.welcomeHeroStyle === 'simple'
+                  ? 'border-[#D4A017] bg-[#D4A017]/10'
+                  : 'border-zinc-200 hover:border-[#D4A017]/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#0D0D10]">
+                  {tr(lang, 'Clean Simple Entrance (Default)', 'سادہ اور صاف استقبالیہ ڈیزائن')}
+                </span>
+                {draftControls.welcomeHeroStyle === 'simple' && <Check className="w-4 h-4 text-[#D4A017]" />}
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                {tr(lang, 'Unobstructed hero photo at top + clean Book Ride & Driver buttons.', 'اوپر صاف تصویر اور نیچے مسافر / ڈرائیور کے سادہ بٹن۔')}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDraftControls((prev) => ({
+                  ...prev,
+                  welcomeHeroStyle: 'poster',
+                  heroShowOverlayText: true,
+                  heroShowServiceTiles: true,
+                  heroShowWebsiteButton: true,
+                }));
+              }}
+              className={`p-3.5 rounded-2xl border-2 text-start transition-all space-y-1 ${
+                draftControls.welcomeHeroStyle === 'poster'
+                  ? 'border-[#D4A017] bg-[#D4A017]/10'
+                  : 'border-zinc-200 hover:border-[#D4A017]/60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#0D0D10]">
+                  {tr(lang, 'Royal Gold Poster Banner', 'رائل گولڈ پوسٹر بینر اسٹائل')}
+                </span>
+                {draftControls.welcomeHeroStyle === 'poster' && <Check className="w-4 h-4 text-[#D4A017]" />}
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                {tr(lang, 'Black & Gold luxury poster with Pick & Drop, Ride Sharing, Fuel Sharing tiles.', 'سیاہ اور سنہری پوسٹر اسٹائل، سروس ٹائلز اور ویب سائٹ بٹن کے ساتھ۔')}
+              </p>
+            </button>
+          </div>
+
+          <div className="p-4 rounded-2xl border border-zinc-200 bg-zinc-50/70 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-[#0D0D10]">
+                  {tr(lang, 'Welcome / Auth Hero Banner Image', 'استقبالیہ اور لاگ ان بینر کی تصویر')}
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  {tr(lang, 'Upload a custom poster/car photo or choose a built-in preset.', 'اپنی مرضی کی تصویر اپ لوڈ کریں یا تیار شدہ پوسٹر منتخب کریں۔')}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold cursor-pointer hover:bg-zinc-800 min-h-[38px]">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingHeroImg
+                    ? tr(lang, 'Uploading...', 'اپ لوڈ ہو رہا ہے...')
+                    : tr(lang, 'Upload Photo', 'تصویر اپ لوڈ کریں')}
+                  <input type="file" accept="image/*" className="hidden" onChange={handleHeroFileSelect} />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => updateControl('welcomeHeroImageUrl', '/assets/aistudio/IMG-20261124-WA0054_20bd63f0.jpg')}
+                  className="px-3 py-2 rounded-xl border border-[#D4A017]/60 bg-amber-50 text-[#0D0D10] text-xs font-bold hover:bg-amber-100 min-h-[38px]"
+                >
+                  {tr(lang, 'Use Gold Poster', 'گولڈ پوسٹر لگائیں')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateControl('welcomeHeroImageUrl', '')}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-zinc-300 bg-white text-zinc-700 text-xs font-semibold hover:bg-zinc-100 min-h-[38px]"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {tr(lang, 'Default Photo', 'اصل تصویر')}
+                </button>
+              </div>
+            </div>
+
+            {draftControls.welcomeHeroImageUrl && (
+              <div className="flex items-center gap-3 p-2 rounded-xl bg-white border border-zinc-200">
+                <img
+                  src={draftControls.welcomeHeroImageUrl}
+                  alt="Hero preview"
+                  className="w-28 h-16 rounded-lg object-cover border border-zinc-200 shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-[11px] font-bold text-emerald-700">
+                    {tr(lang, 'Custom Hero Image Selected', 'کسٹم تصویر منتخب ہے')}
+                  </div>
+                  <input
+                    type="text"
+                    value={draftControls.welcomeHeroImageUrl.startsWith('data:') ? '' : draftControls.welcomeHeroImageUrl}
+                    onChange={(e) => updateControl('welcomeHeroImageUrl', e.target.value)}
+                    placeholder={tr(lang, 'Uploaded photo active (or paste image URL)', 'اپ لوڈ شدہ تصویر فعال ہے (یا لنک درج کریں)')}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 text-xs bg-zinc-50 text-[#0D0D10]"
+                  />
+                </div>
+              </div>
+            )}
+            {heroImgError && <p className="text-xs text-red-600 font-semibold">{heroImgError}</p>}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <AdminToggleRow
+              label={tr(lang, 'Hero Headline Overlay', 'ہیرو تصویر پر عنوان ٹیکسٹ')}
+              desc={tr(lang, '"Your Ride, Your Partner, Your Pakistan"', 'تصویر پر "Your Ride, Your Partner" ٹیکسٹ دکھائیں')}
+              checked={draftControls.heroShowOverlayText}
+              onChange={(v) => updateControl('heroShowOverlayText', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, '3 Service Feature Tiles', '3 سروس باکس (پک اینڈ ڈراپ وغیرہ)')}
+              desc={tr(lang, 'Show Pick & Drop, Ride Sharing & Fuel Sharing tiles', 'ویلکم پیج پر تین سروس کارڈز دکھائیں')}
+              checked={draftControls.heroShowServiceTiles}
+              onChange={(v) => updateControl('heroShowServiceTiles', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Visit Website Button', 'ویب سائٹ بٹن دکھائیں')}
+              desc={tr(lang, 'Show Visit Website button on welcome entrance', 'استقبالیہ صفحے پر ویب سائٹ کا بٹن دکھائیں')}
+              checked={draftControls.heroShowWebsiteButton}
+              onChange={(v) => updateControl('heroShowWebsiteButton', v)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 6. Sign-In & Auth Section Controls (Super Admin Exclusive) */}
+      {isAdminStudio && (
+        <div className="space-y-3 pt-4 border-t border-zinc-200">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+            <Lock className="w-4 h-4 text-[#D4A017]" />
+            {tr(lang, '6. Sign-In & Removed Elements Controls (Admin Only)', '6. سائن اِن بٹن اور ہٹائے گئے آپشنز کا کنٹرول')}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <AdminToggleRow
+              label={tr(lang, 'Google Sign-In Button', 'گوگل (Google) لاگ اِن بٹن')}
+              desc={tr(lang, 'Large prominent Google login option', 'نمایاں اور بڑے حروف والا گوگل سائن اِن بٹن')}
+              checked={draftControls.authShowGoogle}
+              onChange={(v) => updateControl('authShowGoogle', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Email & Password Login', 'ای میل اور پاس ورڈ لاگ اِن')}
+              desc={tr(lang, 'Show Email & Password sign-in tab and form', 'ای میل اور پاس ورڈ سے لاگ اِن کا آپشن')}
+              checked={draftControls.authShowEmail}
+              onChange={(v) => updateControl('authShowEmail', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Phone SMS OTP Login', 'فون ایس ایم ایس (OTP) لاگ اِن')}
+              desc={tr(lang, 'Show Phone OTP tab on sign-in card', 'موبائل نمبر او ٹی پی سے لاگ اِن ٹیب')}
+              checked={draftControls.authShowPhoneOtp}
+              onChange={(v) => updateControl('authShowPhoneOtp', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Facebook Sign-In (Coming Soon)', 'فیس بک بٹن (جلد آ رہا ہے)')}
+              desc={tr(lang, 'Show Facebook Coming Soon button inside login', 'لاگ اِن کارڈ میں فیس بک کا بٹن دکھائیں')}
+              checked={draftControls.authShowFacebookComingSoon}
+              onChange={(v) => updateControl('authShowFacebookComingSoon', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Bottom "Coming Soon" Icons Strip', 'نیچے فیس بک / فون آئیکن پٹی')}
+              desc={tr(lang, 'Restore Facebook & Phone circular icons footer', 'نیچے فیس بک اور فون کے آئیکنز دوبارہ دکھائیں')}
+              checked={draftControls.authShowComingSoonFooter}
+              onChange={(v) => updateControl('authShowComingSoonFooter', v)}
+            />
+            <AdminToggleRow
+              label={tr(lang, 'Auth Banner Overlay Text', 'لاگ ان تصویر کے اوپر ٹیکسٹ')}
+              desc={tr(lang, 'Show "PRO RIDER AI · Drive Smart" text over top photo', 'لاگ ان کے اوپر والی تصویر پر ہیڈنگ ٹیکسٹ دکھائیں')}
+              checked={draftControls.authShowHeroBannerText}
+              onChange={(v) => updateControl('authShowHeroBannerText', v)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Admin Global Sync Action Bar */}
       {isAdminStudio && onAdminApplyGlobal && (
         <div className="pt-4 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -741,8 +1050,8 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
           >
             <ShieldCheck className="w-4 h-4" />
             {saving
-              ? tr(lang, 'Applying Theme...', 'تھیم لاگو ہو رہی ہے...')
-              : tr(lang, 'Save & Apply to Entire App', 'تھیم محفوظ کریں اور پوری ایپ پر لاگو کریں')}
+              ? tr(lang, 'Saving Controls...', 'محفوظ ہو رہا ہے...')
+              : tr(lang, 'Save & Apply to Entire App', 'تمام سیٹنگز محفوظ اور لاگو کریں')}
           </button>
         </div>
       )}

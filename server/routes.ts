@@ -13,9 +13,17 @@ import {
   requireAuth,
   requireRole,
   signAuthToken,
+  tryAuthenticateRequest,
   type AuthedRequest,
   type UserRole,
 } from './auth.ts';
+import {
+  getVapidPublicKey,
+  savePushSubscription,
+  sendPushToPartnerDispatch,
+  sendPushToUser,
+  updatePushDeviceState,
+} from './push.ts';
 import {
   computeRecommendedMapViewport,
   emitToApprovedOnlinePartners,
@@ -79,6 +87,15 @@ function getSetting(key: string, fallback: string): string {
     | { value: string }
     | undefined;
   return row ? row.value : fallback;
+}
+
+function parseSqliteUtcMs(ts?: string | null): number | null {
+  if (!ts) return null;
+  const raw = String(ts).trim();
+  if (!raw) return null;
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -350,7 +367,7 @@ function getPartnerWalletBalance(partnerId: string): number {
     .filter((t) => t.status === 'confirmed' && ['credit', 'settlement'].includes(t.type))
     .reduce((s, t) => s + Number(t.amount_pkr), 0);
   const confirmedDebits = txs
-    .filter((t) => t.status === 'confirmed' && ['commission', 'withdrawal'].includes(t.type))
+    .filter((t) => t.status === 'confirmed' && ['commission', 'withdrawal', 'debit'].includes(t.type))
     .reduce((s, t) => s + Number(t.amount_pkr), 0);
   const pendingWithdrawals = txs
     .filter((t) => t.status === 'pending' && t.type === 'withdrawal')
@@ -689,9 +706,14 @@ export function registerAppRoutes(app: Express) {
       monthlyEscrowMode: getSetting('monthly_escrow_mode', 'per_duty_release'),
       monthlyRequestExpiryHours: resolveMonthlyExpiryHours(),
       requireDriverProximityForArrived: getSetting('require_driver_proximity_for_arrived', '0') === '1',
+      driverCancelEnabled: getSetting('driver_cancel_enabled', '0') === '1',
+      cancellationPenaltyEnabled: getSetting('cancellation_penalty_enabled', '1') === '1',
+      cancellationGraceSec: Math.max(0, Math.min(300, Number(getSetting('cancellation_grace_sec', '10')) || 10)),
+      cancellationPenaltyPkr: Math.max(0, Number(getSetting('min_cancellation_fee_pkr', '100')) || 100),
       driverRingDurationSec: [5, 10, 15, 20].includes(Number(getSetting('driver_ring_duration_sec', '5')))
         ? Number(getSetting('driver_ring_duration_sec', '5'))
         : 5,
+      dispatchRadiusKm: Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10)),
       scheduleDefaults: {
         pickupTime: getSetting('schedule_default_pickup', '08:00 AM'),
         dropTime: getSetting('schedule_default_drop', '05:30 PM'),
@@ -705,6 +727,30 @@ export function registerAppRoutes(app: Express) {
         forceGlobal: getSetting('theme_force_global', '0') === '1',
         updatedAt: Number(getSetting('theme_updated_at', '0')) || 0,
       },
+      uiControls: (() => {
+        let parsed: Record<string, any> = {};
+        try {
+          parsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}') || {};
+        } catch {
+          parsed = {};
+        }
+        return {
+          aiAssistantEnabled: parsed.aiAssistantEnabled !== false,
+          aiPassengerEnabled: parsed.aiPassengerEnabled !== false,
+          aiPartnerEnabled: parsed.aiPartnerEnabled !== false,
+          welcomeHeroStyle: parsed.welcomeHeroStyle === 'poster' ? 'poster' : 'simple',
+          welcomeHeroImageUrl: typeof parsed.welcomeHeroImageUrl === 'string' ? parsed.welcomeHeroImageUrl : '',
+          heroShowOverlayText: Boolean(parsed.heroShowOverlayText),
+          heroShowServiceTiles: Boolean(parsed.heroShowServiceTiles),
+          heroShowWebsiteButton: parsed.heroShowWebsiteButton !== false,
+          authShowGoogle: parsed.authShowGoogle !== false,
+          authShowEmail: parsed.authShowEmail !== false,
+          authShowPhoneOtp: parsed.authShowPhoneOtp !== false,
+          authShowFacebookComingSoon: Boolean(parsed.authShowFacebookComingSoon),
+          authShowComingSoonFooter: Boolean(parsed.authShowComingSoonFooter),
+          authShowHeroBannerText: Boolean(parsed.authShowHeroBannerText),
+        };
+      })(),
       fleet,
       zones,
       packages,
@@ -1001,12 +1047,18 @@ export function registerAppRoutes(app: Express) {
   // ===========================================================================
   app.get('/api/map/search', async (req: Request, res: Response) => {
     const q = String(req.query.q || '').trim();
+    const biasLat = Number(req.query.lat);
+    const biasLng = Number(req.query.lng);
     if (q.length < 2) {
       res.json({ results: [] });
       return;
     }
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pk&addressdetails=1&limit=7&q=${encodeURIComponent(
+      const hasBias = Number.isFinite(biasLat) && Number.isFinite(biasLng) && Math.abs(biasLat) > 0.01;
+      const viewboxParam = hasBias
+        ? `&viewbox=${(biasLng - 0.5).toFixed(4)},${(biasLat + 0.5).toFixed(4)},${(biasLng + 0.5).toFixed(4)},${(biasLat - 0.5).toFixed(4)}`
+        : '';
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pk&addressdetails=1&limit=7${viewboxParam}&q=${encodeURIComponent(
         q
       )}`;
       const upstream = await fetch(url, {
@@ -1153,7 +1205,7 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     try {
-      const url = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
+      const url = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&annotations=speed,distance`;
       const upstream = await fetch(url, {
         headers: { 'User-Agent': 'ProRiderAI/1.0' },
         signal: AbortSignal.timeout(8000),
@@ -1168,6 +1220,7 @@ export function registerAppRoutes(app: Express) {
           distance: number;
           duration: number;
           geometry: { coordinates: [number, number][] };
+          legs?: Array<{ annotation?: { speed?: number[]; distance?: number[] } }>;
         }>;
       };
       if (json.code !== 'Ok' || !json.routes?.length) {
@@ -1175,10 +1228,13 @@ export function registerAppRoutes(app: Express) {
         return;
       }
       const route = json.routes[0];
+      const ann = route.legs?.[0]?.annotation;
       res.json({
         distanceKm: Number((route.distance / 1000).toFixed(2)),
         durationMin: Math.max(1, Math.round(route.duration / 60)),
         coordinates: route.geometry.coordinates.map(([lng, lat]) => [lat, lng] as [number, number]),
+        speeds: Array.isArray(ann?.speed) ? ann.speed : null,
+        distances: Array.isArray(ann?.distance) ? ann.distance : null,
       });
     } catch {
       res.status(503).json({ error: 'Road routing service is currently unreachable' });
@@ -2446,6 +2502,8 @@ export function registerAppRoutes(app: Express) {
       bookingId
     );
 
+    const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
+
     if (bookingMode === 'go_now' && priorityPartnerId) {
       createNotification(
         priorityPartnerId,
@@ -2462,6 +2520,65 @@ export function registerAppRoutes(app: Express) {
         driver_distance_km: priorityDistanceKm,
       });
     }
+
+    // Notify ALL matching drivers within 10km (even offline ones) via in-app notification + OS Web Push
+    try {
+      const candidatePartners = db
+        .prepare(`
+          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online
+          FROM partner_profiles pp
+          JOIN users u ON u.id = pp.user_id
+          WHERE u.status = 'active'
+            AND pp.verification_status NOT IN ('rejected', 'suspended')
+        `)
+        .all() as Array<{
+          user_id: string;
+          current_lat: number | null;
+          current_lng: number | null;
+          vehicle_category_id: string | null;
+          vehicle_name: string | null;
+          is_online: number;
+        }>;
+
+      for (const p of candidatePartners) {
+        if (!isSameFleetCategory(p.vehicle_category_id, p.vehicle_name, fleet.id, fleet.name)) continue;
+        const hasGps =
+          Number.isFinite(Number(p.current_lat)) &&
+          Number.isFinite(Number(p.current_lng)) &&
+          (Math.abs(Number(p.current_lat)) > 0.001 || Math.abs(Number(p.current_lng)) > 0.001);
+        const distKm = hasGps
+          ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(p.current_lat), Number(p.current_lng)) * 10) / 10
+          : null;
+        if (distKm !== null && distKm > dispatchRadiusKm) continue;
+
+        if (p.user_id !== priorityPartnerId) {
+          const distLabel = distKm !== null ? `${distKm} km` : `≤${dispatchRadiusKm} km`;
+          if (p.is_online === 1) {
+            createNotification(
+              p.user_id,
+              'partner',
+              'New Ride Request',
+              `New Ride (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
+              `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()}`,
+              bookingId
+            );
+          } else {
+            createNotification(
+              p.user_id,
+              'partner',
+              'Nearby Rides Available',
+              `نئی رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
+              `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()} — آن لائن آ کر قبول کریں`,
+              bookingId
+            );
+          }
+        }
+      }
+    } catch {
+      // non-fatal notification dispatch
+    }
+
+    void sendPushToPartnerDispatch(created, fleet.name, dispatchRadiusKm).catch(() => {});
 
     emitToApprovedOnlinePartners(
       'booking:created',
@@ -2639,6 +2756,21 @@ export function registerAppRoutes(app: Express) {
       res.status(400).json({ error: 'This booking cannot be cancelled once the trip has started or completed.' });
       return;
     }
+
+    const rawReasonText = String(req.body?.reasonText || req.body?.reason || '').trim().slice(0, 240);
+    const rawReasonCode = String(req.body?.reasonCode || '').trim().slice(0, 64);
+    const reason = rawReasonText || rawReasonCode || 'Cancelled by passenger';
+
+    const penaltyEnabled = getSetting('cancellation_penalty_enabled', '1') === '1';
+    const graceSec = Math.max(0, Number(getSetting('cancellation_grace_sec', '10')) || 10);
+    const configuredPenalty = Math.max(0, Math.round(Number(getSetting('min_cancellation_fee_pkr', '100')) || 100));
+
+    const acceptedAtMs = parseSqliteUtcMs(booking.confirmed_at) ?? parseSqliteUtcMs(booking.updated_at);
+    const elapsedSinceAcceptSec =
+      booking.partner_id && acceptedAtMs !== null ? Math.max(0, Math.floor((Date.now() - acceptedAtMs) / 1000)) : 0;
+    const penaltyPkr =
+      penaltyEnabled && Boolean(booking.partner_id) && elapsedSinceAcceptSec >= graceSec ? configuredPenalty : 0;
+
     const releasedChained = db
       .prepare(`SELECT id FROM bookings WHERE chained_after_booking_id = ? AND status IN ('searching', 'negotiating')`)
       .all(booking.id) as Array<{ id: string }>;
@@ -2648,13 +2780,16 @@ export function registerAppRoutes(app: Express) {
         UPDATE bookings
         SET status = 'cancelled',
             cancelled_at = datetime('now'),
+            cancelled_by_role = 'passenger',
+            cancellation_reason = ?,
+            cancellation_penalty_pkr = ?,
             chained_partner_id = NULL,
             chained_after_booking_id = NULL,
             chained_score = NULL,
             chained_assigned_at = NULL,
             updated_at = datetime('now')
         WHERE id = ?
-      `).run(booking.id);
+      `).run(reason, penaltyPkr, booking.id);
 
       db.prepare(`
         UPDATE bookings
@@ -2665,7 +2800,34 @@ export function registerAppRoutes(app: Express) {
             updated_at = datetime('now')
         WHERE chained_after_booking_id = ?
       `).run(booking.id);
+
+      if (penaltyPkr > 0) {
+        const txId = genId('WTX');
+        const txRef = `PEN-PSG-${crypto.randomInt(100000, 999999)}`;
+        db.prepare(`
+          INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+          VALUES (?, ?, ?, 'passenger', ?, 'debit', ?, 'wallet', 'confirmed', ?)
+        `).run(
+          txId,
+          txRef,
+          req.auth!.sub,
+          booking.id,
+          penaltyPkr,
+          `Late cancellation penalty (Rs. ${penaltyPkr}) after ${elapsedSinceAcceptSec}s of driver acceptance — Reason: ${reason}`
+        );
+      }
     })();
+
+    if (penaltyPkr > 0) {
+      createNotification(
+        req.auth!.sub,
+        'passenger',
+        'Cancellation Penalty',
+        `Rs. ${penaltyPkr} Cancellation Penalty Applied`,
+        `تمہیں ${penaltyPkr} روپے کی پینلٹی پڑی ہے کیونکہ ڈرائیور کے رائیڈ قبول کرنے کے ${graceSec} سیکنڈ بعد آپ نے رائیڈ منسوخ کی (وجہ: ${reason})۔`,
+        booking.id
+      );
+    }
 
     if (booking.partner_id) {
       refreshPartnerBusyState(booking.partner_id);
@@ -2674,7 +2836,7 @@ export function registerAppRoutes(app: Express) {
         'partner',
         'Trip Changes',
         `Booking ${booking.id} Cancelled`,
-        'The Passenger cancelled this booking prior to trip start.',
+        `Passenger cancelled before pickup. Reason: ${reason}.${penaltyPkr > 0 ? ` Rs. ${penaltyPkr} late-cancel penalty recorded.` : ''}`,
         booking.id
       );
       emitToUser(booking.partner_id, 'partner', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
@@ -2685,8 +2847,14 @@ export function registerAppRoutes(app: Express) {
     if (releasedChained.length > 0) {
       runPredictiveChainAssignment();
     }
+    notifyAdmins(
+      'Booking Cancelled by Passenger',
+      `Booking ${booking.id} Cancelled (${penaltyPkr > 0 ? `Penalty Rs. ${penaltyPkr}` : 'No Penalty'})`,
+      `Passenger cancelled ${booking.id}. Reason: ${reason}.`,
+      booking.id
+    );
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
-    res.json({ cancelled: true });
+    res.json({ cancelled: true, penaltyPkr, elapsedSinceAcceptSec, reason });
   });
 
   app.post('/api/passenger/bookings/:id/boost-fare', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -3407,6 +3575,12 @@ export function registerAppRoutes(app: Express) {
             updated_at = datetime('now') 
         WHERE user_id = ?
       `).run(isOnline ? 1 : 0, instantBookingEnabled ? 1 : 0, req.auth!.sub);
+      updatePushDeviceState({
+        userId: req.auth!.sub,
+        role: 'partner',
+        isOnline: Boolean(isOnline),
+        isLoggedIn: true,
+      });
       res.json({ isOnline: Boolean(isOnline), instantBookingEnabled: Boolean(instantBookingEnabled) });
       return;
     }
@@ -3420,6 +3594,12 @@ export function registerAppRoutes(app: Express) {
       isOnline ? 1 : 0,
       req.auth!.sub
     );
+    updatePushDeviceState({
+      userId: req.auth!.sub,
+      role: 'partner',
+      isOnline: Boolean(isOnline),
+      isLoggedIn: true,
+    });
     res.json({ isOnline: Boolean(isOnline) });
   });
 
@@ -3449,6 +3629,12 @@ export function registerAppRoutes(app: Express) {
     db.prepare(`
       UPDATE partner_profiles SET current_lat = ?, current_lng = ?, last_location_at = datetime('now') WHERE user_id = ?
     `).run(lat, lng, req.auth!.sub);
+    updatePushDeviceState({
+      userId: req.auth!.sub,
+      role: 'partner',
+      lat,
+      lng,
+    });
 
     db.prepare(`
       UPDATE bookings SET partner_lat = ?, partner_lng = ?, updated_at = datetime('now')
@@ -4482,6 +4668,14 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.post('/api/partner/trips/:id/cancel', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const driverCancelEnabled = getSetting('driver_cancel_enabled', '0') === '1';
+    if (!driverCancelEnabled) {
+      res.status(403).json({
+        error: 'Driver self-cancellation is currently disabled by Super Admin. Please contact Admin Support.',
+      });
+      return;
+    }
+
     const booking = db
       .prepare('SELECT * FROM bookings WHERE id = ? AND partner_id = ?')
       .get(req.params.id, req.auth!.sub) as any;
@@ -4494,6 +4688,18 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    const rawReasonText = String(req.body?.reasonText || req.body?.reason || '').trim().slice(0, 240);
+    const rawReasonCode = String(req.body?.reasonCode || '').trim().slice(0, 64);
+    const reason = rawReasonText || rawReasonCode;
+    if (!reason) {
+      res.status(400).json({ error: 'Please select a reason before cancelling this ride.' });
+      return;
+    }
+
+    const penaltyEnabled = getSetting('cancellation_penalty_enabled', '1') === '1';
+    const configuredPenalty = Math.max(0, Math.round(Number(getSetting('min_cancellation_fee_pkr', '100')) || 100));
+    const penaltyPkr = penaltyEnabled && Boolean(booking.confirmed_at || booking.partner_id) ? configuredPenalty : 0;
+
     const releasedChained = db
       .prepare(`SELECT id FROM bookings WHERE chained_after_booking_id = ? AND status IN ('searching', 'negotiating')`)
       .all(booking.id) as Array<{ id: string }>;
@@ -4503,13 +4709,16 @@ export function registerAppRoutes(app: Express) {
         UPDATE bookings
         SET status = 'cancelled',
             cancelled_at = COALESCE(cancelled_at, datetime('now')),
+            cancelled_by_role = 'partner',
+            cancellation_reason = ?,
+            cancellation_penalty_pkr = ?,
             chained_partner_id = NULL,
             chained_after_booking_id = NULL,
             chained_score = NULL,
             chained_assigned_at = NULL,
             updated_at = datetime('now')
         WHERE id = ?
-      `).run(booking.id);
+      `).run(reason, penaltyPkr, booking.id);
 
       db.prepare(`
         UPDATE bookings
@@ -4520,6 +4729,22 @@ export function registerAppRoutes(app: Express) {
             updated_at = datetime('now')
         WHERE chained_after_booking_id = ?
       `).run(booking.id);
+
+      if (penaltyPkr > 0) {
+        const txId = genId('WTX');
+        const txRef = `PEN-DRV-${crypto.randomInt(100000, 999999)}`;
+        db.prepare(`
+          INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+          VALUES (?, ?, ?, 'partner', ?, 'debit', ?, 'wallet', 'confirmed', ?)
+        `).run(
+          txId,
+          txRef,
+          req.auth!.sub,
+          booking.id,
+          penaltyPkr,
+          `Driver cancellation penalty (Rs. ${penaltyPkr}) after accepting booking ${booking.id} — Reason: ${reason}`
+        );
+      }
     })();
 
     const isStillBusy = refreshPartnerBusyState(req.auth!.sub);
@@ -4528,18 +4753,28 @@ export function registerAppRoutes(app: Express) {
     }
 
     const driverRow = db.prepare('SELECT full_name FROM users WHERE id = ?').get(req.auth!.sub) as any;
+    if (penaltyPkr > 0) {
+      createNotification(
+        req.auth!.sub,
+        'partner',
+        'Cancellation Penalty',
+        `Rs. ${penaltyPkr} Cancellation Penalty Deducted`,
+        `رائیڈ قبول کرنے کے بعد منسوخ کرنے پر آپ کے والیٹ سے ${penaltyPkr} روپے کی پینلٹی کاٹ لی گئی ہے (وجہ: ${reason})۔`,
+        booking.id
+      );
+    }
     createNotification(
       booking.passenger_id,
       'passenger',
       'Booking Updates',
       `Ride ${booking.id} Cancelled`,
-      `${driverRow?.full_name || 'Your Captain'} cancelled this ride. You can request another Captain immediately.`,
+      `${driverRow?.full_name || 'Your Captain'} cancelled this ride (${reason}). You can request another Captain immediately.`,
       booking.id
     );
     notifyAdmins(
       'Driver Cancelled Ride',
-      `Booking ${booking.id} Cancelled by Captain`,
-      `Driver ${driverRow?.full_name || req.auth!.sub} cancelled trip ${booking.id}.`,
+      `Booking ${booking.id} Cancelled by Captain (${penaltyPkr > 0 ? `Penalty Rs. ${penaltyPkr}` : 'No Penalty'})`,
+      `Driver ${driverRow?.full_name || req.auth!.sub} cancelled trip ${booking.id}. Reason: ${reason}.`,
       booking.id
     );
 
@@ -4551,7 +4786,7 @@ export function registerAppRoutes(app: Express) {
     });
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
 
-    res.json({ cancelled: true, isBusy: isStillBusy });
+    res.json({ cancelled: true, isBusy: isStillBusy, penaltyPkr, reason });
   });
 
   app.post('/api/partner/chained-rides/:id/decline', requireRole('partner'), (req: AuthedRequest, res: Response) => {
@@ -5051,8 +5286,8 @@ If a field is not present in this specific image, return empty string "" for tha
   };
 
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
-    const { message, depth, persona, lang } = req.body || {};
-    if (!message || !String(message).trim()) {
+    const { message, depth, persona, lang, clientContext, toolTurnContinuation } = req.body || {};
+    if ((!message || !String(message).trim()) && !toolTurnContinuation) {
       res.status(400).json({ error: 'Prompt message is required.' });
       return;
     }
@@ -5062,11 +5297,14 @@ If a field is not present in this specific image, return empty string "" for tha
       const safeDepth: ChatDepth = ['fast', 'general', 'deep'].includes(depth) ? depth : 'general';
       const safePersona: AiPersona = ['passenger', 'partner', 'general'].includes(persona) ? persona : 'general';
       const result = await runAiChat({
-        message: String(message).slice(0, 4000),
+        message: String(message || '').slice(0, 4000),
         history: Array.isArray(req.body?.history) ? req.body.history : [],
         depth: safeDepth,
         persona: safePersona,
         lang: safeLang,
+        clientContext: typeof clientContext === 'string' ? clientContext.slice(0, 3000) : undefined,
+        toolTurnContinuation:
+          toolTurnContinuation && typeof toolTurnContinuation === 'object' ? toolTurnContinuation : undefined,
       });
       res.json(result);
     } catch (err: any) {
@@ -5482,5 +5720,201 @@ If a field is not present in this specific image, return empty string "" for tha
     db.prepare(`UPDATE ride_safety_events SET status = 'resolved' WHERE id = ?`).run(id);
     emitToRole('admin', 'safety:resolved', { id });
     res.json({ resolved: true, id });
+  });
+
+  // ===========================================================================
+  // WEB PUSH (VAPID) — BACKGROUND, MINIMIZED, OFFLINE & LOGGED-OUT ALERTS
+  // ===========================================================================
+  app.get('/api/push/vapid-public-key', (_req: Request, res: Response) => {
+    try {
+      res.json({ publicKey: getVapidPublicKey() });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Unable to provide VAPID public key.' });
+    }
+  });
+
+  app.post('/api/push/subscribe', (req: Request, res: Response) => {
+    const authPayload = tryAuthenticateRequest(req);
+    const {
+      subscription,
+      userId: rawUserId,
+      role: rawRole,
+      lat,
+      lng,
+      city,
+      vehicleCategoryId,
+      vehicleName,
+      isOnline,
+      isLoggedIn,
+      notifyPush,
+    } = req.body || {};
+
+    const resolvedRole = (authPayload?.role ||
+      (rawRole === 'passenger' || rawRole === 'partner' || rawRole === 'admin' ? rawRole : 'partner')) as
+      | 'passenger'
+      | 'partner'
+      | 'admin';
+    const resolvedUserId = String(authPayload?.sub || rawUserId || '').trim();
+
+    if (!resolvedUserId || !subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+      res.status(400).json({ error: 'Valid push subscription and user identifier are required.' });
+      return;
+    }
+
+    savePushSubscription({
+      userId: resolvedUserId,
+      role: resolvedRole,
+      endpoint: String(subscription.endpoint),
+      keys: {
+        p256dh: String(subscription.keys.p256dh),
+        auth: String(subscription.keys.auth),
+      },
+      lat: typeof lat === 'number' ? lat : null,
+      lng: typeof lng === 'number' ? lng : null,
+      city: city ? String(city) : 'Islamabad',
+      vehicleCategoryId: vehicleCategoryId ? String(vehicleCategoryId) : '',
+      vehicleName: vehicleName ? String(vehicleName) : '',
+      isOnline: isOnline !== false,
+      isLoggedIn: isLoggedIn !== false,
+      notifyPush: notifyPush !== false,
+    });
+
+    res.json({ subscribed: true });
+  });
+
+  app.post('/api/push/state', (req: Request, res: Response) => {
+    const authPayload = tryAuthenticateRequest(req);
+    const { endpoint, userId, role, isOnline, isLoggedIn, lat, lng, notifyPush } = req.body || {};
+    const resolvedUserId = String(authPayload?.sub || userId || '').trim() || null;
+    const resolvedRole = (authPayload?.role ||
+      (role === 'passenger' || role === 'partner' || role === 'admin' ? role : undefined)) as
+      | 'passenger'
+      | 'partner'
+      | 'admin'
+      | undefined;
+
+    if (!endpoint && !resolvedUserId) {
+      res.status(400).json({ error: 'Endpoint or userId required to update push state.' });
+      return;
+    }
+
+    updatePushDeviceState({
+      endpoint: endpoint ? String(endpoint) : null,
+      userId: resolvedUserId,
+      role: resolvedRole,
+      isOnline: typeof isOnline === 'boolean' ? isOnline : undefined,
+      isLoggedIn: typeof isLoggedIn === 'boolean' ? isLoggedIn : undefined,
+      lat: typeof lat === 'number' ? lat : undefined,
+      lng: typeof lng === 'number' ? lng : undefined,
+      notifyPush: typeof notifyPush === 'boolean' ? notifyPush : undefined,
+    });
+
+    res.json({ updated: true });
+  });
+
+  app.post('/api/push/test', async (req: Request, res: Response) => {
+    const authPayload = tryAuthenticateRequest(req);
+    const bodyUserId = String(req.body?.userId || '').trim();
+    const targetUserId = authPayload?.sub || bodyUserId;
+    const targetRole = (authPayload?.role || (req.body?.role === 'passenger' ? 'passenger' : 'partner')) as
+      | 'passenger'
+      | 'partner'
+      | 'admin';
+
+    if (!targetUserId) {
+      res.status(400).json({ error: 'Authenticated session or userId required to send test push.' });
+      return;
+    }
+
+    const sentCount = await sendPushToUser(targetUserId, targetRole, {
+      title: targetRole === 'partner' ? '🔔 PRO RIDER ٹیسٹ رائیڈ الرٹ' : '🔔 PRO RIDER Test Notification',
+      body:
+        targetRole === 'partner'
+          ? 'آپ کا بیک گراؤنڈ رائیڈ نوٹیفکیشن 100% فعال ہے — ایپ بند ہونے پر بھی رائیڈ الرٹ آئے گا!'
+          : 'Background ride notifications are active on your device.',
+      tag: `prorider-test-${Date.now()}`,
+      url: targetRole === 'partner' ? '/?portal=partner' : '/?portal=passenger',
+      urgent: true,
+      playSound: true,
+    });
+
+    res.json({ sentCount });
+  });
+
+  app.post('/api/push/dispatch-ride', async (req: Request, res: Response) => {
+    const b = req.body || {};
+    const id = String(b.id || '').trim();
+    const pickupLat = Number(b.pickup_lat ?? b.pickupLat);
+    const pickupLng = Number(b.pickup_lng ?? b.pickupLng);
+    if (!id || !Number.isFinite(pickupLat) || !Number.isFinite(pickupLng)) {
+      res.status(400).json({ error: 'Booking id and pickup coordinates required.' });
+      return;
+    }
+    const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
+    const stats = await sendPushToPartnerDispatch(
+      {
+        id,
+        booking_mode: String(b.booking_mode || b.bookingMode || 'go_now'),
+        vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || null,
+        pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
+        dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),
+        pickup_lat: pickupLat,
+        pickup_lng: pickupLng,
+        proposed_fare_pkr: Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0),
+        distance_km: Number(b.distance_km ?? b.distanceKm ?? 0),
+      },
+      String(b.vehicle_category_name || b.vehicleCategoryName || ''),
+      dispatchRadiusKm
+    );
+    res.json({ dispatched: true, radiusKm: dispatchRadiusKm, ...stats });
+  });
+
+  app.post('/api/public/account-deletion-request', (req: Request, res: Response) => {
+    const authPayload = tryAuthenticateRequest(req);
+    const b = req.body || {};
+    const fullName = String(b.fullName || '').trim().slice(0, 120);
+    const roleRaw = String(b.role || 'passenger').trim().toLowerCase();
+    const role = roleRaw === 'partner' || roleRaw === 'both' ? roleRaw : 'passenger';
+    const email = String(b.email || '').trim().toLowerCase().slice(0, 160);
+    const phone = String(b.phone || '').trim().slice(0, 40);
+    const reason = String(b.reason || '').trim().slice(0, 800);
+
+    if (!fullName || fullName.length < 2) {
+      res.status(400).json({ error: 'Full name is required.' });
+      return;
+    }
+    if (!email && !phone) {
+      res.status(400).json({ error: 'Please provide your registered email address or phone number.' });
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Please provide a valid email address.' });
+      return;
+    }
+
+    let matchedUserId = authPayload?.sub || '';
+    if (!matchedUserId) {
+      const targetRoles = role === 'both' ? ['passenger', 'partner'] : [role];
+      const existing = db
+        .prepare(
+          `SELECT id FROM users WHERE role IN (${targetRoles.map(() => '?').join(',')}) AND ((? != '' AND LOWER(email) = ?) OR (? != '' AND phone = ?)) LIMIT 1`
+        )
+        .get(...targetRoles, email, email, phone, phone) as { id?: string } | undefined;
+      if (existing?.id) matchedUserId = existing.id;
+    }
+
+    const id = genId('DEL');
+    db.prepare(`
+      INSERT INTO account_deletion_requests (id, user_id, full_name, role, email, phone, reason, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
+    `).run(id, matchedUserId, fullName, role, email, phone, reason);
+
+    emitToRole('admin', 'deletion:new', { id, role, fullName, email, phone });
+    res.status(201).json({
+      id,
+      status: 'pending',
+      estimatedCompletionDays: 7,
+      message: 'Your account & data deletion request has been logged. Verification and deletion are processed within 7 days.',
+    });
   });
 }

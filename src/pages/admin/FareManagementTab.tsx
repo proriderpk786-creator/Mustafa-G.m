@@ -51,6 +51,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     surge_multiplier_medium: settings.surge_multiplier_medium || '1.25',
     surge_multiplier_high: settings.surge_multiplier_high || '1.50',
     min_cancellation_fee_pkr: settings.min_cancellation_fee_pkr || '100',
+    cancellation_grace_sec: settings.cancellation_grace_sec || '10',
+    cancellation_penalty_enabled: settings.cancellation_penalty_enabled || '1',
+    driver_cancel_enabled: settings.driver_cancel_enabled || '0',
     // Exact user-specified cross-calculation tariff rules
     rate_economy_pick_drop_min: settings.rate_economy_pick_drop_min || '35',
     rate_economy_pick_drop_max: settings.rate_economy_pick_drop_max || '45',
@@ -83,6 +86,11 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     setLocalSettings((prev) => ({
       ...prev,
       ...settings,
+      min_cancellation_fee_pkr: settings.min_cancellation_fee_pkr || prev.min_cancellation_fee_pkr || '100',
+      cancellation_grace_sec: settings.cancellation_grace_sec || prev.cancellation_grace_sec || '10',
+      cancellation_penalty_enabled:
+        settings.cancellation_penalty_enabled || prev.cancellation_penalty_enabled || '1',
+      driver_cancel_enabled: settings.driver_cancel_enabled || prev.driver_cancel_enabled || '0',
       min_partner_wallet_pkr: settings.min_partner_wallet_pkr || prev.min_partner_wallet_pkr || '500',
       min_monthly_partner_wallet_pkr:
         settings.min_monthly_partner_wallet_pkr || prev.min_monthly_partner_wallet_pkr || '0',
@@ -501,6 +509,76 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 <span className="text-[10px] text-zinc-400 mt-1 block">
                   {tr(lang, 'Keep Disabled during test phase so trips are never blocked.', 'ٹیسٹنگ کے دوران غیر فعال رکھیں تاکہ رائیڈز میں کوئی رکاوٹ نہ آئے۔')}
                 </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Cancellation & Penalty Policy Rules */}
+          <div className="p-4 rounded-2xl bg-red-50/70 border border-red-200 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-800">
+              <X className="w-4 h-4 text-red-600" />
+              {tr(lang, 'Cancellation & Rs. 100 Penalty Rules', 'کینسلیشن اور 100 روپے پینلٹی قوانین')}
+            </div>
+            <div>
+              <label className="block text-zinc-700 font-semibold mb-1">
+                {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
+              </label>
+              <select
+                value={localSettings.driver_cancel_enabled}
+                onChange={(e) =>
+                  setLocalSettings((s) => ({ ...s, driver_cancel_enabled: e.target.value }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
+              >
+                <option value="0">{tr(lang, 'Disabled on Driver Mode (Admin Panel only - Default)', 'ڈرائیور موڈ پر بند (کنٹرول صرف ایڈمن پینل میں - ڈیفالٹ)')}</option>
+                <option value="1">{tr(lang, 'Enabled (Requires reason + Rs. 100 penalty)', 'فعال (وجہ لازمی + 100 روپے پینلٹی)')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-zinc-700 font-semibold mb-1">
+                {tr(lang, 'Cancellation Penalty Enforcement', 'کینسلیشن پینلٹی کا نفاذ')}
+              </label>
+              <select
+                value={localSettings.cancellation_penalty_enabled}
+                onChange={(e) =>
+                  setLocalSettings((s) => ({ ...s, cancellation_penalty_enabled: e.target.value }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
+              >
+                <option value="1">{tr(lang, 'Enabled (10s grace then Rs. 100 penalty)', 'فعال (10 سیکنڈ رعایت کے بعد 100 روپے پینلٹی)')}</option>
+                <option value="0">{tr(lang, 'Disabled (Free cancellation)', 'غیر فعال (مفت کینسلیشن)')}</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-zinc-700 text-[11px] font-semibold mb-1">
+                  {tr(lang, 'Grace Window (sec)', 'مفت وقت (سیکنڈ)')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={localSettings.cancellation_grace_sec}
+                  onChange={(e) =>
+                    setLocalSettings((s) => ({ ...s, cancellation_grace_sec: e.target.value }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-700 text-[11px] font-semibold mb-1">
+                  {tr(lang, 'Penalty Fee (PKR)', 'پینلٹی جرمانہ (روپے)')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={localSettings.min_cancellation_fee_pkr}
+                  onChange={(e) =>
+                    setLocalSettings((s) => ({ ...s, min_cancellation_fee_pkr: e.target.value }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs"
+                />
               </div>
             </div>
           </div>

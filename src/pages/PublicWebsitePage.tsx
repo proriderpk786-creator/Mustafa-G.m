@@ -35,7 +35,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { isDark } = useTheme();
+  const { isDark, uiControls } = useTheme();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [contactSent, setContactSent] = useState(false);
   const [contactName, setContactName] = useState('');
@@ -267,18 +267,20 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                   {tr(lang, 'Become a Pro Partner', 'پرو پارٹنر بنیں')}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
-                  className={`pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition-all whitespace-nowrap min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A017] ${
-                    isDark
-                      ? 'bg-[#1A160B] border-[#D4A017]/60 text-[#F4C430] hover:bg-[#D4A017]/15'
-                      : 'bg-[#FFFDF5] border-[#D4A017] text-[#0D0D10] hover:bg-amber-50'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
-                  {tr(lang, 'AI Help', 'اے آئی مدد')}
-                </button>
+                {uiControls.aiAssistantEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
+                    className={`pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition-all whitespace-nowrap min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A017] ${
+                      isDark
+                        ? 'bg-[#1A160B] border-[#D4A017]/60 text-[#F4C430] hover:bg-[#D4A017]/15'
+                        : 'bg-[#FFFDF5] border-[#D4A017] text-[#0D0D10] hover:bg-amber-50'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
+                    {tr(lang, 'AI Help', 'اے آئی مدد')}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -975,6 +977,13 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
               className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
             >
               {tr(lang, 'Privacy & Policy', 'پرائیویسی اور پالیسی')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/delete-account')}
+              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+            >
+              {tr(lang, 'Delete Account', 'اکاؤنٹ ڈیلیٹ کریں')}
             </button>
             <button
               type="button"

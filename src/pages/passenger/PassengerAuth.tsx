@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -41,7 +42,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   onClose,
   promptBanner,
 }) => {
-  const { authLayout } = useTheme();
+  const { authLayout, isDark, uiControls } = useTheme();
   const {
     firebaseUser,
     signOutFirebase,
@@ -57,7 +58,9 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   } = useFirebase();
 
   const [mode, setMode] = useState<AuthMode>('login');
-  const [authType, setAuthType] = useState<'email' | 'phone'>('email');
+  const [authType, setAuthType] = useState<'email' | 'phone'>(() =>
+    !uiControls.authShowEmail && uiControls.authShowPhoneOtp ? 'phone' : 'email'
+  );
   const [phoneStep, setPhoneStep] = useState<'enter_phone' | 'enter_otp'>('enter_phone');
   const [otpPhone, setOtpPhone] = useState('');
   const [otpCodeInput, setOtpCodeInput] = useState('');
@@ -72,6 +75,14 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authType === 'email' && !uiControls.authShowEmail && uiControls.authShowPhoneOtp) {
+      setAuthType('phone');
+    } else if (authType === 'phone' && !uiControls.authShowPhoneOtp && uiControls.authShowEmail) {
+      setAuthType('email');
+    }
+  }, [uiControls.authShowEmail, uiControls.authShowPhoneOtp, authType]);
 
   const handleSendOtp = (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,10 +487,14 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         </div>
       )}
 
-      {/* Mode Switcher */}
+      {/* Mode Switcher: Login vs Register */}
       {!emailVerificationPending && (
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 border border-[#D4A017]/30 text-xs font-semibold">
+        <div className="space-y-4">
+          <div
+            className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-semibold ${
+              isDark ? 'bg-[#181820] border-[#D4A017]/25' : 'bg-zinc-100 border-[#D4A017]/30'
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -487,8 +502,12 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 setError(null);
                 setInfo(null);
               }}
-              className={`py-2 rounded-lg transition-colors ${
-                mode === 'login' ? 'pr-gold-cta font-bold' : 'text-zinc-600 hover:text-[#0D0D10]'
+              className={`min-h-[42px] py-2 rounded-lg transition-colors whitespace-nowrap ${
+                mode === 'login'
+                  ? 'pr-gold-cta font-bold'
+                  : isDark
+                  ? 'text-zinc-300 hover:text-white'
+                  : 'text-zinc-600 hover:text-[#0D0D10]'
               }`}
             >
               {tr(lang, 'Login', 'سائن اِن')}
@@ -500,76 +519,142 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 setError(null);
                 setInfo(null);
               }}
-              className={`py-2 rounded-lg transition-colors ${
-                mode === 'register' ? 'pr-gold-cta font-bold' : 'text-zinc-600 hover:text-[#0D0D10]'
+              className={`min-h-[42px] py-2 rounded-lg transition-colors whitespace-nowrap ${
+                mode === 'register'
+                  ? 'pr-gold-cta font-bold'
+                  : isDark
+                  ? 'text-zinc-300 hover:text-white'
+                  : 'text-zinc-600 hover:text-[#0D0D10]'
               }`}
             >
               {tr(lang, 'Register', 'رجسٹر')}
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-200/60 border border-zinc-300 text-[11px] font-bold">
+          {/* PROMINENT ENLARGED GOOGLE SIGN-IN CTA */}
+          {mode !== 'forgot' && uiControls.authShowGoogle && (
             <button
               type="button"
-              onClick={() => {
-                setAuthType('email');
-                setError(null);
-                setInfo(null);
-              }}
-              className={`py-1.5 rounded-lg transition-colors ${
-                authType === 'email' ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs' : 'text-zinc-700 hover:text-black'
-              }`}
+              disabled={loading}
+              onClick={handleGoogleSignIn}
+              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-60 cursor-pointer"
             >
-              {tr(lang, 'Email & Google', 'ای میل اور گوگل')}
+              <span className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-[#D4A017]/50">
+                  <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z" />
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.19v3.15C3.17 21.32 7.22 24 12 24z" />
+                    <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.19C.43 8.12 0 9.87 0 12s.43 3.88 1.19 5.42l4.09-3.15z" />
+                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.22 0 3.17 2.68 1.19 6.58l4.09 3.15c.95-2.83 3.6-4.98 6.72-4.98z" />
+                  </svg>
+                </span>
+                <span className="text-start min-w-0">
+                  <span className="block font-display text-lg sm:text-xl font-black tracking-wide uppercase text-white leading-tight">
+                    {tr(lang, 'SIGN IN WITH GOOGLE', 'گوگل کے ساتھ سائن اِن کریں')}
+                  </span>
+                  <span className="block text-xs sm:text-sm font-bold text-[#F4C430] leading-tight mt-0.5 truncate">
+                    {tr(lang, 'One-Tap Google Account Login', 'گوگل اکاؤنٹ کے ذریعے فوری رسائی')}
+                  </span>
+                </span>
+              </span>
+              <ArrowRight
+                className={`w-6 h-6 text-[#F4C430] shrink-0 transition-transform ${
+                  lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
+                }`}
+              />
             </button>
+          )}
+
+          {mode !== 'forgot' && uiControls.authShowFacebookComingSoon && (
             <button
               type="button"
-              onClick={() => {
-                setAuthType('phone');
-                setPhoneStep('enter_phone');
-                setError(null);
-                setInfo(null);
-              }}
-              className={`py-1.5 rounded-lg transition-colors ${
-                authType === 'phone' ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs' : 'text-zinc-700 hover:text-black'
-              }`}
+              onClick={() =>
+                setInfo(
+                  tr(
+                    lang,
+                    'Facebook Login is coming soon! Please use Google, Email, or Phone OTP.',
+                    'فیس بک لاگ اِن جلد شامل کیا جا رہا ہے! فی الحال گوگل، ای میل یا فون او ٹی پی استعمال کریں۔'
+                  )
+                )
+              }
+              className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#1877F2]/40 bg-[#1877F2]/10 hover:bg-[#1877F2]/15 text-[#1877F2] font-bold text-xs flex items-center justify-between gap-3 cursor-pointer"
             >
-              {tr(lang, 'Phone SMS OTP', 'فون او ٹی پی')}
+              <span className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-[#1877F2] text-white font-black text-sm flex items-center justify-center shrink-0">
+                  f
+                </span>
+                <span>{tr(lang, 'Continue with Facebook', 'فیس بک کے ساتھ جاری رکھیں')}</span>
+              </span>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#1877F2]/15">
+                {tr(lang, 'Coming Soon', 'جلد آ رہا ہے')}
+              </span>
             </button>
-          </div>
+          )}
+
+          {mode !== 'forgot' && uiControls.authShowEmail && uiControls.authShowPhoneOtp && (
+            <>
+              <div className="relative flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center">
+                  <div className={`w-full border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`} />
+                </div>
+                <span
+                  className={`relative px-3 text-[11px] font-bold uppercase tracking-wider ${
+                    isDark ? 'bg-[#131419] text-zinc-400' : 'bg-white text-zinc-500'
+                  }`}
+                >
+                  {tr(lang, 'Or sign in with', 'یا بذریعہ ای میل / فون')}
+                </span>
+              </div>
+
+              <div
+                className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-bold ${
+                  isDark ? 'bg-[#181820] border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthType('email');
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className={`min-h-[42px] py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    authType === 'email'
+                      ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs pr-no-recolor'
+                      : isDark
+                      ? 'text-zinc-300 hover:text-white'
+                      : 'text-zinc-700 hover:text-black'
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Email', 'ای میل')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthType('phone');
+                    setPhoneStep('enter_phone');
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className={`min-h-[42px] py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    authType === 'phone'
+                      ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs pr-no-recolor'
+                      : isDark
+                      ? 'text-zinc-300 hover:text-white'
+                      : 'text-zinc-700 hover:text-black'
+                  }`}
+                >
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Phone OTP', 'فون نمبر')}</span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {/* GOOGLE LOGIN */}
-      {!emailVerificationPending && mode !== 'forgot' && authType === 'email' && (
-        <>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleGoogleSignIn}
-            className="pr-preserve-light w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl border border-zinc-300 bg-white hover:bg-zinc-50 text-xs font-bold !text-[#0D0D10] transition-colors shadow-xs disabled:opacity-60"
-          >
-            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z" />
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.19v3.15C3.17 21.32 7.22 24 12 24z" />
-              <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.19C.43 8.12 0 9.87 0 12s.43 3.88 1.19 5.42l4.09-3.15z" />
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.22 0 3.17 2.68 1.19 6.58l4.09 3.15c.95-2.83 3.6-4.98 6.72-4.98z" />
-            </svg>
-            {tr(lang, 'Continue with Google', 'Google کے ساتھ جاری رکھیں')}
-          </button>
-
-          <div className="relative flex items-center justify-center">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-zinc-200" />
-            </div>
-            <span className="relative bg-[var(--pr-surface)] px-3 text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
-              {tr(lang, 'Or continue with Email', 'یا ای میل کے ساتھ')}
-            </span>
-          </div>
-        </>
-      )}
-
-      {authType === 'phone' && !emailVerificationPending && (
+      {authType === 'phone' && uiControls.authShowPhoneOtp && mode !== 'forgot' && !emailVerificationPending && (
         <div className="space-y-4 text-xs">
           {phoneStep === 'enter_phone' ? (
             <form onSubmit={handleSendOtp} className="space-y-3">
@@ -731,7 +816,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
             </button>
           </div>
         </div>
-      ) : (
+      ) : (authType === 'email' && uiControls.authShowEmail) || mode === 'forgot' ? (
         <form onSubmit={handleEmailSubmit} className="space-y-4 text-xs">
           {mode === 'register' && (
             <>
@@ -871,46 +956,34 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
             </div>
           )}
         </form>
-      )}
+      ) : null}
 
-      {/* DIMMED, DISABLED CIRCULAR "COMING SOON" BUTTONS AT BOTTOM (Facebook & Phone OTP) */}
-      {!emailVerificationPending && (
-        <div className="pt-4 border-t border-zinc-100 flex flex-col items-center gap-2.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            {tr(lang, 'Facebook & Phone SMS OTP · Coming Soon', 'فیس بک اور فون او ٹی پی · کمنگ سون')}
-          </span>
-          <div className="flex items-center justify-center gap-4">
-            <div className="flex flex-col items-center gap-1 opacity-45 select-none">
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                title={tr(lang, 'Facebook Login — Coming Soon (Under Meta Review)', 'فیس بک لاگ ان — جلد آ رہا ہے')}
-                className="w-10 h-10 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-[#1877F2] cursor-not-allowed"
-              >
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                </svg>
-              </button>
-              <span className="text-[9px] font-semibold text-zinc-400">
-                {tr(lang, 'Coming Soon', 'کمنگ سون')}
-              </span>
-            </div>
-
-            <div className="flex flex-col items-center gap-1 opacity-45 select-none">
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                title={tr(lang, 'Phone SMS OTP — Coming Soon', 'فون ایس ایم ایس او ٹی پی — جلد آ رہا ہے')}
-                className="w-10 h-10 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-600 cursor-not-allowed"
-              >
-                <Phone className="w-4 h-4" />
-              </button>
-              <span className="text-[9px] font-semibold text-zinc-400">
-                {tr(lang, 'Coming Soon', 'کمنگ سون')}
-              </span>
-            </div>
+      {uiControls.authShowComingSoonFooter && (
+        <div className="pt-3 border-t border-zinc-200 text-center space-y-2.5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+            {tr(lang, 'FACEBOOK & VOICE AUTH · COMING SOON', 'فیس بک اور مزید فیچرز جلد آ رہے ہیں')}
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                setInfo(tr(lang, 'Facebook login coming soon.', 'فیس بک لاگ اِن جلد آ رہا ہے۔'))
+              }
+              aria-label="Facebook Coming Soon"
+              className="w-10 h-10 rounded-full border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-[#1877F2] font-black text-base flex items-center justify-center"
+            >
+              f
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (uiControls.authShowPhoneOtp) setAuthType('phone');
+              }}
+              aria-label="Phone OTP Login"
+              className="w-10 h-10 rounded-full border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-600 flex items-center justify-center"
+            >
+              <Phone className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
@@ -968,10 +1041,10 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
 
       {authLayout === 'hero-sheet' && (
         <main className="flex-1 flex flex-col items-center">
-          <div className="w-full max-w-2xl mx-auto">
-            <div className="pr-preserve-light relative h-44 sm:h-56 w-full overflow-hidden sm:rounded-b-3xl bg-[#0D0D10]">
+          <div className="w-full max-w-2xl mx-auto px-0 sm:px-4 sm:pt-4">
+            <div className="relative h-44 sm:h-52 w-full overflow-hidden sm:rounded-3xl bg-[#0D0D10] border-b sm:border border-[#D4A017]/40">
               <img
-                src={heroMobilityImg}
+                src={uiControls.welcomeHeroImageUrl?.trim() || heroMobilityImg}
                 alt="PRO RIDER AI"
                 onError={(e) => {
                   const img = e.currentTarget;
@@ -980,22 +1053,24 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                     img.src = fallbackSedanHeroImg;
                   }
                 }}
-                className="w-full h-full object-cover object-center opacity-80"
+                className="w-full h-full object-cover object-center"
                 loading="eager"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/25 flex flex-col justify-end p-5 sm:p-8">
-                <p className="text-[11px] font-bold uppercase tracking-widest !text-[#F4C430]">
-                  PRO RIDER AI
-                </p>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold !text-white">
-                  {tr(lang, 'PASSENGER PORTAL', 'مسافر پورٹل')}
-                </h2>
-                <p className="text-xs !text-zinc-200 mt-0.5">
-                  {tr(lang, 'Travel with Trust. Ride Smart across Pakistan.', 'اعتماد کے ساتھ محفوظ اور شفاف سفر کریں۔')}
-                </p>
-              </div>
+              {uiControls.authShowHeroBannerText && (
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-5">
+                  <span className="text-[11px] font-bold text-[#F4C430] uppercase tracking-widest">
+                    PRO RIDER AI
+                  </span>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold !text-white">
+                    {tr(lang, 'PASSENGER', 'مسافر پورٹل')}
+                  </h2>
+                  <p className="text-xs !text-zinc-200">
+                    {tr(lang, 'Travel with Trust. Pick & Drop, Ride & Fuel Sharing.', 'محفوظ اور آرام دہ سفر آپ کی دہلیز پر۔')}
+                  </p>
+                </div>
+              )}
             </div>
-            <div className="px-0 sm:px-4 -mt-6 relative z-10 pb-8">{AuthCardBody}</div>
+            <div className="px-0 sm:px-2 -mt-4 relative z-10 pb-8">{AuthCardBody}</div>
           </div>
         </main>
       )}

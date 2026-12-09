@@ -174,6 +174,23 @@ export interface ThemeConfig {
   updatedAt: number;
 }
 
+export interface UiControlsConfig {
+  aiAssistantEnabled: boolean;
+  aiPassengerEnabled: boolean;
+  aiPartnerEnabled: boolean;
+  welcomeHeroStyle: 'simple' | 'poster';
+  welcomeHeroImageUrl: string;
+  heroShowOverlayText: boolean;
+  heroShowServiceTiles: boolean;
+  heroShowWebsiteButton: boolean;
+  authShowGoogle: boolean;
+  authShowEmail: boolean;
+  authShowPhoneOtp: boolean;
+  authShowFacebookComingSoon: boolean;
+  authShowComingSoonFooter: boolean;
+  authShowHeroBannerText: boolean;
+}
+
 export interface PublicConfig {
   brand: string;
   tagline: string;
@@ -189,7 +206,12 @@ export interface PublicConfig {
   monthlyCommissionPct?: number;
   monthlyEscrowMode?: string;
   monthlyRequestExpiryHours?: number;
+  driverCancelEnabled?: boolean;
+  cancellationPenaltyEnabled?: boolean;
+  cancellationGraceSec?: number;
+  cancellationPenaltyPkr?: number;
   driverRingDurationSec?: number;
+  dispatchRadiusKm?: number;
   scheduleDefaults: {
     pickupTime: string;
     dropTime: string;
@@ -197,6 +219,7 @@ export interface PublicConfig {
     ratePerKm: number;
   };
   themeConfig?: ThemeConfig;
+  uiControls?: UiControlsConfig;
   fleet: FleetCategory[];
   zones: ServiceZone[];
   packages: MonthlyPackage[];
@@ -447,6 +470,11 @@ export interface Booking {
   my_offers?: BookingOffer[];
   transactions?: WalletTransaction[];
   monthly_attendance?: MonthlyAttendanceDay[];
+  confirmed_at?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by_role?: 'passenger' | 'partner' | 'admin' | string;
+  cancellation_reason?: string;
+  cancellation_penalty_pkr?: number;
   created_at: string;
 }
 

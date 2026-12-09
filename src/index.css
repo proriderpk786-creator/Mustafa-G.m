@@ -292,9 +292,11 @@ html[data-theme="sovereign-noir"] {
 }
 
 /* Explicit protection for intentionally light surfaces inside dark themes */
-.pr-preserve-light {
+.pr-preserve-light:not([class*="bg-[#0"]):not([class*="bg-black"]):not([class*="bg-gradient"]) {
   background-color: #ffffff;
   color: #0d0d10 !important;
+}
+.pr-preserve-light {
   --pr-3d-edge-gold: rgba(212, 160, 23, 0.68);
   --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.32);
   --pr-3d-edge-contrast: rgba(13, 13, 16, 0.65);

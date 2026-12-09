@@ -75,6 +75,7 @@ interface StreetMapProps {
   heightClass?: string;
   fullBleed?: boolean;
   routeError?: string | null;
+  onNavMetrics?: (metrics: { distanceKm: number; durationMin: number; hasTraffic: boolean } | null) => void;
 }
 
 function getHeatTierColor(score: number, openRequests = 0): {
@@ -334,6 +335,7 @@ const MapController: React.FC<{
   onMoveStateChange?: (moving: boolean) => void;
   onLocateUser?: (lat: number, lng: number) => void;
   setGpsNotice: (msg: string | null) => void;
+  onNavMetrics?: (metrics: { distanceKm: number; durationMin: number; hasTraffic: boolean } | null) => void;
   mapActionsRef: React.MutableRefObject<{
     zoomIn: () => void;
     zoomOut: () => void;
@@ -359,6 +361,7 @@ const MapController: React.FC<{
   onMoveStateChange,
   onLocateUser,
   setGpsNotice,
+  onNavMetrics,
   mapActionsRef,
 }) => {
   const map = useMap();
@@ -374,11 +377,13 @@ const MapController: React.FC<{
   const onRouteComputedRef = useRef(onRouteComputed);
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
+  const onNavMetricsRef = useRef(onNavMetrics);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({ lat: center[0], lng: center[1] });
   const userGestureActiveRef = useRef(false);
   onRouteComputedRef.current = onRouteComputed;
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
+  onNavMetricsRef.current = onNavMetrics;
 
   useEffect(() => {
     if (!map || !mapsLib || !(mapsLib as any).TrafficLayer) return;
@@ -614,15 +619,20 @@ const MapController: React.FC<{
 
     const drawTrafficColoredNavCoords = (
       coords: [number, number][],
-      speedIntervals?: Array<{ startPolylinePointIndex?: number; endPolylinePointIndex?: number; speed?: string }>
+      speedIntervals?: Array<{ startPolylinePointIndex?: number; endPolylinePointIndex?: number; speed?: string }>,
+      speeds?: number[] | null,
+      distances?: number[] | null,
+      explicitDistanceKm?: number,
+      explicitDurationMin?: number
     ) => {
       if (!mapsLib || coords.length < 2) return;
       const created: google.maps.Polyline[] = [];
+      let hasTraffic = false;
       const casing = new mapsLib.Polyline({
         path: coords.map(([lat, lng]) => ({ lat, lng })),
         strokeColor: '#F4C430',
         strokeWeight: 9,
-        strokeOpacity: 0.45,
+        strokeOpacity: 0.72,
         zIndex: 22,
         map,
       });
@@ -635,24 +645,26 @@ const MapController: React.FC<{
           if (endIdx <= startIdx) continue;
           const slice = coords.slice(startIdx, endIdx + 1);
           const congested = iv.speed === 'TRAFFIC_JAM' || iv.speed === 'SLOW';
+          if (congested) hasTraffic = true;
           const segLine = new mapsLib.Polyline({
             path: slice.map(([lat, lng]) => ({ lat, lng })),
-            strokeColor: congested ? '#DC2626' : '#1D4ED8',
+            strokeColor: congested ? '#DC2626' : '#111827',
             strokeWeight: congested ? 6 : 5.5,
-            strokeOpacity: 0.96,
+            strokeOpacity: 0.98,
             zIndex: congested ? 28 : 25,
             map,
           });
           created.push(segLine);
         }
       } else {
-        const segs = buildTrafficSegmentsFromCoords(coords, null, null, hotspots);
+        const segs = buildTrafficSegmentsFromCoords(coords, speeds, distances, hotspots);
         for (const seg of segs) {
+          if (seg.congested) hasTraffic = true;
           const segLine = new mapsLib.Polyline({
             path: seg.coords.map(([lat, lng]) => ({ lat, lng })),
-            strokeColor: seg.congested ? '#DC2626' : '#1D4ED8',
+            strokeColor: seg.congested ? '#DC2626' : '#111827',
             strokeWeight: seg.congested ? 6 : 5.5,
-            strokeOpacity: 0.96,
+            strokeOpacity: 0.98,
             zIndex: seg.congested ? 28 : 25,
             map,
           });
@@ -660,6 +672,17 @@ const MapController: React.FC<{
         }
       }
       liveNavPolylinesRef.current = created;
+      if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+        const km =
+          typeof explicitDistanceKm === 'number' && explicitDistanceKm > 0
+            ? explicitDistanceKm
+            : Number(haversineKmQuick(livePartner.lat, livePartner.lng, activeNavTarget.lat, activeNavTarget.lng).toFixed(2));
+        const mins =
+          typeof explicitDurationMin === 'number' && explicitDurationMin > 0
+            ? explicitDurationMin
+            : Math.max(1, Math.round((km / 30) * 60));
+        onNavMetricsRef.current?.({ distanceKm: km, durationMin: mins, hasTraffic });
+      }
       fitWithLivePartner();
     };
 
@@ -669,6 +692,54 @@ const MapController: React.FC<{
       }
       const pts = interpolateLineCoords([livePartner.lat, livePartner.lng], [activeNavTarget.lat, activeNavTarget.lng], 10);
       drawTrafficColoredNavCoords(pts);
+    };
+
+    const fetchServerRoadNavRoute = () => {
+      if (!activeNavTarget || !livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng)) {
+        return;
+      }
+      const apiUrl = `/api/map/route?fromLat=${livePartner.lat}&fromLng=${livePartner.lng}&toLat=${activeNavTarget.lat}&toLng=${activeNavTarget.lng}`;
+      fetch(apiUrl)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (cancelled) return;
+          if (Array.isArray(json?.coordinates) && json.coordinates.length >= 2) {
+            drawTrafficColoredNavCoords(
+              json.coordinates,
+              undefined,
+              json.speeds,
+              json.distances,
+              Number(json.distanceKm || 0),
+              Number(json.durationMin || 0)
+            );
+            return;
+          }
+          return fetch(
+            `https://router.project-osrm.org/route/v1/driving/${livePartner.lng},${livePartner.lat};${activeNavTarget.lng},${activeNavTarget.lat}?overview=full&geometries=geojson&annotations=speed,distance`
+          )
+            .then((r2) => (r2.ok ? r2.json() : null))
+            .then((osrmJson) => {
+              if (cancelled) return;
+              const primary = osrmJson?.routes?.[0];
+              const coords = primary?.geometry?.coordinates;
+              if (Array.isArray(coords) && coords.length >= 2) {
+                const ann = primary?.legs?.[0]?.annotation;
+                drawTrafficColoredNavCoords(
+                  coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]),
+                  undefined,
+                  ann?.speed,
+                  ann?.distance,
+                  primary.distance ? Number((primary.distance / 1000).toFixed(2)) : undefined,
+                  primary.duration ? Math.max(1, Math.round(primary.duration / 60)) : undefined
+                );
+              } else {
+                drawDirectNavFallback();
+              }
+            });
+        })
+        .catch(() => {
+          if (!cancelled) drawDirectNavFallback();
+        });
     };
 
     if (activeNavTarget && livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
@@ -694,20 +765,25 @@ const MapController: React.FC<{
             for (const p of arr) pts.push([p.lat(), p.lng()]);
           }
           const intervals = navPrimary.travelAdvisory?.speedReadingIntervals;
+          const gDistKm = navPrimary.distanceMeters ? Number((Number(navPrimary.distanceMeters) / 1000).toFixed(2)) : undefined;
+          const gDurMin = navPrimary.durationMillis ? Math.max(1, Math.round(Number(navPrimary.durationMillis) / 60000)) : undefined;
           if (pts.length >= 2) {
-            drawTrafficColoredNavCoords(pts, intervals);
+            drawTrafficColoredNavCoords(pts, intervals, null, null, gDistKm, gDurMin);
             return;
           }
           navPolys.forEach((polyline) => {
             polyline.setOptions({
-              strokeColor: '#1D4ED8',
+              strokeColor: '#111827',
               strokeWeight: 6,
-              strokeOpacity: 0.96,
+              strokeOpacity: 0.98,
               zIndex: 25,
             });
             polyline.setMap(map);
           });
           liveNavPolylinesRef.current = navPolys;
+          if (gDistKm && gDurMin) {
+            onNavMetricsRef.current?.({ distanceKm: gDistKm, durationMin: gDurMin, hasTraffic: false });
+          }
           fitWithLivePartner();
         };
 
@@ -716,7 +792,7 @@ const MapController: React.FC<{
             if (cancelled) return;
             const navPrimary = res?.routes?.[0];
             if (!navPrimary) {
-              drawDirectNavFallback();
+              fetchServerRoadNavRoute();
               return;
             }
             applyNavRoute(navPrimary);
@@ -727,18 +803,20 @@ const MapController: React.FC<{
                 if (cancelled) return;
                 const navPrimary = res2?.routes?.[0];
                 if (!navPrimary) {
-                  drawDirectNavFallback();
+                  fetchServerRoadNavRoute();
                   return;
                 }
                 applyNavRoute(navPrimary);
               })
               .catch(() => {
-                if (!cancelled) drawDirectNavFallback();
+                if (!cancelled) fetchServerRoadNavRoute();
               })
           );
       } else {
-        drawDirectNavFallback();
+        fetchServerRoadNavRoute();
       }
+    } else {
+      onNavMetricsRef.current?.(null);
     }
 
     if (!pickup || !dropoff) {
@@ -911,6 +989,7 @@ const LeafletFallbackMap: React.FC<{
   focusTarget?: MapFocusTarget | null;
   onLocateUser?: (lat: number, lng: number) => void;
   setGpsNotice: (msg: string | null) => void;
+  onNavMetrics?: (metrics: { distanceKm: number; durationMin: number; hasTraffic: boolean } | null) => void;
   mapActionsRef: React.MutableRefObject<{ zoomIn: () => void; zoomOut: () => void; locateMe: () => void } | null>;
 }> = ({
   center,
@@ -938,6 +1017,7 @@ const LeafletFallbackMap: React.FC<{
   focusTarget,
   onLocateUser,
   setGpsNotice,
+  onNavMetrics,
   mapActionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -947,12 +1027,15 @@ const LeafletFallbackMap: React.FC<{
     coords: [number, number][];
     speeds: number[] | null;
     distances: number[] | null;
+    distanceKm?: number;
+    durationMin?: number;
   } | null>(null);
   const lastLiveNavOriginRef = useRef<{ lat: number; lng: number; target: string } | null>(null);
   const onMapPickRef = useRef(onMapPick);
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
   const onLocateUserRef = useRef(onLocateUser);
+  const onNavMetricsRef = useRef(onNavMetrics);
   const pickModeRef = useRef(pickMode);
   const centerPinModeRef = useRef(centerPinMode);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({ lat: center[0], lng: center[1] });
@@ -962,6 +1045,7 @@ const LeafletFallbackMap: React.FC<{
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
   onLocateUserRef.current = onLocateUser;
+  onNavMetricsRef.current = onNavMetrics;
   pickModeRef.current = pickMode;
   centerPinModeRef.current = centerPinMode;
 
@@ -1139,6 +1223,7 @@ const LeafletFallbackMap: React.FC<{
     if (!liveRouteTarget || !navTarget || !livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng) || centerPinMode) {
       setLiveNavData(null);
       lastLiveNavOriginRef.current = null;
+      onNavMetricsRef.current?.(null);
       return;
     }
     const targetKey = `${liveRouteTarget}:${navTarget.lat.toFixed(4)},${navTarget.lng.toFixed(4)}`;
@@ -1158,27 +1243,63 @@ const LeafletFallbackMap: React.FC<{
       [navTarget.lat, navTarget.lng],
       10
     );
+    const directKm = Number(haversineKmQuick(livePartner.lat, livePartner.lng, navTarget.lat, navTarget.lng).toFixed(2));
+    const directMin = Math.max(1, Math.round((directKm / 30) * 60));
+
     fetch(
-      `https://router.project-osrm.org/route/v1/driving/${livePartner.lng},${livePartner.lat};${navTarget.lng},${navTarget.lat}?overview=full&geometries=geojson&annotations=speed,distance`
+      `/api/map/route?fromLat=${livePartner.lat}&fromLng=${livePartner.lng}&toLat=${navTarget.lat}&toLng=${navTarget.lng}`
     )
       .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
+      .then((apiJson) => {
         if (cancelled) return;
-        const primary = json?.routes?.[0];
-        const coords = primary?.geometry?.coordinates;
-        if (Array.isArray(coords) && coords.length >= 2) {
-          const ann = primary?.legs?.[0]?.annotation;
+        if (Array.isArray(apiJson?.coordinates) && apiJson.coordinates.length >= 2) {
           setLiveNavData({
-            coords: coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]),
-            speeds: Array.isArray(ann?.speed) ? ann.speed : null,
-            distances: Array.isArray(ann?.distance) ? ann.distance : null,
+            coords: apiJson.coordinates,
+            speeds: Array.isArray(apiJson.speeds) ? apiJson.speeds : null,
+            distances: Array.isArray(apiJson.distances) ? apiJson.distances : null,
+            distanceKm: Number(apiJson.distanceKm || directKm),
+            durationMin: Number(apiJson.durationMin || directMin),
           });
-        } else {
-          setLiveNavData({ coords: directFallback, speeds: null, distances: null });
+          return;
         }
+        return fetch(
+          `https://router.project-osrm.org/route/v1/driving/${livePartner.lng},${livePartner.lat};${navTarget.lng},${navTarget.lat}?overview=full&geometries=geojson&annotations=speed,distance`
+        )
+          .then((r2) => (r2.ok ? r2.json() : null))
+          .then((json) => {
+            if (cancelled) return;
+            const primary = json?.routes?.[0];
+            const coords = primary?.geometry?.coordinates;
+            if (Array.isArray(coords) && coords.length >= 2) {
+              const ann = primary?.legs?.[0]?.annotation;
+              setLiveNavData({
+                coords: coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]),
+                speeds: Array.isArray(ann?.speed) ? ann.speed : null,
+                distances: Array.isArray(ann?.distance) ? ann.distance : null,
+                distanceKm: primary.distance ? Number((primary.distance / 1000).toFixed(2)) : directKm,
+                durationMin: primary.duration ? Math.max(1, Math.round(primary.duration / 60)) : directMin,
+              });
+            } else {
+              setLiveNavData({
+                coords: directFallback,
+                speeds: null,
+                distances: null,
+                distanceKm: directKm,
+                durationMin: directMin,
+              });
+            }
+          });
       })
       .catch(() => {
-        if (!cancelled) setLiveNavData({ coords: directFallback, speeds: null, distances: null });
+        if (!cancelled) {
+          setLiveNavData({
+            coords: directFallback,
+            speeds: null,
+            distances: null,
+            distanceKm: directKm,
+            durationMin: directMin,
+          });
+        }
       });
     return () => {
       cancelled = true;
@@ -1291,13 +1412,22 @@ const LeafletFallbackMap: React.FC<{
         liveNavData?.distances,
         hotspots
       );
-      L.polyline(navCoords, { color: '#F4C430', weight: 9, opacity: 0.45 }).addTo(group);
+      const hasTraffic = navSegs.some((s) => s.congested);
+      L.polyline(navCoords, { color: '#F4C430', weight: 9, opacity: 0.72 }).addTo(group);
       navSegs.forEach((seg) => {
         L.polyline(seg.coords, {
-          color: seg.congested ? '#DC2626' : '#1D4ED8',
+          color: seg.congested ? '#DC2626' : '#111827',
           weight: seg.congested ? 6.5 : 5.5,
-          opacity: 0.96,
+          opacity: 0.98,
         }).addTo(group);
+      });
+      const fallbackKm = Number(
+        haversineKmQuick(livePartner.lat, livePartner.lng, activeNavTarget.lat, activeNavTarget.lng).toFixed(2)
+      );
+      onNavMetricsRef.current?.({
+        distanceKm: liveNavData?.distanceKm || fallbackKm,
+        durationMin: liveNavData?.durationMin || Math.max(1, Math.round((fallbackKm / 30) * 60)),
+        hasTraffic,
       });
     }
 
@@ -1468,11 +1598,20 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   heightClass = 'h-[360px] md:h-[420px]',
   fullBleed = false,
   routeError = null,
+  onNavMetrics = undefined,
 }) => {
   const hasGoogleKey = Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim().length > 10);
   const [useFallbackMap, setUseFallbackMap] = useState(!hasGoogleKey);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
+  const [navMetrics, setNavMetrics] = useState<{ distanceKm: number; durationMin: number; hasTraffic: boolean } | null>(null);
+  const handleNavMetrics = React.useCallback(
+    (m: { distanceKm: number; durationMin: number; hasTraffic: boolean } | null) => {
+      setNavMetrics(m);
+      onNavMetrics?.(m);
+    },
+    [onNavMetrics]
+  );
   const [internalLayerEnabled, setInternalLayerEnabled] = useState(showDemandLayer);
   const layerEnabled = externalDemandVisible !== undefined ? externalDemandVisible : internalLayerEnabled;
   const setLayerEnabled = (next: boolean | ((v: boolean) => boolean)) => {
@@ -1678,6 +1817,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             focusTarget={safeFocusTarget}
             onLocateUser={onLocateUser}
             setGpsNotice={setGpsNotice}
+            onNavMetrics={handleNavMetrics}
             mapActionsRef={mapActionsRef}
           />
         ) : (
@@ -1720,6 +1860,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 onMoveStateChange={onMoveStateChange}
                 onLocateUser={onLocateUser}
                 setGpsNotice={setGpsNotice}
+                onNavMetrics={handleNavMetrics}
                 mapActionsRef={mapActionsRef}
               />
 
@@ -1932,7 +2073,24 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
-        {route && controlsLayout !== 'compact-picker' && !(d3Visible && inspectedHotspot && !pickMode) && (
+        {liveRouteTarget && navMetrics && !pickMode && !centerPinMode && (
+          <div className="absolute bottom-4 left-3 z-20 inline-flex items-center gap-2 rounded-xl bg-[#0D0D10]/95 text-white border border-[#F4C430]/60 px-3 py-1.5 shadow-lg text-[11px] font-bold">
+            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${navMetrics.hasTraffic ? 'bg-red-500 animate-pulse' : 'bg-emerald-400'}`} />
+            <span className="font-mono tabular-nums">
+              {navMetrics.distanceKm} km · ~{navMetrics.durationMin} min
+            </span>
+            <span className="text-[#F4C430] uppercase text-[10px]">
+              {liveRouteTarget === 'dropoff' ? '→ B' : '→ Pickup'}
+            </span>
+            {navMetrics.hasTraffic && (
+              <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-black uppercase">
+                Traffic
+              </span>
+            )}
+          </div>
+        )}
+
+        {route && !(liveRouteTarget && navMetrics) && controlsLayout !== 'compact-picker' && !(d3Visible && inspectedHotspot && !pickMode) && (
           <div className="absolute bottom-4 left-3 z-20 rounded-xl bg-white/95 backdrop-blur border border-[#0D0D10]/20 px-3 py-1.5 shadow text-[11px] font-bold text-[#0D0D10] font-mono tabular-nums">
             {route.distanceKm} km · ~{route.durationMin} min
           </div>

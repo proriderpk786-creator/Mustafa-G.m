@@ -2,7 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { verifyAuthToken, type UserRole } from './auth.ts';
 import { db } from './db.ts';
-import { createLiveGeminiSession, type AiPersona } from './gemini.ts';
+import { createLiveGeminiSession, sanitizePakistaniUrdu, type AiPersona } from './gemini.ts';
 
 interface ConnectedClient {
   ws: WebSocket;
@@ -12,6 +12,82 @@ interface ConnectedClient {
 
 const clients = new Set<ConnectedClient>();
 const activeCallBookingByUser = new Map<string, string>();
+
+const DEVANAGARI_RE = /[\u0900-\u097F]/;
+const DEVA_VOWELS: Record<string, string> = {
+  'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'ee', 'उ': 'u', 'ऊ': 'oo',
+  'ऋ': 'ri', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'अं': 'an', 'अः': 'ah',
+  'ऑ': 'o', 'ऍ': 'e',
+};
+const DEVA_MATRAS: Record<string, string> = {
+  'ा': 'a', 'ि': 'i', 'ी': 'ee', 'ु': 'u', 'ू': 'oo', 'ृ': 'ri',
+  'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'e',
+  'ं': 'n', 'ँ': 'n', 'ः': 'h',
+};
+const DEVA_CONSONANTS: Record<string, string> = {
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'ng',
+  'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'ny',
+  'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n',
+  'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n',
+  'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm',
+  'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh',
+  'ष': 'sh', 'स': 's', 'ह': 'h', 'क़': 'q', 'ख़': 'kh',
+  'ग़': 'gh', 'ज़': 'z', 'ड़': 'r', 'ढ़': 'rh', 'फ़': 'f', 'य़': 'y',
+};
+const DEVA_DIGITS: Record<string, string> = {
+  '०': '0', '१': '1', '२': '2', '३': '3', '४': '4',
+  '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
+};
+
+function sanitizeNoDevanagari(text: string): string {
+  if (!text || !DEVANAGARI_RE.test(text)) return text;
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const code = ch.charCodeAt(0);
+    if (code < 0x0900 || code > 0x097f) {
+      out += ch;
+      continue;
+    }
+    if (ch === '।') {
+      out += '. ';
+      continue;
+    }
+    if (ch === '॥') {
+      out += '. ';
+      continue;
+    }
+    if (DEVA_DIGITS[ch]) {
+      out += DEVA_DIGITS[ch];
+      continue;
+    }
+    if (DEVA_VOWELS[ch]) {
+      out += DEVA_VOWELS[ch];
+      continue;
+    }
+    const next = text[i + 1] || '';
+    const withNukta = next === '़' ? ch + next : ch;
+    if (DEVA_CONSONANTS[withNukta]) {
+      if (next === '़') i++;
+      out += DEVA_CONSONANTS[withNukta];
+      const after = text[i + 1] || '';
+      if (after === '्') {
+        i++;
+      } else if (DEVA_MATRAS[after]) {
+        out += DEVA_MATRAS[after];
+        i++;
+      } else if (after && after !== ' ' && DEVANAGARI_RE.test(after) && !['ं', 'ँ', 'ः', '।', '॥'].includes(after)) {
+        out += 'a';
+      }
+      continue;
+    }
+    if (DEVA_MATRAS[ch]) {
+      out += DEVA_MATRAS[ch];
+      continue;
+    }
+  }
+  return out.replace(/[\u0900-\u097F]/g, '').replace(/\s{2,}/g, ' ');
+}
 
 function haversineKmWs(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -444,6 +520,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     const lang = url.searchParams.get('lang') === 'ur' ? 'ur' : 'en';
 
     let session: any = null;
+    let baseSystemInstruction = '';
     let closed = false;
 
     const safeSend = (payload: Record<string, unknown>) => {
@@ -453,17 +530,27 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     };
 
     try {
-      session = await createLiveGeminiSession({
+      const created = await createLiveGeminiSession({
         persona,
         lang,
         onAudio: (data) => safeSend({ type: 'audio', data }),
-        onInputTranscript: (text) => safeSend({ type: 'inputTranscript', text }),
-        onOutputTranscript: (text) => safeSend({ type: 'outputTranscript', text }),
+        onInputTranscript: (text) => {
+          const clean = sanitizePakistaniUrdu(sanitizeNoDevanagari(text));
+          if (clean) safeSend({ type: 'inputTranscript', text: clean });
+        },
+        onOutputTranscript: (text) => {
+          const clean = sanitizePakistaniUrdu(sanitizeNoDevanagari(text));
+          if (clean) safeSend({ type: 'outputTranscript', text: clean });
+        },
+        onToolCall: (calls) => safeSend({ type: 'toolCall', calls }),
+        onInteractionStatus: (status) => safeSend({ type: 'interactionStatus', status }),
         onTurnComplete: () => safeSend({ type: 'turnComplete' }),
         onInterrupted: () => safeSend({ type: 'interrupted' }),
         onError: (message) => safeSend({ type: 'error', message }),
         onClose: () => safeSend({ type: 'closed' }),
       });
+      session = created.session;
+      baseSystemInstruction = created.baseSystemInstruction;
       safeSend({ type: 'ready' });
     } catch (err: any) {
       safeSend({ type: 'error', message: err?.message || 'Unable to connect Gemini Live voice session' });
@@ -474,7 +561,15 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     ws.on('message', (raw) => {
       if (!session || closed) return;
       try {
-        const msg = JSON.parse(raw.toString()) as { type?: string; data?: string; text?: string };
+        const msg = JSON.parse(raw.toString()) as {
+          type?: string;
+          data?: string;
+          text?: string;
+          id?: string;
+          name?: string;
+          response?: Record<string, unknown>;
+          systemInstruction?: string;
+        };
         if (msg.type === 'audio' && typeof msg.data === 'string' && msg.data.length > 0) {
           session.sendRealtimeInput({
             audio: {
@@ -482,14 +577,36 @@ export function attachWebSocketServer(httpServer: HttpServer) {
               mimeType: 'audio/pcm;rate=16000',
             },
           });
-        } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
+        } else if (
+          (msg.type === 'text' || msg.type === 'dispatchAlert') &&
+          typeof msg.text === 'string' &&
+          msg.text.trim()
+        ) {
           session.sendClientContent({
             turns: [{ role: 'user', parts: [{ text: msg.text.trim() }] }],
             turnComplete: true,
           });
+        } else if (msg.type === 'contextUpdate' && typeof msg.systemInstruction === 'string' && msg.systemInstruction.trim()) {
+          try {
+            session.sendContextUpdate({
+              systemInstruction: `${baseSystemInstruction}\n\n[APP_LIVE_CONTEXT]\n${msg.systemInstruction.trim()}`,
+            });
+          } catch {
+            // ignore if model/session doesn't support mid-session context update
+          }
+        } else if (msg.type === 'toolResponse' && msg.name) {
+          session.sendToolResponse({
+            functionResponses: [
+              {
+                id: msg.id,
+                name: msg.name,
+                response: msg.response || { ok: true },
+              },
+            ],
+          });
         }
       } catch {
-        // ignore malformed audio frame
+        // ignore malformed audio/control frame
       }
     });
 

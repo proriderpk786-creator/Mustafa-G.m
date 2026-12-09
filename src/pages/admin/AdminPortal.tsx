@@ -799,6 +799,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<any[]>([]);
   const [securityLogs, setSecurityLogs] = useState<any[]>([]);
   const [passengers, setPassengers] = useState<PassengerAccount[]>([]);
 
@@ -935,12 +936,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         ])
       );
       setAdminUser(me.user);
-      const [cloudApps, cloudRides, topupApiRes, cloudTopups, cloudWallets] = await Promise.all([
+      const [cloudApps, cloudRides, topupApiRes, cloudTopups, cloudWallets, delRes] = await Promise.all([
         fetchAllPartnerApplicationsForAdmin().catch(() => []),
         fetchAllAvailableRidesForAdmin().catch(() => []),
         apiRequest<{ topups: any[] }>('/api/admin/wallet-topups', { role: 'admin' }).catch(() => ({ topups: [] })),
         fetchAllWalletTopupsForAdmin().catch(() => []),
         fetchAllWalletsForAdmin().catch(() => []),
+        apiRequest<{ requests: any[] }>('/api/admin/account-deletions', { role: 'admin' }).catch(() => ({ requests: [] })),
       ]);
       const localShared = readSharedLocalPartners();
       const mergedPartners = applyCloudWalletBalancesToPartners(
@@ -1027,6 +1029,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }
       setTransactions(Array.isArray(fin?.transactions) ? fin.transactions : []);
       setTickets(Array.isArray(tkt?.tickets) ? tkt.tickets : []);
+      setDeletionRequests(Array.isArray(delRes?.requests) ? delRes.requests : []);
       setSecurityLogs(Array.isArray(sec?.logs) ? sec.logs : []);
       setPassengers(Array.isArray(psg?.passengers) ? psg.passengers : []);
 
@@ -1213,6 +1216,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         'partner:location',
         'wallet:topup_requested',
         'support:new',
+        'deletion:new',
       ].includes(event)
     ) {
       loadAll();
@@ -2023,7 +2027,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: any }> = [
     { id: 'dashboard', label: tr(lang, 'Operations & Live Map', 'آپریشنز اور لائیو نقشہ'), icon: Activity },
-    { id: 'theme', label: tr(lang, 'Theme & Design Studio', 'تھیم اور ڈیزائن اسٹوڈیو'), icon: Palette },
+    { id: 'theme', label: tr(lang, 'Theme, Hero & AI Controls', 'تھیم، ہیرو اور اے آئی کنٹرولز'), icon: Palette },
     { id: 'fleet', label: tr(lang, 'Fleet & Vehicle Photos', 'گاڑیاں اور فوٹوز'), icon: Car },
     { id: 'fares', label: tr(lang, 'Fare Tariffs & Multipliers', 'کرایہ اور ریٹس سیٹنگز'), icon: Sliders },
     { id: 'passengers', label: tr(lang, 'Passengers & Accounts', 'مسافر اور اکاؤنٹس'), icon: UserCheck },
@@ -2743,6 +2747,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               homeLayout: HomeLayoutId;
               authLayout: AuthLayoutId;
               forceGlobal: boolean;
+              uiControls?: any;
             }) => {
               await apiRequest('/api/admin/theme', {
                 method: 'PUT',
@@ -2751,7 +2756,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               });
               await onRefreshConfig?.();
               window.dispatchEvent(new Event('pr:refresh-config'));
-              toast.success(tr(lang, 'Global theme & layout applied to entire app!', 'گلوبل تھیم اور ڈیزائن پوری ایپ پر لاگو کر دیا گیا ہے!'));
+              toast.success(tr(lang, 'Theme, Hero & AI settings applied to entire app!', 'تھیم، ہیرو اور اے آئی سیٹنگز پوری ایپ پر لاگو کر دی گئیں!'));
               await loadAll();
             }}
           />
@@ -3122,7 +3127,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             fleet={fleet}
             settings={settings}
             lang={lang}
-            onReload={loadAll}
+            onReload={async () => {
+              await loadAll();
+              await onRefreshConfig?.();
+            }}
             onShowToast={(msg: string, type?: ToastType) =>
               toast.show(msg, { type: type ?? inferToastType(msg) })
             }
@@ -3145,8 +3153,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         {tab === 'bookings' && (
           <BookingsManagementTab
             bookings={bookings}
+            settings={settings}
             lang={lang}
             onReload={loadAll}
+            onUpdatePolicySettings={async (patch: Record<string, string>) => {
+              await apiRequest('/api/admin/settings', {
+                method: 'PUT',
+                role: 'admin',
+                body: patch,
+              });
+              setSettings((prev) => ({ ...prev, ...patch }));
+              await onRefreshConfig?.();
+            }}
             onClearAllRides={async () => {
               await apiRequest('/api/admin/bookings/clear-all', {
                 method: 'DELETE',
@@ -3682,6 +3700,92 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 ))}
               </div>
             )}
+
+            {/* Account Deletion Requests (Play Store Compliance Queue) */}
+            <div className="pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold">
+                  {tr(lang, 'Account Deletion Requests', 'اکاؤنٹ ڈیلیٹ کرنے کی درخواستیں')}
+                </h2>
+                <span className="text-xs font-mono text-zinc-500">
+                  {tr(lang, 'Public URL:', 'پبلک لنک:')} /delete-account
+                </span>
+              </div>
+              {deletionRequests.length === 0 ? (
+                <div className="rounded-2xl border border-zinc-200 bg-white p-6 text-center text-xs text-zinc-500">
+                  {tr(lang, 'No account deletion requests submitted yet.', 'ابھی تک کوئی اکاؤنٹ ڈیلیٹ کرنے کی درخواست موصول نہیں ہوئی۔')}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {deletionRequests.map((reqRow) => (
+                    <div key={reqRow.id} className="rounded-2xl border border-red-200/80 bg-white p-5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-bold text-[#0D0D10]">
+                          {reqRow.id} · {String(reqRow.role || 'passenger').toUpperCase()} · {reqRow.full_name}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            reqRow.status === 'completed'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : reqRow.status === 'rejected'
+                              ? 'bg-zinc-200 text-zinc-700'
+                              : 'bg-red-100 text-red-700'
+                          }`}
+                        >
+                          {reqRow.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-700 font-mono">
+                        {reqRow.email || '—'} · {reqRow.phone || '—'}
+                      </p>
+                      {reqRow.reason && <p className="text-xs text-zinc-600">{reqRow.reason}</p>}
+                      {reqRow.status !== 'completed' && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/admin/account-deletions/${reqRow.id}/status`, {
+                                  method: 'POST',
+                                  role: 'admin',
+                                  body: { status: 'completed', purgeAccount: true, adminNote: 'Account data purged per request.' },
+                                });
+                                toast.success(tr(lang, `Deletion ${reqRow.id} completed.`, `درخواست ${reqRow.id} مکمل کر دی گئی۔`));
+                                await loadAll();
+                              } catch (err: any) {
+                                toast.error(err?.message || 'Action failed.');
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold"
+                          >
+                            {tr(lang, 'Confirm Purge & Complete', 'اکاؤنٹ حذف کر کے مکمل کریں')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/admin/account-deletions/${reqRow.id}/status`, {
+                                  method: 'POST',
+                                  role: 'admin',
+                                  body: { status: 'rejected', purgeAccount: false, adminNote: 'Could not verify matching account.' },
+                                });
+                                toast.info(tr(lang, `Deletion ${reqRow.id} marked rejected.`, `درخواست ${reqRow.id} مسترد کر دی گئی۔`));
+                                await loadAll();
+                              } catch (err: any) {
+                                toast.error(err?.message || 'Action failed.');
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl border border-zinc-300 text-zinc-700 text-xs font-bold"
+                          >
+                            {tr(lang, 'Reject', 'مسترد کریں')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

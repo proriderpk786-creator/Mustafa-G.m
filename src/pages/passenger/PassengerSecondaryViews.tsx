@@ -46,6 +46,7 @@ import {
   Sparkles,
   Star,
   Sun,
+  Trash2,
   User as UserIcon,
   UserCheck,
   Volume2,
@@ -64,6 +65,7 @@ import {
   type BookingTransitionEvent,
 } from '../../components/BookingMotion';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
+import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
 import { LuxuryMonogram } from '../../components/BrandMark';
 import {
@@ -105,6 +107,7 @@ import type {
   AppNotification,
   Booking,
   Language,
+  PublicConfig,
   SupportTicket,
   User,
   WalletTransaction,
@@ -133,12 +136,13 @@ export const PassengerBookingsView: React.FC<{
   bookings: Booking[];
   passengerName: string;
   lang?: Language;
+  config?: PublicConfig | null;
   initialTab?: 'pending' | 'active' | 'completed' | 'cancelled';
   livePartnerLocations?: Record<string, { lat: number; lng: number }>;
   passengerLiveLocation?: { lat: number; lng: number } | null;
   onRefresh: () => Promise<void>;
   onOpenSupport: (bookingId: string) => void;
-}> = ({ bookings, passengerName, lang = 'en', initialTab, livePartnerLocations = {}, passengerLiveLocation = null, onRefresh, onOpenSupport }) => {
+}> = ({ bookings, passengerName, lang = 'en', config = null, initialTab, livePartnerLocations = {}, passengerLiveLocation = null, onRefresh, onOpenSupport }) => {
   const { isDark } = useTheme();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -222,6 +226,11 @@ export const PassengerBookingsView: React.FC<{
   const [shareBooking, setShareBooking] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [trackingBooking, setTrackingBooking] = useState<Booking | null>(null);
+  const [trackingNavMetrics, setTrackingNavMetrics] = useState<{
+    distanceKm: number;
+    durationMin: number;
+    hasTraffic: boolean;
+  } | null>(null);
   const [secureCommTarget, setSecureCommTarget] = useState<{
     booking: Booking;
     tab: 'call' | 'chat';
@@ -388,9 +397,9 @@ export const PassengerBookingsView: React.FC<{
     }
   };
 
-  const handleCancelBooking = async (bookingId: string) => {
+  const handleCancelBooking = async (bookingId: string, reasonCode?: string, reasonText?: string) => {
     setActionBusyId(bookingId);
-    const markLocalCancelled = () => {
+    const markLocalCancelled = (penaltyPkr = 0) => {
       try {
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
@@ -401,7 +410,19 @@ export const PassengerBookingsView: React.FC<{
               if (Array.isArray(list)) {
                 localStorage.setItem(
                   k,
-                  JSON.stringify(list.map((b) => (b.id === bookingId ? { ...b, status: 'cancelled' as const } : b)))
+                  JSON.stringify(
+                    list.map((b) =>
+                      b.id === bookingId
+                        ? {
+                            ...b,
+                            status: 'cancelled' as const,
+                            cancelled_by_role: 'passenger',
+                            cancellation_reason: reasonText || reasonCode || '',
+                            cancellation_penalty_pkr: penaltyPkr,
+                          }
+                        : b
+                    )
+                  )
                 );
               }
             }
@@ -412,19 +433,38 @@ export const PassengerBookingsView: React.FC<{
       }
     };
     try {
-      await apiRequest(`/api/passenger/bookings/${bookingId}/cancel`, {
-        method: 'POST',
-        role: 'passenger',
-      });
+      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+        `/api/passenger/bookings/${bookingId}/cancel`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { reasonCode, reasonText },
+        }
+      );
+      const penaltyPkr = Number(res?.penaltyPkr || 0);
       await cancelAvailableRideInFirestore(bookingId).catch(() => false);
-      markLocalCancelled();
+      markLocalCancelled(penaltyPkr);
+      setCancelModalBooking(null);
+      setTrackingBooking(null);
       await onRefresh();
       setTab('cancelled');
-      toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
+      if (penaltyPkr > 0) {
+        toast.warning(
+          tr(
+            lang,
+            `Booking cancelled. A Rs. ${penaltyPkr} late-cancellation penalty was applied.`,
+            `بُکنگ منسوخ ہو گئی۔ 10 سیکنڈ کے بعد منسوخ کرنے پر آپ کو ${penaltyPkr} روپے کی پینلٹی پڑی ہے۔`
+          )
+        );
+      } else {
+        toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
+      }
     } catch (err: any) {
       if (isNotFoundOrOfflineError(err)) {
         await cancelAvailableRideInFirestore(bookingId).catch(() => false);
-        markLocalCancelled();
+        markLocalCancelled(0);
+        setCancelModalBooking(null);
+        setTrackingBooking(null);
         await onRefresh();
         setTab('cancelled');
         toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
@@ -463,7 +503,7 @@ export const PassengerBookingsView: React.FC<{
     }
   };
 
-  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
 
   const tabLabels: Record<'pending' | 'active' | 'completed' | 'cancelled', string> = {
     pending: tr(lang, 'Upcoming', 'آنے والی'),
@@ -1073,42 +1113,15 @@ export const PassengerBookingsView: React.FC<{
                                 </button>
                               )}
                               {(isPending || ['confirmed', 'on_the_way', 'arrived'].includes(b.status)) && (
-                                confirmCancelId === b.id ? (
-                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-500/40 bg-red-500/15">
-                                    <span className="text-[11px] font-bold text-red-400">
-                                      {tr(lang, 'Cancel?', 'منسوخ کریں؟')}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      disabled={actionBusyId === b.id}
-                                      onClick={async () => {
-                                        await handleCancelBooking(b.id);
-                                        setConfirmCancelId(null);
-                                      }}
-                                      className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-extrabold disabled:opacity-50"
-                                    >
-                                      {tr(lang, 'Yes', 'ہاں')}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={actionBusyId === b.id}
-                                      onClick={() => setConfirmCancelId(null)}
-                                      className="px-2 py-0.5 rounded bg-zinc-700 text-zinc-200 text-[11px] font-bold"
-                                    >
-                                      {tr(lang, 'No', 'نہیں')}
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={actionBusyId === b.id}
-                                    onClick={() => setConfirmCancelId(b.id)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                    {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
-                                  </button>
-                                )
+                                <button
+                                  type="button"
+                                  disabled={actionBusyId === b.id}
+                                  onClick={() => setCancelModalBooking(b)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 disabled:opacity-50"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
+                                </button>
                               )}
                             </div>
                           </motion.div>
@@ -1247,36 +1260,65 @@ export const PassengerBookingsView: React.FC<{
 
         return (
           <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
-            onClick={() => setTrackingBooking(null)}
+            className={`fixed inset-0 z-[9990] w-full h-[100dvh] flex flex-col overflow-hidden ${
+              isDark ? 'bg-[#0D0D10] text-zinc-100' : 'bg-white text-[#0D0D10]'
+            }`}
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-2xl rounded-3xl overflow-hidden shadow-2xl border ${
-                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-zinc-100' : 'bg-white border-zinc-200 text-[#0D0D10]'
-              }`}
-            >
-              <div className="px-4 py-3 bg-[#0D0D10] text-white border-b border-[#D4A017]/40 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="font-display font-bold text-sm truncate">
-                      {tr(lang, 'Live Captain Tracking', 'کیپٹن کی لائیو لوکیشن')}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-mono text-[#F4C430] truncate">
-                    {liveBooking.id} · {trBookingStatus(lang, liveBooking.status)}
-                  </p>
+            <div className="px-4 py-3 bg-[#0D0D10] text-white border-b border-[#D4A017]/40 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="font-display font-bold text-sm truncate">
+                    {tr(lang, 'Live Captain Tracking', 'کیپٹن کی لائیو لوکیشن')}
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setTrackingBooking(null)}
-                  className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <p className="text-[11px] font-mono text-[#F4C430] truncate">
+                  {liveBooking.id} · {trBookingStatus(lang, liveBooking.status)}
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setTrackingBooking(null)}
+                className="min-w-[44px] min-h-[44px] p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex items-center justify-center"
+                aria-label={tr(lang, 'Close tracking', 'ٹریکنگ بند کریں')}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
+            {/* Crisp Black Road Navigation Bar */}
+            {!isFinished && (
+              <div className="px-4 py-2 bg-[#111827] text-white border-b border-zinc-800 flex items-center justify-between gap-2 text-xs shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Navigation className="w-4 h-4 text-[#F4C430] shrink-0" />
+                  <span className="font-bold truncate">
+                    {liveBooking.status === 'started'
+                      ? tr(lang, 'Road Route to Drop-off', 'ڈراپ آف تک روڈ روٹ')
+                      : tr(lang, 'Captain Route to Your Pickup', 'کیپٹن کے آنے کا روڈ روٹ')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 font-mono font-extrabold">
+                  {trackingNavMetrics ? (
+                    <>
+                      <span className={trackingNavMetrics.hasTraffic ? 'text-red-400' : 'text-emerald-400'}>
+                        {trackingNavMetrics.distanceKm} km · ~{trackingNavMetrics.durationMin} min
+                      </span>
+                      {trackingNavMetrics.hasTraffic && (
+                        <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black uppercase">
+                          {tr(lang, 'Traffic', 'رش')}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[#F4C430]">
+                      {liveLoc ? tr(lang, 'Route Active', 'روٹ فعال') : tr(lang, 'Syncing GPS...', 'جی پی ایس...')}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="relative flex-1 min-h-[42dvh] w-full">
               <StreetMap
                 center={
                   liveLoc
@@ -1318,10 +1360,14 @@ export const PassengerBookingsView: React.FC<{
                       }
                     : null
                 }
-                heightClass="h-[340px] sm:h-[400px]"
+                showDemandLayer={false}
+                fullBleed
+                onNavMetrics={setTrackingNavMetrics}
+                heightClass="h-full w-full"
               />
+            </div>
 
-              <div className={`p-4 space-y-3 border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+            <div className={`p-4 space-y-3 border-t shrink-0 max-h-[38dvh] overflow-y-auto ${isDark ? 'bg-[#121217] border-zinc-800' : 'bg-white border-zinc-200'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-13 h-13 rounded-2xl bg-zinc-800 border-2 border-[#D4A017] overflow-hidden flex items-center justify-center shrink-0">
@@ -1407,41 +1453,15 @@ export const PassengerBookingsView: React.FC<{
                       {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر کریں')}
                     </button>
                     {['confirmed', 'on_the_way', 'arrived'].includes(liveBooking.status) && (
-                      confirmCancelId === liveBooking.id ? (
-                        <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/40 bg-red-500/15">
-                          <span className="text-xs font-bold text-red-400">{tr(lang, 'Cancel ride?', 'منسوخ کریں؟')}</span>
-                          <button
-                            type="button"
-                            disabled={actionBusyId === liveBooking.id}
-                            onClick={async () => {
-                              await handleCancelBooking(liveBooking.id);
-                              setConfirmCancelId(null);
-                              setTrackingBooking(null);
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-extrabold disabled:opacity-50"
-                          >
-                            {tr(lang, 'Yes', 'ہاں')}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={actionBusyId === liveBooking.id}
-                            onClick={() => setConfirmCancelId(null)}
-                            className="px-2.5 py-1 rounded-lg bg-zinc-700 text-zinc-200 text-xs font-bold"
-                          >
-                            {tr(lang, 'No', 'نہیں')}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={actionBusyId === liveBooking.id}
-                          onClick={() => setConfirmCancelId(liveBooking.id)}
-                          className="py-2.5 px-3 rounded-xl border border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                          {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
-                        </button>
-                      )
+                      <button
+                        type="button"
+                        disabled={actionBusyId === liveBooking.id}
+                        onClick={() => setCancelModalBooking(liveBooking)}
+                        className="py-2.5 px-3 rounded-xl border border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
+                      </button>
                     )}
                   </div>
                   {safetyResultByBooking[liveBooking.id] && (
@@ -1449,9 +1469,8 @@ export const PassengerBookingsView: React.FC<{
                       {safetyResultByBooking[liveBooking.id]}
                     </div>
                   )}
+                  </div>
                 </div>
-              </div>
-            </div>
           </div>
         );
       })()}
@@ -1577,6 +1596,20 @@ export const PassengerBookingsView: React.FC<{
           onClose={() => setSecureCommTarget(null)}
         />
       )}
+      <CancellationReasonModal
+        isOpen={Boolean(cancelModalBooking)}
+        role="passenger"
+        booking={cancelModalBooking}
+        config={config}
+        lang={lang}
+        busy={Boolean(cancelModalBooking && actionBusyId === cancelModalBooking.id)}
+        onClose={() => setCancelModalBooking(null)}
+        onConfirmCancel={(reasonCode, reasonText) => {
+          if (cancelModalBooking) {
+            void handleCancelBooking(cancelModalBooking.id, reasonCode, reasonText);
+          }
+        }}
+      />
     </div>
   );
 };
@@ -3557,6 +3590,24 @@ export const PassengerProfileView: React.FC<{
                 <span className="text-xs font-semibold">{tr(lang, 'Rate App', 'ایپ کو ریٹ کریں')}</span>
               </div>
               <ChevronRight className="w-4 h-4 text-zinc-500" />
+            </button>
+
+            {/* Request Account Deletion (Play Store Compliance) */}
+            <button
+              type="button"
+              onClick={() => {
+                window.history.pushState({}, '', '/delete-account');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className={`w-full p-3.5 flex items-center justify-between text-start transition-colors ${
+                isDark ? 'hover:bg-red-950/30 text-red-400' : 'hover:bg-red-50 text-red-600'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Trash2 className="w-4 h-4 text-red-500" />
+                <span className="text-xs font-semibold">{tr(lang, 'Request Account Deletion', 'اکاؤنٹ حذف کرنے کی درخواست')}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-red-400" />
             </button>
           </div>
         </div>

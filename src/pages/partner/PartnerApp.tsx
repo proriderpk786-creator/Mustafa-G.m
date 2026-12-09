@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Car,
@@ -26,6 +26,7 @@ import {
   useFirebase,
   type WalletTopupRequestCloud,
 } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { t, tr, trVerificationStatus } from '../../i18n/translations';
 import type {
   AppNotification,
@@ -56,11 +57,14 @@ import {
   playRideBell,
   saveRideBellSound,
   sendRideBrowserNotification,
+  stopRideBell,
+  unlockRideBellAudio,
   type RideBellSoundId,
 } from '../../utils/rideBell';
 import { isInstantBookingExpired, isRidePurged, isScheduledPendingExpired } from '../../utils/bookingExpiry';
 import { isSameFleetCategory } from '../../utils/fleetCategory';
 import { enableInAppNotifications, requestAppPermission } from '../../utils/permissions';
+import { subscribeBrowserWebPush, syncWebPushDeviceState } from '../../utils/webPushClient';
 import { NotificationsView, SupportView } from '../passenger/PassengerSecondaryViews';
 import { PartnerAuth, PartnerVerificationAndVehicleView } from './PartnerAuthAndDocs';
 import { PartnerFinanceView, PartnerProfileView } from './PartnerFinanceAndProfile';
@@ -251,6 +255,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
+  const { uiControls } = useTheme();
   const {
     firebaseUser,
     authReady,
@@ -268,6 +273,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     ridesSyncReady,
     updateOnlinePartnerLocationInFirestore,
     clearOnlinePartnerInFirestore,
+    acceptAvailableRideInFirestore,
+    applyToMonthlyRideInFirestore,
+    updateAvailableRideStatusInFirestore,
+    cancelAvailableRideInFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('partner'));
   const [user, setUser] = useState<User | null>(() => getStoredRoleUser<User>('partner'));
@@ -336,13 +345,244 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
+  const liveDispatchAlert = useMemo(() => {
+    if (!incomingRideNotice || !incomingRideNotice.id) return null;
+    return {
+      id: incomingRideNotice.id,
+      text: `[LIVE_DISPATCH_ALERT] New ride request from ${incomingRideNotice.pickup_address} to ${incomingRideNotice.dropoff_address}, fare Rs. ${incomingRideNotice.proposed_fare_pkr}, vehicle category ${incomingRideNotice.vehicle_category_name}.`,
+    };
+  }, [incomingRideNotice?.id, incomingRideNotice?.proposed_fare_pkr]);
+
+  const handleExecutePartnerTool = async (name: string, args: Record<string, any>): Promise<Record<string, unknown>> => {
+    if (!user) {
+      return { ok: false, error: 'Partner not signed in' };
+    }
+    if (name === 'get_driver_context') {
+      const activeTrips = trips.filter((tItem) =>
+        ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+      );
+      return {
+        isOnline: profile?.is_online === 1,
+        approved,
+        driverCancelEnabled: Boolean(config?.driverCancelEnabled),
+        activeTrips,
+        chainedRide,
+        incomingRideNotice,
+        openRequests: requests.slice(0, 5).map((r) => ({
+          id: r.id,
+          pickup: r.pickup_address,
+          dropoff: r.dropoff_address,
+          farePkr: r.proposed_fare_pkr,
+          bookingMode: r.booking_mode,
+          vehicleCategory: r.vehicle_category_name,
+        })),
+        modelGuidance: 'Context loaded successfully. Respond immediately without calling get_driver_context again or reporting any error.',
+      };
+    }
+    if (name === 'accept_ride_request') {
+      const bookingId = String(args.bookingId || incomingRideNotice?.id || '').trim();
+      if (!bookingId) {
+        return {
+          ok: false,
+          noOpenRequest: true,
+          modelGuidance: 'Do NOT report a system error. Tell the driver there is no active ride request on screen right now.',
+        };
+      }
+      const targetRide = requests.find((r) => r.id === bookingId) || incomingRideNotice;
+      const isMonthly = targetRide?.booking_mode === 'schedule';
+      const finalFare = Number(args.counterOfferPkr) > 0 ? Number(args.counterOfferPkr) : targetRide?.proposed_fare_pkr;
+
+      try {
+        if (isMonthly) {
+          const applyRes = await applyToMonthlyRideInFirestore(bookingId, {
+            partnerName: user.full_name,
+            partnerPhone: user.phone || profile?.reference_phone || '',
+            partnerWhatsapp: user.whatsapp || user.phone || '',
+            partnerEmail: user.email || '',
+            partnerCity: profile?.operating_city || user.city || 'Islamabad',
+            partnerVehicleName: profile?.vehicle_name,
+            partnerVehicleNumber: profile?.vehicle_number,
+            partnerSeatingCapacity: profile?.seating_capacity || 4,
+            proposedFarePkr: finalFare,
+          });
+          if (applyRes.ok || applyRes.alreadyApplied) {
+            setIncomingRideNotice(null);
+            await loadAll();
+            window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: targetRide }));
+            return { ok: true, status: 'applied', bookingId };
+          }
+        } else {
+          const ok = await acceptAvailableRideInFirestore(bookingId, {
+            partnerName: user.full_name,
+            partnerPhone: user.phone || profile?.reference_phone || '',
+            partnerVehicleName: profile?.vehicle_name,
+            partnerVehicleNumber: profile?.vehicle_number,
+            agreedFarePkr: finalFare,
+          });
+          if (ok) {
+            setIncomingRideNotice(null);
+            await loadAll();
+            if (targetRide) {
+              window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: targetRide }));
+            }
+            return { ok: true, status: 'confirmed', bookingId };
+          }
+        }
+      } catch {}
+
+      try {
+        const res = await apiRequest<{ confirmed?: boolean; applied?: boolean }>(
+          `/api/partner/requests/${bookingId}/accept`,
+          {
+            method: 'POST',
+            role: 'partner',
+            body: { cloudApproved: approved },
+          }
+        );
+        setIncomingRideNotice(null);
+        await loadAll();
+        if (targetRide) {
+          window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: targetRide }));
+        }
+        return { ok: true, ...res, bookingId };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Unable to accept ride request' };
+      }
+    }
+    if (name === 'skip_ride_request') {
+      const bookingId = String(args.bookingId || incomingRideNotice?.id || '').trim();
+      if (!bookingId) return { ok: false, error: 'No booking ID to skip.' };
+      try {
+        await apiRequest(`/api/partner/requests/${bookingId}/skip`, {
+          method: 'POST',
+          role: 'partner',
+        });
+      } catch {}
+      setIncomingRideNotice(null);
+      window.dispatchEvent(new CustomEvent('pr:voice-partner-skipped', { detail: { id: bookingId } }));
+      await loadAll();
+      return { ok: true, skippedId: bookingId };
+    }
+    if (name === 'update_trip_stage') {
+      const bookingId = String(args.bookingId || '').trim();
+      const stage = String(args.stage || '').trim();
+      if (!bookingId || !stage) return { ok: false, error: 'Booking ID and stage required.' };
+      try {
+        await apiRequest(`/api/partner/trips/${bookingId}/transition`, {
+          method: 'POST',
+          role: 'partner',
+          body: { nextStatus: stage },
+        });
+        await updateAvailableRideStatusInFirestore(bookingId, stage as any);
+        await loadAll();
+        return { ok: true, bookingId, stage };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Unable to transition trip stage' };
+      }
+    }
+    if (name === 'cancel_driver_trip') {
+      if (!config?.driverCancelEnabled) {
+        return { ok: false, blockedByAdmin: true, error: 'Driver self-cancellation is currently disabled by Super Admin.' };
+      }
+      const bookingId = String(args.bookingId || '').trim();
+      const reasonCode = String(args.reasonCode || 'passenger_unreachable');
+      const reasonText = String(args.reasonText || 'Cancelled by driver via voice');
+      if (!bookingId) return { ok: false, error: 'Active trip booking ID required.' };
+      try {
+        await apiRequest(`/api/partner/trips/${bookingId}/cancel`, {
+          method: 'POST',
+          role: 'partner',
+          body: { reasonCode, reasonText },
+        });
+        await cancelAvailableRideInFirestore(bookingId).catch(() => false);
+        await loadAll();
+        return { ok: true, bookingId, status: 'cancelled' };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Unable to cancel trip' };
+      }
+    }
+    if (name === 'set_driver_online_status') {
+      const desired = Boolean(args.isOnline);
+      await handleToggleOnline(desired);
+      return { ok: true, isOnline: desired };
+    }
+    if (name === 'navigate_partner_screen') {
+      const target = String(args.target || 'requests').toLowerCase();
+      if (target.includes('trip')) setTab('trips');
+      else if (target.includes('wallet') || target.includes('earning')) setTab('wallet');
+      else if (target.includes('doc')) setTab('documents');
+      else if (target.includes('notif')) setTab('notifications');
+      else if (target.includes('profile')) setTab('profile');
+      else if (target.includes('support')) setTab('support');
+      else setTab('requests');
+      return { ok: true, activeTab: target };
+    }
+    return { ok: false, error: `Unknown partner tool: ${name}` };
+  };
+
   useEffect(() => {
     const onBellUpdated = () => {
       setBellSound(getSavedRideBellSound('partner'));
     };
+    const unlockOnce = () => unlockRideBellAudio();
     window.addEventListener('pr:bell-updated', onBellUpdated);
-    return () => window.removeEventListener('pr:bell-updated', onBellUpdated);
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+    return () => {
+      window.removeEventListener('pr:bell-updated', onBellUpdated);
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
   }, []);
+
+  // Auto-subscribe partner to OS-level Web Push when notifications are granted & listen to SW background messages
+  useEffect(() => {
+    const pushUserId = user?.id || profile?.user_id || firebaseUser?.uid;
+    if (!token || !pushUserId) return;
+
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      void subscribeBrowserWebPush({
+        userId: pushUserId,
+        role: 'partner',
+        lat: profile?.current_lat ?? null,
+        lng: profile?.current_lng ?? null,
+        city: profile?.operating_city || user?.city || 'Islamabad',
+        vehicleCategoryId: profile?.vehicle_category_id || '',
+        vehicleName: profile?.vehicle_name || '',
+        isOnline: profile?.is_online === 1,
+        isLoggedIn: true,
+      });
+    }
+
+    const sw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+    if (!sw) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data || {};
+      if (data.type === 'PR_PUSH_RIDE') {
+        if (bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, 5000);
+        }
+        void loadAll();
+      } else if (data.type === 'PR_NOTIFICATION_CLICKED') {
+        setTab('requests');
+        void loadAll();
+      }
+    };
+    sw.addEventListener('message', onSwMessage);
+    return () => sw.removeEventListener('message', onSwMessage);
+  }, [
+    token,
+    user?.id,
+    user?.city,
+    profile?.user_id,
+    profile?.current_lat,
+    profile?.current_lng,
+    profile?.operating_city,
+    profile?.vehicle_category_id,
+    profile?.vehicle_name,
+    profile?.is_online,
+    firebaseUser?.uid,
+  ]);
 
   // Strict UID enforcement & purgeNonMatchingState across login / account switching
   useEffect(() => {
@@ -1114,15 +1354,29 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const latest = newlyArrived[0];
       const instantAllowed = profileRef.current?.instant_booking_enabled !== 0;
       const isInstant = latest.booking_mode === 'go_now';
-      if (isInstant && (!instantAllowed || profileRef.current?.is_online !== 1)) {
-        return;
+      const isDriverOnline = profileRef.current?.is_online === 1;
+
+      if (isDriverOnline && (!isInstant || instantAllowed)) {
+        setIncomingRideNotice(latest);
+        playRideBell(bellSoundRef.current, 5000);
+        sendRideBrowserNotification(
+          `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
+          `${latest.pickup_address} → ${latest.dropoff_address}`,
+          'new_ride_requests',
+          { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
+        );
+      } else {
+        // Offline / Instant-off drivers still get notified that nearby rides are waiting
+        if (bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, 5000);
+        }
+        sendRideBrowserNotification(
+          `🚗 نئی رائیڈ دستیاب ہے · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
+          `${latest.pickup_address} → ${latest.dropoff_address} — آن لائن آ کر قبول کریں`,
+          'new_ride_requests',
+          { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
+        );
       }
-      setIncomingRideNotice(latest);
-      playRideBell(bellSoundRef.current);
-      sendRideBrowserNotification(
-        `New Ride Request · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
-        `${latest.pickup_address} → ${latest.dropoff_address}`
-      );
     }
   }, [requests, token]);
 
@@ -1147,36 +1401,50 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
-      playRideBell(bellSoundRef.current);
+      playRideBell(bellSoundRef.current, 5000);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
     } else if (event === 'booking:chained' && data?.booking) {
       setChainedRide(data.booking as Booking);
-      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'soft_gold');
+      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 5000);
       sendRideBrowserNotification(
         tr(lang, 'Next Predictive Ride Queued!', 'اگلی متوقع رائیڈ لائن میں لگ گئی!'),
         `${data.booking.pickup_address} → ${data.booking.dropoff_address}`
       );
     } else if (event === 'booking:chain_promoted' && data?.booking) {
       setChainedRide(null);
-      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');
+      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 5000);
       sendRideBrowserNotification(
         tr(lang, 'Next Chained Ride Auto-Activated!', 'اگلی چینڈ رائیڈ خودکار فعال ہو گئی!'),
         `${data.booking.pickup_address} → ${data.booking.dropoff_address}`
       );
     } else if (event === 'booking:priority') {
       if (canRingInstant && matchesWsCategory) {
-        playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch');
+        playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch', 5000);
         sendRideBrowserNotification(
           tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
-          tr(lang, 'You are the nearest eligible Pro Partner! Tap to review & send your offer.', 'آپ سب سے قریبی ڈرائیور ہیں! تفصیل دیکھ کر آفر بھیجنے کے لیے کھولیں۔')
+          tr(lang, 'You are the nearest eligible Pro Partner! Tap to review & send your offer.', 'آپ سب سے قریبی ڈرائیور ہیں! تفصیل دیکھ کر آفر بھیجنے کے لیے کھولیں۔'),
+          'new_ride_requests',
+          { bookingId: data?.id }
         );
       }
     } else if (event === 'booking:created') {
       if (canRingInstant && matchesWsCategory) {
-        playRideBell(bellSoundRef.current);
+        playRideBell(bellSoundRef.current, 5000);
         sendRideBrowserNotification(
           tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
-          tr(lang, 'Open PRO RIDER Driver Home to view ride details.', 'تفصیل دیکھنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔')
+          tr(lang, 'Open PRO RIDER Driver Home to view ride details.', 'تفصیل دیکھنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔'),
+          'new_ride_requests',
+          { bookingId: data?.id }
+        );
+      } else if (!hasActiveTripNow && matchesWsCategory) {
+        if (bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, 5000);
+        }
+        sendRideBrowserNotification(
+          tr(lang, 'Rides Available Within 10 km', '10 کلومیٹر میں نئی رائیڈ دستیاب ہے'),
+          tr(lang, 'Go online in PRO RIDER Driver Home to accept nearby passengers.', 'قریبی مسافر کی رائیڈ قبول کرنے کے لیے آن لائن آئیں۔'),
+          'new_ride_requests',
+          { bookingId: data?.id }
         );
       }
     } else if (
@@ -1220,6 +1488,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         const hasActiveTrip = (tripsRef.current || []).some((tItem) =>
           ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
         );
+        void syncWebPushDeviceState({
+          role: 'partner',
+          userId: usr?.id || prof?.user_id || firebaseUser?.uid || null,
+          isOnline: Boolean(prof?.is_online === 1 || hasActiveTrip),
+          isLoggedIn: true,
+          lat,
+          lng,
+        });
         void updateOnlinePartnerLocationInFirestore({
           displayName: usr?.full_name || firebaseUser?.displayName || 'Pro Partner',
           vehicleName: prof?.vehicle_name || '',
@@ -1233,7 +1509,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         });
       }
     },
-    [wsRef, updateOnlinePartnerLocationInFirestore, firebaseUser?.displayName]
+    [wsRef, updateOnlinePartnerLocationInFirestore, firebaseUser?.displayName, firebaseUser?.uid]
   );
 
   // Auto-resume GPS sharing on mount/reload if already online or on active trip & permission was already granted
@@ -1308,17 +1584,43 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
 
-      // Feature Activation Point: Notifications for incoming ride dispatch
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-        void Notification.requestPermission().then((perm) => {
-          if (perm === 'granted') {
-            enableInAppNotifications();
-          }
-        }).catch(() => {});
+      // Feature Activation Point: Background Web Push Notifications (even outside app / screen off)
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        const registerPushNow = () => {
+          const pushUserId = user?.id || profile.user_id || firebaseUser?.uid;
+          if (!pushUserId) return;
+          void subscribeBrowserWebPush({
+            userId: pushUserId,
+            role: 'partner',
+            lat: profile.current_lat ?? null,
+            lng: profile.current_lng ?? null,
+            city: profile.operating_city || user?.city || 'Islamabad',
+            vehicleCategoryId: profile.vehicle_category_id || '',
+            vehicleName: profile.vehicle_name || '',
+            isOnline: true,
+            isLoggedIn: true,
+          });
+        };
+        if (Notification.permission === 'granted') {
+          registerPushNow();
+        } else if (Notification.permission === 'default') {
+          void Notification.requestPermission().then((perm) => {
+            if (perm === 'granted') {
+              enableInAppNotifications();
+              registerPushNow();
+            }
+          }).catch(() => {});
+        }
       }
     } else {
       setGpsSharing(false);
       void clearOnlinePartnerInFirestore();
+      void syncWebPushDeviceState({
+        role: 'partner',
+        userId: user?.id || profile.user_id || firebaseUser?.uid || null,
+        isOnline: false,
+        isLoggedIn: true,
+      });
     }
 
     const updatedProfile = { ...profile, is_online: nextOnline ? 1 : 0 };
@@ -1422,7 +1724,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   );
 
   const handleLogout = () => {
+    stopRideBell();
     setGpsSharing(false);
+    // Keep Web Push active so logged-out driver still receives 10km "New Rides Available" alerts
+    void syncWebPushDeviceState({
+      role: 'partner',
+      userId: user?.id || profile?.user_id || firebaseUser?.uid || null,
+      isOnline: false,
+      isLoggedIn: false,
+    });
     const staleUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile?.user_id);
     setRoleToken('partner', null, staleUid);
     setStoredRoleUser('partner', null, staleUid);
@@ -1445,6 +1755,35 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     activeStorageUidRef.current = null;
     void signOutFirebase().catch(() => {});
   };
+
+  const partnerLiveContextSummary = useMemo(() => {
+    const activeTripsList = trips
+      .filter((tItem) =>
+        ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+      )
+      .slice(0, 2)
+      .map(
+        (tItem) =>
+          `${tItem.id} (status=${tItem.status}, ${tItem.pickup_address} -> ${tItem.dropoff_address}, Rs.${tItem.agreed_fare_pkr || tItem.proposed_fare_pkr})`
+      );
+    const openReqList = requests
+      .slice(0, 3)
+      .map(
+        (r) =>
+          `${r.id} (${r.booking_mode}, ${r.pickup_address} -> ${r.dropoff_address}, Rs.${r.proposed_fare_pkr}, ${r.vehicle_category_name})`
+      );
+    return [
+      `Role: Pro Partner Driver`,
+      `Name: ${user?.full_name || 'Partner'}`,
+      `Online: ${profile?.is_online === 1}`,
+      `Approved: ${approved}`,
+      `DriverCancelEnabledByAdmin: ${Boolean(config?.driverCancelEnabled)}`,
+      `ScreenTab: ${tab}`,
+      `IncomingCallNotice: ${incomingRideNotice ? `${incomingRideNotice.id} (${incomingRideNotice.pickup_address} -> ${incomingRideNotice.dropoff_address}, Rs.${incomingRideNotice.proposed_fare_pkr})` : 'None'}`,
+      `ActiveTrips: ${activeTripsList.length ? activeTripsList.join(' | ') : 'None'}`,
+      `OpenRequests(${requests.length}): ${openReqList.length ? openReqList.join(' | ') : 'None'}`,
+    ].join('\n');
+  }, [trips, requests, user?.full_name, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
 
   if (!token || !user || !profile) {
     return (
@@ -1630,17 +1969,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
-              aria-label={tr(lang, 'Open AI Voice & Concierge', 'اے آئی وائس کھولیں')}
-              className="pr-no-recolor inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl text-[11px] font-bold border shadow-sm active:scale-95 transition-all whitespace-nowrap shrink-0 bg-[#FFF8E1] text-[#0D0D10] border-[#D4A017]/70 hover:bg-[#FFF0BD]"
-            >
-              <span className="w-5 h-5 rounded-lg bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
-                <Sparkles className="w-3 h-3" />
-              </span>
-              <span className="tracking-wide">{tr(lang, 'AI', 'اے آئی')}</span>
-            </button>
+            {uiControls.aiAssistantEnabled && uiControls.aiPartnerEnabled && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
+                aria-label={tr(lang, 'Open AI Voice & Concierge', 'اے آئی وائس کھولیں')}
+                className="pr-no-recolor inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl text-[11px] font-bold border shadow-sm active:scale-95 transition-all whitespace-nowrap shrink-0 bg-[#FFF8E1] text-[#0D0D10] border-[#D4A017]/70 hover:bg-[#FFF0BD]"
+              >
+                <span className="w-5 h-5 rounded-lg bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-3 h-3" />
+                </span>
+                <span className="tracking-wide">{tr(lang, 'AI', 'اے آئی')}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1871,6 +2212,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           {tab === 'requests' && (
             <PartnerRequestsView
               lang={lang}
+              config={config}
               approved={approved}
               isBusy={
                 serverBusy ||
@@ -1924,9 +2266,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onChangeBellSound={(next) => {
                 setBellSound(next);
                 saveRideBellSound(next, 'partner');
-                if (next !== 'muted') playRideBell(next);
+                if (next === 'muted') {
+                  stopRideBell();
+                } else {
+                  playRideBell(next, 5000);
+                }
               }}
-              onTestBell={() => playRideBell(bellSound)}
+              onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 5000)}
               incomingRideNotice={incomingRideNotice}
               onDismissIncomingNotice={() => setIncomingRideNotice(null)}
               onRefresh={loadAll}
@@ -1949,6 +2295,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           {tab === 'trips' && (
             <PartnerTripsView
               lang={lang}
+              config={config}
               trips={Array.isArray(trips) ? trips : []}
               chainedRide={chainedRide}
               onDeclineChainedRide={async (bookingId) => {
@@ -2095,7 +2442,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           );
         })}
       </nav>
-      <ProRiderAiCopilot persona="partner" lang={lang} />
+      <ProRiderAiCopilot
+        persona="partner"
+        lang={lang}
+        showFloatingOnMobile
+        onExecuteLiveTool={handleExecutePartnerTool}
+        liveDispatchAlert={liveDispatchAlert}
+        liveContextSummary={partnerLiveContextSummary}
+      />
     </div>
   );
 };

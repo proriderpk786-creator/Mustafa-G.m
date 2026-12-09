@@ -411,6 +411,40 @@ export function initDatabase() {
       last_ai_tip TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('passenger', 'partner', 'admin')),
+      endpoint TEXT UNIQUE NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      lat REAL,
+      lng REAL,
+      city TEXT DEFAULT 'Islamabad',
+      vehicle_category_id TEXT DEFAULT '',
+      vehicle_name TEXT DEFAULT '',
+      is_online INTEGER NOT NULL DEFAULT 1,
+      is_logged_in INTEGER NOT NULL DEFAULT 1,
+      notify_push INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_push_subs_role_user ON push_subscriptions(role, user_id);
+
+    CREATE TABLE IF NOT EXISTS account_deletion_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT DEFAULT '',
+      full_name TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'passenger' CHECK(role IN ('passenger', 'partner', 'both')),
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'in_review', 'completed', 'rejected')),
+      admin_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Safe schema migrations for existing SQLite databases
@@ -442,6 +476,9 @@ export function initDatabase() {
     ['escrow_balance_pkr', `ALTER TABLE bookings ADD COLUMN escrow_balance_pkr REAL NOT NULL DEFAULT 0`],
     ['escrow_released_pkr', `ALTER TABLE bookings ADD COLUMN escrow_released_pkr REAL NOT NULL DEFAULT 0`],
     ['escrow_commission_pkr', `ALTER TABLE bookings ADD COLUMN escrow_commission_pkr REAL NOT NULL DEFAULT 0`],
+    ['cancelled_by_role', `ALTER TABLE bookings ADD COLUMN cancelled_by_role TEXT DEFAULT ''`],
+    ['cancellation_reason', `ALTER TABLE bookings ADD COLUMN cancellation_reason TEXT DEFAULT ''`],
+    ['cancellation_penalty_pkr', `ALTER TABLE bookings ADD COLUMN cancellation_penalty_pkr REAL NOT NULL DEFAULT 0`],
   ];
   for (const [col, sql] of bookingMigrations) {
     if (!bookingCols.has(col)) db.exec(sql);
@@ -931,6 +968,11 @@ function seedInitialData() {
   insertSetting.run('monthly_request_expiry_hours', '24');
   insertSetting.run('require_driver_proximity_for_arrived', '0');
   insertSetting.run('driver_ring_duration_sec', '5');
+  insertSetting.run('dispatch_radius_km', '10');
+  insertSetting.run('driver_cancel_enabled', '0');
+  insertSetting.run('cancellation_penalty_enabled', '1');
+  insertSetting.run('cancellation_grace_sec', '10');
+  insertSetting.run('min_cancellation_fee_pkr', '100');
 
   // Global Theme & Layout Studio defaults
   const upsertSetting = db.prepare('INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)');

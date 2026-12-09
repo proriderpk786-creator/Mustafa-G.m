@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { AppThemeId, AuthLayoutId, HomeLayoutId, Language, PublicConfig } from '../types';
+import { DEFAULT_UI_CONTROLS } from '../config/defaultConfig';
+import type { AppThemeId, AuthLayoutId, HomeLayoutId, Language, PublicConfig, UiControlsConfig } from '../types';
 
 export interface ThemeMeta {
   id: AppThemeId;
@@ -146,6 +147,7 @@ interface ThemeContextValue {
   isDark: boolean;
   homeLayout: HomeLayoutId;
   authLayout: AuthLayoutId;
+  uiControls: UiControlsConfig;
   hasLocalOverride: boolean;
   adminDefaultConfig: {
     themeId: AppThemeId;
@@ -298,6 +300,27 @@ export const ThemeProvider: React.FC<{
 
   const themeMeta = useMemo(() => APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[0], [themeId]);
 
+  const uiControls = useMemo<UiControlsConfig>(() => {
+    const raw = config.uiControls;
+    if (!raw) return DEFAULT_UI_CONTROLS;
+    return {
+      aiAssistantEnabled: raw.aiAssistantEnabled !== false,
+      aiPassengerEnabled: raw.aiPassengerEnabled !== false,
+      aiPartnerEnabled: raw.aiPartnerEnabled !== false,
+      welcomeHeroStyle: raw.welcomeHeroStyle === 'poster' ? 'poster' : 'simple',
+      welcomeHeroImageUrl: typeof raw.welcomeHeroImageUrl === 'string' ? raw.welcomeHeroImageUrl : '',
+      heroShowOverlayText: Boolean(raw.heroShowOverlayText),
+      heroShowServiceTiles: Boolean(raw.heroShowServiceTiles),
+      heroShowWebsiteButton: raw.heroShowWebsiteButton !== false,
+      authShowGoogle: raw.authShowGoogle !== false,
+      authShowEmail: raw.authShowEmail !== false,
+      authShowPhoneOtp: raw.authShowPhoneOtp !== false,
+      authShowFacebookComingSoon: Boolean(raw.authShowFacebookComingSoon),
+      authShowComingSoonFooter: Boolean(raw.authShowComingSoonFooter),
+      authShowHeroBannerText: Boolean(raw.authShowHeroBannerText),
+    };
+  }, [config.uiControls]);
+
   const getThemeLabel = useCallback((id: AppThemeId, lang: Language) => {
     const found = APP_THEMES.find((t) => t.id === id);
     if (!found) return id;
@@ -310,6 +333,7 @@ export const ThemeProvider: React.FC<{
     isDark: themeMeta.isDark,
     homeLayout,
     authLayout,
+    uiControls,
     hasLocalOverride,
     adminDefaultConfig: adminDefault,
     setThemeId,

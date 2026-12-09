@@ -1135,7 +1135,7 @@ function logAdminAudit(
   });
 
   app.put('/api/admin/theme', requireRole('admin'), (req: AuthedRequest, res: Response) => {
-    const { themeId, homeLayout, authLayout, forceGlobal } = req.body || {};
+    const { themeId, homeLayout, authLayout, forceGlobal, uiControls } = req.body || {};
     const validThemes = new Set(['classic-ivory', 'obsidian-gold', 'royal-navy', 'pearl-marble', 'sovereign-noir']);
     const validHomeLayouts = new Set(['classic', 'sovereign', 'editorial', 'executive']);
     const validAuthLayouts = new Set(['hero-sheet', 'classic-card', 'split-showcase']);
@@ -1146,6 +1146,27 @@ function logAdminAudit(
     const nextForce = forceGlobal ? '1' : '0';
     const updatedAt = Date.now();
 
+    let sanitizedUiControls: Record<string, unknown> | null = null;
+    if (uiControls && typeof uiControls === 'object') {
+      const raw = uiControls as Record<string, any>;
+      sanitizedUiControls = {
+        aiAssistantEnabled: raw.aiAssistantEnabled !== false,
+        aiPassengerEnabled: raw.aiPassengerEnabled !== false,
+        aiPartnerEnabled: raw.aiPartnerEnabled !== false,
+        welcomeHeroStyle: raw.welcomeHeroStyle === 'poster' ? 'poster' : 'simple',
+        welcomeHeroImageUrl: typeof raw.welcomeHeroImageUrl === 'string' ? raw.welcomeHeroImageUrl.trim().slice(0, 2_000_000) : '',
+        heroShowOverlayText: Boolean(raw.heroShowOverlayText),
+        heroShowServiceTiles: Boolean(raw.heroShowServiceTiles),
+        heroShowWebsiteButton: raw.heroShowWebsiteButton !== false,
+        authShowGoogle: raw.authShowGoogle !== false,
+        authShowEmail: raw.authShowEmail !== false,
+        authShowPhoneOtp: raw.authShowPhoneOtp !== false,
+        authShowFacebookComingSoon: Boolean(raw.authShowFacebookComingSoon),
+        authShowComingSoonFooter: Boolean(raw.authShowComingSoonFooter),
+        authShowHeroBannerText: Boolean(raw.authShowHeroBannerText),
+      };
+    }
+
     const upsert = db.prepare('INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)');
     db.transaction(() => {
       upsert.run('app_theme', nextTheme);
@@ -1153,6 +1174,9 @@ function logAdminAudit(
       upsert.run('auth_layout', nextAuth);
       upsert.run('theme_force_global', nextForce);
       upsert.run('theme_updated_at', String(updatedAt));
+      if (sanitizedUiControls) {
+        upsert.run('ui_controls_json', JSON.stringify(sanitizedUiControls));
+      }
     })();
 
     const themeConfig = {
@@ -1164,8 +1188,8 @@ function logAdminAudit(
     };
 
     logAdminAudit(req, 'UPDATE_APP_THEME', 'success', `Theme=${nextTheme}, Home=${nextHome}, Auth=${nextAuth}, Force=${nextForce}`);
-    emitToAll('config:updated', { themeConfig, updatedAt });
-    res.json({ updated: true, themeConfig });
+    emitToAll('config:updated', { themeConfig, ...(sanitizedUiControls ? { uiControls: sanitizedUiControls } : {}), updatedAt });
+    res.json({ updated: true, themeConfig, ...(sanitizedUiControls ? { uiControls: sanitizedUiControls } : {}) });
   });
 
   app.get('/api/admin/finance', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
@@ -1299,5 +1323,52 @@ function logAdminAudit(
       .prepare('SELECT id, user_id, email, action, status, ip, details, created_at FROM admin_security_logs ORDER BY created_at DESC LIMIT 60')
       .all();
     res.json({ logs });
+  });
+
+  app.get('/api/admin/account-deletions', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    const requests = db
+      .prepare('SELECT * FROM account_deletion_requests ORDER BY created_at DESC LIMIT 100')
+      .all();
+    res.json({ requests });
+  });
+
+  app.post('/api/admin/account-deletions/:id/status', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const row = db.prepare('SELECT * FROM account_deletion_requests WHERE id = ?').get(req.params.id) as any;
+    if (!row) {
+      res.status(404).json({ error: 'Deletion request not found' });
+      return;
+    }
+    const statusRaw = String(req.body?.status || '').trim();
+    const nextStatus = ['pending', 'in_review', 'completed', 'rejected'].includes(statusRaw)
+      ? statusRaw
+      : 'completed';
+    const adminNote = String(req.body?.adminNote || '').trim().slice(0, 500);
+    const purgeAccount = Boolean(req.body?.purgeAccount);
+
+    if (nextStatus === 'completed' && purgeAccount) {
+      const targetRoles = row.role === 'both' ? ['passenger', 'partner'] : [row.role];
+      const placeholders = targetRoles.map(() => '?').join(',');
+      if (row.user_id) {
+        db.prepare(`DELETE FROM users WHERE id = ? AND role != 'admin'`).run(row.user_id);
+      }
+      if (row.email) {
+        db.prepare(`DELETE FROM users WHERE LOWER(email) = ? AND role IN (${placeholders}) AND role != 'admin'`).run(
+          String(row.email).toLowerCase(),
+          ...targetRoles
+        );
+      }
+      if (row.phone) {
+        db.prepare(`DELETE FROM users WHERE phone = ? AND role IN (${placeholders}) AND role != 'admin'`).run(
+          String(row.phone),
+          ...targetRoles
+        );
+      }
+    }
+
+    db.prepare(
+      `UPDATE account_deletion_requests SET status = ?, admin_note = ?, updated_at = datetime('now') WHERE id = ?`
+    ).run(nextStatus, adminNote, row.id);
+
+    res.json({ updated: true, status: nextStatus });
   });
 }

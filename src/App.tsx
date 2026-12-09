@@ -20,6 +20,7 @@ const WelcomePage = lazy(() => import('./pages/WelcomePage').then((m) => ({ defa
 const PublicWebsitePage = lazy(() => import('./pages/PublicWebsitePage').then((m) => ({ default: m.PublicWebsitePage })));
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const AccountDeletionPage = lazy(() => import('./pages/AccountDeletionPage').then((m) => ({ default: m.AccountDeletionPage })));
 const PassengerApp = lazy(() => import('./pages/passenger/PassengerApp').then((m) => ({ default: m.PassengerApp })));
 const PartnerApp = lazy(() => import('./pages/partner/PartnerApp').then((m) => ({ default: m.PartnerApp })));
 const AdminPortal = lazy(() => import('./pages/admin/AdminPortal').then((m) => ({ default: m.AdminPortal })));
@@ -36,6 +37,7 @@ function normalizePath(pathname: string): string {
   if (pathname.startsWith('/website')) return '/website';
   if (pathname.startsWith('/about')) return '/about';
   if (pathname.startsWith('/privacy')) return '/privacy';
+  if (pathname.startsWith('/delete-account') || pathname.startsWith('/account-deletion')) return '/delete-account';
   return '/';
 }
 
@@ -48,7 +50,20 @@ export default function App() {
       return 'en';
     }
   });
-  const [config, setConfig] = useState<PublicConfig>(DEFAULT_PUBLIC_CONFIG);
+  const [config, setConfig] = useState<PublicConfig>(() => {
+    try {
+      const raw = localStorage.getItem('pr_cached_public_config');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.fleet)) {
+          return { ...DEFAULT_PUBLIC_CONFIG, ...parsed };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_PUBLIC_CONFIG;
+  });
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
   const navigate = (nextPath: string) => {
@@ -96,10 +111,15 @@ export default function App() {
       .then((res) => {
         if (res && Array.isArray(res.fleet) && res.fleet.length > 0) {
           setConfig(res);
+          try {
+            localStorage.setItem('pr_cached_public_config', JSON.stringify(res));
+          } catch {
+            // ignore quota exceeded for large custom image
+          }
         }
       })
       .catch(() => {
-        // Keep DEFAULT_PUBLIC_CONFIG safely on static/offline hosting
+        // Keep cached or DEFAULT_PUBLIC_CONFIG safely on static/offline hosting
       });
   }, []);
 
@@ -107,7 +127,13 @@ export default function App() {
     fetchConfig();
     const onRefresh = () => fetchConfig();
     window.addEventListener('pr:refresh-config', onRefresh);
-    return () => window.removeEventListener('pr:refresh-config', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    const poll = window.setInterval(onRefresh, 30000);
+    return () => {
+      window.removeEventListener('pr:refresh-config', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+      window.clearInterval(poll);
+    };
   }, [fetchConfig]);
 
   const handleLanguageChange = (nextLang: Language) => {
@@ -202,7 +228,7 @@ const FirebaseProviderOrChildren: React.FC<{
 
       <Suspense fallback={<RouteFallback />}>
         {path === '/' && (
-          <WelcomePage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+          <WelcomePage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
         )}
         {path === '/website' && (
           <PublicWebsitePage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
@@ -212,6 +238,9 @@ const FirebaseProviderOrChildren: React.FC<{
         )}
         {path === '/privacy' && (
           <PrivacyPolicyPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
+        )}
+        {path === '/delete-account' && (
+          <AccountDeletionPage lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
         )}
         {path === '/passenger' && (
           <PassengerApp config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
