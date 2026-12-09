@@ -43,7 +43,7 @@
     "compression": "^1.8.2",
     "d3": "^7.9.2",
     "dotenv": "^17.2.3",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "eslint": "^10.14.0",
     "express": "^4.21.2",
     "firebase": "^13.3.0",
