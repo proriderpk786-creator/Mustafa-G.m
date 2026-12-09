@@ -29,6 +29,8 @@ import {
   emitToApprovedOnlinePartners,
   emitToRole,
   emitToUser,
+  isMonthlyPickAndDropRide,
+  isRideEligibleForPartner,
   isSameFleetCategory,
   normalizeFleetCategoryId,
 } from './ws.ts';
@@ -2521,7 +2523,9 @@ export function registerAppRoutes(app: Express) {
       });
     }
 
-    // Notify ALL matching drivers within 10km (even offline ones) via in-app notification + OS Web Push
+    // Open Dispatch: notify ALL eligible partner phones (regardless of distance or online toggle)
+    // - Monthly Pick & Drop (schedule + pick_and_drop): ALL categories except Bike & Rickshaw
+    // - Instant Booking (go_now) / other modes: strict matching category
     try {
       const candidatePartners = db
         .prepare(`
@@ -2540,8 +2544,20 @@ export function registerAppRoutes(app: Express) {
           is_online: number;
         }>;
 
+      const isMonthlyPnD = isMonthlyPickAndDropRide(bookingMode, serviceType);
+
       for (const p of candidatePartners) {
-        if (!isSameFleetCategory(p.vehicle_category_id, p.vehicle_name, fleet.id, fleet.name)) continue;
+        const eligible = isRideEligibleForPartner({
+          bookingMode,
+          serviceType,
+          rideCategoryId: fleet.id,
+          rideCategoryName: fleet.name,
+          partnerCategoryId: p.vehicle_category_id,
+          partnerVehicleName: p.vehicle_name,
+          allowUncategorizedForOpenPickAndDrop: true,
+        });
+        if (!eligible) continue;
+
         const hasGps =
           Number.isFinite(Number(p.current_lat)) &&
           Number.isFinite(Number(p.current_lng)) &&
@@ -2549,16 +2565,17 @@ export function registerAppRoutes(app: Express) {
         const distKm = hasGps
           ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(p.current_lat), Number(p.current_lng)) * 10) / 10
           : null;
-        if (distKm !== null && distKm > dispatchRadiusKm) continue;
 
         if (p.user_id !== priorityPartnerId) {
-          const distLabel = distKm !== null ? `${distKm} km` : `≤${dispatchRadiusKm} km`;
+          const distLabel = distKm !== null ? `${distKm} km` : isMonthlyPnD ? 'Pick & Drop' : 'Open';
           if (p.is_online === 1) {
             createNotification(
               p.user_id,
               'partner',
-              'New Ride Request',
-              `New Ride (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
+              isMonthlyPnD ? 'Pick & Drop Request' : 'New Ride Request',
+              isMonthlyPnD
+                ? `Pick & Drop (${distLabel}) · Rs. ${proposed.toLocaleString()}`
+                : `New Ride (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
               `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()}`,
               bookingId
             );
@@ -2566,8 +2583,10 @@ export function registerAppRoutes(app: Express) {
             createNotification(
               p.user_id,
               'partner',
-              'Nearby Rides Available',
-              `نئی رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
+              isMonthlyPnD ? 'Pick & Drop Available' : 'Nearby Rides Available',
+              isMonthlyPnD
+                ? `نئی پک اینڈ ڈراپ رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`
+                : `نئی رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
               `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()} — آن لائن آ کر قبول کریں`,
               bookingId
             );
@@ -2586,7 +2605,14 @@ export function registerAppRoutes(app: Express) {
         ...created,
         vehicle_category_name: fleet.name,
       },
-      fleet.id
+      fleet.id,
+      bookingMode === 'go_now',
+      {
+        bookingMode,
+        serviceType,
+        rideCategoryName: fleet.name,
+        openReach: true,
+      }
     );
     emitToRole('admin', 'booking:created', created);
 
@@ -2733,7 +2759,13 @@ export function registerAppRoutes(app: Express) {
       ...(driverLat !== null && driverLng !== null ? { partnerLat: driverLat, partnerLng: driverLng } : {}),
     });
     emitToUser(offer.partner_id, 'partner', 'booking:updated', { bookingId, status: 'confirmed', partnerBusy: true });
-    emitToApprovedOnlinePartners('booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true }, booking.vehicle_category_id, false);
+    emitToApprovedOnlinePartners(
+      'booking:updated',
+      { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true },
+      booking.vehicle_category_id,
+      false,
+      { bookingMode: booking.booking_mode, serviceType: booking.service_type, openReach: true }
+    );
     emitToRole('partner', 'booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true });
     emitToRole('admin', 'booking:updated', { bookingId, status: 'confirmed' });
     res.json({ confirmed: true, commissionDeductedPkr: deductionMode === 'on_accept' && booking.booking_mode === 'go_now' ? commissionPkr : 0 });
@@ -2871,7 +2903,13 @@ export function registerAppRoutes(app: Express) {
     const newFare = Number(booking.proposed_fare_pkr) + addAmt;
     db.prepare(`UPDATE bookings SET proposed_fare_pkr = ?, total_bill_pkr = ?, updated_at = datetime('now') WHERE id = ?`).run(newFare, newFare, bookingId);
     const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId) as any;
-    emitToApprovedOnlinePartners('booking:updated', updated, booking.vehicle_category_id);
+    emitToApprovedOnlinePartners(
+      'booking:updated',
+      updated,
+      booking.vehicle_category_id,
+      false,
+      { bookingMode: updated.booking_mode, serviceType: updated.service_type, openReach: true }
+    );
     emitToRole('admin', 'booking:updated', updated);
     res.json({ ok: true, newFare, booking: updated });
   });
@@ -3816,12 +3854,20 @@ export function registerAppRoutes(app: Express) {
       .filter(
         (r) =>
           Boolean(partnerCategory) &&
-          normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name) === partnerCategory
+          isRideEligibleForPartner({
+            bookingMode: r.booking_mode,
+            serviceType: r.service_type,
+            rideCategoryId: r.vehicle_category_id,
+            rideCategoryName: r.vehicle_category_name,
+            partnerCategoryId: profile?.vehicle_category_id,
+            partnerVehicleName: profile?.vehicle_name,
+          })
       )
       .filter((r) => !isBusy || r.booking_mode === 'schedule')
       .filter(
         (r) =>
           r.booking_mode === 'go_now' ||
+          isMonthlyPickAndDropRide(r.booking_mode, r.service_type) ||
           eligibleServices.length === 0 ||
           eligibleServices.includes(r.service_type)
       )
@@ -3893,9 +3939,20 @@ export function registerAppRoutes(app: Express) {
     }
 
     const fleet = db.prepare('SELECT commission_pct, name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
-    if (!isSameFleetCategory(profile?.vehicle_category_id, profile?.vehicle_name, booking.vehicle_category_id, fleet?.name)) {
+    if (
+      !isRideEligibleForPartner({
+        bookingMode: booking.booking_mode,
+        serviceType: booking.service_type,
+        rideCategoryId: booking.vehicle_category_id,
+        rideCategoryName: fleet?.name,
+        partnerCategoryId: profile?.vehicle_category_id,
+        partnerVehicleName: profile?.vehicle_name,
+      })
+    ) {
       res.status(403).json({
-        error: `This ride belongs to ${fleet?.name || booking.vehicle_category_id}, which does not match your registered vehicle category.`,
+        error: isMonthlyPickAndDropRide(booking.booking_mode, booking.service_type)
+          ? 'Monthly Pick & Drop requests are open to 4-wheel and larger vehicles (Bike and Rickshaw are excluded).'
+          : `This ride belongs to ${fleet?.name || booking.vehicle_category_id}, which does not match your registered vehicle category.`,
         code: 'FLEET_CATEGORY_MISMATCH',
       });
       return;
@@ -3988,7 +4045,13 @@ export function registerAppRoutes(app: Express) {
         partnerId: req.auth!.sub,
         ...(driverLat !== null && driverLng !== null ? { partnerLat: driverLat, partnerLng: driverLng } : {}),
       });
-      emitToApprovedOnlinePartners('booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true }, booking.vehicle_category_id, false);
+      emitToApprovedOnlinePartners(
+        'booking:updated',
+        { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true },
+        booking.vehicle_category_id,
+        false,
+        { bookingMode: booking.booking_mode, serviceType: booking.service_type, openReach: true }
+      );
       emitToRole('partner', 'booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true });
       emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
 
@@ -4127,9 +4190,20 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     const offerFleet = db.prepare('SELECT name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
-    if (!isSameFleetCategory(profile?.vehicle_category_id, profile?.vehicle_name, booking.vehicle_category_id, offerFleet?.name)) {
+    if (
+      !isRideEligibleForPartner({
+        bookingMode: booking.booking_mode,
+        serviceType: booking.service_type,
+        rideCategoryId: booking.vehicle_category_id,
+        rideCategoryName: offerFleet?.name,
+        partnerCategoryId: profile?.vehicle_category_id,
+        partnerVehicleName: profile?.vehicle_name,
+      })
+    ) {
       res.status(403).json({
-        error: `This ride belongs to ${offerFleet?.name || booking.vehicle_category_id}, which does not match your registered vehicle category.`,
+        error: isMonthlyPickAndDropRide(booking.booking_mode, booking.service_type)
+          ? 'Monthly Pick & Drop requests are open to 4-wheel and larger vehicles (Bike and Rickshaw are excluded).'
+          : `This ride belongs to ${offerFleet?.name || booking.vehicle_category_id}, which does not match your registered vehicle category.`,
         code: 'FLEET_CATEGORY_MISMATCH',
       });
       return;
@@ -5855,6 +5929,7 @@ If a field is not present in this specific image, return empty string "" for tha
       {
         id,
         booking_mode: String(b.booking_mode || b.bookingMode || 'go_now'),
+        service_type: String(b.service_type || b.serviceType || 'pick_and_drop'),
         vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || null,
         pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
         dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),

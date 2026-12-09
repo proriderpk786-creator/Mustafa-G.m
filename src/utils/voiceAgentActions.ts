@@ -454,7 +454,7 @@ export async function getCurrentGpsPosition(
       settled = true;
       resolve(val);
     };
-    const timer = window.setTimeout(() => finish(null), 6500);
+    const timer = window.setTimeout(() => finish(null), 3200);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         window.clearTimeout(timer);
@@ -468,7 +468,7 @@ export async function getCurrentGpsPosition(
         window.clearTimeout(timer);
         finish(null);
       },
-      { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+      { enableHighAccuracy: false, timeout: 3000, maximumAge: 120000 }
     );
   });
 }
@@ -478,7 +478,7 @@ export async function reverseGeocodeCoordinates(lat: number, lng: number): Promi
   try {
     const baseUrl = getApiBaseUrl();
     const res = await fetch(`${baseUrl}/api/map/reverse?lat=${lat}&lng=${lng}`, {
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(3200),
     });
     if (res.ok) {
       const json = (await res.json()) as { label?: string };
@@ -560,6 +560,16 @@ export async function resolvePakistanPlaceQuery(
     return null;
   }
 
+  const coordMatch = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lng = Number(coordMatch[2]);
+    if (isValidFiniteCoord(lat, lng)) {
+      const label = await reverseGeocodeCoordinates(lat, lng);
+      return { label, lat, lng };
+    }
+  }
+
   // Check well-known Pakistan landmarks/sectors first so Urdu & shorthand queries (e.g. F-10, بلیو ایریا) resolve cleanly
   const landmarkMatch = KNOWN_PK_LANDMARKS.find((lm) =>
     lm.keywords.some((kw) => lower.includes(kw.toLowerCase()))
@@ -576,7 +586,7 @@ export async function resolvePakistanPlaceQuery(
         : '';
     const res = await fetch(
       `${baseUrl}/api/map/search?q=${encodeURIComponent(searchQuery)}${biasParams}`,
-      { signal: AbortSignal.timeout(4500) }
+      { signal: AbortSignal.timeout(3500) }
     );
     if (res.ok) {
       const json = (await res.json()) as { results?: Array<{ label: string; lat: number; lng: number }> };

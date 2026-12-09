@@ -244,6 +244,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const playCtxRef = useRef<AudioContext | null>(null);
   const nextStartTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  const voiceConnectTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (
@@ -337,7 +338,15 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     };
   };
 
+  const clearVoiceConnectTimer = () => {
+    if (voiceConnectTimerRef.current !== null) {
+      window.clearTimeout(voiceConnectTimerRef.current);
+      voiceConnectTimerRef.current = null;
+    }
+  };
+
   const stopLiveVoice = () => {
+    clearVoiceConnectTimer();
     stopPlaybackQueue();
     processorRef.current?.disconnect();
     processorRef.current = null;
@@ -403,6 +412,20 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       const ws = new WebSocket(`${proto}//${wsHost}/live?persona=${persona}&lang=${lang}`);
       liveWsRef.current = ws;
 
+      clearVoiceConnectTimer();
+      voiceConnectTimerRef.current = window.setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          setVoiceError(
+            tr(
+              lang,
+              'Live Voice connection timed out. Please tap again to reconnect.',
+              'لائیو وائس کنیکٹ ہونے میں وقت لگ رہا ہے — براہِ کرم دوبارہ ٹیپ کریں۔'
+            )
+          );
+          stopLiveVoice();
+        }
+      }, 10000);
+
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data) as {
@@ -414,6 +437,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             calls?: LiveToolCallPayload[];
           };
           if (msg.type === 'ready') {
+            clearVoiceConnectTimer();
             setVoiceState('live');
             const initialSummary = (liveContextSummaryRef.current || '').trim();
             if (initialSummary) {
@@ -461,7 +485,21 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                   ]);
                   try {
                     if (onExecuteLiveToolRef.current) {
-                      response = await onExecuteLiveToolRef.current(fnName, call.args || {});
+                      response = await Promise.race([
+                        onExecuteLiveToolRef.current(fnName, call.args || {}),
+                        new Promise<Record<string, unknown>>((resolve) =>
+                          window.setTimeout(
+                            () =>
+                              resolve({
+                                ok: false,
+                                timedOut: true,
+                                modelGuidance:
+                                  'Location/action took too long. Calmly ask the passenger once for their pickup sector and destination landmark.',
+                              }),
+                            10000
+                          )
+                        ),
+                      ]);
                       if (isReadTool) {
                         lastReadToolCacheRef.current = { name: fnName, ts: Date.now(), data: response };
                       }
@@ -663,6 +701,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           previousModelContent?: any;
         }>('/api/ai/chat', {
           method: 'POST',
+          timeoutMs: 22000,
           body: {
             message: prompt,
             depth,
@@ -696,7 +735,20 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               };
             } else {
               try {
-                toolResult = await onExecuteLiveToolRef.current(fnName, call.args || {});
+                toolResult = await Promise.race([
+                  onExecuteLiveToolRef.current(fnName, call.args || {}),
+                  new Promise<Record<string, unknown>>((resolve) =>
+                    window.setTimeout(
+                      () =>
+                        resolve({
+                          ok: false,
+                          timedOut: true,
+                          error: 'Location lookup took too long. Ask passenger for pickup/dropoff sector.',
+                        }),
+                      10000
+                    )
+                  ),
+                ]);
                 if (isReadTool) {
                   seenReadTools.add(fnName);
                   lastReadToolCacheRef.current = { name: fnName, ts: Date.now(), data: toolResult };
@@ -742,6 +794,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 previousModelContent?: any;
               }>('/api/ai/chat', {
                 method: 'POST',
+                timeoutMs: 22000,
                 body: {
                   message: prompt,
                   depth,
@@ -822,8 +875,15 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         }).catch(() => {});
       }
     } catch (err: any) {
-      const rawMsg = String(err?.message || '');
-      const isQuota = (err?.status === 429) || rawMsg.toLowerCase().includes('quota') || rawMsg.includes('429');
+      const rawMsg = String(err?.message || '').toLowerCase();
+      const isQuota = (err?.status === 429) || rawMsg.includes('quota') || rawMsg.includes('429');
+      const isHighDemand =
+        err?.status === 502 ||
+        err?.status === 503 ||
+        err?.status === 504 ||
+        rawMsg.includes('high demand') ||
+        rawMsg.includes('unavailable') ||
+        rawMsg.includes('timed out');
       setChatError(
         isNotFoundOrOfflineError(err)
           ? tr(
@@ -836,6 +896,12 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               lang,
               'Google Maps/Search quota is currently full. Switch to "AI Chat" for instant answers.',
               'میپس/سرچ کی حد پوری ہو چکی ہے — فوری جواب کے لیے "اے آئی چیٹ" استعمال کریں۔'
+            )
+          : isHighDemand
+          ? tr(
+              lang,
+              'AI text servers are temporarily busy. Tap Live Voice for instant booking or try again in a few seconds.',
+              'اس وقت اے آئی چیٹ سرور پر عارضی رش ہے — فوری بُکنگ کے لیے "لائیو وائس" استعمال کریں یا چند سیکنڈ بعد دوبارہ کوشش کریں۔'
             )
           : tr(lang, 'Could not get a response right now. Please try once more.', 'اس وقت جواب موصول نہیں ہو سکا، براہِ کرم دوبارہ بھیجیں۔')
       );

@@ -62,7 +62,7 @@ import {
   type RideBellSoundId,
 } from '../../utils/rideBell';
 import { isInstantBookingExpired, isRidePurged, isScheduledPendingExpired } from '../../utils/bookingExpiry';
-import { isSameFleetCategory } from '../../utils/fleetCategory';
+import { isMonthlyPickAndDropRide, isRideEligibleForPartner } from '../../utils/fleetCategory';
 import { enableInAppNotifications, requestAppPermission } from '../../utils/permissions';
 import { subscribeBrowserWebPush, syncWebPushDeviceState } from '../../utils/webPushClient';
 import { NotificationsView, SupportView } from '../passenger/PassengerSecondaryViews';
@@ -639,7 +639,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     const partnerCatId = profile?.vehicle_category_id;
     const partnerVehName = profile?.vehicle_name;
     const matchesMyCategory = (b: Booking) =>
-      isSameFleetCategory(b.vehicle_category_id, b.vehicle_category_name, partnerCatId, partnerVehName);
+      isRideEligibleForPartner({
+        bookingMode: b.booking_mode,
+        serviceType: b.service_type,
+        rideCategoryId: b.vehicle_category_id,
+        rideCategoryName: b.vehicle_category_name,
+        partnerCategoryId: partnerCatId,
+        partnerVehicleName: partnerVehName,
+        allowUncategorizedForOpenPickAndDrop: true,
+      });
 
     const cloudOpenBookings = availableRides
       .map(mapAvailableRideToBooking)
@@ -1027,7 +1035,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const activeCatId = resolvedPartnerProf?.vehicle_category_id;
       const activeVehName = resolvedPartnerProf?.vehicle_name;
       const matchesActiveCat = (b: Booking) =>
-        isSameFleetCategory(b.vehicle_category_id, b.vehicle_category_name, activeCatId, activeVehName);
+        isRideEligibleForPartner({
+          bookingMode: b.booking_mode,
+          serviceType: b.service_type,
+          rideCategoryId: b.vehicle_category_id,
+          rideCategoryName: b.vehicle_category_name,
+          partnerCategoryId: activeCatId,
+          partnerVehicleName: activeVehName,
+          allowUncategorizedForOpenPickAndDrop: true,
+        });
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
         .map(mapAvailableRideToBooking)
@@ -1247,12 +1263,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 ['searching', 'negotiating'].includes(b.status) &&
                 !b.partner_id &&
                 !isRidePurged(b) &&
-                isSameFleetCategory(
-                  b.vehicle_category_id,
-                  b.vehicle_category_name,
-                  localProfile?.vehicle_category_id,
-                  localProfile?.vehicle_name
-                )
+                isRideEligibleForPartner({
+                  bookingMode: b.booking_mode,
+                  serviceType: b.service_type,
+                  rideCategoryId: b.vehicle_category_id,
+                  rideCategoryName: b.vehicle_category_name,
+                  partnerCategoryId: localProfile?.vehicle_category_id,
+                  partnerVehicleName: localProfile?.vehicle_name,
+                  allowUncategorizedForOpenPickAndDrop: true,
+                })
             )
         );
         setTrips(myPartnerTrips.map(mapAvailableRideToBooking).filter((tItem) => !isRidePurged(tItem)));
@@ -1336,12 +1355,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       (r) =>
         !seenRequestIdsRef.current!.has(r.id) &&
         !isRidePurged(r) &&
-        isSameFleetCategory(
-          r.vehicle_category_id,
-          r.vehicle_category_name,
-          profileRef.current?.vehicle_category_id,
-          profileRef.current?.vehicle_name
-        )
+        isRideEligibleForPartner({
+          bookingMode: r.booking_mode,
+          serviceType: r.service_type,
+          rideCategoryId: r.vehicle_category_id,
+          rideCategoryName: r.vehicle_category_name,
+          partnerCategoryId: profileRef.current?.vehicle_category_id,
+          partnerVehicleName: profileRef.current?.vehicle_name,
+          allowUncategorizedForOpenPickAndDrop: true,
+        })
     );
     if (newlyArrived.length > 0) {
       newlyArrived.forEach((r) => seenRequestIdsRef.current!.add(r.id));
@@ -1354,25 +1376,30 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const latest = newlyArrived[0];
       const instantAllowed = profileRef.current?.instant_booking_enabled !== 0;
       const isInstant = latest.booking_mode === 'go_now';
+      const isPnD = isMonthlyPickAndDropRide(latest.booking_mode, latest.service_type);
       const isDriverOnline = profileRef.current?.is_online === 1;
 
       if (isDriverOnline && (!isInstant || instantAllowed)) {
         setIncomingRideNotice(latest);
         playRideBell(bellSoundRef.current, 5000);
         sendRideBrowserNotification(
-          `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
+          isPnD
+            ? `📅 نئی پک اینڈ ڈراپ رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`
+            : `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
           `${latest.pickup_address} → ${latest.dropoff_address}`,
           'new_ride_requests',
           { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
         );
       } else {
-        // Offline / Instant-off drivers still get notified that nearby rides are waiting
+        // Offline / Instant-off / all registered phones get alerted about open rides
         if (bellSoundRef.current !== 'muted') {
           playRideBell(bellSoundRef.current, 5000);
         }
         sendRideBrowserNotification(
-          `🚗 نئی رائیڈ دستیاب ہے · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
-          `${latest.pickup_address} → ${latest.dropoff_address} — آن لائن آ کر قبول کریں`,
+          isPnD
+            ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`
+            : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
+          `${latest.pickup_address} → ${latest.dropoff_address} — قبول کرنے کے لیے ایپ کھولیں`,
           'new_ride_requests',
           { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
         );
@@ -1388,15 +1415,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       !hasActiveTripNow &&
       profileRef.current?.is_online === 1 &&
       profileRef.current?.instant_booking_enabled !== 0;
+    const isPickAndDropWs = isMonthlyPickAndDropRide(
+      data?.booking_mode ?? data?.bookingMode,
+      data?.service_type ?? data?.serviceType
+    );
     const matchesWsCategory =
-      !data?.vehicle_category_id && !data?.vehicle_category_name
+      !data?.vehicle_category_id && !data?.vehicle_category_name && !isPickAndDropWs
         ? true
-        : isSameFleetCategory(
-            data?.vehicle_category_id,
-            data?.vehicle_category_name,
-            profileRef.current?.vehicle_category_id,
-            profileRef.current?.vehicle_name
-          );
+        : isRideEligibleForPartner({
+            bookingMode: data?.booking_mode ?? data?.bookingMode,
+            serviceType: data?.service_type ?? data?.serviceType,
+            rideCategoryId: data?.vehicle_category_id,
+            rideCategoryName: data?.vehicle_category_name,
+            partnerCategoryId: profileRef.current?.vehicle_category_id,
+            partnerVehicleName: profileRef.current?.vehicle_name,
+            allowUncategorizedForOpenPickAndDrop: true,
+          });
 
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
@@ -1431,7 +1465,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       if (canRingInstant && matchesWsCategory) {
         playRideBell(bellSoundRef.current, 5000);
         sendRideBrowserNotification(
-          tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
+          isPickAndDropWs
+            ? tr(lang, 'New Pick & Drop Request', 'نئی پک اینڈ ڈراپ رائیڈ درخواست')
+            : tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
           tr(lang, 'Open PRO RIDER Driver Home to view ride details.', 'تفصیل دیکھنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔'),
           'new_ride_requests',
           { bookingId: data?.id }
@@ -1441,8 +1477,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           playRideBell(bellSoundRef.current, 5000);
         }
         sendRideBrowserNotification(
-          tr(lang, 'Rides Available Within 10 km', '10 کلومیٹر میں نئی رائیڈ دستیاب ہے'),
-          tr(lang, 'Go online in PRO RIDER Driver Home to accept nearby passengers.', 'قریبی مسافر کی رائیڈ قبول کرنے کے لیے آن لائن آئیں۔'),
+          isPickAndDropWs
+            ? tr(lang, 'New Pick & Drop Ride Available', 'نئی پک اینڈ ڈراپ رائیڈ دستیاب ہے')
+            : tr(lang, 'New Ride Available', 'نئی رائیڈ دستیاب ہے'),
+          tr(lang, 'Open PRO RIDER Driver Home to view and accept available rides.', 'دستیاب رائیڈ قبول کرنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔'),
           'new_ride_requests',
           { bookingId: data?.id }
         );

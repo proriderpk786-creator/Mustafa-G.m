@@ -110,6 +110,55 @@ export function isSameFleetCategory(
   return Boolean(a && b && a === b);
 }
 
+/**
+ * Returns true ONLY for Monthly Pick & Drop (booking_mode === 'schedule' && service_type === 'pick_and_drop').
+ * Note: Instant Booking ('go_now') also stores service_type = 'pick_and_drop', so checking both fields is critical.
+ */
+export function isMonthlyPickAndDropRide(
+  bookingMode?: string | null,
+  serviceType?: string | null
+): boolean {
+  const mode = String(bookingMode || '').trim().toLowerCase();
+  const service = String(serviceType || '').trim().toLowerCase();
+  return mode === 'schedule' && service === 'pick_and_drop';
+}
+
+export interface RideEligibilityParams {
+  bookingMode?: string | null;
+  serviceType?: string | null;
+  rideCategoryId?: string | null;
+  rideCategoryName?: string | null;
+  partnerCategoryId?: string | null;
+  partnerVehicleName?: string | null;
+  allowUncategorizedForOpenPickAndDrop?: boolean;
+}
+
+/**
+ * Unified partner dispatch & visibility rule:
+ * - Monthly Pick & Drop (schedule + pick_and_drop): ALL categories EXCEPT fleet-bike and fleet-rickshaw.
+ * - Instant Booking (go_now) & Ride/Fuel Sharing: Strict 1-to-1 category match (e.g. Bike -> Bike only).
+ */
+export function isRideEligibleForPartner(params: RideEligibilityParams): boolean {
+  const partnerCat = normalizeFleetCategoryId(params.partnerCategoryId, params.partnerVehicleName);
+
+  if (isMonthlyPickAndDropRide(params.bookingMode, params.serviceType)) {
+    if (partnerCat === 'fleet-bike' || partnerCat === 'fleet-rickshaw') {
+      return false;
+    }
+    if (!partnerCat) {
+      return Boolean(params.allowUncategorizedForOpenPickAndDrop);
+    }
+    return true;
+  }
+
+  return isSameFleetCategory(
+    params.partnerCategoryId,
+    params.partnerVehicleName,
+    params.rideCategoryId,
+    params.rideCategoryName
+  );
+}
+
 const SHORT_LABELS: Record<CanonicalFleetCategoryId, { en: string; ur: string }> = {
   'fleet-economy': { en: 'Economy', ur: 'اکانومی' },
   'fleet-comfort': { en: 'Comfort', ur: 'کمفرٹ' },

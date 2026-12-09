@@ -255,6 +255,46 @@ export function isSameFleetCategory(
   return Boolean(a && b && a === b);
 }
 
+export function isMonthlyPickAndDropRide(
+  bookingMode?: string | null,
+  serviceType?: string | null
+): boolean {
+  const mode = String(bookingMode || '').trim().toLowerCase();
+  const service = String(serviceType || '').trim().toLowerCase();
+  return mode === 'schedule' && service === 'pick_and_drop';
+}
+
+export interface ServerRideEligibilityParams {
+  bookingMode?: string | null;
+  serviceType?: string | null;
+  rideCategoryId?: string | null;
+  rideCategoryName?: string | null;
+  partnerCategoryId?: string | null;
+  partnerVehicleName?: string | null;
+  allowUncategorizedForOpenPickAndDrop?: boolean;
+}
+
+export function isRideEligibleForPartner(params: ServerRideEligibilityParams): boolean {
+  const partnerCat = normalizeFleetCategoryId(params.partnerCategoryId, params.partnerVehicleName);
+
+  if (isMonthlyPickAndDropRide(params.bookingMode, params.serviceType)) {
+    if (partnerCat === 'fleet-bike' || partnerCat === 'fleet-rickshaw') {
+      return false;
+    }
+    if (!partnerCat) {
+      return Boolean(params.allowUncategorizedForOpenPickAndDrop);
+    }
+    return true;
+  }
+
+  return isSameFleetCategory(
+    params.partnerCategoryId,
+    params.partnerVehicleName,
+    params.rideCategoryId,
+    params.rideCategoryName
+  );
+}
+
 export function attachWebSocketServer(httpServer: HttpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const liveWss = new WebSocketServer({ noServer: true });
@@ -535,11 +575,11 @@ export function attachWebSocketServer(httpServer: HttpServer) {
         lang,
         onAudio: (data) => safeSend({ type: 'audio', data }),
         onInputTranscript: (text) => {
-          const clean = sanitizePakistaniUrdu(sanitizeNoDevanagari(text));
+          const clean = sanitizePakistaniUrdu(sanitizeNoDevanagari(text), true);
           if (clean) safeSend({ type: 'inputTranscript', text: clean });
         },
         onOutputTranscript: (text) => {
-          const clean = sanitizePakistaniUrdu(sanitizeNoDevanagari(text));
+          const clean = sanitizePakistaniUrdu(sanitizeNoDevanagari(text), true);
           if (clean) safeSend({ type: 'outputTranscript', text: clean });
         },
         onToolCall: (calls) => safeSend({ type: 'toolCall', calls }),
@@ -558,6 +598,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       return;
     }
 
+    let lastCtxSent = '';
     ws.on('message', (raw) => {
       if (!session || closed) return;
       try {
@@ -587,9 +628,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             turnComplete: true,
           });
         } else if (msg.type === 'contextUpdate' && typeof msg.systemInstruction === 'string' && msg.systemInstruction.trim()) {
+          const nextCtx = msg.systemInstruction.trim();
+          if (nextCtx === lastCtxSent) return;
+          lastCtxSent = nextCtx;
           try {
             session.sendContextUpdate({
-              systemInstruction: `${baseSystemInstruction}\n\n[APP_LIVE_CONTEXT]\n${msg.systemInstruction.trim()}`,
+              systemInstruction: `${baseSystemInstruction}\n\n[APP_LIVE_CONTEXT]\n${nextCtx}`,
             });
           } catch {
             // ignore if model/session doesn't support mid-session context update
@@ -641,45 +685,87 @@ export function emitToRole(role: UserRole, event: string, data: unknown) {
   }
 }
 
+export interface PartnerEmitOptions {
+  bookingMode?: string | null;
+  serviceType?: string | null;
+  rideCategoryName?: string | null;
+  openReach?: boolean;
+}
+
 export function emitToApprovedOnlinePartners(
   event: string,
   data: unknown,
   requiredVehicleCategoryId?: string | null,
-  excludeBusy: boolean = event === 'booking:created'
+  excludeBusy: boolean = event === 'booking:created',
+  options?: PartnerEmitOptions
 ) {
-  const approvedOnline = db
+  const dataObj = (data && typeof data === 'object' ? data : {}) as Record<string, any>;
+  const bookingMode = String(options?.bookingMode ?? dataObj.booking_mode ?? dataObj.bookingMode ?? '').trim();
+  const serviceType = String(options?.serviceType ?? dataObj.service_type ?? dataObj.serviceType ?? '').trim();
+  const rideCategoryName = String(
+    options?.rideCategoryName ?? dataObj.vehicle_category_name ?? dataObj.vehicleCategoryName ?? ''
+  ).trim();
+  const isOpenDispatch = options?.openReach ?? event === 'booking:created';
+  const isPickAndDropMonthly = isMonthlyPickAndDropRide(bookingMode, serviceType);
+
+  const partnerRows = db
     .prepare(
-      `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy,
+      `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy, pp.verification_status,
+              COALESCE(u.status, 'active') AS user_status,
               EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
        FROM partner_profiles pp
-       WHERE pp.verification_status = 'approved' AND pp.is_online = 1`
+       LEFT JOIN users u ON u.id = pp.user_id`
     )
     .all() as Array<{
     user_id: string;
     vehicle_category_id: string | null;
     vehicle_name: string | null;
     is_busy: number;
+    verification_status: string | null;
+    user_status: string | null;
     has_active_trip: number;
   }>;
+
+  const profileByUserId = new Map(partnerRows.map((r) => [r.user_id, r]));
   const targetCat = requiredVehicleCategoryId
-    ? normalizeFleetCategoryId(requiredVehicleCategoryId)
+    ? normalizeFleetCategoryId(requiredVehicleCategoryId, rideCategoryName)
     : '';
-  const allowedIds = new Set(
-    approvedOnline
-      .filter((r) => {
-        if (excludeBusy && (r.is_busy === 1 || r.has_active_trip === 1)) {
-          return false;
-        }
-        if (!targetCat) return true;
-        return normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_name) === targetCat;
-      })
-      .map((r) => r.user_id)
-  );
+
   const payload = JSON.stringify({ event, data });
   for (const c of clients) {
-    if (c.role === 'partner' && allowedIds.has(c.userId) && c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
+    if (c.role !== 'partner' || c.ws.readyState !== WebSocket.OPEN) continue;
+
+    const prof = profileByUserId.get(c.userId);
+    if (prof) {
+      if (prof.user_status === 'suspended' || ['rejected', 'suspended'].includes(prof.verification_status || '')) {
+        continue;
+      }
+      if (
+        excludeBusy &&
+        bookingMode !== 'schedule' &&
+        (prof.is_busy === 1 || prof.has_active_trip === 1)
+      ) {
+        continue;
+      }
+      if (targetCat || isPickAndDropMonthly) {
+        const eligible = isRideEligibleForPartner({
+          bookingMode,
+          serviceType,
+          rideCategoryId: targetCat || requiredVehicleCategoryId,
+          rideCategoryName,
+          partnerCategoryId: prof.vehicle_category_id,
+          partnerVehicleName: prof.vehicle_name,
+          allowUncategorizedForOpenPickAndDrop: isOpenDispatch,
+        });
+        if (!eligible) continue;
+      }
+    } else {
+      // Unprofiled newly logged-in partner tab: allow open Pick & Drop / status updates, block targeted Instant rides
+      if (!isOpenDispatch && !isPickAndDropMonthly && targetCat) continue;
+      if (bookingMode === 'go_now' && targetCat) continue;
     }
+
+    c.ws.send(payload);
   }
 }
 

@@ -70,7 +70,7 @@ import {
 } from '../../utils/bookingExpiry';
 import {
   getFleetCategoryShortLabel,
-  isSameFleetCategory,
+  isRideEligibleForPartner,
   normalizeFleetCategoryId,
 } from '../../utils/fleetCategory';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
@@ -462,12 +462,14 @@ export const PartnerRequestsView: React.FC<{
       instantOptIn &&
       incomingRideNotice &&
       incomingRideNotice.booking_mode === 'go_now' &&
-      isSameFleetCategory(
-        incomingRideNotice.vehicle_category_id,
-        incomingRideNotice.vehicle_category_name,
-        profile.vehicle_category_id,
-        profile.vehicle_name
-      ) &&
+      isRideEligibleForPartner({
+        bookingMode: incomingRideNotice.booking_mode,
+        serviceType: incomingRideNotice.service_type,
+        rideCategoryId: incomingRideNotice.vehicle_category_id,
+        rideCategoryName: incomingRideNotice.vehicle_category_name,
+        partnerCategoryId: profile.vehicle_category_id,
+        partnerVehicleName: profile.vehicle_name,
+      }) &&
       !isInstantBookingExpired(incomingRideNotice) &&
       !ringedRideIdsRef.current.has(incomingRideNotice.id) &&
       (!negotiationRide || negotiationRide.id !== incomingRideNotice.id)
@@ -489,12 +491,14 @@ export const PartnerRequestsView: React.FC<{
   // Dismiss incoming call overlay if expired, taken, busy, or vehicle category mismatches
   useEffect(() => {
     if (!negotiationRide) return;
-    const categoryMatches = isSameFleetCategory(
-      negotiationRide.vehicle_category_id,
-      negotiationRide.vehicle_category_name,
-      profile.vehicle_category_id,
-      profile.vehicle_name
-    );
+    const categoryMatches = isRideEligibleForPartner({
+      bookingMode: negotiationRide.booking_mode,
+      serviceType: negotiationRide.service_type,
+      rideCategoryId: negotiationRide.vehicle_category_id,
+      rideCategoryName: negotiationRide.vehicle_category_name,
+      partnerCategoryId: profile.vehicle_category_id,
+      partnerVehicleName: profile.vehicle_name,
+    });
     if (
       effectivelyBusy ||
       profile.is_online !== 1 ||

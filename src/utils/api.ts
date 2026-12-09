@@ -211,6 +211,7 @@ export async function apiRequest<T = any>(
     method?: string;
     body?: unknown;
     role?: UserRole;
+    timeoutMs?: number;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -227,13 +228,23 @@ export async function apiRequest<T = any>(
 
   let res: Response;
   try {
+    const timeoutMs = Math.max(2000, Number(options.timeoutMs || 20000));
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
     res = await fetch(fullUrl, {
       method: options.method || 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      ...(signal ? { signal } : {}),
     });
   } catch (networkErr: any) {
-    throw new ApiRequestError(networkErr?.message || 'Backend server unreachable', 0, true);
+    const isTimeout = networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError';
+    throw new ApiRequestError(
+      isTimeout ? 'Request timed out. Please try again.' : networkErr?.message || 'Backend server unreachable',
+      isTimeout ? 504 : 0,
+      !isTimeout
+    );
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();

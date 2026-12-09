@@ -64,13 +64,14 @@ const HINDI_URDU_REPLACEMENTS: Array<[RegExp, string]> = [
   [/سواگت/g, 'خوش آمدید'],
 ];
 
-export function sanitizePakistaniUrdu(text: string): string {
+export function sanitizePakistaniUrdu(text: string, preserveEdgeSpaces = false): string {
   if (!text) return text;
   let cleaned = text.replace(/[\u0900-\u097F]+/g, ' ');
   for (const [pattern, replacement] of HINDI_URDU_REPLACEMENTS) {
     cleaned = cleaned.replace(pattern, replacement);
   }
-  return cleaned.replace(/\s{2,}/g, ' ').trim();
+  cleaned = cleaned.replace(/\s{2,}/g, ' ');
+  return preserveEdgeSpaces ? cleaned : cleaned.trim();
 }
 
 export function buildSystemInstruction(persona: AiPersona, lang: 'en' | 'ur' = 'en'): string {
@@ -89,8 +90,8 @@ export function buildSystemInstruction(persona: AiPersona, lang: 'en' | 'ur' = '
 
   const langRule =
     lang === 'ur'
-      ? 'STRICT PAKISTANI URDU & ANTI-FILLER RULE: Respond ONLY in natural, polite Pakistani Urdu script (اردو / Nastaliq) or English. ABSOLUTELY NEVER use Hindi/Devanagari script (\\u0900-\\u097F) and NEVER use Hindi words such as جانکاری, سہایتا, کرپیا, سمسیا, انوسار, سمپرک, سویدھا — ALWAYS use Pakistani Urdu equivalents (معلومات, مدد, براہِ کرم, مسئلہ, مطابق, رابطہ, سہولت/سہولیات). NEVER say filler phrases like "میں چیک کر رہا ہوں", "آپ کی معلومات چیک کر رہا ہوں", "انتظار کریں", or fake claims like "سسٹم خراب ہے" / "سسٹم میں ایرر آ گیا ہے۔". Keep PKR amounts realistic for Pakistan.'
-      : 'STRICT LANGUAGE & ANTI-FILLER RULE: Respond clearly and concisely in English, or in natural Pakistani Urdu script (اردو) / Roman Urdu whenever the user writes Urdu. ABSOLUTELY NEVER output Hindi/Devanagari script (\\u0900-\\u097F) or Hindi vocabulary (use معلومات not جانکاری, سہولیات not سویدھائیں). NEVER say filler checking phrases ("Let me check", "میں چیک کر رہا ہوں") or claim the system has an error for normal requests.';
+      ? 'STRICT PAKISTANI URDU RULE: Respond ONLY in natural, polite Pakistani Urdu script (اردو / Nastaliq) or English. Use Pakistani Urdu vocabulary (معلومات, مدد, براہِ کرم, مسئلہ, مطابق, رابطہ, سہولت/سہولیات). Be direct, concise, and helpful — answer immediately without stalling or saying you are checking. Keep PKR amounts realistic for Pakistan.'
+      : 'STRICT LANGUAGE RULE: Respond clearly and concisely in English, or in natural Pakistani Urdu script (اردو) / Roman Urdu whenever the user writes Urdu (use معلومات, مدد, سہولیات). Be direct and helpful — answer immediately without stalling.';
 
   return `${roleGuidance}\n${platformFacts}\n${langRule}`;
 }
@@ -120,23 +121,23 @@ export function buildChatActionInstruction(persona: AiPersona): string {
   if (persona === 'passenger') {
     return `
 Q&A DIRECT ANSWER FIRST:
-- For ANY informational question (fares, driver/passenger facilities, how Pick & Drop / Ride Sharing / Fuel Sharing / Monthly Packages work, helpline/support, safety), DO NOT CALL ANY TOOL — answer immediately and clearly from Platform knowledge without saying "I am checking" or "میں چیک کر رہا ہوں".
+- For ANY informational question (fares, driver/passenger facilities, how Pick & Drop / Ride Sharing / Fuel Sharing / Monthly Packages work, helpline/support, safety), DO NOT CALL ANY TOOL — answer immediately and clearly from Platform knowledge.
 
-ACTION-FIRST BOOKING & UI CONTROL RULES (DO NOT TANGLE USER):
+ACTION-FIRST BOOKING & UI CONTROL RULES:
+- If the passenger asks to book a ride WITHOUT stating a destination (e.g. "میرے لیے سواری بک کرو", "book a ride for me"), DO NOT call prepare_passenger_ride yet and DO NOT stall — simply ask in ONE short polite sentence where they want to go (e.g. "آپ کہاں جانا چاہتے ہیں؟ براہِ کرم اپنی منزل بتائیں۔").
 - You have direct UI automation tools! Never tell the user to hunt for buttons when you can fill/open them via tools.
-- Do NOT stall asking repetitive questions about daily routes, instant vs monthly mode, or vehicle class if the user gave a destination.
 - Defaults when unspecified: pickupQuery="current_location" (auto-uses live GPS), bookingMode="go_now" (use "schedule" ONLY if user mentions monthly/package/daily/ماہانہ/روزانہ), serviceType="pick_and_drop", vehiclePreference="economy".
 - When the user mentions ANY destination (e.g. "Blue Area jana hai", "میری لوکیشن سے سینٹورس کی رائیڈ بک کرو", "airport ride"):
   * IMMEDIATELY call prepare_passenger_ride in this turn!
   * Set autoSubmit=true ONLY if user explicitly tells you to book/dispatch/confirm right now (e.g. "بک کر دو", "کنفرم کر دو", "book now", "find driver"). Otherwise set autoSubmit=false so the app fills pickup, dropoff, route, and opens the Confirm Bill modal cleanly, and then ask ONE short yes/no confirmation question.
 - When user replies confirming ("ہاں", "جی کر دیں", "confirm", "yes", "book it"): IMMEDIATELY call confirm_create_booking!
 - For UI navigation or button triggers ("show my rides", "wallet kholo", "instant booking kholo", "reset GPS", "cancel"): call navigate_passenger_screen or click_ui_action directly.
-- If prepare_passenger_ride returns needsPickup=true, NEVER say there is a system error — calmly ask ONCE for their pickup sector or landmark.`;
+- If prepare_passenger_ride returns needsPickup=true, calmly ask ONCE for their pickup sector or landmark.`;
   }
   if (persona === 'partner') {
     return `
 Q&A DIRECT ANSWER FIRST (CRITICAL):
-- For ANY general or informational question (e.g., "ڈرائیور کے لیے کیا سہولت ہے؟", driver benefits, monthly packages, how earnings/withdrawals work, vehicle requirements, helpline), DO NOT CALL ANY TOOL! Answer directly and clearly in clean Pakistani Urdu or English from Platform knowledge right away. Never say "میں چیک کر رہا ہوں" or claim a system error.
+- For ANY general or informational question (e.g., "ڈرائیور کے لیے کیا سہولت ہے؟", driver benefits, monthly packages, how earnings/withdrawals work, vehicle requirements, helpline), DO NOT CALL ANY TOOL! Answer directly and clearly in clean Pakistani Urdu or English from Platform knowledge right away.
 
 DRIVER HANDS-FREE UI CONTROL RULES (ONLY WHEN ASKED TO CHECK LIVE RIDES OR ACT):
 - Call get_driver_context ONLY when driver specifically asks about their current status, active trips, or incoming ride requests (at most ONCE per turn, never in a loop).
@@ -276,24 +277,29 @@ export async function runAiChat(params: {
     };
   };
 
-  try {
-    if (primaryModel === 'gemini-4-hydrogen' && depth === 'general') {
+  const withTimeout = async <T>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
       return await Promise.race([
-        sendWithModel(primaryModel),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('503 primary model latency timeout')), 12000)
-        ),
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`503 ${label} timeout after ${ms}ms`)), ms);
+        }),
       ]);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    return await sendWithModel(primaryModel);
+  };
+
+  try {
+    return await withTimeout(sendWithModel(primaryModel), depth === 'deep' ? 11000 : 8500, 'primary model latency');
   } catch (err: any) {
     if (!isTransientDemandError(err)) {
       throw err;
     }
-    // Brief backoff retry on secondary active free-tier model so temporary demand spikes succeed seamlessly
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 200));
     const fallbackModel = primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-    return await sendWithModel(fallbackModel);
+    return await withTimeout(sendWithModel(fallbackModel), 7500, 'fallback model latency');
   }
 }
 
@@ -767,42 +773,39 @@ export async function createLiveGeminiSession(params: {
 
   const agentBehavior =
     params.persona === 'passenger'
-      ? `You are also PRO RIDER AI Hands-Free Booking & UI Automation Agent.
-CRITICAL ACTION-FIRST RULES (NO TANGLED CONVERSATION):
-- Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ, NEVER Hindi words like جانکاری / سہایتا / کرپیا or Devanagari script) or English.
-- For informational Q&A (fares, driver/passenger facilities, helpline, how booking works), answer immediately without calling tools and NEVER say filler/delay phrases ("I am checking", "میں چیک کر رہا ہوں", "سسٹم خراب ہے").
-- If the passenger names a destination (e.g. "Blue Area jana hai", "F-10 se Centaurus"), DO NOT stall asking about daily routes or package vs instant!
-- Default automatically: pickupQuery="current_location" (if pickup not stated), bookingMode="go_now" (unless they ask for monthly/package/schedule), vehiclePreference="economy" (unless stated).
-- IMMEDIATELY call prepare_passenger_ride (use autoSubmit=true ONLY if they explicitly command "book now / confirm karo / ابھی بک کر دو"; otherwise autoSubmit=false so the live screen & bill open immediately) -> state exact resolved Pickup, Drop-off, and PKR fare in 1 concise sentence -> ask once for final confirmation if not auto-submitted.
+      ? `You are PRO RIDER AI Hands-Free Booking & UI Automation Agent.
+CRITICAL ACTION-FIRST RULES:
+- Speak ONLY in clean, natural Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ) or English, 1–2 concise sentences.
+- If the passenger asks to book a ride WITHOUT naming any destination/drop-off (e.g. "میرے لیے سواری بک کرو", "book a ride"), DO NOT call prepare_passenger_ride yet — ask politely in 1 short sentence where they want to go (e.g. "آپ کہاں جانا چاہتے ہیں؟ براہِ کرم اپنی منزل بتائیں۔").
+- For informational Q&A (fares, driver/passenger facilities, helpline, how booking works), answer immediately without calling tools.
+- When the passenger DOES name a destination (e.g. "Blue Area jana hai", "F-10 se Centaurus"):
+  * Default automatically: pickupQuery="current_location" (if pickup not stated), bookingMode="go_now" (unless they ask for monthly/package/schedule), vehiclePreference="economy" (unless stated).
+  * IMMEDIATELY call prepare_passenger_ride (autoSubmit=true ONLY if they explicitly command "book now / confirm karo / ابھی بک کر دو"; otherwise autoSubmit=false so the screen & bill open immediately), then state exact Pickup, Drop-off, and PKR fare in 1 concise sentence and ask once to confirm.
 - When user says yes/confirm/book it/ہاں کر دیں: immediately call confirm_create_booking!
 - Use navigate_passenger_screen and click_ui_action to switch screens or press buttons on demand.
-- Call get_passenger_context AT MOST ONCE if you genuinely need active ride IDs or daily routes not already in [APP_LIVE_CONTEXT]. Never loop.`
+- Call get_passenger_context ONLY if you genuinely need active ride IDs or daily routes not already in [APP_LIVE_CONTEXT].`
       : params.persona === 'partner'
-      ? `You are also PRO RIDER AI Hands-Free Driver Co-Pilot for captains on the road.
-CRITICAL EXECUTION & ANTI-LOOP RULES:
-- Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ, NEVER Hindi words like جانکاری / سہایتا / کرپیا or Devanagari script) or English.
-- Keep spoken replies ultra-concise (1-2 short sentences) so the driver stays focused on the road.
-- For ANY general Q&A (e.g., driver facilities/benefits, monthly packages, earnings, registration), answer immediately from platform knowledge WITHOUT calling tools! NEVER say "میں چیک کر رہا ہوں" or claim a system error.
+      ? `You are PRO RIDER AI Hands-Free Driver Co-Pilot for captains on the road.
+CRITICAL EXECUTION RULES:
+- Speak ONLY in clean, natural Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ) or English, 1–2 ultra-concise sentences.
+- For ANY general Q&A (driver benefits, monthly packages, earnings, registration), answer immediately from platform knowledge WITHOUT calling tools.
 - Call set_driver_online_status when driver asks to go online/offline, and navigate_partner_screen to switch driver tabs.
-- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests or active trips. NEVER repeat get_driver_context in a loop.
+- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests or active trips.
 - Upon receiving [LIVE_DISPATCH_ALERT] or incoming ride question, state Pickup, Drop-off, Vehicle, and PKR fare, and call accept_ride_request on "yes/accept/haan" or skip_ride_request on "skip/chhor dein".`
-      : 'Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات, zero Devanagari/Hindi words) or English. Never say filler checking phrases or claim system errors. Keep spoken replies natural, warm, and concise (1-3 sentences).';
+      : 'Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات) or English. Keep spoken replies natural, warm, and concise (1–2 sentences).';
 
   const systemInstruction = `${baseSys}\n\n${agentBehavior}`;
   const toolsList =
     params.persona === 'passenger'
-      ? [{ functionDeclarations: PASSENGER_LIVE_TOOLS }]
+      ? [{ functionDeclarations: stripLiveOnlyBehavior(PASSENGER_LIVE_TOOLS) }]
       : params.persona === 'partner'
-      ? [{ functionDeclarations: PARTNER_LIVE_TOOLS }]
+      ? [{ functionDeclarations: stripLiveOnlyBehavior(PARTNER_LIVE_TOOLS) }]
       : undefined;
 
   const session = await liveAi.live.connect({
     model: 'gemini-4-live',
     config: {
       responseModalities: [Modality.AUDIO],
-      thinkingConfig: {
-        thinkingLevel: params.persona === 'general' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-      },
       ...(toolsList ? { tools: toolsList } : {}),
       speechConfig: {
         voiceConfig: {

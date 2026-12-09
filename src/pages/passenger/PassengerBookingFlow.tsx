@@ -89,6 +89,7 @@ import {
 } from '../../utils/bookingExpiry';
 import { isActiveBookingStatus, isPendingBookingStatus } from './PassengerSecondaryViews';
 import { enableInAppNotifications } from '../../utils/permissions';
+import { normalizeFleetCategoryId } from '../../utils/fleetCategory';
 
 const getLocalPassengerBookingsKey = (userId?: string) => `pr_local_bookings_passenger_${userId || 'guest'}`;
 
@@ -849,6 +850,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const minSeats = bookingMode === 'go_now' ? 1 : Math.max(1, passengersCount);
     return sourceFleet.filter((f) => {
       if (f.is_active !== 1) return false;
+      if (bookingMode === 'schedule' && serviceType === 'pick_and_drop') {
+        const canonical = normalizeFleetCategoryId(f.id, f.name);
+        if (canonical === 'fleet-bike' || canonical === 'fleet-rickshaw') return false;
+      }
       if (Array.isArray(f.services_eligible) && f.services_eligible.length > 0) {
         if (!f.services_eligible.includes(serviceType)) return false;
       }

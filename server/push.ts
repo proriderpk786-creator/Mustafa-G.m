@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { db } from './db.ts';
-import { isSameFleetCategory } from './ws.ts';
+import { isMonthlyPickAndDropRide, isRideEligibleForPartner } from './ws.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof import('web-push');
@@ -252,6 +252,7 @@ export async function sendPushToPartnerDispatch(
   booking: {
     id: string;
     booking_mode?: string;
+    service_type?: string;
     vehicle_category_id?: string | null;
     pickup_address?: string;
     dropoff_address?: string;
@@ -261,15 +262,16 @@ export async function sendPushToPartnerDispatch(
     distance_km?: number;
   },
   fleetName?: string | null,
-  radiusKm = 10
+  _radiusKm = 10
 ): Promise<{ sentOnline: number; sentOffline: number; eligibleDrivers: number }> {
-  const effectiveRadius = Number.isFinite(Number(radiusKm)) && Number(radiusKm) > 0 ? Number(radiusKm) : 10;
   const pickupLat = Number(booking.pickup_lat);
   const pickupLng = Number(booking.pickup_lng);
   const hasPickupGps =
     Number.isFinite(pickupLat) &&
     Number.isFinite(pickupLng) &&
     (Math.abs(pickupLat) > 0.001 || Math.abs(pickupLng) > 0.001);
+
+  const isPickAndDrop = isMonthlyPickAndDropRide(booking.booking_mode, booking.service_type);
 
   const rows = db
     .prepare(
@@ -323,10 +325,17 @@ export async function sendPushToPartnerDispatch(
 
       const driverCat = row.prof_cat_id || row.sub_cat_id || '';
       const driverVeh = row.prof_veh_name || row.sub_veh_name || '';
-      if (booking.vehicle_category_id && (driverCat || driverVeh)) {
-        if (!isSameFleetCategory(driverCat, driverVeh, booking.vehicle_category_id, fleetName || '')) {
-          return;
-        }
+      const eligible = isRideEligibleForPartner({
+        bookingMode: booking.booking_mode,
+        serviceType: booking.service_type,
+        rideCategoryId: booking.vehicle_category_id,
+        rideCategoryName: fleetName || '',
+        partnerCategoryId: driverCat,
+        partnerVehicleName: driverVeh,
+        allowUncategorizedForOpenPickAndDrop: true,
+      });
+      if (!eligible) {
+        return;
       }
 
       const lat = Number(row.prof_lat ?? row.sub_lat ?? 0);
@@ -336,19 +345,18 @@ export async function sendPushToPartnerDispatch(
       let distKm: number | null = null;
       if (hasPickupGps && hasDriverGps) {
         distKm = Math.round(haversineKm(pickupLat, pickupLng, lat, lng) * 10) / 10;
-        if (distKm > effectiveRadius) {
-          return;
-        }
       }
 
       eligibleDrivers += 1;
       const isOnlineAndLoggedIn =
         row.sub_is_logged_in === 1 && (row.prof_is_online === 1 || row.sub_is_online === 1);
-      const distBadge = distKm !== null ? `${distKm} km` : `≤${effectiveRadius} km`;
+      const distBadge = distKm !== null ? `${distKm} km` : isPickAndDrop ? 'پک اینڈ ڈراپ' : 'نئی رائیڈ';
 
       if (isOnlineAndLoggedIn) {
         const ok = await deliverToRow(row, {
-          title: `🔔 نئی رائیڈ (${distBadge}) · Rs. ${fareLabel}`,
+          title: isPickAndDrop
+            ? `📅 نئی پک اینڈ ڈراپ رائیڈ (${distBadge}) · Rs. ${fareLabel}`
+            : `🔔 نئی رائیڈ (${distBadge}) · Rs. ${fareLabel}`,
           body: `${pickupLabel} → ${dropoffLabel} — قبول کرنے کے لیے ابھی ٹیپ کریں`,
           tag: `prorider-ride-${booking.id}`,
           url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
@@ -360,8 +368,12 @@ export async function sendPushToPartnerDispatch(
         if (ok) sentOnline += 1;
       } else {
         const ok = await deliverToRow(row, {
-          title: `🚗 نئی رائیڈز آپ کے ${distBadge} میں دستیاب ہیں`,
-          body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر آن لائن آئیں`,
+          title: isPickAndDrop
+            ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${fareLabel}`
+            : distKm !== null
+            ? `🚗 نئی رائیڈز آپ کے ${distKm} km میں دستیاب ہیں`
+            : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${fareLabel}`,
+          body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر قبول کریں`,
           tag: `prorider-offline-ride-${booking.id}`,
           url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
           bookingId: booking.id,

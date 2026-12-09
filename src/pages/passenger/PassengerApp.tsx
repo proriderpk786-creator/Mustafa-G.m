@@ -404,7 +404,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         setBookings((prev) => [created, ...(Array.isArray(prev) ? prev : []).filter((b) => b.id !== created.id)]);
         window.dispatchEvent(new CustomEvent('pr:voice-booking-created', { detail: created }));
         void publishAvailableRide(created).catch(() => {});
-        await loadAll();
+        void loadAll();
         return { ok: true, bookingId: created.id, status: created.status, farePkr: proposedFare };
       }
     } catch {
@@ -499,11 +499,25 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const packageDays = Number(args.packageDays || 22);
       const autoSubmit = Boolean(args.autoSubmit);
 
-      const resolvedPickup = await resolvePickupPoint(
-        pickupQuery,
-        passengerLiveLocation,
-        (freshGps) => setPassengerLiveLocation(freshGps)
-      );
+      if (!dropoffQuery || isGpsPickupAlias(dropoffQuery)) {
+        return {
+          ok: false,
+          needsDropoff: true,
+          modelGuidance:
+            'Ask the passenger politely in ONE short sentence where they want to go (destination/drop-off sector or landmark).',
+        };
+      }
+
+      const [resolvedPickup, preResolvedDropoff] = passengerLiveLocation
+        ? await Promise.all([
+            resolvePickupPoint(pickupQuery, passengerLiveLocation, (freshGps) => setPassengerLiveLocation(freshGps)),
+            resolvePakistanPlaceQuery(dropoffQuery, passengerLiveLocation),
+          ])
+        : [
+            await resolvePickupPoint(pickupQuery, passengerLiveLocation, (freshGps) => setPassengerLiveLocation(freshGps)),
+            null,
+          ];
+
       if (!resolvedPickup) {
         if (tab !== 'home') setTab('home');
         window.setTimeout(() => {
@@ -519,18 +533,20 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           needsPickup: true,
           ...(recentPickup ? { suggestedRecentPickup: recentPickup } : {}),
           modelGuidance: isGpsPickupAlias(pickupQuery)
-            ? 'Do NOT report a system error. Tell the user live GPS is off/unavailable and ask ONCE for their pickup sector or landmark (e.g. F-10, Blue Area).'
-            : `Do NOT report a system error. Calmly ask the user to clarify pickup "${pickupQuery}" (e.g. sector or landmark).`,
+            ? 'Tell the user live GPS is off/unavailable and ask ONCE for their pickup sector or landmark (e.g. F-10, Blue Area).'
+            : `Calmly ask the user to clarify pickup "${pickupQuery}" (e.g. sector or landmark).`,
         };
       }
       if (isGpsPickupAlias(pickupQuery)) {
         setPassengerLiveGpsLabel(resolvedPickup.label);
       }
 
-      const resolvedDropoff = await resolvePakistanPlaceQuery(dropoffQuery, {
-        lat: resolvedPickup.lat,
-        lng: resolvedPickup.lng,
-      });
+      const resolvedDropoff =
+        preResolvedDropoff ||
+        (await resolvePakistanPlaceQuery(dropoffQuery, {
+          lat: resolvedPickup.lat,
+          lng: resolvedPickup.lng,
+        }));
       if (!resolvedDropoff) {
         return {
           ok: false,
