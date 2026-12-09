@@ -1,4 +1,5 @@
 import type { Booking, FleetCategory, MapPoint, PublicConfig, RouteResult, ServiceType } from '../types';
+import { computeSeatFareMultiplier } from './fleetCategory';
 
 export interface FrequentRouteSummary {
   pickupAddress: string;
@@ -786,7 +787,7 @@ export function computeVoiceEstimate(params: {
 
   const dailyTrips = params.returnJourney ? 2 : 1;
   const totalKm = distanceKm * dailyTrips * params.packageDays;
-  const mult = params.serviceType === 'pick_and_drop' ? 1 : Math.max(1, params.seatsRequested);
-  const farePkr = Math.max(500, Math.round(totalKm * rate * mult));
+  const seatPricing = computeSeatFareMultiplier(params.seatsRequested);
+  const farePkr = Math.max(500, Math.round(totalKm * rate * seatPricing.multiplier));
   return { distanceKm, durationMin, farePkr, ratePerKmPkr: rate };
 }

@@ -37,6 +37,7 @@ import {
   facebookProvider,
   googleProvider,
   handleFirestoreError,
+  isFirestoreQuotaOrOfflineError,
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
@@ -1043,6 +1044,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let unsubAdminRides: (() => void) | null = null;
     if (isSuperAdmin) {
       const adminQuery = query(collection(db, 'available_rides'), limit(100));
+      const scheduleAppsCache = new Map<string, { sig: string; apps: RideApplicationCloud[] }>();
       unsubAdminRides = onSnapshot(
         adminQuery,
         async (snap) => {
@@ -1058,6 +1060,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const withApps = await Promise.all(
             baseList.map(async (ride) => {
               if (!openScheduleIds.has(ride.id)) return ride;
+              const sig = `${ride.status}:${toIsoTimestamp(ride.updatedAt)}`;
+              const cached = scheduleAppsCache.get(ride.id);
+              if (cached && cached.sig === sig) {
+                return { ...ride, applications: cached.apps };
+              }
               try {
                 const appsSnap = await getDocs(
                   query(collection(db, 'available_rides', ride.id, 'applications'), limit(20))
@@ -1066,9 +1073,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   ...(ad.data() as RideApplicationCloud),
                   id: ad.data().id || ad.id,
                 }));
+                scheduleAppsCache.set(ride.id, { sig, apps });
                 return { ...ride, applications: apps };
               } catch {
-                return ride;
+                return cached ? { ...ride, applications: cached.apps } : ride;
               }
             })
           );
@@ -2043,7 +2051,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return bt.localeCompare(at);
         });
     } catch (err) {
+      if (isFirestoreQuotaOrOfflineError(err)) return [];
       handleFirestoreError(err, OperationType.LIST, path);
+      return [];
     }
   }, [firebaseUser]);
 
@@ -2060,7 +2070,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const snap = await getDocs(query(collection(db, 'wallets'), limit(150)));
       return snap.docs.map((d) => d.data() as WalletBalanceCloud);
     } catch (err) {
+      if (isFirestoreQuotaOrOfflineError(err)) return [];
       handleFirestoreError(err, OperationType.LIST, path);
+      return [];
     }
   }, [firebaseUser]);
 
@@ -2559,12 +2571,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const baseList = snap.docs
         .map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
         .sort((a, b) => toIsoTimestamp(b.createdAt).localeCompare(toIsoTimestamp(a.createdAt)));
+      const openScheduleIds = new Set(
+        baseList
+          .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
+          .slice(0, 15)
+          .map((r) => r.id)
+      );
       const withApps = await Promise.all(
         baseList.map(async (ride) => {
-          if (ride.bookingMode !== 'schedule') return ride;
+          if (!openScheduleIds.has(ride.id)) return ride;
           try {
             const appsSnap = await getDocs(
-              query(collection(db, 'available_rides', ride.id, 'applications'), limit(30))
+              query(collection(db, 'available_rides', ride.id, 'applications'), limit(20))
             );
             const apps = appsSnap.docs.map((ad) => ({
               ...(ad.data() as RideApplicationCloud),
@@ -2579,7 +2597,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setAdminAvailableRides(withApps);
       return withApps;
     } catch (err) {
+      if (isFirestoreQuotaOrOfflineError(err)) return [];
       handleFirestoreError(err, OperationType.LIST, path);
+      return [];
     }
   }, [firebaseUser]);
 

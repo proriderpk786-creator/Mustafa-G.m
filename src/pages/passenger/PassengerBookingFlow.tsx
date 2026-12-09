@@ -89,7 +89,7 @@ import {
 } from '../../utils/bookingExpiry';
 import { isActiveBookingStatus, isPendingBookingStatus } from './PassengerSecondaryViews';
 import { enableInAppNotifications } from '../../utils/permissions';
-import { normalizeFleetCategoryId } from '../../utils/fleetCategory';
+import { computeSeatFareMultiplier, normalizeFleetCategoryId } from '../../utils/fleetCategory';
 
 const getLocalPassengerBookingsKey = (userId?: string) => `pr_local_bookings_passenger_${userId || 'guest'}`;
 
@@ -511,15 +511,21 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   // Real-time drag-to-pin geocode state
   const [resolvingAddress, setResolvingAddress] = useState<'pickup' | 'dropoff' | null>(null);
   const [isMapPinMoving, setIsMapPinMoving] = useState(false);
-  const geocodeTimerRef = useRef<number | null>(null);
+  const geocodeTimersRef = useRef<{ pickup: number | null; dropoff: number | null }>({
+    pickup: null,
+    dropoff: null,
+  });
   const geocodeSeqRef = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
   const userTouchedPickupRef = useRef(false);
   const userTouchedDropoffRef = useRef(false);
 
   useEffect(() => {
     return () => {
-      if (geocodeTimerRef.current) {
-        window.clearTimeout(geocodeTimerRef.current);
+      if (geocodeTimersRef.current.pickup) {
+        window.clearTimeout(geocodeTimersRef.current.pickup);
+      }
+      if (geocodeTimersRef.current.dropoff) {
+        window.clearTimeout(geocodeTimersRef.current.dropoff);
       }
     };
   }, []);
@@ -565,6 +571,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   }, [lang]);
 
   const handleLiveMapCenterChange = (target: 'pickup' | 'dropoff', lat: number, lng: number) => {
+    pendingAiOfferFareRef.current = null;
     const seq = ++geocodeSeqRef.current[target];
     if (target === 'pickup') {
       userTouchedPickupRef.current = true;
@@ -574,10 +581,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       setDropoff({ label: '', lat, lng });
     }
     setResolvingAddress(target);
-    if (geocodeTimerRef.current) {
-      window.clearTimeout(geocodeTimerRef.current);
+    if (geocodeTimersRef.current[target]) {
+      window.clearTimeout(geocodeTimersRef.current[target]!);
     }
-    geocodeTimerRef.current = window.setTimeout(async () => {
+    geocodeTimersRef.current[target] = window.setTimeout(async () => {
       try {
         const resolved = await reverseGeocodePakistan(lat, lng);
         if (geocodeSeqRef.current[target] !== seq) return;
@@ -797,6 +804,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         ratePerKm,
         totalKm,
         totalPrice: calculatedTotal,
+        singleSeatTotal: calculatedTotal,
+        rawSeatsTotal: calculatedTotal,
+        discountSavings: 0,
+        seatPricing: { seats: 1, multiplier: 1, discountPct: 0 },
       };
     }
 
@@ -834,14 +845,20 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       ratePerKm = 16;
     }
 
-    // Pick & Drop hires the entire vehicle (do NOT multiply by passenger count);
-    // Ride Sharing & Fuel Sharing are per-seat services.
-    const billableSeats = serviceType === 'pick_and_drop' ? 1 : Math.max(1, passengersCount);
-    const calculatedTotal = Math.round(totalKm * ratePerKm * billableSeats);
+    // Scheduled Monthly Services (Pick & Drop, Ride Sharing, Fuel Sharing):
+    // 1 seat = 1x, 2 seats = 2x (double), 3+ seats = 5% multi-seat discount.
+    const seatPricing = computeSeatFareMultiplier(passengersCount);
+    const singleSeatTotal = Math.round(totalKm * ratePerKm);
+    const rawSeatsTotal = Math.round(totalKm * ratePerKm * seatPricing.seats);
+    const calculatedTotal = Math.round(totalKm * ratePerKm * seatPricing.multiplier);
     return {
       ratePerKm,
       totalKm,
       totalPrice: calculatedTotal,
+      singleSeatTotal,
+      rawSeatsTotal,
+      discountSavings: Math.max(0, rawSeatsTotal - calculatedTotal),
+      seatPricing,
     };
   };
 
@@ -2321,6 +2338,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 pinColor="green"
                 onSelect={(pt) => {
                   if (pt) {
+                    pendingAiOfferFareRef.current = null;
                     userTouchedPickupRef.current = true;
                     setPickup(pt);
                     setResolvingAddress(null);
@@ -2443,6 +2461,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  pendingAiOfferFareRef.current = null;
                   userTouchedPickupRef.current = false;
                   if (navigator.geolocation) {
                     navigator.geolocation.getCurrentPosition(
@@ -2503,6 +2522,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   pinColor="red"
                   onSelect={(pt) => {
                     if (pt) {
+                      pendingAiOfferFareRef.current = null;
                       userTouchedDropoffRef.current = true;
                       setDropoff(pt);
                       setResolvingAddress(null);
@@ -2953,7 +2973,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     }`}>
                       <button
                         type="button"
-                        onClick={() => setReturnJourney(true)}
+                        onClick={() => {
+                          pendingAiOfferFareRef.current = null;
+                          setReturnJourney(true);
+                        }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                           returnJourney
                             ? isDark
@@ -2968,7 +2991,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setReturnJourney(false)}
+                        onClick={() => {
+                          pendingAiOfferFareRef.current = null;
+                          setReturnJourney(false);
+                        }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                           !returnJourney
                             ? isDark
@@ -2998,7 +3024,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         <button
                           key={num}
                           type="button"
-                          onClick={() => setPassengersCount(num)}
+                          onClick={() => {
+                            pendingAiOfferFareRef.current = null;
+                            setPassengersCount(num);
+                          }}
                           className={`w-9 h-9 rounded-xl font-mono font-bold text-xs border transition-all ${
                             passengersCount === num
                               ? 'bg-[#F4C430] border-[#B8860B] text-[#0D0D10] shadow-xs'
@@ -3013,7 +3042,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       <div className="flex items-center gap-1.5 ml-1">
                         <button
                           type="button"
-                          onClick={() => setPassengersCount((c) => Math.max(1, c - 1))}
+                          onClick={() => {
+                            pendingAiOfferFareRef.current = null;
+                            setPassengersCount((c) => Math.max(1, c - 1));
+                          }}
                           className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors ${
                             isDark
                               ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
@@ -3027,7 +3059,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         </span>
                         <button
                           type="button"
-                          onClick={() => setPassengersCount((c) => Math.min(28, Math.max(0, c) + 1))}
+                          onClick={() => {
+                            pendingAiOfferFareRef.current = null;
+                            setPassengersCount((c) => Math.min(28, Math.max(0, c) + 1));
+                          }}
                           className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors ${
                             isDark
                               ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
@@ -3038,6 +3073,25 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         </button>
                       </div>
                     </div>
+                    <p className={`text-[11px] font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {passengersCount >= 3
+                        ? tr(
+                            lang,
+                            `${passengersCount} seats selected · 5% multi-seat discount applied`,
+                            `${passengersCount} سیٹیں منتخب · 5% خصوصی رعایت لاگو ہے`
+                          )
+                        : passengersCount === 2
+                        ? tr(
+                            lang,
+                            '2 seats selected · Double fare (add 1 more seat for 5% off)',
+                            '2 سیٹیں منتخب · ڈبل کرایہ (3+ سیٹوں پر 5% رعایت ملتی ہے)'
+                          )
+                        : tr(
+                            lang,
+                            '1 seat = standard · 2 seats = double · 3+ seats = 5% off',
+                            '1 سیٹ = معیاری کرایہ · 2 سیٹیں = ڈبل · 3+ سیٹیں = 5% رعایت'
+                          )}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -3086,7 +3140,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           }`}>
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#B8860B] dark:text-[#F4C430]">
-                {route?.distanceKm || 18.4} km · {bookingMode === 'go_now' ? tr(lang, 'Instant Ride', 'انسٹنٹ رائیڈ') : `${selectedPackageDays} ${tr(lang, 'days', 'دن')}`}
+                {route?.distanceKm || 18.4} km ·{' '}
+                {bookingMode === 'go_now'
+                  ? tr(lang, 'Instant Ride', 'انسٹنٹ رائیڈ')
+                  : `${selectedPackageDays} ${tr(lang, 'days', 'دن')} · ${Math.max(1, passengersCount)} ${
+                      Math.max(1, passengersCount) === 1 ? tr(lang, 'Seat', 'سیٹ') : tr(lang, 'Seats', 'سیٹیں')
+                    }${Math.max(1, passengersCount) >= 3 ? tr(lang, ' (-5% off)', ' (5% رعایت)') : ''}`}
               </p>
               <p className="font-display font-extrabold text-sm sm:text-base truncate">
                 {selectedVehicle?.name || 'Economy'} ·{' '}
@@ -3132,7 +3191,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                     {bookingMode === 'go_now'
                       ? tr(lang, 'Tap any vehicle box left/right, then tap Confirm above', 'دائیں یا بائیں باکس سے گاڑی منتخب کر کے اوپر کنفرم دبائیں')
-                      : `${route?.distanceKm || 18.4} km · ${selectedPackageDays} ${tr(lang, 'days', 'دن')} · ${returnJourney ? tr(lang, 'Return trip', 'دو طرفہ') : tr(lang, 'One-way', 'یک طرفہ')}`}
+                      : `${route?.distanceKm || 18.4} km · ${selectedPackageDays} ${tr(lang, 'days', 'دن')} · ${returnJourney ? tr(lang, 'Return trip', 'دو طرفہ') : tr(lang, 'One-way', 'یک طرفہ')} · ${Math.max(1, passengersCount)} ${
+                          Math.max(1, passengersCount) === 1 ? tr(lang, 'seat', 'سیٹ') : tr(lang, 'seats', 'سیٹیں')
+                        }`}
                   </p>
                 </div>
               </div>
@@ -3183,7 +3244,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <button
                     key={vehicle.id}
                     type="button"
-                    onClick={() => setSelectedVehicleId(vehicle.id)}
+                    onClick={() => {
+                      pendingAiOfferFareRef.current = null;
+                      setSelectedVehicleId(vehicle.id);
+                    }}
                     className={`text-left p-2.5 sm:p-3.5 rounded-xl border-2 transition-all flex flex-col justify-between gap-2 relative active:scale-[0.98] ${
                       active
                         ? isDark
@@ -3218,7 +3282,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           Rs {pricing.totalPrice.toLocaleString()}
                         </span>
                         <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          Rs {pricing.ratePerKm}/km
+                          {bookingMode === 'schedule' && pricing.seatPricing.discountPct > 0
+                            ? `${pricing.seatPricing.seats}× (-5%)`
+                            : bookingMode === 'schedule' && pricing.seatPricing.seats >= 2
+                            ? `${pricing.seatPricing.seats}×`
+                            : `Rs ${pricing.ratePerKm}/km`}
                         </span>
                       </div>
                     </div>
@@ -3346,12 +3414,23 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         ? tr(lang, 'Instant Trip Fare Breakdown', 'انسٹنٹ سفر کرایہ کی تفصیل')
                         : tr(lang, 'Fare breakdown', 'کرایہ کی تفصیل')}
                     </p>
-                    {(bookingMode === 'go_now' || serviceType === 'pick_and_drop') && (
+                    {bookingMode === 'go_now' ? (
                       <span
                         className="px-2 py-0.5 rounded-full font-bold text-[10px]"
                         style={{ backgroundColor: '#F4C430', color: '#0D0D10' }}
                       >
                         {tr(lang, 'Entire Vehicle', 'مکمل گاڑی')}
+                      </span>
+                    ) : (
+                      <span
+                        className="px-2 py-0.5 rounded-full font-bold text-[10px]"
+                        style={{ backgroundColor: '#F4C430', color: '#0D0D10' }}
+                      >
+                        {Math.max(1, passengersCount) >= 3
+                          ? tr(lang, `${Math.max(1, passengersCount)} Seats · 5% Off`, `${Math.max(1, passengersCount)} سیٹیں · 5% رعایت`)
+                          : Math.max(1, passengersCount) === 2
+                          ? tr(lang, '2 Seats (Double)', '2 سیٹیں (ڈبل)')
+                          : tr(lang, '1 Seat', '1 سیٹ')}
                       </span>
                     )}
                   </div>
@@ -3387,17 +3466,23 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         </span>
                       </div>
                       <div className="flex justify-between items-center gap-2 text-xs font-mono tabular-nums" style={{ color: '#D4D4D8' }}>
-                        <span>{tr(lang, 'Rate', 'ریٹ')}</span>
+                        <span>{tr(lang, 'Per-seat fare', 'فی سیٹ کرایہ')}</span>
                         <span className="font-bold" style={{ color: '#FFFFFF' }}>
-                          Rs {selectedVehicle ? calculateVehiclePrice(selectedVehicle).ratePerKm : 25}/km
+                          Rs {(selectedVehicle ? calculateVehiclePrice(selectedVehicle).singleSeatTotal : referenceFare).toLocaleString()} (Rs {selectedVehicle ? calculateVehiclePrice(selectedVehicle).ratePerKm : 25}/km)
                         </span>
                       </div>
                       <div className="flex justify-between items-center gap-2 text-xs font-mono tabular-nums" style={{ color: '#D4D4D8' }}>
-                        <span>{tr(lang, 'Passengers / Billing', 'مسافر / بلنگ')}</span>
+                        <span>{tr(lang, 'Seats / Multiplier', 'سیٹیں / حساب')}</span>
                         <span className="font-bold" style={{ color: '#F4C430' }}>
-                          {serviceType === 'pick_and_drop'
-                            ? tr(lang, `${Math.max(1, passengersCount)} pax (Full vehicle)`, `${Math.max(1, passengersCount)} مسافر (مکمل گاڑی)`)
-                            : tr(lang, `× ${Math.max(1, passengersCount)} seats`, `× ${Math.max(1, passengersCount)} سیٹیں`)}
+                          {Math.max(1, passengersCount) >= 3
+                            ? tr(
+                                lang,
+                                `× ${Math.max(1, passengersCount)} seats (-5% = -Rs ${(selectedVehicle ? calculateVehiclePrice(selectedVehicle).discountSavings : 0).toLocaleString()})`,
+                                `× ${Math.max(1, passengersCount)} سیٹیں (5% رعایت: -Rs ${(selectedVehicle ? calculateVehiclePrice(selectedVehicle).discountSavings : 0).toLocaleString()})`
+                              )
+                            : Math.max(1, passengersCount) === 2
+                            ? tr(lang, '× 2 seats (Double)', '× 2 سیٹیں (ڈبل کرایہ)')
+                            : tr(lang, '× 1 seat', '× 1 سیٹ')}
                         </span>
                       </div>
                     </>
@@ -3683,6 +3768,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <span className="font-medium" style={{ color: '#52525B' }}>{tr(lang, 'Vehicle', 'گاڑی')}</span>
                   <span className="font-bold text-right" style={{ color: '#0D0D10' }}>
                     {selectedVehicle?.name}
+                    {bookingMode === 'schedule'
+                      ? ` · ${Math.max(1, passengersCount)} ${
+                          Math.max(1, passengersCount) === 1
+                            ? tr(lang, 'Seat', 'سیٹ')
+                            : tr(lang, 'Seats', 'سیٹیں')
+                        }${Math.max(1, passengersCount) >= 3 ? tr(lang, ' (5% off)', ' (5% رعایت)') : ''}`
+                      : ''}
                   </span>
                 </div>
                 {bookingMode !== 'go_now' && (

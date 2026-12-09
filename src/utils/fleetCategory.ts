@@ -159,6 +159,34 @@ export function isRideEligibleForPartner(params: RideEligibilityParams): boolean
   );
 }
 
+export interface SeatPricingBreakdown {
+  seats: number;
+  multiplier: number;
+  discountPct: number;
+}
+
+/**
+ * Multi-seat pricing rule for scheduled rides:
+ * - 1 seat: 1x single-seat fare
+ * - 2 seats: 2x exact double fare
+ * - 3+ seats: 5% multi-seat discount applied across all seats (seats * 0.95)
+ */
+export function computeSeatFareMultiplier(seatsRequested?: number | null): SeatPricingBreakdown {
+  const seats = Math.max(1, Math.min(28, Math.round(Number(seatsRequested) || 1)));
+  if (seats >= 3) {
+    return {
+      seats,
+      multiplier: Number((seats * 0.95).toFixed(4)),
+      discountPct: 5,
+    };
+  }
+  return {
+    seats,
+    multiplier: seats,
+    discountPct: 0,
+  };
+}
+
 const SHORT_LABELS: Record<CanonicalFleetCategoryId, { en: string; ur: string }> = {
   'fleet-economy': { en: 'Economy', ur: 'اکانومی' },
   'fleet-comfort': { en: 'Comfort', ur: 'کمفرٹ' },

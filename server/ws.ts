@@ -295,6 +295,28 @@ export function isRideEligibleForPartner(params: ServerRideEligibilityParams): b
   );
 }
 
+export interface ServerSeatPricingBreakdown {
+  seats: number;
+  multiplier: number;
+  discountPct: number;
+}
+
+export function computeSeatFareMultiplier(seatsRequested?: number | null): ServerSeatPricingBreakdown {
+  const seats = Math.max(1, Math.min(28, Math.round(Number(seatsRequested) || 1)));
+  if (seats >= 3) {
+    return {
+      seats,
+      multiplier: Number((seats * 0.95).toFixed(4)),
+      discountPct: 5,
+    };
+  }
+  return {
+    seats,
+    multiplier: seats,
+    discountPct: 0,
+  };
+}
+
 export function attachWebSocketServer(httpServer: HttpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const liveWss = new WebSocketServer({ noServer: true });

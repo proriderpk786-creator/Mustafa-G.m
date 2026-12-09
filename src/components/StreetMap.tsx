@@ -380,6 +380,7 @@ const MapController: React.FC<{
   const onNavMetricsRef = useRef(onNavMetrics);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({ lat: center[0], lng: center[1] });
   const userGestureActiveRef = useRef(false);
+  const programmaticMoveUntilRef = useRef<number>(0);
   onRouteComputedRef.current = onRouteComputed;
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
@@ -419,11 +420,14 @@ const MapController: React.FC<{
       const lat = c.lat();
       const lng = c.lng();
       const prev = syncedCenterRef.current;
-      const moved = Math.abs(lat - prev.lat) > 0.00005 || Math.abs(lng - prev.lng) > 0.00005;
-      if (userGestureActiveRef.current || moved) {
+      const isProgrammatic = Date.now() < programmaticMoveUntilRef.current;
+      const moved = Math.abs(lat - prev.lat) > 0.00025 || Math.abs(lng - prev.lng) > 0.00025;
+      if (userGestureActiveRef.current || (!isProgrammatic && moved)) {
         userGestureActiveRef.current = false;
         syncedCenterRef.current = { lat, lng };
         onCenterChangeRef.current?.(lat, lng);
+      } else {
+        userGestureActiveRef.current = false;
       }
     });
     return () => {
@@ -445,6 +449,8 @@ const MapController: React.FC<{
       Math.abs(current.lat() - targetLat) < 0.00005 &&
       Math.abs(current.lng() - targetLng) < 0.00005;
     if (matchesSynced || matchesMap) return;
+    userGestureActiveRef.current = false;
+    programmaticMoveUntilRef.current = Date.now() + 900;
     syncedCenterRef.current = { lat: targetLat, lng: targetLng };
     map.panTo({ lat: targetLat, lng: targetLng });
     if ((map.getZoom() ?? 12) < 15) {
@@ -456,10 +462,12 @@ const MapController: React.FC<{
     mapActionsRef.current = {
       zoomIn: () => {
         if (!map) return;
+        programmaticMoveUntilRef.current = Date.now() + 500;
         map.setZoom((map.getZoom() ?? 12) + 1);
       },
       zoomOut: () => {
         if (!map) return;
+        programmaticMoveUntilRef.current = Date.now() + 500;
         map.setZoom(Math.max(3, (map.getZoom() ?? 12) - 1));
       },
       locateMe: () => {
@@ -471,6 +479,9 @@ const MapController: React.FC<{
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             const { latitude, longitude } = pos.coords;
+            userGestureActiveRef.current = false;
+            programmaticMoveUntilRef.current = Date.now() + 900;
+            syncedCenterRef.current = { lat: latitude, lng: longitude };
             map?.panTo({ lat: latitude, lng: longitude });
             map?.setZoom(15);
             onLocateUser?.(latitude, longitude);
@@ -1040,6 +1051,7 @@ const LeafletFallbackMap: React.FC<{
   const centerPinModeRef = useRef(centerPinMode);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({ lat: center[0], lng: center[1] });
   const userGestureActiveRef = useRef(false);
+  const programmaticMoveUntilRef = useRef<number>(0);
 
   onMapPickRef.current = onMapPick;
   onCenterChangeRef.current = onCenterChange;
@@ -1111,8 +1123,9 @@ const LeafletFallbackMap: React.FC<{
       if (centerPinModeRef.current && onCenterChangeRef.current) {
         const c = map.getCenter();
         const prev = syncedCenterRef.current;
-        const moved = Math.abs(c.lat - prev.lat) > 0.00004 || Math.abs(c.lng - prev.lng) > 0.00004;
-        if (userGestureActiveRef.current || moved) {
+        const isProgrammatic = Date.now() < programmaticMoveUntilRef.current;
+        const moved = Math.abs(c.lat - prev.lat) > 0.00025 || Math.abs(c.lng - prev.lng) > 0.00025;
+        if (userGestureActiveRef.current || (!isProgrammatic && moved)) {
           userGestureActiveRef.current = false;
           syncedCenterRef.current = { lat: c.lat, lng: c.lng };
           onCenterChangeRef.current(c.lat, c.lng);
@@ -1123,8 +1136,14 @@ const LeafletFallbackMap: React.FC<{
     });
 
     mapActionsRef.current = {
-      zoomIn: () => map.zoomIn(),
-      zoomOut: () => map.zoomOut(),
+      zoomIn: () => {
+        programmaticMoveUntilRef.current = Date.now() + 500;
+        map.zoomIn();
+      },
+      zoomOut: () => {
+        programmaticMoveUntilRef.current = Date.now() + 500;
+        map.zoomOut();
+      },
       locateMe: () => {
         setGpsNotice(null);
         if (!navigator.geolocation) {
@@ -1135,10 +1154,12 @@ const LeafletFallbackMap: React.FC<{
           (pos) => {
             const { latitude, longitude } = pos.coords;
             userGestureActiveRef.current = false;
+            programmaticMoveUntilRef.current = Date.now() + 900;
             syncedCenterRef.current = { lat: latitude, lng: longitude };
             map.flyTo([latitude, longitude], 16, { duration: 0.5 });
-            onLocateUserRef.current?.(latitude, longitude);
-            if (centerPinModeRef.current) {
+            if (onLocateUserRef.current) {
+              onLocateUserRef.current(latitude, longitude);
+            } else if (centerPinModeRef.current) {
               onCenterChangeRef.current?.(latitude, longitude);
             }
           },
@@ -1149,10 +1170,14 @@ const LeafletFallbackMap: React.FC<{
     };
 
     // Ensure Leaflet immediately measures container dimensions accurately (prevents blank canvas in flex layouts)
-    const initTimer = setTimeout(() => map.invalidateSize(), 60);
+    const initTimer = setTimeout(() => {
+      programmaticMoveUntilRef.current = Date.now() + 400;
+      map.invalidateSize();
+    }, 60);
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
       resizeObserver = new ResizeObserver(() => {
+        programmaticMoveUntilRef.current = Date.now() + 400;
         map.invalidateSize();
       });
       resizeObserver.observe(containerRef.current);
@@ -1198,6 +1223,7 @@ const LeafletFallbackMap: React.FC<{
       return;
     }
     userGestureActiveRef.current = false;
+    programmaticMoveUntilRef.current = Date.now() + 900;
     syncedCenterRef.current = { lat: targetLat, lng: targetLng };
     const dist = Math.hypot(currentCenter.lat - targetLat, currentCenter.lng - targetLng);
     if (dist > 0.02 || map.getZoom() < 14) {

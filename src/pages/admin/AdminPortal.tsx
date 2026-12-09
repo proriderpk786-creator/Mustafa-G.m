@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Brain,
@@ -50,11 +50,15 @@ import {
 import { inferToastType, type ToastType, useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trVerificationStatus } from '../../i18n/translations';
 import {
+  ApiRequestError,
   apiRequest,
   getRoleToken,
+  getStoredRoleUser,
   isBackendOfflineError,
   isNotFoundOrOfflineError,
+  purgeNonMatchingRoleStorage,
   setRoleToken,
+  setStoredRoleUser,
   useRoleWebSocket,
 } from '../../utils/api';
 import { isRidePurged, isScheduledPendingExpired, purgeAllLocalRidesCache } from '../../utils/bookingExpiry';
@@ -739,7 +743,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 }) => {
   const {
     firebaseUser,
+    authReady,
+    redirectAuthUser,
+    redirectError,
+    clearRedirectState,
     signInAdminWithGooglePopup,
+    signOutFirebase,
     adminAvailableRides,
     onlinePartners: cloudOnlinePartners,
     fetchAllAvailableRidesForAdmin,
@@ -752,9 +761,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     adminClearAllRidesInFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('admin'));
-  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [adminUser, setAdminUser] = useState<User | null>(() => getStoredRoleUser<User>('admin'));
   const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
   const [authMode, setAuthMode] = useState<AdminAuthMode>('login');
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Login state
   const [email, setEmail] = useState('');
@@ -833,6 +843,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   } | null>(null);
   const toast = useToast();
 
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const firebaseUserRef = useRef(firebaseUser);
+  firebaseUserRef.current = firebaseUser;
+  const adminAvailableRidesRef = useRef(adminAvailableRides);
+  adminAvailableRidesRef.current = adminAvailableRides;
+  const partnersRef = useRef(partners);
+  partnersRef.current = partners;
+  const selectedFleetIdRef = useRef(selectedFleetId);
+  selectedFleetIdRef.current = selectedFleetId;
+  const inFlightLoadRef = useRef<Promise<void> | null>(null);
+  const lastCloudFetchAtRef = useRef<number>(0);
+  const lastCloudAppsRef = useRef<PartnerApplicationCloud[]>([]);
+  const lastCloudTopupsRef = useRef<WalletTopupRequestCloud[]>([]);
+  const lastCloudWalletsRef = useRef<WalletBalanceCloud[]>([]);
+  const authExchangingRef = useRef<boolean>(false);
+  const overviewDebounceRef = useRef<number | null>(null);
+  const wsRefreshDebounceRef = useRef<number | null>(null);
+
+  const persistAdminSession = useCallback(
+    (nextToken: string, nextUser: User, fbUid?: string | null): User => {
+      try {
+        sessionStorage.removeItem('pr_admin_manual_logout');
+      } catch {
+        // ignore storage errors
+      }
+      const enrichedUser: User =
+        fbUid && !nextUser.firebase_uid ? { ...nextUser, firebase_uid: fbUid } : nextUser;
+      setRoleToken('admin', nextToken, enrichedUser.id);
+      setStoredRoleUser('admin', enrichedUser, enrichedUser.id);
+      purgeNonMatchingRoleStorage('admin', enrichedUser.id, fbUid ? [fbUid] : []);
+      setToken(nextToken);
+      setAdminUser(enrichedUser);
+      return enrichedUser;
+    },
+    []
+  );
+
   const loadAdminStatus = useCallback(async () => {
     try {
       const res = await apiRequest<{ setupCompleted: boolean }>('/api/auth/admin/status');
@@ -853,7 +901,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const exchangeFirebaseAdminSession = useCallback(
     async (explicitFbUser?: typeof firebaseUser | null, explicitIdToken?: string): Promise<string | null> => {
-      const targetUser = explicitFbUser || firebaseUser;
+      const targetUser = explicitFbUser || firebaseUserRef.current;
       if (
         !targetUser ||
         !targetUser.emailVerified ||
@@ -861,6 +909,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       ) {
         return null;
       }
+      if (authExchangingRef.current) return null;
+      authExchangingRef.current = true;
       try {
         const idToken = explicitIdToken || (await targetUser.getIdToken());
         const res = await apiRequest<{ token: string; user: User }>('/api/auth/google/firebase', {
@@ -868,18 +918,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           body: { idToken, role: 'admin' },
         });
         if (res?.token && res?.user) {
-          setRoleToken('admin', res.token, res.user.id);
-          setToken(res.token);
-          setAdminUser(res.user);
+          persistAdminSession(res.token, res.user, targetUser.uid);
           return res.token;
         }
       } catch {
         // Backend offline or unavailable; caller handles fallback gracefully
+      } finally {
+        authExchangingRef.current = false;
       }
       return null;
     },
-    [firebaseUser]
+    [persistAdminSession]
   );
+
+  // Seamless session recovery on redirect sign-in or page reload when Google Super Admin is already signed in
+  useEffect(() => {
+    if (redirectError) {
+      setLoginError(redirectError);
+      clearRedirectState();
+    }
+  }, [redirectError, clearRedirectState]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    let manualLogout = false;
+    try {
+      manualLogout = sessionStorage.getItem('pr_admin_manual_logout') === '1';
+    } catch {
+      manualLogout = false;
+    }
+
+    const candidateUser = redirectAuthUser || firebaseUser;
+    if (
+      candidateUser &&
+      candidateUser.emailVerified &&
+      candidateUser.email?.toLowerCase() === 'prorider.pk786@gmail.com' &&
+      (!token || token === 'pr_admin_local_token_786') &&
+      (!manualLogout || Boolean(redirectAuthUser))
+    ) {
+      void (async () => {
+        const exchanged = await exchangeFirebaseAdminSession(candidateUser);
+        if (!exchanged && redirectAuthUser) {
+          const fallbackAdmin: User = {
+            id: 'admin-super-786',
+            firebase_uid: candidateUser.uid,
+            full_name: candidateUser.displayName || 'Super Admin',
+            email: 'prorider.pk786@gmail.com',
+            phone: '03125007782',
+            whatsapp: '03125007782',
+            city: 'Islamabad',
+            role: 'admin',
+            phone_verified: 1,
+            created_at: new Date().toISOString(),
+          };
+          persistAdminSession('pr_admin_local_token_786', fallbackAdmin, candidateUser.uid);
+        }
+        if (redirectAuthUser) {
+          clearRedirectState();
+        }
+      })();
+    }
+  }, [authReady, redirectAuthUser, firebaseUser, token, exchangeFirebaseAdminSession, persistAdminSession, clearRedirectState]);
 
   const runAdminApi = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -891,6 +990,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         return await fn();
       } catch (err: any) {
         const isAuthErr =
+          (err instanceof ApiRequestError && err.status === 401) ||
           err?.status === 401 ||
           String(err?.message || '').toLowerCase().includes('invalid or expired session');
         if (isAuthErr) {
@@ -905,220 +1005,323 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     [exchangeFirebaseAdminSession]
   );
 
-  const loadAll = useCallback(async () => {
-    if (!token) return;
-    try {
-      if (
-        token === 'pr_admin_local_token_786' &&
-        firebaseUser?.emailVerified &&
-        firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
-      ) {
-        const minted = await exchangeFirebaseAdminSession();
-        if (minted) {
-          return;
-        }
+  const loadAll = useCallback(
+    async (opts?: { includeCloud?: boolean; forceCloud?: boolean }) => {
+      const activeToken = tokenRef.current;
+      if (!activeToken) return;
+
+      if (inFlightLoadRef.current && !opts?.forceCloud) {
+        return inFlightLoadRef.current;
       }
 
-      const [me, ov, prt, bks, flt, zns, pkgs, stg, fin, tkt, sec, psg] = await runAdminApi(() =>
-        Promise.all([
-          apiRequest<{ user: User }>('/api/auth/me', { role: 'admin' }),
-          apiRequest('/api/admin/overview', { role: 'admin' }),
-          apiRequest<{ partners: any[] }>('/api/admin/partners', { role: 'admin' }),
-          apiRequest<{ bookings: Booking[] }>('/api/admin/bookings', { role: 'admin' }),
-          apiRequest<{ fleet: FleetCategory[] }>('/api/admin/fleet', { role: 'admin' }),
-          apiRequest<{ zones: ServiceZone[] }>('/api/admin/zones', { role: 'admin' }),
-          apiRequest<{ packages: MonthlyPackage[] }>('/api/admin/packages', { role: 'admin' }),
-          apiRequest<{ settings: Record<string, string> }>('/api/admin/settings', { role: 'admin' }),
-          apiRequest<{ transactions: WalletTransaction[] }>('/api/admin/finance', { role: 'admin' }),
-          apiRequest<{ tickets: SupportTicket[] }>('/api/admin/tickets', { role: 'admin' }),
-          apiRequest<{ logs: any[] }>('/api/admin/security-logs', { role: 'admin' }),
-          apiRequest<{ passengers: PassengerAccount[] }>('/api/admin/passengers', { role: 'admin' }),
-        ])
-      );
-      setAdminUser(me.user);
-      const [cloudApps, cloudRides, topupApiRes, cloudTopups, cloudWallets, delRes] = await Promise.all([
-        fetchAllPartnerApplicationsForAdmin().catch(() => []),
-        fetchAllAvailableRidesForAdmin().catch(() => []),
-        apiRequest<{ topups: any[] }>('/api/admin/wallet-topups', { role: 'admin' }).catch(() => ({ topups: [] })),
-        fetchAllWalletTopupsForAdmin().catch(() => []),
-        fetchAllWalletsForAdmin().catch(() => []),
-        apiRequest<{ requests: any[] }>('/api/admin/account-deletions', { role: 'admin' }).catch(() => ({ requests: [] })),
-      ]);
-      const localShared = readSharedLocalPartners();
-      const mergedPartners = applyCloudWalletBalancesToPartners(
-        mergePartnerLists(
-          Array.isArray(prt?.partners) ? prt.partners : [],
-          cloudApps,
-          localShared
-        ),
-        cloudWallets
-      );
-      const pendingPartnersCount = mergedPartners.filter((p) =>
-        ['under_review', 'documents_pending'].includes(p.verification_status)
-      ).length;
-
-      const cloudBookingsMap = new Map<string, Booking>();
-      for (const r of adminAvailableRides || []) {
-        const mapped = mapAvailableRideToBooking(r);
-        if (mapped?.id) cloudBookingsMap.set(mapped.id, mapped);
-      }
-      for (const r of cloudRides || []) {
-        const mapped = mapAvailableRideToBooking(r);
-        if (mapped?.id) cloudBookingsMap.set(mapped.id, mapped);
-      }
-      const cloudBookings = Array.from(cloudBookingsMap.values());
-      const localBookings = readAllLocalPassengerBookings();
-      const mergedBookings = enrichBookingsWithPartnerDetails(
-        mergeAdminBookingLists(
-          Array.isArray(bks?.bookings) ? bks.bookings : [],
-          cloudBookings,
-          localBookings
-        ),
-        mergedPartners
-      );
-      const bkMetrics = computeAdminBookingMetrics(mergedBookings);
-
-      const safeOv: any = ov || {};
-      setOverview(
-        safeOv.kpis
-          ? {
-              ...safeOv,
-              kpis: {
-                ...safeOv.kpis,
-                totalPartners: Math.max(Number(safeOv.kpis.totalPartners || 0), mergedPartners.length),
-                pendingPartners: Math.max(Number(safeOv.kpis.pendingPartners || 0), pendingPartnersCount),
-                activeBookings: Math.max(Number(safeOv.kpis.activeBookings || 0), bkMetrics.activeBookings),
-                completedBookings: Math.max(Number(safeOv.kpis.completedBookings || 0), bkMetrics.completedBookings),
-                pendingMonthlyAppsCount: Math.max(
-                  Number(safeOv.kpis.pendingMonthlyAppsCount || 0),
-                  bkMetrics.pendingMonthlyAppsCount
-                ),
-                gmvPkr: Math.max(Number(safeOv.kpis.gmvPkr || 0), bkMetrics.gmvPkr),
-                commissionPkr: Math.max(Number(safeOv.kpis.commissionPkr || 0), bkMetrics.commissionPkr),
-              },
-              mapBookings: bkMetrics.mapBookings.length > 0 ? bkMetrics.mapBookings : safeOv.mapBookings || [],
+      const executeLoad = async () => {
+        setIsRefreshing(true);
+        try {
+          const currentFbUser = firebaseUserRef.current;
+          if (
+            activeToken === 'pr_admin_local_token_786' &&
+            currentFbUser?.emailVerified &&
+            currentFbUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
+          ) {
+            const minted = await exchangeFirebaseAdminSession(currentFbUser);
+            if (minted) {
+              return;
             }
-          : {
-              kpis: {
-                totalPassengers: Array.isArray(psg?.passengers) ? psg.passengers.length : 0,
-                totalPartners: mergedPartners.length,
-                pendingPartners: pendingPartnersCount,
-                activeBookings: bkMetrics.activeBookings,
-                completedBookings: bkMetrics.completedBookings,
-                pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
-                gmvPkr: bkMetrics.gmvPkr,
-                commissionPkr: bkMetrics.commissionPkr,
-              },
-              onlinePartners: Array.isArray(safeOv.onlinePartners) ? safeOv.onlinePartners : [],
-              mapBookings: bkMetrics.mapBookings,
-            }
-      );
-      setPartners(mergedPartners);
-      setWalletTopups(mergeWalletTopups(Array.isArray(topupApiRes?.topups) ? topupApiRes.topups : [], cloudTopups));
-      setBookings((prev) =>
-        enrichBookingsWithPartnerDetails(mergeAdminBookingLists(prev, mergedBookings, []), mergedPartners)
-      );
-      setFleet(Array.isArray(flt?.fleet) ? flt.fleet : []);
-      setZones(Array.isArray(zns?.zones) ? zns.zones : []);
-      setPackages(Array.isArray(pkgs?.packages) ? pkgs.packages : []);
-      const loadedSettings = stg?.settings || {};
-      setSettings(loadedSettings);
-      const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '5');
-      if ([5, 10, 15, 20].includes(parsedRing)) {
-        setRingDraftSec(parsedRing);
-      }
-      setTransactions(Array.isArray(fin?.transactions) ? fin.transactions : []);
-      setTickets(Array.isArray(tkt?.tickets) ? tkt.tickets : []);
-      setDeletionRequests(Array.isArray(delRes?.requests) ? delRes.requests : []);
-      setSecurityLogs(Array.isArray(sec?.logs) ? sec.logs : []);
-      setPassengers(Array.isArray(psg?.passengers) ? psg.passengers : []);
+          }
 
-      if (flt.fleet.length > 0 && !selectedFleetId) {
-        setSelectedFleetId(flt.fleet[0].id);
-        setFareForm(flt.fleet[0]);
-      }
-    } catch (err) {
-      if (isBackendOfflineError(err) || token === 'pr_admin_local_token_786') {
-        const superAdminUser: User = {
-          id: 'admin-super-786',
-          full_name: 'Super Admin',
-          email: 'prorider.pk786@gmail.com',
-          phone: '03125007782',
-          whatsapp: '03125007782',
-          city: 'Islamabad',
-          role: 'admin',
-          phone_verified: 1,
-          created_at: new Date().toISOString(),
-        };
-        setAdminUser((prev) => prev || superAdminUser);
+          // Verify Admin session first via /api/auth/me before calling secondary endpoints
+          const me = await runAdminApi(() => apiRequest<{ user: User }>('/api/auth/me', { role: 'admin' }));
+          if (me?.user) {
+            setAdminUser(me.user);
+            setStoredRoleUser('admin', me.user, me.user.id);
+          }
 
-        const [cloudApps, cloudRides, cloudTopups, cloudWallets] = await Promise.all([
-          fetchAllPartnerApplicationsForAdmin().catch(() => []),
-          fetchAllAvailableRidesForAdmin().catch(() => []),
-          fetchAllWalletTopupsForAdmin().catch(() => []),
-          fetchAllWalletsForAdmin().catch(() => []),
-        ]);
-        const localShared = readSharedLocalPartners();
-        const mergedPartners = applyCloudWalletBalancesToPartners(
-          mergePartnerLists([], cloudApps, localShared),
-          cloudWallets
-        );
-        setPartners(mergedPartners);
-        setWalletTopups(mergeWalletTopups([], cloudTopups));
-        const pendingPartnersCount = mergedPartners.filter((p) =>
-          ['under_review', 'documents_pending'].includes(p.verification_status)
-        ).length;
+          // Fetch secondary admin data tolerantly so a slow/failing single tab endpoint never kicks Admin out
+          const [ovR, prtR, bksR, fltR, znsR, pkgsR, stgR, finR, tktR, secR, psgR, topupApiR, delR] =
+            await Promise.allSettled([
+              apiRequest<any>('/api/admin/overview', { role: 'admin' }),
+              apiRequest<{ partners: any[] }>('/api/admin/partners', { role: 'admin' }),
+              apiRequest<{ bookings: Booking[] }>('/api/admin/bookings', { role: 'admin' }),
+              apiRequest<{ fleet: FleetCategory[] }>('/api/admin/fleet', { role: 'admin' }),
+              apiRequest<{ zones: ServiceZone[] }>('/api/admin/zones', { role: 'admin' }),
+              apiRequest<{ packages: MonthlyPackage[] }>('/api/admin/packages', { role: 'admin' }),
+              apiRequest<{ settings: Record<string, string> }>('/api/admin/settings', { role: 'admin' }),
+              apiRequest<{ transactions: WalletTransaction[] }>('/api/admin/finance', { role: 'admin' }),
+              apiRequest<{ tickets: SupportTicket[] }>('/api/admin/tickets', { role: 'admin' }),
+              apiRequest<{ logs: any[] }>('/api/admin/security-logs', { role: 'admin' }),
+              apiRequest<{ passengers: PassengerAccount[] }>('/api/admin/passengers', { role: 'admin' }),
+              apiRequest<{ topups: any[] }>('/api/admin/wallet-topups', { role: 'admin' }),
+              apiRequest<{ requests: any[] }>('/api/admin/account-deletions', { role: 'admin' }),
+            ]);
 
-        const cloudBookings = [...(adminAvailableRides || []), ...(cloudRides || [])].map(
-          mapAvailableRideToBooking
-        );
-        const localBookings = readAllLocalPassengerBookings();
-        setBookings((prev) => {
+          const ov = ovR.status === 'fulfilled' ? ovR.value : null;
+          const prt = prtR.status === 'fulfilled' ? prtR.value : null;
+          const bks = bksR.status === 'fulfilled' ? bksR.value : null;
+          const flt = fltR.status === 'fulfilled' ? fltR.value : null;
+          const zns = znsR.status === 'fulfilled' ? znsR.value : null;
+          const pkgs = pkgsR.status === 'fulfilled' ? pkgsR.value : null;
+          const stg = stgR.status === 'fulfilled' ? stgR.value : null;
+          const fin = finR.status === 'fulfilled' ? finR.value : null;
+          const tkt = tktR.status === 'fulfilled' ? tktR.value : null;
+          const sec = secR.status === 'fulfilled' ? secR.value : null;
+          const psg = psgR.status === 'fulfilled' ? psgR.value : null;
+          const topupApiRes = topupApiR.status === 'fulfilled' ? topupApiR.value : { topups: [] };
+          const delRes = delR.status === 'fulfilled' ? delR.value : { requests: [] };
+
+          // Quota-safe Firestore sync: only query Firestore collections on explicit refresh or initial cooldown expiry
+          const now = Date.now();
+          const shouldFetchCloud =
+            Boolean(opts?.forceCloud) ||
+            (Boolean(opts?.includeCloud) && now - lastCloudFetchAtRef.current >= 60_000);
+
+          let cloudApps = lastCloudAppsRef.current;
+          let cloudTopups = lastCloudTopupsRef.current;
+          let cloudWallets = lastCloudWalletsRef.current;
+          let cloudRides = adminAvailableRidesRef.current || [];
+
+          if (shouldFetchCloud) {
+            lastCloudFetchAtRef.current = now;
+            const needRidesFetch = Boolean(opts?.forceCloud) || cloudRides.length === 0;
+            const [nextApps, nextRides, nextTopups, nextWallets] = await Promise.all([
+              fetchAllPartnerApplicationsForAdmin().catch(() => lastCloudAppsRef.current),
+              needRidesFetch
+                ? fetchAllAvailableRidesForAdmin().catch(() => cloudRides)
+                : Promise.resolve(cloudRides),
+              fetchAllWalletTopupsForAdmin().catch(() => lastCloudTopupsRef.current),
+              fetchAllWalletsForAdmin().catch(() => lastCloudWalletsRef.current),
+            ]);
+            cloudApps = nextApps;
+            cloudRides = nextRides;
+            cloudTopups = nextTopups;
+            cloudWallets = nextWallets;
+            lastCloudAppsRef.current = nextApps;
+            lastCloudTopupsRef.current = nextTopups;
+            lastCloudWalletsRef.current = nextWallets;
+          }
+
+          const localShared = readSharedLocalPartners();
+          const mergedPartners = applyCloudWalletBalancesToPartners(
+            mergePartnerLists(Array.isArray(prt?.partners) ? prt.partners : [], cloudApps, localShared),
+            cloudWallets
+          );
+          const pendingPartnersCount = mergedPartners.filter((p) =>
+            ['under_review', 'documents_pending'].includes(p.verification_status)
+          ).length;
+
+          const cloudBookingsMap = new Map<string, Booking>();
+          for (const r of adminAvailableRidesRef.current || []) {
+            const mapped = mapAvailableRideToBooking(r);
+            if (mapped?.id) cloudBookingsMap.set(mapped.id, mapped);
+          }
+          for (const r of cloudRides || []) {
+            const mapped = mapAvailableRideToBooking(r);
+            if (mapped?.id) cloudBookingsMap.set(mapped.id, mapped);
+          }
+          const cloudBookings = Array.from(cloudBookingsMap.values());
+          const localBookings = readAllLocalPassengerBookings();
           const mergedBookings = enrichBookingsWithPartnerDetails(
-            mergeAdminBookingLists(prev, cloudBookings, localBookings),
+            mergeAdminBookingLists(
+              Array.isArray(bks?.bookings) ? bks.bookings : [],
+              cloudBookings,
+              localBookings
+            ),
             mergedPartners
           );
           const bkMetrics = computeAdminBookingMetrics(mergedBookings);
-          setOverview((ovPrev: any) => ({
-            kpis: {
-              totalPassengers: ovPrev?.kpis?.totalPassengers ?? 1,
-              totalPartners: mergedPartners.length,
-              pendingPartners: pendingPartnersCount,
-              activeBookings: bkMetrics.activeBookings,
-              completedBookings: bkMetrics.completedBookings,
-              pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
-              gmvPkr: bkMetrics.gmvPkr,
-              commissionPkr: bkMetrics.commissionPkr,
-            },
-            onlinePartners: ovPrev?.onlinePartners ?? [],
-            mapBookings: bkMetrics.mapBookings,
-          }));
-          return mergedBookings;
-        });
-        return;
-      }
-      setRoleToken('admin', null);
-      setToken(null);
-      setAdminUser(null);
-    }
-  }, [
-    token,
-    selectedFleetId,
-    firebaseUser,
-    adminAvailableRides,
-    exchangeFirebaseAdminSession,
-    runAdminApi,
-    fetchAllAvailableRidesForAdmin,
-    fetchAllPartnerApplicationsForAdmin,
-    fetchAllWalletTopupsForAdmin,
-    fetchAllWalletsForAdmin,
-  ]);
+
+          const safeOv: any = ov || {};
+          setOverview((ovPrev: any) =>
+            safeOv.kpis
+              ? {
+                  ...safeOv,
+                  kpis: {
+                    ...safeOv.kpis,
+                    totalPartners: Math.max(Number(safeOv.kpis.totalPartners || 0), mergedPartners.length),
+                    pendingPartners: Math.max(Number(safeOv.kpis.pendingPartners || 0), pendingPartnersCount),
+                    activeBookings: Math.max(Number(safeOv.kpis.activeBookings || 0), bkMetrics.activeBookings),
+                    completedBookings: Math.max(Number(safeOv.kpis.completedBookings || 0), bkMetrics.completedBookings),
+                    pendingMonthlyAppsCount: Math.max(
+                      Number(safeOv.kpis.pendingMonthlyAppsCount || 0),
+                      bkMetrics.pendingMonthlyAppsCount
+                    ),
+                    gmvPkr: Math.max(Number(safeOv.kpis.gmvPkr || 0), bkMetrics.gmvPkr),
+                    commissionPkr: Math.max(Number(safeOv.kpis.commissionPkr || 0), bkMetrics.commissionPkr),
+                  },
+                  mapBookings: bkMetrics.mapBookings.length > 0 ? bkMetrics.mapBookings : safeOv.mapBookings || [],
+                }
+              : ovPrev || {
+                  kpis: {
+                    totalPassengers: Array.isArray(psg?.passengers) ? psg.passengers.length : 0,
+                    totalPartners: mergedPartners.length,
+                    pendingPartners: pendingPartnersCount,
+                    activeBookings: bkMetrics.activeBookings,
+                    completedBookings: bkMetrics.completedBookings,
+                    pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
+                    gmvPkr: bkMetrics.gmvPkr,
+                    commissionPkr: bkMetrics.commissionPkr,
+                  },
+                  onlinePartners: Array.isArray(safeOv.onlinePartners) ? safeOv.onlinePartners : [],
+                  mapBookings: bkMetrics.mapBookings,
+                }
+          );
+          if (prt || cloudApps.length > 0 || localShared.length > 0) {
+            setPartners(mergedPartners);
+          }
+          setWalletTopups(mergeWalletTopups(Array.isArray(topupApiRes?.topups) ? topupApiRes.topups : [], cloudTopups));
+          setBookings((prev) =>
+            enrichBookingsWithPartnerDetails(mergeAdminBookingLists(prev, mergedBookings, []), mergedPartners)
+          );
+          if (flt?.fleet) setFleet(Array.isArray(flt.fleet) ? flt.fleet : []);
+          if (zns?.zones) setZones(Array.isArray(zns.zones) ? zns.zones : []);
+          if (pkgs?.packages) setPackages(Array.isArray(pkgs.packages) ? pkgs.packages : []);
+          if (stg?.settings) {
+            const loadedSettings = stg.settings;
+            setSettings(loadedSettings);
+            const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '5');
+            if ([5, 10, 15, 20].includes(parsedRing)) {
+              setRingDraftSec(parsedRing);
+            }
+          }
+          if (fin?.transactions) setTransactions(Array.isArray(fin.transactions) ? fin.transactions : []);
+          if (tkt?.tickets) setTickets(Array.isArray(tkt.tickets) ? tkt.tickets : []);
+          if (delRes?.requests) setDeletionRequests(Array.isArray(delRes.requests) ? delRes.requests : []);
+          if (sec?.logs) setSecurityLogs(Array.isArray(sec.logs) ? sec.logs : []);
+          if (psg?.passengers) setPassengers(Array.isArray(psg.passengers) ? psg.passengers : []);
+
+          if (flt?.fleet?.length && !selectedFleetIdRef.current) {
+            setSelectedFleetId(flt.fleet[0].id);
+            setFareForm(flt.fleet[0]);
+          }
+        } catch (err) {
+          const isTrueAuthFailure =
+            err instanceof ApiRequestError && (err.status === 401 || err.status === 403);
+
+          // Only log out when server explicitly rejects credentials (401/403), never on timeouts/5xx/offline
+          if (isTrueAuthFailure && activeToken !== 'pr_admin_local_token_786') {
+            setRoleToken('admin', null);
+            setStoredRoleUser('admin', null);
+            setToken(null);
+            setAdminUser(null);
+            return;
+          }
+
+          if (isBackendOfflineError(err) || activeToken === 'pr_admin_local_token_786') {
+            const superAdminUser: User = {
+              id: 'admin-super-786',
+              full_name: 'Super Admin',
+              email: 'prorider.pk786@gmail.com',
+              phone: '03125007782',
+              whatsapp: '03125007782',
+              city: 'Islamabad',
+              role: 'admin',
+              phone_verified: 1,
+              created_at: new Date().toISOString(),
+            };
+            setAdminUser((prev) => prev || superAdminUser);
+
+            const now = Date.now();
+            const shouldFetchOfflineCloud =
+              Boolean(opts?.forceCloud) ||
+              (Boolean(opts?.includeCloud) && now - lastCloudFetchAtRef.current >= 60_000);
+
+            let cloudApps = lastCloudAppsRef.current;
+            let cloudTopups = lastCloudTopupsRef.current;
+            let cloudWallets = lastCloudWalletsRef.current;
+            let cloudRides = adminAvailableRidesRef.current || [];
+
+            if (shouldFetchOfflineCloud) {
+              lastCloudFetchAtRef.current = now;
+              const needRidesFetch = Boolean(opts?.forceCloud) || cloudRides.length === 0;
+              const [nextApps, nextRides, nextTopups, nextWallets] = await Promise.all([
+                fetchAllPartnerApplicationsForAdmin().catch(() => lastCloudAppsRef.current),
+                needRidesFetch
+                  ? fetchAllAvailableRidesForAdmin().catch(() => cloudRides)
+                  : Promise.resolve(cloudRides),
+                fetchAllWalletTopupsForAdmin().catch(() => lastCloudTopupsRef.current),
+                fetchAllWalletsForAdmin().catch(() => lastCloudWalletsRef.current),
+              ]);
+              cloudApps = nextApps;
+              cloudRides = nextRides;
+              cloudTopups = nextTopups;
+              cloudWallets = nextWallets;
+              lastCloudAppsRef.current = nextApps;
+              lastCloudTopupsRef.current = nextTopups;
+              lastCloudWalletsRef.current = nextWallets;
+            }
+
+            const localShared = readSharedLocalPartners();
+            const mergedPartners = applyCloudWalletBalancesToPartners(
+              mergePartnerLists([], cloudApps, localShared),
+              cloudWallets
+            );
+            setPartners(mergedPartners);
+            setWalletTopups(mergeWalletTopups([], cloudTopups));
+            const pendingPartnersCount = mergedPartners.filter((p) =>
+              ['under_review', 'documents_pending'].includes(p.verification_status)
+            ).length;
+
+            const cloudBookings = [...(adminAvailableRidesRef.current || []), ...(cloudRides || [])].map(
+              mapAvailableRideToBooking
+            );
+            const localBookings = readAllLocalPassengerBookings();
+            setBookings((prev) => {
+              const mergedBookings = enrichBookingsWithPartnerDetails(
+                mergeAdminBookingLists(prev, cloudBookings, localBookings),
+                mergedPartners
+              );
+              const bkMetrics = computeAdminBookingMetrics(mergedBookings);
+              setOverview((ovPrev: any) => ({
+                kpis: {
+                  totalPassengers: ovPrev?.kpis?.totalPassengers ?? 1,
+                  totalPartners: mergedPartners.length,
+                  pendingPartners: pendingPartnersCount,
+                  activeBookings: bkMetrics.activeBookings,
+                  completedBookings: bkMetrics.completedBookings,
+                  pendingMonthlyAppsCount: bkMetrics.pendingMonthlyAppsCount,
+                  gmvPkr: bkMetrics.gmvPkr,
+                  commissionPkr: bkMetrics.commissionPkr,
+                },
+                onlinePartners: ovPrev?.onlinePartners ?? [],
+                mapBookings: bkMetrics.mapBookings,
+              }));
+              return mergedBookings;
+            });
+          }
+        } finally {
+          setIsRefreshing(false);
+          inFlightLoadRef.current = null;
+        }
+      };
+
+      const promise = executeLoad();
+      inFlightLoadRef.current = promise;
+      return promise;
+    },
+    [
+      exchangeFirebaseAdminSession,
+      runAdminApi,
+      fetchAllAvailableRidesForAdmin,
+      fetchAllPartnerApplicationsForAdmin,
+      fetchAllWalletTopupsForAdmin,
+      fetchAllWalletsForAdmin,
+    ]
+  );
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (token) {
+      void loadAll({ includeCloud: true });
+    }
+  }, [token, loadAll]);
 
-  // Real-time Firestore listener sync for Admin Bookings, Monthly Driver Applications & Dashboard KPIs
+  // Trigger a calm cloud sync when opening Partners or Finance tab if cooldown (>60s) elapsed
+  useEffect(() => {
+    if (!token) return;
+    if ((tab === 'partners' || tab === 'finance') && Date.now() - lastCloudFetchAtRef.current >= 60_000) {
+      void loadAll({ includeCloud: true });
+    }
+  }, [token, tab, loadAll]);
+
+  // Real-time Firestore listener sync for Admin Bookings, Monthly Driver Applications & Dashboard KPIs (zero getDocs)
   useEffect(() => {
     if (
       !token ||
@@ -1129,16 +1332,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
     const cloudMapped = (adminAvailableRides || []).map(mapAvailableRideToBooking);
     const localBookings = readAllLocalPassengerBookings();
+    const currentPartners = partnersRef.current;
     setBookings((prev) => {
       const merged = enrichBookingsWithPartnerDetails(
         mergeAdminBookingLists(prev, cloudMapped, localBookings),
-        partners
+        currentPartners
       );
       const bkMetrics = computeAdminBookingMetrics(merged);
       setOverview((ovPrev: any) => ({
         kpis: {
           totalPassengers: ovPrev?.kpis?.totalPassengers ?? 1,
-          totalPartners: Math.max(Number(ovPrev?.kpis?.totalPartners || 0), partners.length),
+          totalPartners: Math.max(Number(ovPrev?.kpis?.totalPartners || 0), currentPartners.length),
           pendingPartners: ovPrev?.kpis?.pendingPartners ?? 0,
           activeBookings: bkMetrics.activeBookings,
           completedBookings: bkMetrics.completedBookings,
@@ -1151,13 +1355,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }));
       return merged;
     });
-  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, firebaseUser?.email, adminAvailableRides, partners]);
+  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, firebaseUser?.email, adminAvailableRides]);
 
+  // Calm backend-only background polling (30s, visible tabs only, zero Firestore reads)
   useEffect(() => {
     if (!token || !['partners', 'finance', 'dashboard', 'bookings'].includes(tab)) return;
     const timer = window.setInterval(() => {
-      void loadAll();
-    }, 15000);
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadAll({ includeCloud: false });
+    }, 30000);
     return () => window.clearInterval(timer);
   }, [token, tab, loadAll]);
 
@@ -1190,6 +1396,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   }, [token, loadSafetyBadgeCount]);
 
+  useEffect(() => {
+    return () => {
+      if (overviewDebounceRef.current) window.clearTimeout(overviewDebounceRef.current);
+      if (wsRefreshDebounceRef.current) window.clearTimeout(wsRefreshDebounceRef.current);
+    };
+  }, []);
+
   useRoleWebSocket('admin', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
@@ -1207,26 +1420,43 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       void loadSafetyBadgeCount();
       return;
     }
+    if (event === 'partner:location') {
+      if (overviewDebounceRef.current) return;
+      overviewDebounceRef.current = window.setTimeout(() => {
+        overviewDebounceRef.current = null;
+        void apiRequest<any>('/api/admin/overview', { role: 'admin' })
+          .then((ov) => {
+            if (ov?.onlinePartners) {
+              setOverview((prev: any) =>
+                prev ? { ...prev, onlinePartners: ov.onlinePartners } : ov
+              );
+            }
+          })
+          .catch(() => {});
+      }, 5000);
+      return;
+    }
     if (
       [
         'booking:created',
         'booking:updated',
         'booking:application',
         'partner:document_uploaded',
-        'partner:location',
         'wallet:topup_requested',
         'support:new',
         'deletion:new',
       ].includes(event)
     ) {
-      loadAll();
+      if (wsRefreshDebounceRef.current) window.clearTimeout(wsRefreshDebounceRef.current);
+      wsRefreshDebounceRef.current = window.setTimeout(() => {
+        wsRefreshDebounceRef.current = null;
+        void loadAll({ includeCloud: false });
+      }, 800);
     }
   });
 
   const completeAdminRedirect = (nextToken: string, nextUser: User) => {
-    setRoleToken('admin', nextToken);
-    setToken(nextToken);
-    setAdminUser(nextUser);
+    persistAdminSession(nextToken, nextUser, nextUser.firebase_uid || firebaseUserRef.current?.uid || null);
     if (onNavigate) {
       onNavigate('/admin');
     } else if (window.location.pathname !== '/admin') {
@@ -1380,11 +1610,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleLogout = () => {
+    try {
+      sessionStorage.setItem('pr_admin_manual_logout', '1');
+    } catch {
+      // ignore storage errors
+    }
     setRoleToken('admin', null);
+    setStoredRoleUser('admin', null);
     setToken(null);
     setAdminUser(null);
     setIssuedBackupKey(null);
     setPendingSession(null);
+    void signOutFirebase().catch(() => {});
   };
 
   const passwordRules = (pw: string) => [
@@ -1394,6 +1631,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     { ok: /[0-9]/.test(pw), label: tr(lang, 'Number (0-9)', 'ہندسا (0-9)') },
     { ok: /[^A-Za-z0-9]/.test(pw), label: tr(lang, 'Special symbol (!@#$)', 'خصوصی علامت (!@#$)') },
   ];
+
+  if (token && !adminUser) {
+    return (
+      <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#0D0D10] text-white flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-3xl bg-[#16171C] border border-zinc-800 p-7 text-center space-y-4 shadow-2xl">
+          <div className="flex justify-center">
+            <BrandLogo dark compact lang={lang} />
+          </div>
+          <RefreshCw className="w-7 h-7 text-[#D4A017] animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-zinc-200">
+            {tr(lang, 'Restoring Admin Dashboard...', 'ایڈمن پینل بحال ہو رہا ہے...')}
+          </p>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="text-xs font-semibold text-zinc-400 hover:text-white underline"
+          >
+            {tr(lang, 'Switch Admin Account', 'دوسرے ایڈمن اکاؤنٹ سے سائن ان کریں')}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!token || !adminUser) {
     return (
@@ -1630,6 +1890,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       setLoginBusy(true);
                       setLoginError(null);
                       try {
+                        try {
+                          sessionStorage.removeItem('pr_admin_manual_logout');
+                        } catch {
+                          // ignore
+                        }
                         const res = await signInAdminWithGooglePopup();
                         const signedEmail = res.user.email?.toLowerCase() || '';
                         if (signedEmail !== 'prorider.pk786@gmail.com') {
@@ -2247,7 +2512,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         );
       } else {
         await exchangeFirebaseAdminSession(res.user, res.idToken);
-        await loadAll();
+        await loadAll({ includeCloud: true, forceCloud: true });
         toast.success(
           tr(
             lang,
@@ -2556,14 +2821,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={isRefreshing}
                   onClick={() => {
-                    void loadAll();
+                    void loadAll({ includeCloud: true, forceCloud: true });
                     void loadSafetyBadgeCount();
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 shadow-xs disabled:opacity-60"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  {tr(lang, 'Refresh Live Data', 'ڈیٹا تازہ کریں')}
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+                  {isRefreshing
+                    ? tr(lang, 'Refreshing...', 'ریفریش ہو رہا ہے...')
+                    : tr(lang, 'Refresh Live Data', 'ڈیٹا تازہ کریں')}
                 </button>
               </div>
             </div>
@@ -2814,11 +3082,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => void loadAll()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-700 text-xs font-semibold hover:bg-zinc-50"
+                    disabled={isRefreshing}
+                    onClick={() => void loadAll({ includeCloud: true, forceCloud: true })}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-700 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-60"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    {tr(lang, 'Refresh', 'تازہ کریں')}
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+                    {isRefreshing ? tr(lang, 'Refreshing...', 'ریفریش...') : tr(lang, 'Refresh', 'تازہ کریں')}
                   </button>
                 </div>
               </div>
@@ -3410,11 +3679,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => void loadAll()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-bold hover:bg-zinc-50"
+                disabled={isRefreshing}
+                onClick={() => void loadAll({ includeCloud: true, forceCloud: true })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-bold hover:bg-zinc-50 disabled:opacity-60"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                {tr(lang, 'Refresh Queue', 'ریفریش کریں')}
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+                {isRefreshing ? tr(lang, 'Refreshing...', 'ریفریش...') : tr(lang, 'Refresh Queue', 'ریفریش کریں')}
               </button>
             </div>
 

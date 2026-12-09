@@ -126,7 +126,11 @@ export function setRoleToken(role: UserRole, token: string | null, uid?: string 
   try {
     if (token) {
       localStorage.setItem(TOKEN_KEYS[role], token);
-      const targetUid = uid || localStorage.getItem(ACTIVE_UID_KEYS[role]);
+      const cleanUid = typeof uid === 'string' && uid.trim() ? uid.trim() : '';
+      if (cleanUid) {
+        localStorage.setItem(ACTIVE_UID_KEYS[role], cleanUid);
+      }
+      const targetUid = cleanUid || localStorage.getItem(ACTIVE_UID_KEYS[role]);
       if (targetUid) {
         localStorage.setItem(`${TOKEN_KEYS[role]}_${targetUid}`, token);
       }
@@ -138,6 +142,20 @@ export function setRoleToken(role: UserRole, token: string | null, uid?: string 
       if (activeUid) {
         localStorage.removeItem(`${TOKEN_KEYS[role]}_${activeUid}`);
         localStorage.removeItem(`${USER_KEYS[role]}_${activeUid}`);
+      }
+      if (!uid) {
+        const tokenPrefix = `${TOKEN_KEYS[role]}_`;
+        const userPrefix = `${USER_KEYS[role]}_`;
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith(tokenPrefix) || k.startsWith(userPrefix))) {
+            keysToRemove.push(k);
+          }
+        }
+        for (const k of keysToRemove) {
+          localStorage.removeItem(k);
+        }
       }
     }
   } catch {

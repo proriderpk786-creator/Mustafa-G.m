@@ -26,6 +26,7 @@ import {
 } from './push.ts';
 import {
   computeRecommendedMapViewport,
+  computeSeatFareMultiplier,
   emitToApprovedOnlinePartners,
   emitToRole,
   emitToUser,
@@ -2346,8 +2347,8 @@ export function registerAppRoutes(app: Express) {
         ratePerKm = 16;
       }
       const totalKm = Math.round(dist * dailyTrips * inferredPkgDays * 10) / 10;
-      const billableMultiplier = serviceType === 'pick_and_drop' ? 1 : seats;
-      estimatedFare = Math.max(100, Math.round(totalKm * ratePerKm * billableMultiplier));
+      const seatPricing = computeSeatFareMultiplier(seats);
+      estimatedFare = Math.max(100, Math.round(totalKm * ratePerKm * seatPricing.multiplier));
     }
 
     if (packageId && !['pkg-22-days', 'pkg-26-days', 'pkg-custom'].includes(String(packageId))) {
@@ -5233,7 +5234,7 @@ If a field is not present in this specific image, return empty string "" for tha
           sub: adminRow.id,
           role: 'admin',
           email: cleanEmail,
-          tv: adminRow.token_version ?? 0,
+          tv: adminRow.token_version || 1,
         });
         const { password_hash: _ph, recovery_phrase_hash: _rp, recovery_key_hash: _rk, ...safeAdmin } = adminRow;
         res.json({ token, user: safeAdmin });
