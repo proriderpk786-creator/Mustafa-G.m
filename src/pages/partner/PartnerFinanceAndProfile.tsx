@@ -17,6 +17,7 @@ import {
   Landmark,
   Lock,
   LogOut,
+  Palette,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -1152,6 +1153,18 @@ export const PartnerProfileView: React.FC<{
                 </div>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-theme-modal'))}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+            >
+              <div className="flex items-center gap-3">
+                <Palette className="w-4 h-4 text-[#D4A017]" />
+                <span className="text-xs font-semibold">{tr(lang, 'Theme Settings & Appearance', 'تھیم اور رنگ تبدیل کریں')}</span>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+            </button>
 
             <button
               type="button"

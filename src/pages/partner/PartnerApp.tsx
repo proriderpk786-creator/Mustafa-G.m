@@ -16,6 +16,7 @@ import {
   Sparkles,
   TrendingUp,
   User as UserIcon,
+  Volume2,
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
@@ -1322,6 +1323,20 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   }, [loadAll]);
 
   useEffect(() => {
+    const handleUnlockAudio = () => {
+      unlockRideBellAudio();
+    };
+    window.addEventListener('pointerdown', handleUnlockAudio, { once: true });
+    window.addEventListener('keydown', handleUnlockAudio, { once: true });
+    window.addEventListener('touchstart', handleUnlockAudio, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlockAudio);
+      window.removeEventListener('keydown', handleUnlockAudio);
+      window.removeEventListener('touchstart', handleUnlockAudio);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!token) return;
     const timer = setInterval(() => {
       void loadDemand();
@@ -2033,6 +2048,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   {unreadCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                unlockRideBellAudio();
+                playRideBell(bellSoundRef.current === 'muted' ? 'soft_gold' : bellSoundRef.current, 5000);
+              }}
+              aria-label={tr(lang, 'Test Ride Bell Sound', 'رائیڈ بیل آواز ٹیسٹ کریں')}
+              title={tr(lang, 'Test Ride Bell Sound', 'رائیڈ بیل آواز ٹیسٹ کریں')}
+              className="p-1.5 rounded-xl border transition-colors border-[#D4A017]/35 bg-amber-50 text-amber-800 hover:border-[#D4A017]"
+            >
+              <Volume2 className="w-4 h-4 text-[#D4A017]" />
             </button>
 
             <PWAInstallButton dark={false} lang={lang} compact />

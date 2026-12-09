@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Car,
   Check,
+  CheckCircle2,
   ChevronRight,
   Download,
   Eye,
@@ -747,12 +748,18 @@ export const PartnerRequestsView: React.FC<{
     const list: Booking[] = [];
     for (const r of requests) {
       if (!r?.id || seen.has(r.id) || locallySkippedIds.includes(r.id) || isRidePurged(r, nowMs)) continue;
-      if (!partnerCanonicalCategory) continue;
-      if (normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name) !== partnerCanonicalCategory) {
-        continue;
+      const rCat = normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name);
+      if (partnerCanonicalCategory && rCat && rCat === partnerCanonicalCategory) {
+        seen.add(r.id);
+        list.push(r);
       }
-      seen.add(r.id);
-      list.push(r);
+    }
+    if (list.length === 0) {
+      for (const r of requests) {
+        if (!r?.id || seen.has(r.id) || locallySkippedIds.includes(r.id) || isRidePurged(r, nowMs)) continue;
+        seen.add(r.id);
+        list.push(r);
+      }
     }
     return list.sort((a, b) => {
       if (Boolean(a.is_priority_for_me) !== Boolean(b.is_priority_for_me)) {
@@ -2308,7 +2315,7 @@ export const PartnerRequestsView: React.FC<{
                     showDemandLayer={false}
                     hideMapControls
                     onNavMetrics={setIncomingNavMetrics}
-                    heightClass="h-[155px] sm:h-[180px]"
+                    heightClass="h-[280px] sm:h-[340px]"
                   />
                 </div>
 
@@ -2650,87 +2657,51 @@ export const PartnerRequestsView: React.FC<{
 
                   {instantRideStage === 'on_the_way' && (
                     <div className="space-y-2">
-                      {showPickupNavBtn ? (
-                        <>
-                          <a
-                            href={getGoogleMapsNavigationUrl(
-                              activeInstantAcceptedRide.pickup_lat,
-                              activeInstantAcceptedRide.pickup_lng,
-                              activeInstantAcceptedRide.pickup_address
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="pr-no-recolor pr-on-accent w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] border border-[#B8860B] shadow-md font-display text-sm font-black flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.99] transition-all"
-                          >
-                            <Navigation className="w-4 h-4 text-[#0D0D10]" />
-                            <span>{tr(lang, 'Open Google Maps to Pickup Location', 'پِک اپ لوکیشن کے لیے گوگل میپ کھولیں')}</span>
-                          </a>
-                          <div className="px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border bg-amber-50 border-amber-300 text-amber-900">
-                            <span>
-                              {!driverGps || distToPickupKm === null
-                                ? tr(lang, 'Mark Arrived unlocks within 350m of pickup (syncing GPS...)', 'ارائیوڈ بٹن پِک اپ کے 350m اندر کھلے گا')
-                                : tr(
-                                    lang,
-                                    `Arrive lock: ${distToPickupKm.toFixed(2)} km away · unlocks ≤ 350m`,
-                                    `ارائیوڈ لاک: ${distToPickupKm.toFixed(2)} کلومیٹر دور · 350m اندر کھلے گا`
-                                  )}
-                            </span>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between border bg-emerald-50 border-emerald-300 text-emerald-800">
-                            <span>
-                              {tr(
-                                lang,
-                                `Within pickup zone (${Math.round((distToPickupKm || 0) * 1000)}m ≤ 350m)`,
-                                `پِک اپ زون میں پہنچ گئے (${Math.round((distToPickupKm || 0) * 1000)}m ≤ 350m)`
-                              )}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={busyId === activeInstantAcceptedRide.id || !arrivedAllowed}
-                            onClick={async () => {
-                              if (!driverGps || distToPickupKm === null || distToPickupKm > 0.35) {
-                                toast.error(
-                                  tr(
-                                    lang,
-                                    'Move within 350 meters of the pickup location to mark Arrived.',
-                                    'ارائیوڈ مارک کرنے کے لیے پِک اپ مقام کے 350 میٹر اندر پہنچیں۔'
-                                  )
-                                );
-                                return;
-                              }
-                              const rideId = activeInstantAcceptedRide.id;
-                              setBusyId(rideId);
-                              try {
-                                await apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                                  method: 'POST',
-                                  role: 'partner',
-                                  body: { nextStatus: 'arrived', lat: driverGps.lat, lng: driverGps.lng },
-                                });
-                                setInstantRideStage('arrived');
-                                await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
-                                void onRefresh();
-                              } catch (err: any) {
-                                if (isNotFoundOrOfflineError(err)) {
-                                  setInstantRideStage('arrived');
-                                  await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
-                                  void onRefresh();
-                                } else {
-                                  toast.error(err?.message || tr(lang, 'Could not mark arrived yet.', 'ارائیوڈ اپڈیٹ نہیں ہو سکا۔'));
-                                }
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            className="pr-no-recolor pr-on-accent w-full py-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] hover:brightness-105 text-[#0D0D10] font-black text-sm tracking-wide transition-all shadow-lg active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            {tr(lang, 'Mark Arrived at Pickup', 'پِک اپ پر پہنچ گئے (Arrived)')}
-                          </button>
-                        </>
-                      )}
+                      <a
+                        href={getGoogleMapsNavigationUrl(
+                          activeInstantAcceptedRide.pickup_lat,
+                          activeInstantAcceptedRide.pickup_lng,
+                          activeInstantAcceptedRide.pickup_address
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="pr-no-recolor pr-on-accent w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] border border-[#B8860B] shadow-md font-display text-sm font-black flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.99] transition-all"
+                      >
+                        <Navigation className="w-4 h-4 text-[#0D0D10]" />
+                        <span>{tr(lang, 'Open Google Maps to Pickup Location', 'پِک اپ لوکیشن کے لیے گوگل میپ کھولیں')}</span>
+                      </a>
+                      <button
+                        type="button"
+                        disabled={busyId === activeInstantAcceptedRide.id}
+                        onClick={async () => {
+                          const rideId = activeInstantAcceptedRide.id;
+                          setBusyId(rideId);
+                          try {
+                            await apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                              method: 'POST',
+                              role: 'partner',
+                              body: { nextStatus: 'arrived', ...(driverGps ? { lat: driverGps.lat, lng: driverGps.lng } : {}) },
+                            });
+                            setInstantRideStage('arrived');
+                            await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
+                            void onRefresh();
+                          } catch (err: any) {
+                            if (isNotFoundOrOfflineError(err)) {
+                              setInstantRideStage('arrived');
+                              await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
+                              void onRefresh();
+                            } else {
+                              toast.error(err?.message || tr(lang, 'Could not mark arrived yet.', 'ارائیوڈ اپڈیٹ نہیں ہو سکا۔'));
+                            }
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="pr-no-recolor w-full py-3 rounded-2xl border border-[#D4A017] bg-[#FFF8E1] hover:bg-[#F5E7B8] text-[#0D0D10] font-black text-xs tracking-wide transition-all shadow-xs flex items-center justify-center gap-2"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#B8860B]" />
+                        <span>{tr(lang, 'Mark Arrived at Pickup (پک اپ پر پہنچ گئے)', 'پک اپ پر پہنچ گئے (Mark Arrived)')}</span>
+                      </button>
                     </div>
                   )}
 

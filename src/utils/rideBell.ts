@@ -168,8 +168,25 @@ export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000)
   stopRideBell();
 
   try {
+    let customAudioUrl = '';
+    try {
+      customAudioUrl = localStorage.getItem('pr_custom_bell_audio_url') || '';
+    } catch {
+      // ignore
+    }
+    if (customAudioUrl && customAudioUrl.startsWith('http')) {
+      const audio = new Audio(customAudioUrl);
+      audio.volume = 0.9;
+      void audio.play().catch(() => {});
+      return true;
+    }
+  } catch {
+    // fallback to synthesizer
+  }
+
+  try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([380, 140, 380, 140, 380, 140, 380]);
+      navigator.vibrate([350, 150, 350, 150, 350, 150, 350]);
     }
   } catch {
     // ignore vibrate restrictions
@@ -181,43 +198,33 @@ export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000)
   const totalSec = Math.max(1.2, Math.min(20, durationMs / 1000));
 
   try {
-    if (sound === 'classic_bell') {
-      // Crisp dual-tone taxi dispatch Ding-Dong looped cleanly over 5 seconds
-      const cycle = 1.25;
-      for (let t = 0; t < totalSec - 0.15; t += cycle) {
-        playTone(ctx, 659.25, t + 0.0, 0.26, 'triangle', 0.26);
-        playTone(ctx, 987.77, t + 0.16, 0.42, 'sine', 0.28);
-        playTone(ctx, 659.25, t + 0.62, 0.22, 'triangle', 0.22);
-        playTone(ctx, 987.77, t + 0.78, 0.4, 'sine', 0.24);
+    if (sound === 'classic_bell' || sound === 'pak_chime') {
+      // Warm peaceful dual-tone dispatch Ding-Dong looped cleanly over duration
+      const cycle = 1.2;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
+        playTone(ctx, 587.33, t + 0.0, 0.28, 'triangle', 0.24);
+        playTone(ctx, 880.0, t + 0.18, 0.45, 'sine', 0.26);
+        playTone(ctx, 587.33, t + 0.65, 0.24, 'triangle', 0.2);
+        playTone(ctx, 880.0, t + 0.82, 0.38, 'sine', 0.22);
       }
     } else if (sound === 'urgent_dispatch') {
-      // High-attention priority alert bursts over 5 seconds
-      const cycle = 1.25;
-      for (let t = 0; t < totalSec - 0.15; t += cycle) {
+      // Polite high-attention priority alert bursts
+      const cycle = 1.2;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
         for (let i = 0; i < 3; i++) {
-          const offset = t + i * 0.34;
-          playTone(ctx, 880, offset, 0.11, 'triangle', 0.27);
-          playTone(ctx, 1174.66, offset + 0.09, 0.17, 'triangle', 0.27);
+          const offset = t + i * 0.32;
+          playTone(ctx, 783.99, offset, 0.12, 'triangle', 0.25);
+          playTone(ctx, 1046.5, offset + 0.08, 0.16, 'triangle', 0.25);
         }
       }
-    } else if (sound === 'soft_gold') {
-      // Smooth warm ascending chord chime (C5 - E5 - G5 - C6) looped smoothly for 5 seconds
-      const cycle = 1.25;
-      for (let t = 0; t < totalSec - 0.15; t += cycle) {
-        playTone(ctx, 523.25, t + 0.0, 0.34, 'sine', 0.2);
-        playTone(ctx, 659.25, t + 0.11, 0.36, 'sine', 0.2);
-        playTone(ctx, 783.99, t + 0.22, 0.4, 'sine', 0.22);
-        playTone(ctx, 1046.5, t + 0.34, 0.55, 'sine', 0.23);
-      }
-    } else if (sound === 'pak_chime') {
-      // Bright modern city dispatch melody (D5 - F#5 - A5 - D6 - A5) over 5 seconds
-      const cycle = 1.25;
-      for (let t = 0; t < totalSec - 0.15; t += cycle) {
-        playTone(ctx, 587.33, t + 0.0, 0.18, 'triangle', 0.22);
-        playTone(ctx, 739.99, t + 0.16, 0.18, 'triangle', 0.24);
-        playTone(ctx, 880.0, t + 0.32, 0.22, 'sine', 0.26);
-        playTone(ctx, 1174.66, t + 0.48, 0.36, 'sine', 0.27);
-        playTone(ctx, 880.0, t + 0.84, 0.24, 'sine', 0.2);
+    } else {
+      // Soft Gold: Smooth warm ascending chord chime (C5 - E5 - G5 - C6) looped peacefully
+      const cycle = 1.2;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
+        playTone(ctx, 523.25, t + 0.0, 0.32, 'sine', 0.2);
+        playTone(ctx, 659.25, t + 0.12, 0.35, 'sine', 0.2);
+        playTone(ctx, 783.99, t + 0.24, 0.38, 'sine', 0.21);
+        playTone(ctx, 1046.5, t + 0.36, 0.52, 'sine', 0.22);
       }
     }
 

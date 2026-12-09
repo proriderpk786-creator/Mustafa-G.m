@@ -5993,4 +5993,56 @@ If a field is not present in this specific image, return empty string "" for tha
       message: 'Your account & data deletion request has been logged. Verification and deletion are processed within 7 days.',
     });
   });
+
+  app.get('/api/map/route', async (req: Request, res: Response) => {
+    try {
+      const fromLat = Number(req.query.fromLat);
+      const fromLng = Number(req.query.fromLng);
+      const toLat = Number(req.query.toLat);
+      const toLng = Number(req.query.toLng);
+      if (!Number.isFinite(fromLat) || !Number.isFinite(fromLng) || !Number.isFinite(toLat) || !Number.isFinite(toLng)) {
+        res.status(400).json({ error: 'Invalid coordinates' });
+        return;
+      }
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&annotations=speed,distance`;
+      const osrmRes = await fetch(osrmUrl);
+      if (osrmRes.ok) {
+        const json = await osrmRes.json();
+        const route = json?.routes?.[0];
+        const coords = route?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          const latLngCoords = coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]);
+          const distanceKm = route.distance ? Number((route.distance / 1000).toFixed(2)) : 5.0;
+          const durationMin = route.duration ? Math.max(1, Math.round(route.duration / 60)) : 10;
+          const ann = route?.legs?.[0]?.annotation;
+          res.json({
+            coordinates: latLngCoords,
+            distanceKm,
+            durationMin,
+            speeds: ann?.speed || null,
+            distances: ann?.distance || null,
+          });
+          return;
+        }
+      }
+      const coords: [number, number][] = [];
+      const steps = 30;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const lat = fromLat + (toLat - fromLat) * t + Math.sin(t * Math.PI * 2) * 0.0014 * (i > 0 && i < steps ? 1 : 0);
+        const lng = fromLng + (toLng - fromLng) * t + Math.cos(t * Math.PI) * 0.0014 * (i > 0 && i < steps ? 1 : 0);
+        coords.push([lat, lng]);
+      }
+      const dist = haversineDistanceKm(fromLat, fromLng, toLat, toLng);
+      res.json({
+        coordinates: coords,
+        distanceKm: Number(dist.toFixed(2)),
+        durationMin: Math.max(1, Math.round((dist / 30) * 60)),
+        speeds: null,
+        distances: null,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Route computation failed' });
+    }
+  });
 }

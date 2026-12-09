@@ -3566,10 +3566,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono"
                 />
               </div>
+              <div>
+                <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Default Ride Bell Sound', 'ڈرائیور رائیڈ بیل ساؤنڈ')}</label>
+                <select
+                  value={settings.default_ride_bell_sound || 'soft_gold'}
+                  onChange={(e) => setSettings((s) => ({ ...s, default_ride_bell_sound: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-white"
+                >
+                  <option value="soft_gold">Soft Gold Chime (نرم گولڈ ٹون)</option>
+                  <option value="classic_bell">Classic Bell (کلاسک بیل)</option>
+                  <option value="pak_chime">City Melody (سٹی میلوڈی)</option>
+                  <option value="urgent_dispatch">Urgent Dispatch (تیز ڈسپیچ رنگ)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Custom Audio URL / MP3 Link', 'کسٹم آڈیو یو آر ایل / MP3 لنک')}</label>
+                <input
+                  value={settings.custom_bell_audio_url || ''}
+                  onChange={(e) => setSettings((s) => ({ ...s, custom_bell_audio_url: e.target.value }))}
+                  placeholder="https://example.com/ring.mp3"
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono text-xs"
+                />
+              </div>
             </div>
-            <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold">
-              {tr(lang, 'Update Settings', 'سیٹنگز اپڈیٹ کریں')}
-            </button>
+            <div className="flex items-center gap-3 pt-2">
+              <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold">
+                {tr(lang, 'Update Settings', 'سیٹنگز اپڈیٹ کریں')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.setItem('pr_custom_bell_audio_url', settings.custom_bell_audio_url || '');
+                  } catch {
+                    // ignore
+                  }
+                  import('../../utils/rideBell').then(({ playRideBell }) => {
+                    playRideBell((settings.default_ride_bell_sound as any) || 'soft_gold', 5000);
+                  });
+                  toast.success(tr(lang, 'Test ring played successfully!', 'ٹیسٹ رنگ کامیابی سے بجائی گئی!'));
+                }}
+                className="px-4 py-2.5 rounded-xl border border-zinc-300 bg-zinc-50 text-xs font-bold hover:bg-zinc-100"
+              >
+                {tr(lang, 'Test Bell Ring', 'بیل ٹیسٹ کریں')}
+              </button>
+            </div>
           </form>
         )}
 
