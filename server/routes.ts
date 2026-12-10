@@ -6658,4 +6658,1206 @@ If a field is not present in this specific image, return empty string "" for tha
       res.status(500).json({ error: err?.message || 'Document OCR scan failed.' });
     }
   });
+
+  // =========================================================================
+  // DRIVER DAILY ROUTES, AUTO ROAD STOPS, LIVE PINK/BLUE SEAT MAP & 10% HIRE
+  // =========================================================================
+
+  function parseClockTimeMinutes(raw?: string | null): number {
+    const s = String(raw || '').trim().toUpperCase();
+    if (!s) return 9 * 60;
+    const ampmMatch = s.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/);
+    if (!ampmMatch) return 9 * 60;
+    let h = Number(ampmMatch[1]);
+    const m = Number(ampmMatch[2]);
+    const mod = ampmMatch[3];
+    if (mod === 'PM' && h < 12) h += 12;
+    if (mod === 'AM' && h === 12) h = 0;
+    return Math.max(0, Math.min(23 * 60 + 59, h * 60 + m));
+  }
+
+  function formatMinutesToClockTime(totalMins: number): string {
+    const wrapped = ((Math.round(totalMins) % (24 * 60)) + 24 * 60) % (24 * 60);
+    const h24 = Math.floor(wrapped / 60);
+    const m = wrapped % 60;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+  }
+
+  function resolveScheduledRateForFleet(slugRaw?: string | null, serviceType = 'pick_and_drop', minPkr = 30, maxPkr = 40): number {
+    const slug = String(slugRaw || '').toLowerCase();
+    if (slug.includes('economy')) {
+      return serviceType === 'pick_and_drop' ? 25 : serviceType === 'ride_sharing' ? 20 : 18;
+    }
+    if (slug.includes('comfort-plus')) return 40;
+    if (slug === 'comfort') return 30;
+    if (slug.includes('sedan')) return 60;
+    if (slug.includes('suv')) return 70;
+    if (slug.includes('premium')) return 75;
+    if (slug.includes('luxury')) return 100;
+    if (slug.includes('van-7')) return 22.5;
+    if (slug.includes('van-12')) return 21.25;
+    if (slug.includes('van-15')) return 20.5;
+    if (slug.includes('coaster')) return 17.25;
+    if (slug.includes('bike')) return 12;
+    if (slug.includes('rickshaw')) return 16;
+    return (Number(minPkr) + Number(maxPkr)) / 2 || 30;
+  }
+
+  function buildRouteSeatsArray(totalSeatsRaw: number, existingSeats: any[] = []): any[] {
+    const totalSeats = Math.max(1, Math.min(28, Math.round(Number(totalSeatsRaw) || 4)));
+    const prevByNum = new Map<number, any>();
+    for (const s of existingSeats) {
+      const n = Number(s?.seat_number);
+      if (Number.isInteger(n) && n >= 1) prevByNum.set(n, s);
+    }
+    const seats: any[] = [];
+    for (let i = 1; i <= totalSeats; i += 1) {
+      const prev = prevByNum.get(i);
+      const rowPos: 'front' | 'middle' | 'rear' =
+        i === 1 ? 'front' : totalSeats <= 4 || i > totalSeats - 3 ? 'rear' : 'middle';
+      const defaultLabel =
+        i === 1
+          ? 'Seat 1 (Front)'
+          : totalSeats <= 4
+          ? i === 2
+            ? 'Seat 2 (Back Left)'
+            : i === 3
+            ? 'Seat 3 (Back Mid)'
+            : 'Seat 4 (Back Right)'
+          : `Seat ${i}`;
+      seats.push({
+        seat_number: i,
+        label: defaultLabel,
+        row_position: rowPos,
+        status: prev?.status === 'booked' ? 'booked' : 'available',
+        gender: prev?.status === 'booked' && (prev?.gender === 'ladies' || prev?.gender === 'gents') ? prev.gender : null,
+        passenger_id: prev?.passenger_id || null,
+        passenger_name: prev?.passenger_name || null,
+        booking_id: prev?.booking_id || null,
+        seat_booking_id: prev?.seat_booking_id || null,
+        manual_override: Boolean(prev?.manual_override),
+      });
+    }
+    return seats;
+  }
+
+  function safeParseJson<T>(raw: any, fallback: T): T {
+    if (typeof raw !== 'string') return (raw as T) ?? fallback;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function formatRouteRow(row: any, opts?: { includePassengerNames?: boolean; unlockPartnerContact?: boolean }) {
+    const stops = safeParseJson<any[]>(row.stops_json, []);
+    const rawSeats = safeParseJson<any[]>(row.seats_json, []);
+    const seats = rawSeats.map((s) => ({
+      seat_number: Number(s.seat_number),
+      label: String(s.label || `Seat ${s.seat_number}`),
+      row_position: s.row_position || 'rear',
+      status: s.status === 'booked' ? 'booked' : 'available',
+      gender: s.status === 'booked' && (s.gender === 'ladies' || s.gender === 'gents') ? s.gender : null,
+      ...(opts?.includePassengerNames
+        ? {
+            passenger_id: s.passenger_id || null,
+            passenger_name: s.passenger_name || null,
+            booking_id: s.booking_id || null,
+            seat_booking_id: s.seat_booking_id || null,
+            manual_override: Boolean(s.manual_override),
+          }
+        : {}),
+    }));
+    const availableCount = seats.filter((s) => s.status === 'available').length;
+    const bookedLadiesCount = seats.filter((s) => s.status === 'booked' && s.gender === 'ladies').length;
+    const bookedGentsCount = seats.filter((s) => s.status === 'booked' && s.gender === 'gents').length;
+    return {
+      id: row.id,
+      partner_id: row.partner_id,
+      partner_name: row.partner_name || 'Pro Captain',
+      partner_avatar_url: row.partner_avatar_url || null,
+      partner_rating: row.partner_avg_rating != null ? Number(Number(row.partner_avg_rating).toFixed(2)) : 4.9,
+      partner_completed_trips: Number(row.partner_completed_trips || 0),
+      partner_verification_status: row.partner_verification_status || 'approved',
+      partner_phone: opts?.unlockPartnerContact ? row.partner_phone || null : null,
+      partner_whatsapp: opts?.unlockPartnerContact ? row.partner_whatsapp || row.partner_phone || null : null,
+      contact_locked: !opts?.unlockPartnerContact,
+      title: row.title || '',
+      service_types: safeParseJson<string[]>(row.service_types_json, ['pick_and_drop', 'ride_sharing', 'fuel_sharing']),
+      start_address: row.start_address,
+      start_lat: Number(row.start_lat),
+      start_lng: Number(row.start_lng),
+      end_address: row.end_address,
+      end_lat: Number(row.end_lat),
+      end_lng: Number(row.end_lng),
+      leave_home_time: row.leave_home_time,
+      pickup_first_time: row.pickup_first_time || row.leave_home_time,
+      end_arrival_time: row.end_arrival_time,
+      return_departure_time: row.return_departure_time || '',
+      return_arrival_time: row.return_arrival_time || '',
+      is_round_trip: Boolean(row.is_round_trip),
+      schedule_days: safeParseJson<string[]>(row.schedule_days_json, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']),
+      package_days: Number(row.package_days || 22),
+      total_distance_km: Number(row.total_distance_km || 0),
+      estimated_duration_min: Number(row.estimated_duration_min || 30),
+      vehicle_category_id: row.vehicle_category_id,
+      vehicle_name: row.vehicle_name || 'Verified Car',
+      vehicle_number: row.vehicle_number || '',
+      total_seats: Number(row.total_seats || seats.length || 4),
+      rate_per_km_pkr: Number(row.rate_per_km_pkr || 25),
+      route_polyline: safeParseJson<Array<[number, number]>>(row.route_polyline_json, []),
+      stops,
+      seats,
+      available_seats_count: availableCount,
+      booked_ladies_count: bookedLadiesCount,
+      booked_gents_count: bookedGentsCount,
+      is_active: Boolean(row.is_active),
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+  }
+
+  function findNearestPointAlongRoute(poly: Array<[number, number]>, lat: number, lng: number) {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < poly.length; i += 1) {
+      const [plat, plng] = poly[i];
+      const d = haversineDistanceKm(lat, lng, Number(plat), Number(plng));
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return { index: bestIdx, distanceKm: Number(bestDist.toFixed(2)) };
+  }
+
+  function computePolylineSliceKm(poly: Array<[number, number]>, startIdx: number, endIdx: number): number {
+    if (!poly.length || endIdx <= startIdx) return 0;
+    let sum = 0;
+    const from = Math.max(0, startIdx);
+    const to = Math.min(poly.length - 1, endIdx);
+    for (let i = from; i < to; i += 1) {
+      sum += haversineDistanceKm(Number(poly[i][0]), Number(poly[i][1]), Number(poly[i + 1][0]), Number(poly[i + 1][1]));
+    }
+    return Number(Math.max(1.5, sum).toFixed(2));
+  }
+
+  async function reverseGeocodeAreaName(lat: number, lng: number): Promise<string | null> {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2200);
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16`;
+      const resp = await fetch(url, {
+        headers: { 'User-Agent': 'ProRiderAI/1.0' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      const addr = data?.address || {};
+      const primary =
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.quarter ||
+        addr.road ||
+        addr.commercial ||
+        addr.town ||
+        data?.name;
+      const city = addr.city || addr.town || addr.county || '';
+      if (primary && city && primary !== city) return `${primary}, ${city}`;
+      return primary || data?.display_name?.split(',').slice(0, 2).join(', ') || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Multi-point OSRM road route + automatic intermediate stop & ETA detection
+  app.post('/api/map/route-preview', async (req: Request, res: Response) => {
+    try {
+      const b = req.body || {};
+      const points = Array.isArray(b.points)
+        ? b.points
+            .map((p: any) => ({
+              address: String(p?.address || '').trim(),
+              lat: Number(p?.lat),
+              lng: Number(p?.lng),
+            }))
+            .filter((p: any) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+        : [];
+      if (points.length < 2) {
+        res.status(400).json({ error: 'At least start and end coordinates are required.' });
+        return;
+      }
+      const leaveMins = parseClockTimeMinutes(String(b.leaveHomeTime || '08:30 AM'));
+      const returnStartMins = parseClockTimeMinutes(String(b.returnDepartureTime || '05:30 PM'));
+      const coordQuery = points.map((p: any) => `${p.lng},${p.lat}`).join(';');
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordQuery}?overview=full&geometries=geojson&steps=true`;
+
+      let coordinates: Array<[number, number]> = [];
+      let distanceKm = 0;
+      let durationMin = 0;
+      const stopEtas: Array<{ km_from_start: number; eta_time: string; return_eta_time: string }> = [];
+      const autoDetectedStops: Array<{
+        id: string;
+        order: number;
+        address: string;
+        lat: number;
+        lng: number;
+        eta_time: string;
+        return_eta_time: string;
+        km_from_start: number;
+        is_auto_detected: boolean;
+      }> = [];
+
+      try {
+        const osrmRes = await fetch(osrmUrl);
+        if (osrmRes.ok) {
+          const json = await osrmRes.json();
+          const rt = json?.routes?.[0];
+          const coords = rt?.geometry?.coordinates;
+          if (Array.isArray(coords) && coords.length >= 2) {
+            coordinates = coords.map((c: [number, number]) => [Number(c[1]), Number(c[0])]);
+            distanceKm = Number(((Number(rt.distance) || 0) / 1000).toFixed(2));
+            durationMin = Math.max(5, Math.round((Number(rt.duration) || 0) / 60));
+
+            let cumKm = 0;
+            let cumMin = 0;
+            stopEtas.push({
+              km_from_start: 0,
+              eta_time: formatMinutesToClockTime(leaveMins),
+              return_eta_time: formatMinutesToClockTime(returnStartMins + durationMin),
+            });
+            const legs = Array.isArray(rt?.legs) ? rt.legs : [];
+            for (let li = 0; li < legs.length; li += 1) {
+              cumKm += (Number(legs[li]?.distance) || 0) / 1000;
+              cumMin += (Number(legs[li]?.duration) || 0) / 60;
+              stopEtas.push({
+                km_from_start: Number(cumKm.toFixed(1)),
+                eta_time: formatMinutesToClockTime(leaveMins + cumMin),
+                return_eta_time: formatMinutesToClockTime(returnStartMins + Math.max(0, durationMin - cumMin)),
+              });
+            }
+
+            if (b.autoDetectStops) {
+              const allSteps = legs.flatMap((leg: any) => (Array.isArray(leg?.steps) ? leg.steps : []));
+              const candidateSteps: Array<{ name: string; lat: number; lng: number; cumDistM: number; cumDurS: number }> = [];
+              let runDist = 0;
+              let runDur = 0;
+              for (const st of allSteps) {
+                runDist += Number(st?.distance || 0);
+                runDur += Number(st?.duration || 0);
+                const loc = st?.maneuver?.location;
+                const stName = String(st?.name || '').trim();
+                if (Array.isArray(loc) && loc.length === 2 && stName && stName.length >= 3) {
+                  candidateSteps.push({
+                    name: stName,
+                    lng: Number(loc[0]),
+                    lat: Number(loc[1]),
+                    cumDistM: runDist,
+                    cumDurS: runDur,
+                  });
+                }
+              }
+              const targetCount = Math.min(4, Math.max(2, Math.floor(distanceKm / 4)));
+              const totalMeters = Math.max(1000, distanceKm * 1000);
+              const chosenSteps: typeof candidateSteps = [];
+              for (let k = 1; k <= targetCount; k += 1) {
+                const targetM = (totalMeters * k) / (targetCount + 1);
+                let closest = candidateSteps[0];
+                let minDiff = Infinity;
+                for (const cs of candidateSteps) {
+                  const diff = Math.abs(cs.cumDistM - targetM);
+                  if (diff < minDiff) {
+                    minDiff = diff;
+                    closest = cs;
+                  }
+                }
+                if (closest && !chosenSteps.some((c) => haversineDistanceKm(c.lat, c.lng, closest.lat, closest.lng) < 0.8)) {
+                  chosenSteps.push(closest);
+                }
+              }
+
+              const geoLabels = await Promise.all(
+                chosenSteps.map((cs) => reverseGeocodeAreaName(cs.lat, cs.lng))
+              );
+              chosenSteps.forEach((cs, idx) => {
+                const minsFromStart = Math.max(2, Math.round(cs.cumDurS / 60));
+                autoDetectedStops.push({
+                  id: genId('STP'),
+                  order: idx + 1,
+                  address: geoLabels[idx] || cs.name,
+                  lat: cs.lat,
+                  lng: cs.lng,
+                  eta_time: formatMinutesToClockTime(leaveMins + minsFromStart),
+                  return_eta_time: formatMinutesToClockTime(returnStartMins + Math.max(0, durationMin - minsFromStart)),
+                  km_from_start: Number((cs.cumDistM / 1000).toFixed(1)),
+                  is_auto_detected: true,
+                });
+              });
+            }
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+
+      if (coordinates.length < 2) {
+        let totalKm = 0;
+        const ptsOut: Array<[number, number]> = [];
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const a = points[i];
+          const c = points[i + 1];
+          const segKm = haversineDistanceKm(a.lat, a.lng, c.lat, c.lng);
+          totalKm += segKm;
+          for (let s = 0; s <= 12; s += 1) {
+            const t = s / 12;
+            ptsOut.push([a.lat + (c.lat - a.lat) * t, a.lng + (c.lng - a.lng) * t]);
+          }
+        }
+        coordinates = ptsOut;
+        distanceKm = Number(Math.max(1, totalKm).toFixed(2));
+        durationMin = Math.max(5, Math.round((distanceKm / 28) * 60));
+      }
+
+      res.json({
+        coordinates,
+        distanceKm,
+        durationMin,
+        stopEtas,
+        suggestedStops: autoDetectedStops,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Route preview failed.' });
+    }
+  });
+
+  app.get('/api/partner/routes', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const rows = db
+      .prepare(`
+        SELECT r.*, u.full_name AS partner_name, u.phone AS partner_phone, u.whatsapp AS partner_whatsapp,
+               pp.avatar_url AS partner_avatar_url, pp.verification_status AS partner_verification_status
+        FROM driver_routes r
+        JOIN users u ON u.id = r.partner_id
+        LEFT JOIN partner_profiles pp ON pp.user_id = r.partner_id
+        WHERE r.partner_id = ?
+        ORDER BY r.is_active DESC, r.updated_at DESC
+      `)
+      .all(req.auth!.sub) as any[];
+
+    const seatBookingsStmt = db.prepare(`
+      SELECT rsb.*, u.full_name AS passenger_name, u.phone AS passenger_phone
+      FROM route_seat_bookings rsb
+      JOIN users u ON u.id = rsb.passenger_id
+      WHERE rsb.route_id = ? AND rsb.status = 'confirmed'
+      ORDER BY rsb.created_at DESC
+    `);
+
+    const formatted = rows.map((row) => ({
+      ...formatRouteRow(row, { includePassengerNames: true, unlockPartnerContact: true }),
+      seat_bookings: seatBookingsStmt.all(row.id).map((sb: any) => ({
+        ...sb,
+        seat_numbers: safeParseJson<number[]>(sb.seat_numbers_json, []),
+      })),
+    }));
+
+    res.json({ routes: formatted });
+  });
+
+  app.post('/api/partner/routes', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const b = req.body || {};
+    const partnerId = req.auth!.sub;
+
+    const startAddress = String(b.startAddress || '').trim().slice(0, 300);
+    const endAddress = String(b.endAddress || '').trim().slice(0, 300);
+    const startLat = Number(b.startLat);
+    const startLng = Number(b.startLng);
+    const endLat = Number(b.endLat);
+    const endLng = Number(b.endLng);
+
+    if (!startAddress || !endAddress || !Number.isFinite(startLat) || !Number.isFinite(startLng) || !Number.isFinite(endLat) || !Number.isFinite(endLng)) {
+      res.status(400).json({ error: 'Start location and End point with valid map coordinates are required.' });
+      return;
+    }
+
+    const leaveHomeTime = String(b.leaveHomeTime || '08:30 AM').trim().slice(0, 32);
+    const pickupFirstTime = String(b.pickupFirstTime || leaveHomeTime).trim().slice(0, 32);
+    const endArrivalTime = String(b.endArrivalTime || '09:30 AM').trim().slice(0, 32);
+    const returnDepartureTime = String(b.returnDepartureTime || '05:30 PM').trim().slice(0, 32);
+    const returnArrivalTime = String(b.returnArrivalTime || '06:30 PM').trim().slice(0, 32);
+    const isRoundTrip = b.isRoundTrip === false || b.isRoundTrip === 0 ? 0 : 1;
+    const packageDays = [22, 26, 30].includes(Number(b.packageDays)) ? Number(b.packageDays) : 22;
+
+    const validDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const scheduleDays = Array.isArray(b.scheduleDays)
+      ? b.scheduleDays.filter((d: any) => validDays.includes(String(d)))
+      : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    if (scheduleDays.length === 0) scheduleDays.push('Mon', 'Tue', 'Wed', 'Thu', 'Fri');
+
+    const validServices = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'];
+    const serviceTypes = Array.isArray(b.serviceTypes)
+      ? b.serviceTypes.filter((s: any) => validServices.includes(String(s)))
+      : ['pick_and_drop', 'ride_sharing', 'fuel_sharing'];
+    if (serviceTypes.length === 0) serviceTypes.push('pick_and_drop', 'ride_sharing');
+
+    const profile = db
+      .prepare('SELECT * FROM partner_profiles WHERE user_id = ?')
+      .get(partnerId) as any;
+    const requestedCatId = String(b.vehicleCategoryId || profile?.vehicle_category_id || 'fleet-comfort');
+    const fleet = db
+      .prepare('SELECT * FROM fleet_categories WHERE id = ? OR slug = ? LIMIT 1')
+      .get(requestedCatId, requestedCatId) as any;
+
+    const vehicleCategoryId = fleet?.id || 'fleet-comfort';
+    const vehicleName = String(b.vehicleName || profile?.vehicle_name || fleet?.name || 'Verified Car').trim().slice(0, 120);
+    const vehicleNumber = String(b.vehicleNumber || profile?.vehicle_number || '').trim().slice(0, 40);
+    const totalSeats = Math.max(
+      1,
+      Math.min(28, Number(b.totalSeats || profile?.seating_capacity || fleet?.seating_capacity || 4))
+    );
+    const ratePerKmPkr = resolveScheduledRateForFleet(
+      fleet?.slug || vehicleCategoryId,
+      serviceTypes[0] || 'pick_and_drop',
+      fleet?.per_km_min_pkr,
+      fleet?.per_km_max_pkr
+    );
+
+    const rawStops = Array.isArray(b.stops) ? b.stops.slice(0, 12) : [];
+    const stops = rawStops
+      .filter((s: any) => s?.address && Number.isFinite(Number(s?.lat)) && Number.isFinite(Number(s?.lng)))
+      .map((s: any, idx: number) => ({
+        id: String(s.id || genId('STP')),
+        order: idx + 1,
+        address: String(s.address).trim().slice(0, 260),
+        lat: Number(s.lat),
+        lng: Number(s.lng),
+        eta_time: String(s.eta_time || leaveHomeTime).trim().slice(0, 32),
+        return_eta_time: String(s.return_eta_time || returnDepartureTime).trim().slice(0, 32),
+        km_from_start: Math.max(0, Number(s.km_from_start || 0)),
+        is_auto_detected: Boolean(s.is_auto_detected),
+      }));
+
+    const rawPoly = Array.isArray(b.routePolyline)
+      ? b.routePolyline
+          .filter((p: any) => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+          .slice(0, 400)
+          .map((p: any) => [Number(p[0]), Number(p[1])])
+      : [];
+    const polyline =
+      rawPoly.length >= 2
+        ? rawPoly
+        : [[startLat, startLng], ...stops.map((s: any) => [s.lat, s.lng]), [endLat, endLng]];
+
+    const totalDistanceKm =
+      Number(b.totalDistanceKm) > 0
+        ? Number(Number(b.totalDistanceKm).toFixed(2))
+        : computePolylineSliceKm(polyline as Array<[number, number]>, 0, polyline.length - 1);
+    const estimatedDurationMin = Math.max(
+      5,
+      Math.round(Number(b.estimatedDurationMin) || (totalDistanceKm / 28) * 60)
+    );
+
+    const routeId = typeof b.id === 'string' && b.id.trim() ? b.id.trim() : genId('RTE');
+    const existingRoute = db
+      .prepare('SELECT * FROM driver_routes WHERE id = ? AND partner_id = ?')
+      .get(routeId, partnerId) as any;
+
+    const existingSeats = existingRoute ? safeParseJson<any[]>(existingRoute.seats_json, []) : [];
+    const incomingSeats = Array.isArray(b.seats) ? b.seats : [];
+    const mergedInputs = existingSeats.length > 0 ? existingSeats : incomingSeats;
+    const baseSeats = buildRouteSeatsArray(totalSeats, mergedInputs);
+    // Apply manual seat overrides from payload for seats not paid-booked via app
+    if (incomingSeats.length > 0) {
+      for (const seat of baseSeats) {
+        if (seat.booking_id || seat.seat_booking_id) continue;
+        const inc = incomingSeats.find((x: any) => Number(x?.seat_number) === seat.seat_number);
+        if (inc) {
+          if (inc.status === 'booked' && (inc.gender === 'ladies' || inc.gender === 'gents')) {
+            seat.status = 'booked';
+            seat.gender = inc.gender;
+            seat.manual_override = true;
+          } else {
+            seat.status = 'available';
+            seat.gender = null;
+            seat.manual_override = false;
+          }
+        }
+      }
+    }
+
+    const title = String(b.title || `${startAddress.split(',')[0]} → ${endAddress.split(',')[0]}`).trim().slice(0, 140);
+
+    if (existingRoute) {
+      db.prepare(`
+        UPDATE driver_routes
+        SET title = ?, service_types_json = ?,
+            start_address = ?, start_lat = ?, start_lng = ?,
+            end_address = ?, end_lat = ?, end_lng = ?,
+            leave_home_time = ?, pickup_first_time = ?, end_arrival_time = ?,
+            return_departure_time = ?, return_arrival_time = ?,
+            is_round_trip = ?, schedule_days_json = ?, package_days = ?,
+            total_distance_km = ?, estimated_duration_min = ?,
+            vehicle_category_id = ?, vehicle_name = ?, vehicle_number = ?,
+            total_seats = ?, rate_per_km_pkr = ?,
+            route_polyline_json = ?, stops_json = ?, seats_json = ?,
+            updated_at = datetime('now')
+        WHERE id = ? AND partner_id = ?
+      `).run(
+        title,
+        JSON.stringify(serviceTypes),
+        startAddress,
+        startLat,
+        startLng,
+        endAddress,
+        endLat,
+        endLng,
+        leaveHomeTime,
+        pickupFirstTime,
+        endArrivalTime,
+        returnDepartureTime,
+        returnArrivalTime,
+        isRoundTrip,
+        JSON.stringify(scheduleDays),
+        packageDays,
+        totalDistanceKm,
+        estimatedDurationMin,
+        vehicleCategoryId,
+        vehicleName,
+        vehicleNumber,
+        totalSeats,
+        ratePerKmPkr,
+        JSON.stringify(polyline),
+        JSON.stringify(stops),
+        JSON.stringify(baseSeats),
+        routeId,
+        partnerId
+      );
+    } else {
+      db.prepare(`
+        INSERT INTO driver_routes (
+          id, partner_id, title, service_types_json,
+          start_address, start_lat, start_lng,
+          end_address, end_lat, end_lng,
+          leave_home_time, pickup_first_time, end_arrival_time,
+          return_departure_time, return_arrival_time,
+          is_round_trip, schedule_days_json, package_days,
+          total_distance_km, estimated_duration_min,
+          vehicle_category_id, vehicle_name, vehicle_number,
+          total_seats, rate_per_km_pkr,
+          route_polyline_json, stops_json, seats_json, is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `).run(
+        routeId,
+        partnerId,
+        title,
+        JSON.stringify(serviceTypes),
+        startAddress,
+        startLat,
+        startLng,
+        endAddress,
+        endLat,
+        endLng,
+        leaveHomeTime,
+        pickupFirstTime,
+        endArrivalTime,
+        returnDepartureTime,
+        returnArrivalTime,
+        isRoundTrip,
+        JSON.stringify(scheduleDays),
+        packageDays,
+        totalDistanceKm,
+        estimatedDurationMin,
+        vehicleCategoryId,
+        vehicleName,
+        vehicleNumber,
+        totalSeats,
+        ratePerKmPkr,
+        JSON.stringify(polyline),
+        JSON.stringify(stops),
+        JSON.stringify(baseSeats)
+      );
+    }
+
+    const saved = db
+      .prepare(`
+        SELECT r.*, u.full_name AS partner_name, u.phone AS partner_phone, u.whatsapp AS partner_whatsapp,
+               pp.avatar_url AS partner_avatar_url, pp.verification_status AS partner_verification_status
+        FROM driver_routes r
+        JOIN users u ON u.id = r.partner_id
+        LEFT JOIN partner_profiles pp ON pp.user_id = r.partner_id
+        WHERE r.id = ?
+      `)
+      .get(routeId);
+
+    res.status(existingRoute ? 200 : 201).json({
+      route: formatRouteRow(saved, { includePassengerNames: true, unlockPartnerContact: true }),
+    });
+  });
+
+  app.patch('/api/partner/routes/:id/seats', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const route = db
+      .prepare('SELECT * FROM driver_routes WHERE id = ? AND partner_id = ?')
+      .get(req.params.id, req.auth!.sub) as any;
+    if (!route) {
+      res.status(404).json({ error: 'Route not found.' });
+      return;
+    }
+    const { seatNumber, status, gender } = req.body || {};
+    const num = Number(seatNumber);
+    const seats = safeParseJson<any[]>(route.seats_json, []);
+    const target = seats.find((s) => Number(s.seat_number) === num);
+    if (!target) {
+      res.status(400).json({ error: 'Invalid seat number.' });
+      return;
+    }
+    if (target.booking_id || target.seat_booking_id) {
+      res.status(400).json({ error: 'App-confirmed passenger seat cannot be overwritten manually.' });
+      return;
+    }
+    if (status === 'booked') {
+      if (gender !== 'ladies' && gender !== 'gents') {
+        res.status(400).json({ error: 'Select Ladies or Gents for occupied seat.' });
+        return;
+      }
+      target.status = 'booked';
+      target.gender = gender;
+      target.manual_override = true;
+    } else {
+      target.status = 'available';
+      target.gender = null;
+      target.manual_override = false;
+    }
+    db.prepare(`UPDATE driver_routes SET seats_json = ?, updated_at = datetime('now') WHERE id = ?`).run(
+      JSON.stringify(seats),
+      route.id
+    );
+    res.json({ seats });
+  });
+
+  app.patch('/api/partner/routes/:id/toggle', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const route = db
+      .prepare('SELECT * FROM driver_routes WHERE id = ? AND partner_id = ?')
+      .get(req.params.id, req.auth!.sub) as any;
+    if (!route) {
+      res.status(404).json({ error: 'Route not found.' });
+      return;
+    }
+    const nextActive = route.is_active ? 0 : 1;
+    db.prepare(`UPDATE driver_routes SET is_active = ?, updated_at = datetime('now') WHERE id = ?`).run(nextActive, route.id);
+    res.json({ is_active: Boolean(nextActive) });
+  });
+
+  app.delete('/api/partner/routes/:id', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const route = db
+      .prepare('SELECT id FROM driver_routes WHERE id = ? AND partner_id = ?')
+      .get(req.params.id, req.auth!.sub) as any;
+    if (!route) {
+      res.status(404).json({ error: 'Route not found.' });
+      return;
+    }
+    db.prepare('DELETE FROM driver_routes WHERE id = ?').run(route.id);
+    res.json({ deleted: true });
+  });
+
+  // Passenger & Public Route Search with Automatic Map Fare Calculation (Driver contact stays locked until paid!)
+  app.get('/api/routes/search', (req: Request, res: Response) => {
+    const pickupLat = req.query.pickupLat != null ? Number(req.query.pickupLat) : NaN;
+    const pickupLng = req.query.pickupLng != null ? Number(req.query.pickupLng) : NaN;
+    const dropoffLat = req.query.dropoffLat != null ? Number(req.query.dropoffLat) : NaN;
+    const dropoffLng = req.query.dropoffLng != null ? Number(req.query.dropoffLng) : NaN;
+    const hasBothCoords =
+      Number.isFinite(pickupLat) &&
+      Number.isFinite(pickupLng) &&
+      Number.isFinite(dropoffLat) &&
+      Number.isFinite(dropoffLng);
+
+    const serviceType = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(String(req.query.serviceType || ''))
+      ? String(req.query.serviceType)
+      : 'pick_and_drop';
+    const seatsRequested = Math.max(1, Math.min(8, Math.round(Number(req.query.seatsRequested) || 1)));
+    const packageDays = [22, 26, 30].includes(Number(req.query.packageDays)) ? Number(req.query.packageDays) : 22;
+    const roundTripParam = req.query.isRoundTrip;
+
+    const rows = db
+      .prepare(`
+        SELECT r.*, u.full_name AS partner_name,
+               pp.avatar_url AS partner_avatar_url, pp.verification_status AS partner_verification_status,
+               fc.slug AS fleet_slug, fc.per_km_min_pkr, fc.per_km_max_pkr,
+               (SELECT AVG(br.rating) FROM booking_ratings br WHERE br.partner_id = r.partner_id) AS partner_avg_rating,
+               (SELECT COUNT(*) FROM bookings bk WHERE bk.partner_id = r.partner_id AND bk.status = 'completed') AS partner_completed_trips
+        FROM driver_routes r
+        JOIN users u ON u.id = r.partner_id AND u.status = 'active'
+        LEFT JOIN partner_profiles pp ON pp.user_id = r.partner_id
+        LEFT JOIN fleet_categories fc ON fc.id = r.vehicle_category_id
+        WHERE r.is_active = 1
+        ORDER BY r.updated_at DESC
+      `)
+      .all() as any[];
+
+    const seatPricing = computeSeatFareMultiplier(seatsRequested);
+    const matches: any[] = [];
+
+    for (const row of rows) {
+      const formatted = formatRouteRow(row, { includePassengerNames: false, unlockPartnerContact: false });
+      if (!formatted.service_types.includes(serviceType as any)) continue;
+
+      const poly: Array<[number, number]> =
+        formatted.route_polyline.length >= 2
+          ? formatted.route_polyline
+          : [
+              [formatted.start_lat, formatted.start_lng],
+              ...formatted.stops.map((s) => [s.lat, s.lng] as [number, number]),
+              [formatted.end_lat, formatted.end_lng],
+            ];
+
+      let segmentDistanceKm = Math.max(2, formatted.total_distance_km || 10);
+      let pickupDistKm = 0;
+      let dropoffDistKm = 0;
+      let matchedPickupStop = formatted.start_address;
+      let matchedDropoffStop = formatted.end_address;
+      let matchedPickupEta = formatted.pickup_first_time || formatted.leave_home_time;
+      let matchedDropoffEta = formatted.end_arrival_time;
+
+      if (hasBothCoords) {
+        const nearPick = findNearestPointAlongRoute(poly, pickupLat, pickupLng);
+        const nearDrop = findNearestPointAlongRoute(poly, dropoffLat, dropoffLng);
+        pickupDistKm = nearPick.distanceKm;
+        dropoffDistKm = nearDrop.distanceKm;
+        // Match within 6 km corridor and correct forward travel direction
+        if (pickupDistKm > 6.5 || dropoffDistKm > 6.5 || nearPick.index >= nearDrop.index) {
+          continue;
+        }
+        segmentDistanceKm = computePolylineSliceKm(poly, nearPick.index, nearDrop.index);
+
+        const allPoints = [
+          { address: formatted.start_address, lat: formatted.start_lat, lng: formatted.start_lng, eta: formatted.leave_home_time },
+          ...formatted.stops.map((s) => ({ address: s.address, lat: s.lat, lng: s.lng, eta: s.eta_time })),
+          { address: formatted.end_address, lat: formatted.end_lat, lng: formatted.end_lng, eta: formatted.end_arrival_time },
+        ];
+        let bestPickStop = allPoints[0];
+        let bestPickStopDist = Infinity;
+        let bestDropStop = allPoints[allPoints.length - 1];
+        let bestDropStopDist = Infinity;
+        for (const pt of allPoints) {
+          const dp = haversineDistanceKm(pickupLat, pickupLng, pt.lat, pt.lng);
+          if (dp < bestPickStopDist) {
+            bestPickStopDist = dp;
+            bestPickStop = pt;
+          }
+          const dd = haversineDistanceKm(dropoffLat, dropoffLng, pt.lat, pt.lng);
+          if (dd < bestDropStopDist) {
+            bestDropStopDist = dd;
+            bestDropStop = pt;
+          }
+        }
+        matchedPickupStop = bestPickStop.address;
+        matchedDropoffStop = bestDropStop.address;
+        matchedPickupEta = bestPickStop.eta;
+        matchedDropoffEta = bestDropStop.eta;
+      }
+
+      const useRoundTrip =
+        roundTripParam === '0' || roundTripParam === 'false'
+          ? false
+          : roundTripParam === '1' || roundTripParam === 'true'
+          ? true
+          : formatted.is_round_trip;
+      const effectivePkgDays = packageDays || formatted.package_days || 22;
+      const rateUsed = resolveScheduledRateForFleet(
+        row.fleet_slug || row.vehicle_category_id,
+        serviceType,
+        row.per_km_min_pkr,
+        row.per_km_max_pkr
+      );
+      const dailyTrips = useRoundTrip ? 2 : 1;
+      const totalKm = Math.round(segmentDistanceKm * dailyTrips * effectivePkgDays * 10) / 10;
+      const autoFarePkr = Math.max(500, Math.round(totalKm * rateUsed * seatPricing.multiplier));
+      const deposit10PctPkr = Math.round(autoFarePkr * 0.10);
+      const driverRemainingPkr = autoFarePkr - deposit10PctPkr;
+
+      matches.push({
+        ...formatted,
+        matched_pickup_stop: matchedPickupStop,
+        matched_dropoff_stop: matchedDropoffStop,
+        matched_pickup_eta: matchedPickupEta,
+        matched_dropoff_eta: matchedDropoffEta,
+        pickup_distance_to_route_km: pickupDistKm,
+        dropoff_distance_to_route_km: dropoffDistKm,
+        segment_distance_km: segmentDistanceKm,
+        auto_fare_pkr: autoFarePkr,
+        deposit_10pct_pkr: deposit10PctPkr,
+        driver_remaining_pkr: driverRemainingPkr,
+        rate_used_per_km: rateUsed,
+      });
+    }
+
+    matches.sort((a, b) => parseClockTimeMinutes(a.leave_home_time) - parseClockTimeMinutes(b.leave_home_time));
+    res.json({ routes: matches });
+  });
+
+  // Passenger Hires Seat(s) on Driver's Route -> Pays 10% to Company (or 100% via Wallet) -> Immediate Confirmation + Driver Contact Unlocked!
+  app.post('/api/passenger/routes/:id/book-seat', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const passengerId = req.auth!.sub;
+    const b = req.body || {};
+
+    const seatNumbers = Array.isArray(b.seatNumbers)
+      ? Array.from(new Set(b.seatNumbers.map((n: any) => Math.round(Number(n))).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 28)))
+      : [];
+    if (seatNumbers.length === 0) {
+      res.status(400).json({ error: 'Please select at least one available seat.' });
+      return;
+    }
+
+    const passengerGender = b.passengerGender === 'ladies' ? 'ladies' : b.passengerGender === 'gents' ? 'gents' : null;
+    if (!passengerGender) {
+      res.status(400).json({ error: 'Please choose Ladies (Pink) or Gents (Blue) seat type.' });
+      return;
+    }
+
+    const paymentPlan = b.paymentPlan === 'full_wallet' ? 'full_wallet' : 'company_10pct';
+    const paymentMethod = ['wallet', 'jazzcash', 'easypaisa', 'bank_transfer'].includes(String(b.paymentMethod || ''))
+      ? (String(b.paymentMethod) as 'wallet' | 'jazzcash' | 'easypaisa' | 'bank_transfer')
+      : paymentPlan === 'full_wallet'
+      ? 'wallet'
+      : 'wallet';
+
+    if (paymentPlan === 'full_wallet' && paymentMethod !== 'wallet') {
+      res.status(400).json({ error: 'Full payment option uses your PRO RIDER Digital Wallet.' });
+      return;
+    }
+
+    const cleanTid = String(b.tidRef || '').trim().slice(0, 80);
+    if (paymentMethod !== 'wallet' && cleanTid.length < 4) {
+      res.status(400).json({ error: 'Please enter the Transaction ID (TID) after paying the 10% company fee.' });
+      return;
+    }
+
+    const routeRow = db
+      .prepare(`
+        SELECT r.*, u.full_name AS partner_name, u.phone AS partner_phone, u.whatsapp AS partner_whatsapp,
+               fc.slug AS fleet_slug, fc.per_km_min_pkr, fc.per_km_max_pkr
+        FROM driver_routes r
+        JOIN users u ON u.id = r.partner_id
+        LEFT JOIN fleet_categories fc ON fc.id = r.vehicle_category_id
+        WHERE r.id = ? AND r.is_active = 1
+      `)
+      .get(req.params.id) as any;
+
+    if (!routeRow) {
+      res.status(404).json({ error: 'Driver route is no longer active.' });
+      return;
+    }
+
+    const serviceType = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(String(b.serviceType || ''))
+      ? String(b.serviceType)
+      : 'pick_and_drop';
+    const packageDays = [22, 26, 30].includes(Number(b.packageDays)) ? Number(b.packageDays) : Number(routeRow.package_days || 22);
+    const isRoundTrip = b.isRoundTrip === false || b.isRoundTrip === 0 ? false : Boolean(routeRow.is_round_trip);
+
+    const pickupLat = Number.isFinite(Number(b.pickupLat)) ? Number(b.pickupLat) : Number(routeRow.start_lat);
+    const pickupLng = Number.isFinite(Number(b.pickupLng)) ? Number(b.pickupLng) : Number(routeRow.start_lng);
+    const dropoffLat = Number.isFinite(Number(b.dropoffLat)) ? Number(b.dropoffLat) : Number(routeRow.end_lat);
+    const dropoffLng = Number.isFinite(Number(b.dropoffLng)) ? Number(b.dropoffLng) : Number(routeRow.end_lng);
+    const pickupAddress = String(b.pickupAddress || routeRow.start_address).trim().slice(0, 300);
+    const dropoffAddress = String(b.dropoffAddress || routeRow.end_address).trim().slice(0, 300);
+
+    const poly = safeParseJson<Array<[number, number]>>(routeRow.route_polyline_json, []);
+    const stops = safeParseJson<any[]>(routeRow.stops_json, []);
+    let segmentDistanceKm = Number(routeRow.total_distance_km || 10);
+    if (poly.length >= 2 && Number.isFinite(Number(b.pickupLat)) && Number.isFinite(Number(b.dropoffLat))) {
+      const np = findNearestPointAlongRoute(poly, pickupLat, pickupLng);
+      const nd = findNearestPointAlongRoute(poly, dropoffLat, dropoffLng);
+      if (nd.index > np.index) {
+        segmentDistanceKm = computePolylineSliceKm(poly, np.index, nd.index);
+      }
+    }
+
+    const rateUsed = resolveScheduledRateForFleet(
+      routeRow.fleet_slug || routeRow.vehicle_category_id,
+      serviceType,
+      routeRow.per_km_min_pkr,
+      routeRow.per_km_max_pkr
+    );
+    const seatPricing = computeSeatFareMultiplier(seatNumbers.length);
+    const totalKm = Math.round(segmentDistanceKm * (isRoundTrip ? 2 : 1) * packageDays * 10) / 10;
+    const totalFarePkr = Math.max(500, Math.round(totalKm * rateUsed * seatPricing.multiplier));
+    const upfrontPct = paymentPlan === 'full_wallet' ? 100 : 10;
+    const companyPaidPkr = paymentPlan === 'full_wallet' ? totalFarePkr : Math.round(totalFarePkr * 0.10);
+    const driverRemainingPkr = Math.max(0, totalFarePkr - companyPaidPkr);
+    const seatPaymentStatus = paymentPlan === 'full_wallet' ? 'FULL_PAID' : 'DEPOSIT_10PCT_PAID';
+
+    const passengerUser = db.prepare('SELECT id, full_name, phone FROM users WHERE id = ?').get(passengerId) as any;
+    const passengerName = passengerUser?.full_name || String(b.passengerName || 'Verified Passenger').trim();
+
+    if (paymentMethod === 'wallet') {
+      const confirmedTxs = db
+        .prepare(`SELECT type, amount_pkr FROM wallet_transactions WHERE user_id = ? AND role = 'passenger' AND status = 'confirmed'`)
+        .all(passengerId) as any[];
+      const balance =
+        confirmedTxs.filter((t) => t.type === 'credit').reduce((s, t) => s + Number(t.amount_pkr), 0) -
+        confirmedTxs.filter((t) => t.type === 'debit').reduce((s, t) => s + Number(t.amount_pkr), 0);
+      if (balance < companyPaidPkr) {
+        res.status(400).json({
+          error: `Insufficient wallet balance. Required: Rs. ${companyPaidPkr.toLocaleString()}, Available: Rs. ${Math.max(0, balance).toLocaleString()}.`,
+          requiredPkr: companyPaidPkr,
+          walletBalancePkr: Math.max(0, balance),
+        });
+        return;
+      }
+    }
+
+    const allPoints = [
+      { address: routeRow.start_address, lat: Number(routeRow.start_lat), lng: Number(routeRow.start_lng), eta: routeRow.leave_home_time },
+      ...stops.map((s) => ({ address: s.address, lat: Number(s.lat), lng: Number(s.lng), eta: s.eta_time })),
+      { address: routeRow.end_address, lat: Number(routeRow.end_lat), lng: Number(routeRow.end_lng), eta: routeRow.end_arrival_time },
+    ];
+    let matchedPick = allPoints[0];
+    let minPickDist = Infinity;
+    let matchedDrop = allPoints[allPoints.length - 1];
+    let minDropDist = Infinity;
+    for (const pt of allPoints) {
+      const dp = haversineDistanceKm(pickupLat, pickupLng, pt.lat, pt.lng);
+      if (dp < minPickDist) {
+        minPickDist = dp;
+        matchedPick = pt;
+      }
+      const dd = haversineDistanceKm(dropoffLat, dropoffLng, pt.lat, pt.lng);
+      if (dd < minDropDist) {
+        minDropDist = dd;
+        matchedDrop = pt;
+      }
+    }
+
+    const seatBookingId = genId('RSB');
+    const bookingId = `PR-${new Date().getFullYear()}-${crypto.randomInt(10000, 99999)}`;
+    const invoiceNo = `INV-${bookingId}`;
+    const paymentRef = `TXN-PR-${crypto.randomInt(100000, 999999)}`;
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    try {
+      db.transaction(() => {
+        const freshRoute = db.prepare('SELECT seats_json FROM driver_routes WHERE id = ?').get(routeRow.id) as any;
+        const seats = safeParseJson<any[]>(freshRoute?.seats_json, []);
+        for (const num of seatNumbers) {
+          const seatObj = seats.find((s) => Number(s.seat_number) === num);
+          if (!seatObj) {
+            throw new Error(`Seat #${num} does not exist on this vehicle.`);
+          }
+          if (seatObj.status !== 'available') {
+            throw new Error(`Seat #${num} was just booked by another passenger. Please choose another available seat.`);
+          }
+        }
+
+        for (const num of seatNumbers) {
+          const seatObj = seats.find((s) => Number(s.seat_number) === num);
+          seatObj.status = 'booked';
+          seatObj.gender = passengerGender;
+          seatObj.passenger_id = passengerId;
+          seatObj.passenger_name = passengerName;
+          seatObj.booking_id = bookingId;
+          seatObj.seat_booking_id = seatBookingId;
+          seatObj.manual_override = false;
+        }
+
+        db.prepare(`UPDATE driver_routes SET seats_json = ?, updated_at = datetime('now') WHERE id = ?`).run(
+          JSON.stringify(seats),
+          routeRow.id
+        );
+
+        const commissionPkr = Math.round(totalFarePkr * 0.10);
+        const bookingPayStatus = paymentPlan === 'full_wallet' ? 'PAID' : 'PARTIALLY_PAID';
+        const escrowBalance = paymentPlan === 'full_wallet' ? totalFarePkr : 0;
+
+        db.prepare(`
+          INSERT INTO bookings (
+            id, invoice_number, booking_mode, service_type, passenger_id, partner_id, vehicle_category_id,
+            pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
+            distance_km, duration_min, seats_requested,
+            pickup_date, pickup_time, expected_dropoff_time, return_journey, package_id, schedule_days_json, notes,
+            proposed_fare_pkr, agreed_fare_pkr, total_bill_pkr, amount_paid_pkr,
+            commission_pkr, commission_pct, payment_status, status, confirmed_at, escrow_balance_pkr
+          ) VALUES (?, ?, 'schedule', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 10, ?, 'confirmed', datetime('now'), ?)
+        `).run(
+          bookingId,
+          invoiceNo,
+          serviceType,
+          passengerId,
+          routeRow.partner_id,
+          routeRow.vehicle_category_id,
+          pickupAddress,
+          pickupLat,
+          pickupLng,
+          dropoffAddress,
+          dropoffLat,
+          dropoffLng,
+          segmentDistanceKm,
+          Math.max(10, Number(routeRow.estimated_duration_min || 30)),
+          seatNumbers.length,
+          todayStr,
+          matchedPick.eta || routeRow.leave_home_time,
+          matchedDrop.eta || routeRow.end_arrival_time,
+          isRoundTrip ? 1 : 0,
+          `pkg-${packageDays}-days`,
+          routeRow.schedule_days_json,
+          `Route Seat(s): ${seatNumbers.join(', ')} (${passengerGender === 'ladies' ? 'Ladies' : 'Gents'}) · Plan: ${
+            paymentPlan === 'full_wallet' ? '100% Wallet Paid' : `10% Company Paid (Rs. ${companyPaidPkr.toLocaleString()}), Remaining to Driver: Rs. ${driverRemainingPkr.toLocaleString()}`
+          }`,
+          totalFarePkr,
+          totalFarePkr,
+          totalFarePkr,
+          companyPaidPkr,
+          commissionPkr,
+          bookingPayStatus,
+          escrowBalance
+        );
+
+        db.prepare(`
+          INSERT INTO wallet_transactions (
+            id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description, tid_ref
+          ) VALUES (?, ?, ?, 'passenger', ?, 'debit', ?, ?, 'confirmed', ?, ?)
+        `).run(
+          genId('WTX'),
+          paymentRef,
+          passengerId,
+          bookingId,
+          companyPaidPkr,
+          paymentMethod,
+          paymentPlan === 'full_wallet'
+            ? `Full Seat Package Paid to Wallet Escrow (${bookingId})`
+            : `10% Company Upfront Fee for Route Seat(s) #${seatNumbers.join(',')} (${bookingId})`,
+          cleanTid || paymentRef
+        );
+
+        db.prepare(`
+          INSERT INTO route_seat_bookings (
+            id, route_id, partner_id, passenger_id, booking_id, seat_numbers_json, passenger_gender,
+            passenger_pickup_address, passenger_pickup_lat, passenger_pickup_lng,
+            passenger_dropoff_address, passenger_dropoff_lat, passenger_dropoff_lng,
+            matched_pickup_stop, matched_dropoff_stop, pickup_eta, dropoff_eta,
+            segment_distance_km, total_fare_pkr, upfront_pct, company_paid_pkr, driver_remaining_pkr,
+            payment_plan, payment_method, payment_ref, tid_ref, payment_status, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')
+        `).run(
+          seatBookingId,
+          routeRow.id,
+          routeRow.partner_id,
+          passengerId,
+          bookingId,
+          JSON.stringify(seatNumbers),
+          passengerGender,
+          pickupAddress,
+          pickupLat,
+          pickupLng,
+          dropoffAddress,
+          dropoffLat,
+          dropoffLng,
+          matchedPick.address,
+          matchedDrop.address,
+          matchedPick.eta,
+          matchedDrop.eta,
+          segmentDistanceKm,
+          totalFarePkr,
+          upfrontPct,
+          companyPaidPkr,
+          driverRemainingPkr,
+          paymentPlan,
+          paymentMethod,
+          paymentRef,
+          cleanTid || paymentRef,
+          seatPaymentStatus
+        );
+      })();
+    } catch (txErr: any) {
+      res.status(409).json({ error: txErr?.message || 'Unable to reserve selected seat(s).' });
+      return;
+    }
+
+    createNotification(
+      routeRow.partner_id,
+      'partner',
+      'New Route Seat Booked',
+      `Seat #${seatNumbers.join(', ')} Booked (${passengerGender === 'ladies' ? 'Ladies Pink' : 'Gents Blue'})`,
+      `${passengerName} reserved Seat #${seatNumbers.join(', ')} on "${routeRow.title}" (${matchedPick.address} → ${matchedDrop.address}). Company fee paid: Rs. ${companyPaidPkr.toLocaleString()}. Remaining payable to you: Rs. ${driverRemainingPkr.toLocaleString()}.`,
+      bookingId
+    );
+    createNotification(
+      passengerId,
+      'passenger',
+      'Seat Confirmed & Contact Unlocked',
+      `Seat #${seatNumbers.join(', ')} Confirmed!`,
+      `Paid Rs. ${companyPaidPkr.toLocaleString()} (${upfrontPct}%) to Company (${paymentRef}). Captain ${routeRow.partner_name} contact is now unlocked: ${routeRow.partner_phone || ''}.`,
+      bookingId
+    );
+    notifyAdmins(
+      'Route Seat Booked',
+      `Direct Route Seat Confirmed (${bookingId})`,
+      `${passengerName} booked Seat #${seatNumbers.join(', ')} (${passengerGender}) with ${routeRow.partner_name}. Company Fee Paid: Rs. ${companyPaidPkr.toLocaleString()} (${upfrontPct}%).`,
+      bookingId
+    );
+
+    emitToUser(routeRow.partner_id, 'partner', 'route:seat_booked', {
+      routeId: routeRow.id,
+      bookingId,
+      seatNumbers,
+      passengerGender,
+    });
+    emitToUser(passengerId, 'passenger', 'booking:confirmed', {
+      id: bookingId,
+      routeId: routeRow.id,
+      seatNumbers,
+    });
+
+    res.status(201).json({
+      seatBooking: {
+        id: seatBookingId,
+        route_id: routeRow.id,
+        booking_id: bookingId,
+        seat_numbers: seatNumbers,
+        passenger_gender: passengerGender,
+        matched_pickup_stop: matchedPick.address,
+        matched_dropoff_stop: matchedDrop.address,
+        pickup_eta: matchedPick.eta,
+        dropoff_eta: matchedDrop.eta,
+        segment_distance_km: segmentDistanceKm,
+        total_fare_pkr: totalFarePkr,
+        upfront_pct: upfrontPct,
+        company_paid_pkr: companyPaidPkr,
+        driver_remaining_pkr: driverRemainingPkr,
+        payment_plan: paymentPlan,
+        payment_method: paymentMethod,
+        payment_ref: paymentRef,
+        payment_status: seatPaymentStatus,
+        partner_name: routeRow.partner_name,
+        partner_phone: routeRow.partner_phone || '',
+        partner_whatsapp: routeRow.partner_whatsapp || routeRow.partner_phone || '',
+        vehicle_name: routeRow.vehicle_name,
+        vehicle_number: routeRow.vehicle_number,
+      },
+      bookingId,
+      invoiceNumber: invoiceNo,
+    });
+  });
+
+  app.get('/api/passenger/route-seat-bookings', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const rows = db
+      .prepare(`
+        SELECT rsb.*, r.title AS route_title, r.leave_home_time, r.return_departure_time,
+               r.vehicle_name, r.vehicle_number,
+               u.full_name AS partner_name, u.phone AS partner_phone, u.whatsapp AS partner_whatsapp
+        FROM route_seat_bookings rsb
+        JOIN driver_routes r ON r.id = rsb.route_id
+        JOIN users u ON u.id = rsb.partner_id
+        WHERE rsb.passenger_id = ?
+        ORDER BY rsb.created_at DESC
+      `)
+      .all(req.auth!.sub) as any[];
+    res.json({
+      seatBookings: rows.map((r) => ({
+        ...r,
+        seat_numbers: safeParseJson<number[]>(r.seat_numbers_json, []),
+      })),
+    });
+  });
 }

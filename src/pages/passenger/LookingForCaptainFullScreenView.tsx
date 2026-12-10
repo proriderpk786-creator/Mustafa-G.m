@@ -420,9 +420,9 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       </div>
 
       {/* 4. BOTTOM WHITE/SLEEK INTERACTIVE SHEET */}
-      <div className="relative z-20 mt-auto px-2.5 sm:px-4 pb-2.5 sm:pb-5 flex flex-col items-center">
+      <div className="relative z-20 mt-auto px-3 sm:px-4 pb-3 sm:pb-5 flex flex-col items-center">
         <div
-          className={`w-full max-w-lg rounded-2xl border shadow-2xl px-4 pt-2 pb-3.5 sm:px-5 sm:pb-4 space-y-2.5 transition-all ${
+          className={`w-full max-w-md max-h-[58dvh] overflow-y-auto rounded-2xl border shadow-2xl px-4 pt-2 pb-3.5 sm:px-5 sm:pb-4 space-y-2.5 transition-all ${
             isDark
               ? 'bg-[#121217]/95 border-zinc-800 text-white'
               : 'bg-white border-zinc-200 text-[#0D0D10]'

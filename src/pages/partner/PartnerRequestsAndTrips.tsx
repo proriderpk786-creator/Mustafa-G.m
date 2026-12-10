@@ -288,6 +288,7 @@ export const PartnerRequestsView: React.FC<{
   onGoToDocs: () => void;
   onGoToWallet?: () => void;
   onOpenScheduleTab?: () => void;
+  onOpenRoutesTab?: () => void;
   onOpenVehicle?: () => void;
   onOpenNotifications?: () => void;
   unreadNotifications?: number;
@@ -326,6 +327,7 @@ export const PartnerRequestsView: React.FC<{
   onGoToDocs,
   onGoToWallet,
   onOpenScheduleTab,
+  onOpenRoutesTab,
   onOpenVehicle,
   onOpenNotifications,
   unreadNotifications = 0,
@@ -1709,6 +1711,36 @@ export const PartnerRequestsView: React.FC<{
               {fatigueReport.fatigueScore}%
             </span>
           )}
+        </div>
+      )}
+
+      {/* Quick Access Card: Register Daily Route & Pink/Blue Seats */}
+      {onOpenRoutesTab && (
+        <div className="pr-no-recolor rounded-2xl border border-[#D4A017]/55 bg-[#0D0D10] text-white p-3 sm:p-3.5 flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
+              <Route className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-[#F4C430] truncate">
+                {tr(lang, 'My Daily Route & Live Seats', 'میرا روزانہ روٹ اور خالی سیٹیں')}
+              </p>
+              <p className="text-[11px] text-zinc-300 truncate">
+                {tr(
+                  lang,
+                  'Set stops, times & Pink/Blue seats for direct bookings',
+                  'اسٹاپس، ٹائم اور پنک/بلو سیٹیں سیٹ کریں'
+                )}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenRoutesTab}
+            className="px-3 py-1.5 rounded-xl bg-[#F4C430] text-[#0D0D10] text-xs font-black shrink-0 hover:brightness-105"
+          >
+            {tr(lang, 'Manage Route', 'روٹ کھولیں')}
+          </button>
         </div>
       )}
 

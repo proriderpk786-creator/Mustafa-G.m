@@ -12,6 +12,7 @@ import {
   MoreVertical,
   Navigation,
   Power,
+  Route as RouteIcon,
   ScanLine,
   ScanQrCode,
   ShieldCheck,
@@ -23,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
+import { PartnerRoutesPanel } from '../../components/PartnerRoutesPanel';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
 import {
@@ -237,6 +239,7 @@ function mergeWalletTransactions(
 
 type PartnerTab =
   | 'requests'
+  | 'routes'
   | 'trips'
   | 'earnings'
   | 'wallet'
@@ -1910,6 +1913,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
   const navItems: Array<{ id: PartnerTab; label: string; icon: any; badge?: number }> = [
     { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: requests.length || undefined },
+    { id: 'routes', label: lang === 'ur' ? 'میرا روٹ اور سیٹیں' : 'My Route & Seats', icon: RouteIcon },
     { id: 'trips', label: t(lang, 'myTrips'), icon: Navigation },
     { id: 'earnings', label: t(lang, 'earnings'), icon: TrendingUp },
     { id: 'wallet', label: t(lang, 'wallet'), icon: WalletIcon },
@@ -2393,6 +2397,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 setTripsInitialTab('schedule');
                 setTab('trips');
               }}
+              onOpenRoutesTab={() => setTab('routes')}
               onOpenVehicle={() => setTab('vehicle')}
               onOpenNotifications={() => setTab('notifications')}
               unreadNotifications={unreadCount}
@@ -2401,6 +2406,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onToggleOnline={handleToggleOnline}
               onChangeLang={onChangeLang}
               onLogout={handleLogout}
+            />
+          )}
+          {tab === 'routes' && (
+            <PartnerRoutesPanel
+              lang={lang}
+              profile={profile}
+              onRefreshDashboard={loadAll}
             />
           )}
           {tab === 'trips' && (
@@ -2495,6 +2507,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onOpenSupport={() => setTab('support')}
               onOpenDocsTab={() => setTab('documents')}
               onOpenVehicleTab={() => setTab('vehicle')}
+              onOpenRoutesTab={() => setTab('routes')}
               onChangeLang={onChangeLang}
               onUpdated={(updated) => {
                 const uid = resolveStorageUid(firebaseUser?.uid || updated.firebase_uid, updated.id);

@@ -445,6 +445,78 @@ export function initDatabase() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS driver_routes (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL DEFAULT '',
+      service_types_json TEXT NOT NULL DEFAULT '["pick_and_drop","ride_sharing","fuel_sharing"]',
+      start_address TEXT NOT NULL,
+      start_lat REAL NOT NULL,
+      start_lng REAL NOT NULL,
+      end_address TEXT NOT NULL,
+      end_lat REAL NOT NULL,
+      end_lng REAL NOT NULL,
+      leave_home_time TEXT NOT NULL,
+      pickup_first_time TEXT NOT NULL DEFAULT '',
+      end_arrival_time TEXT NOT NULL,
+      return_departure_time TEXT NOT NULL DEFAULT '',
+      return_arrival_time TEXT NOT NULL DEFAULT '',
+      is_round_trip INTEGER NOT NULL DEFAULT 1,
+      schedule_days_json TEXT NOT NULL DEFAULT '["Mon","Tue","Wed","Thu","Fri"]',
+      package_days INTEGER NOT NULL DEFAULT 22,
+      total_distance_km REAL NOT NULL DEFAULT 0,
+      estimated_duration_min INTEGER NOT NULL DEFAULT 30,
+      vehicle_category_id TEXT NOT NULL DEFAULT 'fleet-comfort',
+      vehicle_name TEXT NOT NULL DEFAULT '',
+      vehicle_number TEXT NOT NULL DEFAULT '',
+      total_seats INTEGER NOT NULL DEFAULT 4,
+      rate_per_km_pkr REAL NOT NULL DEFAULT 25,
+      route_polyline_json TEXT NOT NULL DEFAULT '[]',
+      stops_json TEXT NOT NULL DEFAULT '[]',
+      seats_json TEXT NOT NULL DEFAULT '[]',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_driver_routes_partner ON driver_routes(partner_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_driver_routes_active ON driver_routes(is_active, updated_at);
+
+    CREATE TABLE IF NOT EXISTS route_seat_bookings (
+      id TEXT PRIMARY KEY,
+      route_id TEXT NOT NULL REFERENCES driver_routes(id) ON DELETE CASCADE,
+      partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      passenger_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      booking_id TEXT REFERENCES bookings(id) ON DELETE SET NULL,
+      seat_numbers_json TEXT NOT NULL DEFAULT '[]',
+      passenger_gender TEXT NOT NULL CHECK(passenger_gender IN ('ladies', 'gents')),
+      passenger_pickup_address TEXT NOT NULL,
+      passenger_pickup_lat REAL NOT NULL,
+      passenger_pickup_lng REAL NOT NULL,
+      passenger_dropoff_address TEXT NOT NULL,
+      passenger_dropoff_lat REAL NOT NULL,
+      passenger_dropoff_lng REAL NOT NULL,
+      matched_pickup_stop TEXT NOT NULL DEFAULT '',
+      matched_dropoff_stop TEXT NOT NULL DEFAULT '',
+      pickup_eta TEXT NOT NULL DEFAULT '',
+      dropoff_eta TEXT NOT NULL DEFAULT '',
+      segment_distance_km REAL NOT NULL DEFAULT 0,
+      total_fare_pkr REAL NOT NULL DEFAULT 0,
+      upfront_pct REAL NOT NULL DEFAULT 10,
+      company_paid_pkr REAL NOT NULL DEFAULT 0,
+      driver_remaining_pkr REAL NOT NULL DEFAULT 0,
+      payment_plan TEXT NOT NULL CHECK(payment_plan IN ('company_10pct', 'full_wallet')),
+      payment_method TEXT NOT NULL CHECK(payment_method IN ('wallet', 'jazzcash', 'easypaisa', 'bank_transfer')),
+      payment_ref TEXT NOT NULL DEFAULT '',
+      tid_ref TEXT NOT NULL DEFAULT '',
+      payment_status TEXT NOT NULL CHECK(payment_status IN ('DEPOSIT_10PCT_PAID', 'FULL_PAID')),
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'cancelled')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_route_seat_bookings_route ON route_seat_bookings(route_id, status);
+    CREATE INDEX IF NOT EXISTS idx_route_seat_bookings_passenger ON route_seat_bookings(passenger_id, created_at);
   `);
 
   // Safe schema migrations for existing SQLite databases

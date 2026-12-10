@@ -605,3 +605,123 @@ export interface SavedContact {
   relationship?: string;
   createdAt: string;
 }
+
+export type SeatGender = 'ladies' | 'gents';
+
+export interface DriverRouteStop {
+  id: string;
+  order: number;
+  address: string;
+  lat: number;
+  lng: number;
+  eta_time: string;
+  return_eta_time?: string;
+  km_from_start: number;
+  is_auto_detected?: boolean;
+}
+
+export interface DriverRouteSeat {
+  seat_number: number;
+  label: string;
+  row_position: 'front' | 'middle' | 'rear';
+  status: 'available' | 'booked';
+  gender: SeatGender | null;
+  passenger_id?: string | null;
+  passenger_name?: string | null;
+  booking_id?: string | null;
+  seat_booking_id?: string | null;
+  manual_override?: boolean;
+}
+
+export interface DriverRoute {
+  id: string;
+  partner_id: string;
+  partner_name?: string;
+  partner_avatar_url?: string | null;
+  partner_rating?: number | null;
+  partner_completed_trips?: number;
+  partner_verification_status?: string;
+  partner_phone?: string | null;
+  partner_whatsapp?: string | null;
+  contact_locked?: boolean;
+  title: string;
+  service_types: ServiceType[];
+  start_address: string;
+  start_lat: number;
+  start_lng: number;
+  end_address: string;
+  end_lat: number;
+  end_lng: number;
+  leave_home_time: string;
+  pickup_first_time: string;
+  end_arrival_time: string;
+  return_departure_time: string;
+  return_arrival_time: string;
+  is_round_trip: boolean;
+  schedule_days: string[];
+  package_days: number;
+  total_distance_km: number;
+  estimated_duration_min: number;
+  vehicle_category_id: string;
+  vehicle_name: string;
+  vehicle_number: string;
+  total_seats: number;
+  rate_per_km_pkr: number;
+  route_polyline: Array<[number, number]>;
+  stops: DriverRouteStop[];
+  seats: DriverRouteSeat[];
+  available_seats_count: number;
+  booked_ladies_count: number;
+  booked_gents_count: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  // Populated during passenger route search:
+  matched_pickup_stop?: string;
+  matched_dropoff_stop?: string;
+  matched_pickup_eta?: string;
+  matched_dropoff_eta?: string;
+  pickup_distance_to_route_km?: number;
+  dropoff_distance_to_route_km?: number;
+  segment_distance_km?: number;
+  auto_fare_pkr?: number;
+  deposit_10pct_pkr?: number;
+  driver_remaining_pkr?: number;
+  rate_used_per_km?: number;
+  seat_bookings?: RouteSeatBooking[];
+}
+
+export interface RouteSeatBooking {
+  id: string;
+  route_id: string;
+  partner_id: string;
+  passenger_id: string;
+  passenger_name?: string;
+  passenger_phone?: string;
+  booking_id?: string | null;
+  seat_numbers: number[];
+  passenger_gender: SeatGender;
+  passenger_pickup_address: string;
+  passenger_dropoff_address: string;
+  matched_pickup_stop: string;
+  matched_dropoff_stop: string;
+  pickup_eta: string;
+  dropoff_eta: string;
+  segment_distance_km: number;
+  total_fare_pkr: number;
+  upfront_pct: number;
+  company_paid_pkr: number;
+  driver_remaining_pkr: number;
+  payment_plan: 'company_10pct' | 'full_wallet';
+  payment_method: 'wallet' | 'jazzcash' | 'easypaisa' | 'bank_transfer';
+  payment_ref: string;
+  payment_status: 'DEPOSIT_10PCT_PAID' | 'FULL_PAID';
+  status: 'confirmed' | 'cancelled';
+  partner_name?: string;
+  partner_phone?: string;
+  partner_whatsapp?: string;
+  vehicle_name?: string;
+  vehicle_number?: string;
+  created_at: string;
+}
+

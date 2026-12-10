@@ -20,6 +20,7 @@ import {
   Palette,
   Plus,
   QrCode,
+  Route,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -609,6 +610,7 @@ export const PartnerProfileView: React.FC<{
   onOpenSupport?: () => void;
   onOpenDocsTab?: () => void;
   onOpenVehicleTab?: () => void;
+  onOpenRoutesTab?: () => void;
   onChangeLang?: (l: Language) => void;
   onUpdated: (u: User) => void;
   onProfileUpdated: (p: PartnerProfile) => void;
@@ -627,6 +629,7 @@ export const PartnerProfileView: React.FC<{
   onOpenSupport,
   onOpenDocsTab,
   onOpenVehicleTab,
+  onOpenRoutesTab,
   onChangeLang,
   onUpdated,
   onProfileUpdated,
@@ -1067,6 +1070,26 @@ export const PartnerProfileView: React.FC<{
               </div>
               <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
             </button>
+
+            {/* My Daily Route & Live Seats */}
+            {onOpenRoutesTab && (
+              <button
+                type="button"
+                onClick={onOpenRoutesTab}
+                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Route className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">{tr(lang, 'My Daily Route & Live Seats', 'میرا روزانہ روٹ اور سیٹیں')}</div>
+                    <p className="text-[10.5px] truncate text-zinc-500">
+                      {tr(lang, 'Register stops, times & Pink/Blue seat map', 'اسٹاپس، اوقات اور پنک/بلو سیٹ میپ')}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-500 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+            )}
 
             {/* Vehicle Boarding QR Sticker Button */}
             <button
