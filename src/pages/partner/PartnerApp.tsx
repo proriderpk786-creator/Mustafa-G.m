@@ -12,6 +12,7 @@ import {
   MoreVertical,
   Navigation,
   Power,
+  ScanLine,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
+import { QrScannerModal } from '../../components/QrScannerModal';
 import {
   mapAvailableRideToBooking,
   useFirebase,
@@ -291,6 +293,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [tab, setTab] = useState<PartnerTab>('requests');
   const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(undefined);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
 
   const [requests, setRequests] = useState<Booking[]>([]);
   const [approved, setApproved] = useState<boolean>(
@@ -536,6 +540,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const onOpenScanner = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ view?: 'scan' | 'my_qr' }>)?.detail;
+      setQrScannerView(detail?.view || 'scan');
+      setQrScannerOpen(true);
+    };
+    window.addEventListener('open-prorider-qr-scanner', onOpenScanner);
+    return () => window.removeEventListener('open-prorider-qr-scanner', onOpenScanner);
+  }, []);
+
   // Auto-subscribe partner to OS-level Web Push when notifications are granted & listen to SW background messages
   useEffect(() => {
     const pushUserId = user?.id || profile?.user_id || firebaseUser?.uid;
@@ -648,6 +662,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         partnerCategoryId: partnerCatId,
         partnerVehicleName: partnerVehName,
         allowUncategorizedForOpenPickAndDrop: true,
+        partnerAcceptLowerCategories: Boolean(profile?.accept_lower_categories),
       });
 
     const cloudOpenBookings = availableRides
@@ -1044,6 +1059,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           partnerCategoryId: activeCatId,
           partnerVehicleName: activeVehName,
           allowUncategorizedForOpenPickAndDrop: true,
+          partnerAcceptLowerCategories: Boolean(resolvedPartnerProf?.accept_lower_categories),
         });
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
@@ -1272,6 +1288,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   partnerCategoryId: localProfile?.vehicle_category_id,
                   partnerVehicleName: localProfile?.vehicle_name,
                   allowUncategorizedForOpenPickAndDrop: true,
+                  partnerAcceptLowerCategories: Boolean(localProfile?.accept_lower_categories),
                 })
             )
         );
@@ -1378,6 +1395,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           partnerCategoryId: profileRef.current?.vehicle_category_id,
           partnerVehicleName: profileRef.current?.vehicle_name,
           allowUncategorizedForOpenPickAndDrop: true,
+          partnerAcceptLowerCategories: Boolean(profileRef.current?.accept_lower_categories),
         })
     );
     if (newlyArrived.length > 0) {
@@ -1445,6 +1463,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             partnerCategoryId: profileRef.current?.vehicle_category_id,
             partnerVehicleName: profileRef.current?.vehicle_name,
             allowUncategorizedForOpenPickAndDrop: true,
+            partnerAcceptLowerCategories: Boolean(profileRef.current?.accept_lower_categories),
           });
 
     if (event === 'config:updated') {
@@ -1959,6 +1978,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setQrScannerOpen(true)}
+              className="w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 hover:brightness-110 transition-all shadow-xs"
+            >
+              <span className="flex items-center gap-3">
+                <ScanLine className="w-4 h-4" />
+                <span className="truncate">{tr(lang, 'QR Scanner & Duty', 'کیو آر سکینر و حاضری')}</span>
+              </span>
+            </button>
           </nav>
         </div>
 
@@ -2133,6 +2162,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     <span className="text-[10px] font-mono uppercase">
                       {profile.is_online ? 'ON' : 'OFF'}
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickMenuOpen(false);
+                      setQrScannerOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 text-xs font-bold mb-2"
+                  >
+                    <div className="flex items-center gap-3">
+                      <ScanLine className="w-4 h-4" />
+                      <span>{tr(lang, 'QR Attendance Scanner', 'کیو آر حاضری سکینر')}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
                   </button>
 
                   <button
@@ -2472,14 +2516,33 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
       {/* Mobile Bright Golden & White Bottom Navigation Dock */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors bg-white/95 backdrop-blur-md border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]">
-        {[
-          { id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: requests.length || undefined },
-          { id: 'trips' as PartnerTab, label: tr(lang, 'Trips', 'ٹرپس'), icon: Navigation },
-          { id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
-          { id: 'documents' as PartnerTab, label: tr(lang, 'Docs', 'دستاویزات'), icon: FileCheck },
-          { id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
-        ].map((item) => {
+        {(
+          [
+            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: requests.length || undefined },
+            { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation },
+            { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanLine },
+            { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
+            { kind: 'tab', id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
+          ] as const
+        ).map((item) => {
           const Icon = item.icon;
+          if (item.kind === 'scanner') {
+            return (
+              <button
+                key="scanner"
+                type="button"
+                onClick={() => setQrScannerOpen(true)}
+                aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
+                className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#B8860B] transition-transform active:scale-95"
+              >
+                <span className="-mt-4 w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F4C430] via-[#D4A017] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shadow-[0_4px_14px_rgba(212,160,23,0.45)] ring-2 ring-white">
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="leading-none">{item.label}</span>
+              </button>
+            );
+          }
+
           const active = tab === item.id || (item.id === 'wallet' && tab === 'earnings');
           return (
             <button
@@ -2497,7 +2560,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               )}
               <div className="relative">
                 <Icon className="w-[18px] h-[18px]" />
-                {item.badge ? (
+                {'badge' in item && item.badge ? (
                   <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#D4A017] text-[#0D0D10] text-[8px] font-black flex items-center justify-center">
                     {item.badge}
                   </span>
@@ -2508,6 +2571,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           );
         })}
       </nav>
+      <QrScannerModal
+        open={qrScannerOpen}
+        role="partner"
+        lang={lang}
+        bookings={Array.isArray(trips) ? trips : []}
+        partnerSelfId={user.id}
+        partnerSelfName={user.full_name}
+        partnerVehicleName={profile?.vehicle_name}
+        partnerVehicleNumber={profile?.vehicle_number}
+        initialView={qrScannerView}
+        onClose={() => {
+          setQrScannerOpen(false);
+          setQrScannerView('scan');
+        }}
+        onAttendanceRecorded={loadAll}
+      />
       <ProRiderAiCopilot
         persona="partner"
         lang={lang}

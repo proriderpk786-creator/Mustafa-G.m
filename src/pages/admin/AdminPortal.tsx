@@ -22,6 +22,7 @@ import {
   Package,
   Palette,
   PhoneCall,
+  QrCode,
   RefreshCw,
   Settings,
   ShieldAlert,
@@ -36,6 +37,8 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandMark';
+import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
+import { DriverQrStickerModal, type DriverQrStickerTarget } from '../../components/DriverQrStickerModal';
 import { GeminiAutonomousEcosystemModal } from '../../components/GeminiAutonomousEcosystemModal';
 import { GoogleSheetsSyncPanel } from '../../components/GoogleSheetsSyncPanel';
 import { StreetMap } from '../../components/StreetMap';
@@ -375,11 +378,24 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
         reference_phone: pickRealPhone(existing.reference_phone, raw.reference_phone),
         operating_city: existing.operating_city || raw.operating_city,
         cnic_number: existing.cnic_number || raw.cnic_number,
+        cnic_issue_date: existing.cnic_issue_date || raw.cnic_issue_date,
         cnic_expiry: existing.cnic_expiry || raw.cnic_expiry,
+        father_name: existing.father_name || raw.father_name,
         licence_number: existing.licence_number || raw.licence_number,
         licence_expiry: existing.licence_expiry || raw.licence_expiry,
         vehicle_name: existing.vehicle_name || raw.vehicle_name,
         vehicle_number: existing.vehicle_number || raw.vehicle_number,
+        owner_name: existing.owner_name || raw.owner_name,
+        tax_paid_status: existing.tax_paid_status || raw.tax_paid_status,
+        tax_due_date: existing.tax_due_date || raw.tax_due_date,
+        accept_lower_categories:
+          existing.accept_lower_categories !== undefined ? existing.accept_lower_categories : raw.accept_lower_categories,
+        completed_trips_count: Math.max(
+          Number(existing.completed_trips_count || 0),
+          Number(raw.completed_trips_count || 0)
+        ),
+        avg_rating: existing.avg_rating ?? raw.avg_rating ?? null,
+        rating_count: Math.max(Number(existing.rating_count || 0), Number(raw.rating_count || 0)),
         seating_capacity: existing.seating_capacity || raw.seating_capacity,
         fuel_type: existing.fuel_type || raw.fuel_type,
         admin_notes: existing.admin_notes || raw.admin_notes,
@@ -841,6 +857,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     status?: string;
     expiryDate?: string;
   } | null>(null);
+  const [qrModalDriver, setQrModalDriver] = useState<DriverQrStickerTarget | null>(null);
+  const [togglingLowerPartnerId, setTogglingLowerPartnerId] = useState<string | null>(null);
   const toast = useToast();
 
   const tokenRef = useRef(token);
@@ -3188,8 +3206,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               </span>
                             </div>
                             <div className="text-xs text-zinc-600 font-mono flex flex-wrap items-center gap-x-3 gap-y-1">
+                              {p.father_name && (
+                                <span>
+                                  <strong>{tr(lang, 'Father:', 'ولدیت:')}</strong> {p.father_name}
+                                </span>
+                              )}
                               <span>
                                 <strong>{tr(lang, 'CNIC:', 'شناختی کارڈ:')}</strong> {p.cnic_number || 'N/A'}
+                                {p.cnic_issue_date ? ` (${tr(lang, 'Iss:', 'اجرا:')} ${p.cnic_issue_date})` : ''}
                                 {p.cnic_expiry ? ` (${tr(lang, 'Exp:', 'میعاد:')} ${p.cnic_expiry})` : ''}
                               </span>
                               <span>
@@ -3202,12 +3226,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               {p.vehicle_number || tr(lang, 'No Plate', 'نمبر پلیٹ نہیں')} · {p.seating_capacity || 4}{' '}
                               {tr(lang, 'seats', 'سیٹیں')} · {p.fuel_type || 'Petrol'}) ·{' '}
                               {tr(lang, 'Services:', 'سروسز:')} {servicesList.join(', ') || 'pick_and_drop'}
+                              {p.owner_name ? ` · ${tr(lang, 'Owner:', 'مالک:')} ${p.owner_name}` : ''}
+                              {p.tax_paid_status ? ` · ${tr(lang, 'Tax:', 'ٹیکس:')} ${p.tax_paid_status}` : ''}
+                              {p.tax_due_date ? ` (${p.tax_due_date})` : ''}
                             </div>
+                            <CaptainTierProgressBar
+                              completedTrips={p.completed_trips_count ?? 0}
+                              avgRating={p.avg_rating ?? null}
+                              ratingCount={p.rating_count ?? 0}
+                              lang={lang}
+                              compact
+                              className="mt-2 max-w-md"
+                            />
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-xs font-bold">
                               {tr(lang, 'Wallet:', 'والیٹ:')} Rs. {Number(p.wallet_balance_pkr || 0).toLocaleString()}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const selfieDoc = docsList.find((d: any) => d.doc_type === 'profile_photo');
+                                setQrModalDriver({
+                                  id: p.user_id,
+                                  fullName: p.full_name,
+                                  cnicNumber: p.cnic_number,
+                                  city: p.operating_city || p.city,
+                                  vehicleCategoryId: p.vehicle_category_id,
+                                  vehicleName: p.vehicle_name,
+                                  vehicleNumber: p.vehicle_number,
+                                  avatarUrl: p.avatar_url || selfieDoc?.file_data_url || '',
+                                  verificationStatus: p.verification_status,
+                                  completedTrips: p.completed_trips_count ?? 0,
+                                  avgRating: p.avg_rating ?? null,
+                                  ratingCount: p.rating_count ?? 0,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 text-xs font-bold hover:bg-zinc-800"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>{tr(lang, 'QR Sticker', 'کیو آر اسٹیکر')}</span>
+                            </button>
                             {p.cloud_uid &&
                               ['under_review', 'documents_pending', 'incomplete'].includes(
                                 p.cloud_verification_status
@@ -3223,8 +3282,68 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </div>
                         </div>
 
+                        {/* Lower Category / Free Picker Control Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D4A017]/30 bg-[#FFFDF5] px-3.5 py-2.5 text-xs">
+                          <div>
+                            <div className="font-bold text-[#0D0D10]">
+                              {tr(lang, 'Lower Category Rides (Free Picker Mode)', 'لو کیٹگری رائیڈز قبول کرنے کا اختیار')}
+                            </div>
+                            <div className="text-[11px] text-zinc-600">
+                              {tr(
+                                lang,
+                                'Allow this higher-tier vehicle to also receive Economy/lower category ride requests.',
+                                'بڑی/پریمیم گاڑی کو چھوٹی کیٹیگری کی سواریاں بھی بھجوائیں۔'
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={togglingLowerPartnerId === p.user_id}
+                            onClick={async () => {
+                              const nextVal = !(p.accept_lower_categories === 1);
+                              setTogglingLowerPartnerId(p.user_id);
+                              try {
+                                await runAdminApi(() =>
+                                  apiRequest(`/api/admin/partners/${p.user_id}/preferences`, {
+                                    method: 'PATCH',
+                                    role: 'admin',
+                                    body: { acceptLowerCategories: nextVal },
+                                  })
+                                );
+                                setPartners((prev) =>
+                                  prev.map((item) =>
+                                    item.user_id === p.user_id
+                                      ? { ...item, accept_lower_categories: nextVal ? 1 : 0 }
+                                      : item
+                                  )
+                                );
+                                toast.success(
+                                  nextVal
+                                    ? tr(lang, `Enabled lower-category rides for ${p.full_name}.`, `${p.full_name} کے لیے لو کیٹگری رائیڈز آن کر دی گئیں۔`)
+                                    : tr(lang, `Disabled lower-category rides for ${p.full_name}.`, `${p.full_name} کے لیے لو کیٹگری رائیڈز بند کر دی گئیں۔`)
+                                );
+                              } catch (err: any) {
+                                toast.error(err?.message || tr(lang, 'Failed to update partner preference.', 'ترجیح اپڈیٹ نہ ہو سکی۔'));
+                              } finally {
+                                setTogglingLowerPartnerId(null);
+                              }
+                            }}
+                            className={`px-3.5 py-1.5 rounded-xl font-bold text-[11px] border transition-colors ${
+                              p.accept_lower_categories === 1
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-white text-zinc-700 border-zinc-300 hover:border-[#D4A017]'
+                            }`}
+                          >
+                            {togglingLowerPartnerId === p.user_id
+                              ? '...'
+                              : p.accept_lower_categories === 1
+                              ? tr(lang, 'Enabled (ON)', 'آن ہے ✓')
+                              : tr(lang, 'Disabled (OFF)', 'آف ہے')}
+                          </button>
+                        </div>
+
                         {docsList.length > 0 ? (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
                             {docsList.map((doc: any) => {
                               const isPdf = String(doc.file_data_url || '').startsWith('data:application/pdf');
                               const labelText = String(doc.doc_type || 'document').replaceAll('_', ' ');
@@ -4354,6 +4473,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         onClose={() => setEcosystemOpen(false)}
         onSafetyUpdated={() => void loadSafetyBadgeCount()}
       />
+
+      {qrModalDriver && (
+        <DriverQrStickerModal
+          driver={qrModalDriver}
+          lang={lang}
+          onClose={() => setQrModalDriver(null)}
+        />
+      )}
     </div>
   );
 };

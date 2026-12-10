@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { db } from './db.ts';
-import { isMonthlyPickAndDropRide, isRideEligibleForPartner } from './ws.ts';
+import { computeCaptainTier, isMonthlyPickAndDropRide, isRideEligibleForPartner } from './ws.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof import('web-push');
@@ -282,6 +282,9 @@ export async function sendPushToPartnerDispatch(
               pp.current_lat AS prof_lat, pp.current_lng AS prof_lng,
               pp.vehicle_category_id AS prof_cat_id, pp.vehicle_name AS prof_veh_name,
               pp.is_online AS prof_is_online, pp.verification_status,
+              COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+              (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ps.user_id AND cb.status = 'completed') AS completed_trips,
+              (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ps.user_id) AS avg_rating,
               u.status AS user_status
        FROM push_subscriptions ps
        LEFT JOIN partner_profiles pp ON pp.user_id = ps.user_id
@@ -306,6 +309,9 @@ export async function sendPushToPartnerDispatch(
     prof_veh_name: string | null;
     prof_is_online: number | null;
     verification_status: string | null;
+    accept_lower_categories: number;
+    completed_trips: number;
+    avg_rating: number | null;
     user_status: string | null;
   }>;
 
@@ -313,19 +319,14 @@ export async function sendPushToPartnerDispatch(
   const pickupLabel = String(booking.pickup_address || 'Pickup').slice(0, 48);
   const dropoffLabel = String(booking.dropoff_address || 'Dropoff').slice(0, 48);
 
-  let sentOnline = 0;
-  let sentOffline = 0;
-  let eligibleDrivers = 0;
-
-  await Promise.all(
-    rows.map(async (row) => {
+  const rankedEligible = rows
+    .filter((row) => {
       if (row.user_status === 'suspended' || ['rejected', 'suspended'].includes(row.verification_status || '')) {
-        return;
+        return false;
       }
-
       const driverCat = row.prof_cat_id || row.sub_cat_id || '';
       const driverVeh = row.prof_veh_name || row.sub_veh_name || '';
-      const eligible = isRideEligibleForPartner({
+      return isRideEligibleForPartner({
         bookingMode: booking.booking_mode,
         serviceType: booking.service_type,
         rideCategoryId: booking.vehicle_category_id,
@@ -333,58 +334,70 @@ export async function sendPushToPartnerDispatch(
         partnerCategoryId: driverCat,
         partnerVehicleName: driverVeh,
         allowUncategorizedForOpenPickAndDrop: true,
+        partnerAcceptLowerCategories: row.accept_lower_categories === 1,
       });
-      if (!eligible) {
-        return;
-      }
-
+    })
+    .map((row) => {
       const lat = Number(row.prof_lat ?? row.sub_lat ?? 0);
       const lng = Number(row.prof_lng ?? row.sub_lng ?? 0);
-      const hasDriverGps = Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001);
-
-      let distKm: number | null = null;
-      if (hasPickupGps && hasDriverGps) {
-        distKm = Math.round(haversineKm(pickupLat, pickupLng, lat, lng) * 10) / 10;
-      }
-
-      eligibleDrivers += 1;
-      const isOnlineAndLoggedIn =
-        row.sub_is_logged_in === 1 && (row.prof_is_online === 1 || row.sub_is_online === 1);
-      const distBadge = distKm !== null ? `${distKm} km` : isPickAndDrop ? 'پک اینڈ ڈراپ' : 'نئی رائیڈ';
-
-      if (isOnlineAndLoggedIn) {
-        const ok = await deliverToRow(row, {
-          title: isPickAndDrop
-            ? `📅 نئی پک اینڈ ڈراپ رائیڈ (${distBadge}) · Rs. ${fareLabel}`
-            : `🔔 نئی رائیڈ (${distBadge}) · Rs. ${fareLabel}`,
-          body: `${pickupLabel} → ${dropoffLabel} — قبول کرنے کے لیے ابھی ٹیپ کریں`,
-          tag: `prorider-ride-${booking.id}`,
-          url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
-          bookingId: booking.id,
-          urgent: true,
-          isOfflineNotice: false,
-          playSound: true,
-        });
-        if (ok) sentOnline += 1;
-      } else {
-        const ok = await deliverToRow(row, {
-          title: isPickAndDrop
-            ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${fareLabel}`
-            : distKm !== null
-            ? `🚗 نئی رائیڈز آپ کے ${distKm} km میں دستیاب ہیں`
-            : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${fareLabel}`,
-          body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر قبول کریں`,
-          tag: `prorider-offline-ride-${booking.id}`,
-          url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
-          bookingId: booking.id,
-          urgent: true,
-          isOfflineNotice: true,
-          playSound: true,
-        });
-        if (ok) sentOffline += 1;
-      }
+      const hasDriverGps =
+        Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001);
+      const distKm =
+        hasPickupGps && hasDriverGps ? Math.round(haversineKm(pickupLat, pickupLng, lat, lng) * 10) / 10 : null;
+      const tierInfo = computeCaptainTier(Number(row.completed_trips || 0), row.avg_rating);
+      return {
+        row,
+        distKm,
+        priorityRank: tierInfo.priorityRank,
+      };
     })
-  );
+    .sort((a, b) => {
+      if (b.priorityRank !== a.priorityRank) return b.priorityRank - a.priorityRank;
+      return (a.distKm ?? 9999) - (b.distKm ?? 9999);
+    });
+
+  let sentOnline = 0;
+  let sentOffline = 0;
+  const eligibleDrivers = rankedEligible.length;
+
+  for (const item of rankedEligible) {
+    const { row, distKm } = item;
+    const isOnlineAndLoggedIn =
+      row.sub_is_logged_in === 1 && (row.prof_is_online === 1 || row.sub_is_online === 1);
+    const distBadge = distKm !== null ? `${distKm} km` : isPickAndDrop ? 'پک اینڈ ڈراپ' : 'نئی رائیڈ';
+
+    if (isOnlineAndLoggedIn) {
+      const ok = await deliverToRow(row, {
+        title: isPickAndDrop
+          ? `📅 نئی پک اینڈ ڈراپ رائیڈ (${distBadge}) · Rs. ${fareLabel}`
+          : `🔔 نئی رائیڈ (${distBadge}) · Rs. ${fareLabel}`,
+        body: `${pickupLabel} → ${dropoffLabel} — قبول کرنے کے لیے ابھی ٹیپ کریں`,
+        tag: `prorider-ride-${booking.id}`,
+        url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
+        bookingId: booking.id,
+        urgent: true,
+        isOfflineNotice: false,
+        playSound: true,
+      });
+      if (ok) sentOnline += 1;
+    } else {
+      const ok = await deliverToRow(row, {
+        title: isPickAndDrop
+          ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${fareLabel}`
+          : distKm !== null
+          ? `🚗 نئی رائیڈز آپ کے ${distKm} km میں دستیاب ہیں`
+          : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${fareLabel}`,
+        body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر قبول کریں`,
+        tag: `prorider-offline-ride-${booking.id}`,
+        url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
+        bookingId: booking.id,
+        urgent: true,
+        isOfflineNotice: true,
+        playSound: true,
+      });
+      if (ok) sentOffline += 1;
+    }
+  }
 
   return { sentOnline, sentOffline, eligibleDrivers };
 }

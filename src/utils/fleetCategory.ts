@@ -81,23 +81,40 @@ function matchFleetText(raw: string): CanonicalFleetCategoryId | '' {
   return '';
 }
 
+export function enforceVehicleTierConstraints(
+  categoryId?: string | null,
+  vehicleLabel?: string | null
+): CanonicalFleetCategoryId | '' {
+  const rawText = `${String(categoryId || '')} ${String(vehicleLabel || '')}`.toLowerCase();
+  
+  if (/mehran|مہران/.test(rawText)) {
+    return 'fleet-economy';
+  }
+  
+  const base = matchFleetText(String(categoryId || '')) || matchFleetText(String(vehicleLabel || ''));
+  
+  if (/alto|آلٹو/.test(rawText)) {
+    if (['fleet-comfort-plus', 'fleet-sedan', 'fleet-suv', 'fleet-luxury', 'fleet-premium'].includes(base)) {
+      return 'fleet-comfort';
+    }
+    return base || 'fleet-comfort';
+  }
+
+  return base;
+}
+
 /**
- * Normalizes any category ID/slug or vehicle label into one of the 13 canonical fleet IDs.
- * Always resolves `categoryId` first so an explicit selection never gets overridden by model text.
+ * Normalizes any category ID/slug or vehicle label into one of the canonical fleet IDs.
  */
 export function normalizeFleetCategoryId(
   categoryId?: string | null,
   vehicleLabel?: string | null
 ): CanonicalFleetCategoryId | '' {
-  const fromId = categoryId ? matchFleetText(String(categoryId)) : '';
-  if (fromId) return fromId;
-  const fromLabel = vehicleLabel ? matchFleetText(String(vehicleLabel)) : '';
-  return fromLabel;
+  return enforceVehicleTierConstraints(categoryId, vehicleLabel);
 }
 
 /**
- * Strict 1-to-1 category equality across all 13 fleet categories.
- * Returns false if either side has no resolvable category.
+ * Strict 1-to-1 category equality across all fleet categories.
  */
 export function isSameFleetCategory(
   catA?: string | null,
@@ -112,7 +129,6 @@ export function isSameFleetCategory(
 
 /**
  * Returns true ONLY for Monthly Pick & Drop (booking_mode === 'schedule' && service_type === 'pick_and_drop').
- * Note: Instant Booking ('go_now') also stores service_type = 'pick_and_drop', so checking both fields is critical.
  */
 export function isMonthlyPickAndDropRide(
   bookingMode?: string | null,
@@ -131,15 +147,31 @@ export interface RideEligibilityParams {
   partnerCategoryId?: string | null;
   partnerVehicleName?: string | null;
   allowUncategorizedForOpenPickAndDrop?: boolean;
+  partnerAcceptLowerCategories?: boolean;
 }
 
+const TIER_RANKS: Record<CanonicalFleetCategoryId, number> = {
+  'fleet-economy': 1,
+  'fleet-bike': 1,
+  'fleet-rickshaw': 1,
+  'fleet-comfort': 2,
+  'fleet-comfort-plus': 3,
+  'fleet-sedan': 4,
+  'fleet-suv': 5,
+  'fleet-premium': 6,
+  'fleet-luxury': 7,
+  'fleet-van-7': 3,
+  'fleet-van-12': 4,
+  'fleet-van-15': 4,
+  'fleet-coaster': 5,
+};
+
 /**
- * Unified partner dispatch & visibility rule:
- * - Monthly Pick & Drop (schedule + pick_and_drop): ALL categories EXCEPT fleet-bike and fleet-rickshaw.
- * - Instant Booking (go_now) & Ride/Fuel Sharing: Strict 1-to-1 category match (e.g. Bike -> Bike only).
+ * Unified partner dispatch & visibility rule with Lower Category / Free Picker mode support.
  */
 export function isRideEligibleForPartner(params: RideEligibilityParams): boolean {
   const partnerCat = normalizeFleetCategoryId(params.partnerCategoryId, params.partnerVehicleName);
+  const rideCat = normalizeFleetCategoryId(params.rideCategoryId, params.rideCategoryName);
 
   if (isMonthlyPickAndDropRide(params.bookingMode, params.serviceType)) {
     if (partnerCat === 'fleet-bike' || partnerCat === 'fleet-rickshaw') {
@@ -151,12 +183,19 @@ export function isRideEligibleForPartner(params: RideEligibilityParams): boolean
     return true;
   }
 
-  return isSameFleetCategory(
-    params.partnerCategoryId,
-    params.partnerVehicleName,
-    params.rideCategoryId,
-    params.rideCategoryName
-  );
+  if (isSameFleetCategory(params.partnerCategoryId, params.partnerVehicleName, params.rideCategoryId, params.rideCategoryName)) {
+    return true;
+  }
+
+  if (params.partnerAcceptLowerCategories && partnerCat && rideCat) {
+    const pRank = TIER_RANKS[partnerCat] || 1;
+    const rRank = TIER_RANKS[rideCat] || 1;
+    if (pRank > rRank) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export interface SeatPricingBreakdown {

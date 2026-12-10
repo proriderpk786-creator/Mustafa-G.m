@@ -145,6 +145,60 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
             </div>
           </div>
 
+          {/* Driver Applications & Assigned Captain Details for Admin */}
+          {viewerRole === 'admin' && (
+            <div className="rounded-2xl border border-[#D4A017]/40 bg-[#FFFDF7] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-display font-bold text-xs uppercase tracking-wide text-[#9A6E08]">
+                  {tr(lang, 'Captain / Driver Applications & Assignment', 'ڈرائیور درخواستیں اور اسائنمنٹ')}
+                </span>
+                <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                  {Array.isArray(booking.applications) ? booking.applications.length : 0} {tr(lang, 'Applications', 'درخواستیں')}
+                </span>
+              </div>
+              
+              {booking.partner_name ? (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 space-y-1 text-xs">
+                  <div className="font-bold flex items-center justify-between">
+                    <span>✓ {tr(lang, 'Assigned Captain:', 'تعینات کردہ ڈرائیور:')} {booking.partner_name}</span>
+                    <span className="font-mono">{booking.partner_phone || ''}</span>
+                  </div>
+                  <div className="text-[11px] text-emerald-700">
+                    {booking.partner_vehicle_name || ''} {booking.partner_vehicle_number ? `(${booking.partner_vehicle_number})` : ''}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-zinc-500 italic">
+                  {tr(lang, 'No captain assigned yet. Review pending driver applications below:', 'ابھی تک کوئی ڈرائیور مقرر نہیں۔ نیچے دی گئی درخواستیں چیک کریں:')}
+                </div>
+              )}
+
+              {Array.isArray(booking.applications) && booking.applications.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-zinc-200">
+                  {booking.applications.map((app: any, idx: number) => (
+                    <div key={app.id || idx} className="p-3 rounded-xl border bg-white border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <div className="font-bold text-[#0D0D10]">{app.partnerName || app.partner_name || 'Captain'}</div>
+                        <div className="text-[11px] text-zinc-500 font-mono">
+                          {app.partnerPhone || app.partner_phone || ''} · {app.vehicleName || app.vehicle_name || ''}
+                        </div>
+                        {app.note && <div className="text-[11px] text-zinc-600 mt-1">Note: {app.note}</div>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-amber-800">
+                          Rs. {Number(app.proposedFarePkr || app.proposed_fare_pkr || booking.proposed_fare_pkr || 0).toLocaleString()}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-900">
+                          {app.status || 'pending'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Two-Column Parties & Vehicle Card */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
             <div className="space-y-2.5">

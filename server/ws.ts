@@ -238,10 +238,28 @@ function matchFleetString(raw: string): string {
   return '';
 }
 
-export function normalizeFleetCategoryId(categoryId?: string | null, vehicleLabel?: string | null): string {
+export function enforceVehicleTierConstraints(
+  categoryId?: string | null,
+  vehicleLabel?: string | null
+): string {
+  const rawText = `${String(categoryId || '')} ${String(vehicleLabel || '')}`.toLowerCase();
+  if (/mehran|مہران/.test(rawText)) {
+    return 'fleet-economy';
+  }
   const fromId = categoryId ? matchFleetString(String(categoryId)) : '';
-  if (fromId) return fromId;
-  return vehicleLabel ? matchFleetString(String(vehicleLabel)) : '';
+  const fromLabel = vehicleLabel ? matchFleetString(String(vehicleLabel)) : '';
+  const base = fromId || fromLabel;
+  if (/alto|آلٹو/.test(rawText)) {
+    if (['fleet-comfort-plus', 'fleet-sedan', 'fleet-suv', 'fleet-luxury', 'fleet-premium'].includes(base)) {
+      return 'fleet-comfort';
+    }
+    return base || 'fleet-comfort';
+  }
+  return base;
+}
+
+export function normalizeFleetCategoryId(categoryId?: string | null, vehicleLabel?: string | null): string {
+  return enforceVehicleTierConstraints(categoryId, vehicleLabel);
 }
 
 export function isSameFleetCategory(
@@ -272,10 +290,28 @@ export interface ServerRideEligibilityParams {
   partnerCategoryId?: string | null;
   partnerVehicleName?: string | null;
   allowUncategorizedForOpenPickAndDrop?: boolean;
+  partnerAcceptLowerCategories?: boolean;
 }
+
+const SERVER_TIER_RANKS: Record<string, number> = {
+  'fleet-economy': 1,
+  'fleet-bike': 1,
+  'fleet-rickshaw': 1,
+  'fleet-comfort': 2,
+  'fleet-comfort-plus': 3,
+  'fleet-sedan': 4,
+  'fleet-suv': 5,
+  'fleet-premium': 6,
+  'fleet-luxury': 7,
+  'fleet-van-7': 3,
+  'fleet-van-12': 4,
+  'fleet-van-15': 4,
+  'fleet-coaster': 5,
+};
 
 export function isRideEligibleForPartner(params: ServerRideEligibilityParams): boolean {
   const partnerCat = normalizeFleetCategoryId(params.partnerCategoryId, params.partnerVehicleName);
+  const rideCat = normalizeFleetCategoryId(params.rideCategoryId, params.rideCategoryName);
 
   if (isMonthlyPickAndDropRide(params.bookingMode, params.serviceType)) {
     if (partnerCat === 'fleet-bike' || partnerCat === 'fleet-rickshaw') {
@@ -287,12 +323,55 @@ export function isRideEligibleForPartner(params: ServerRideEligibilityParams): b
     return true;
   }
 
-  return isSameFleetCategory(
-    params.partnerCategoryId,
-    params.partnerVehicleName,
-    params.rideCategoryId,
-    params.rideCategoryName
-  );
+  if (
+    isSameFleetCategory(
+      params.partnerCategoryId,
+      params.partnerVehicleName,
+      params.rideCategoryId,
+      params.rideCategoryName
+    )
+  ) {
+    return true;
+  }
+
+  if (params.partnerAcceptLowerCategories && partnerCat && rideCat) {
+    const pRank = SERVER_TIER_RANKS[partnerCat] || 1;
+    const rRank = SERVER_TIER_RANKS[rideCat] || 1;
+    if (pRank > rRank) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export type CaptainTierId = 'bronze' | 'silver' | 'gold' | 'platinum';
+
+export interface CaptainTierInfo {
+  tier: CaptainTierId;
+  priorityRank: 1 | 2 | 3 | 4;
+  progressPct: number;
+}
+
+export function computeCaptainTier(completedTrips: number, avgRating: number | null): CaptainTierInfo {
+  const trips = Math.max(0, Number(completedTrips) || 0);
+  const rating = avgRating !== null && avgRating !== undefined && Number.isFinite(Number(avgRating))
+    ? Number(avgRating)
+    : 0;
+  const tripScore = Math.min(60, trips * 1.2);
+  const ratingScore = rating > 0 ? Math.max(0, Math.min(40, ((rating - 2.5) / 2.5) * 40)) : 0;
+  const progressPct = Math.max(8, Math.min(100, Math.round(tripScore + ratingScore)));
+
+  if (progressPct >= 85) {
+    return { tier: 'platinum', priorityRank: 4, progressPct };
+  }
+  if (progressPct >= 60) {
+    return { tier: 'gold', priorityRank: 3, progressPct };
+  }
+  if (progressPct >= 30) {
+    return { tier: 'silver', priorityRank: 2, progressPct };
+  }
+  return { tier: 'bronze', priorityRank: 1, progressPct };
 }
 
 export interface ServerSeatPricingBreakdown {
@@ -733,6 +812,7 @@ export function emitToApprovedOnlinePartners(
   const partnerRows = db
     .prepare(
       `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy, pp.verification_status,
+              COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
               COALESCE(u.status, 'active') AS user_status,
               EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
        FROM partner_profiles pp
@@ -744,6 +824,7 @@ export function emitToApprovedOnlinePartners(
     vehicle_name: string | null;
     is_busy: number;
     verification_status: string | null;
+    accept_lower_categories: number;
     user_status: string | null;
     has_active_trip: number;
   }>;
@@ -778,6 +859,7 @@ export function emitToApprovedOnlinePartners(
           partnerCategoryId: prof.vehicle_category_id,
           partnerVehicleName: prof.vehicle_name,
           allowUncategorizedForOpenPickAndDrop: isOpenDispatch,
+          partnerAcceptLowerCategories: prof.accept_lower_categories === 1,
         });
         if (!eligible) continue;
       }

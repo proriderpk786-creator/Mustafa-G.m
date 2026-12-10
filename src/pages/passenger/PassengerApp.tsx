@@ -12,6 +12,7 @@ import {
   Moon,
   MoreVertical,
   ShieldCheck,
+  ScanLine,
   Sparkles,
   Sun,
   User as UserIcon,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
+import { QrScannerModal } from '../../components/QrScannerModal';
 import {
   computeVoiceEstimate,
   extractFrequentDailyRoutes,
@@ -42,6 +44,7 @@ import {
   type WalletTopupRequestCloud,
 } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
 import { t, tr } from '../../i18n/translations';
 import type {
   AppNotification,
@@ -50,6 +53,7 @@ import type {
   Language,
   MapPoint,
   PublicConfig,
+  PublicDriverQrBio,
   SupportTicket,
   User,
   WalletTransaction,
@@ -261,6 +265,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   onNavigate,
 }) => {
   const { isDark, setThemeId, uiControls } = useTheme();
+  const toast = useToast();
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const {
     firebaseUser,
@@ -326,6 +331,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const lastPassengerLocPushRef = useRef<number>(0);
   const [bellSound, setBellSound] = useState<RideBellSoundId>(() => getSavedRideBellSound('passenger'));
   const [quickBellOpen, setQuickBellOpen] = useState(false);
+  const [qrDriverBio, setQrDriverBio] = useState<PublicDriverQrBio | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
+  const [qrScannerPurpose, setQrScannerPurpose] = useState<'instant' | 'monthly'>('instant');
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
@@ -334,6 +344,122 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const purgedCloudIdsRef = useRef<Set<string>>(new Set());
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+
+  // Handle QR Boarding Sticker scan: /?portal=passenger&qr=1&partnerId=<id>
+  useEffect(() => {
+    let targetPartnerId = '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const isQr = params.get('qr') === '1';
+      const urlPartnerId = (params.get('partnerId') || params.get('driverId') || '').trim();
+      if (isQr && urlPartnerId) {
+        targetPartnerId = urlPartnerId;
+        sessionStorage.setItem('pr_qr_partner_id', urlPartnerId);
+      } else {
+        targetPartnerId = (sessionStorage.getItem('pr_qr_partner_id') || '').trim();
+      }
+    } catch {
+      targetPartnerId = '';
+    }
+    if (!targetPartnerId) return;
+
+    let cancelled = false;
+    setQrLoading(true);
+    setTab('home');
+    setProfileSection('overview');
+    apiRequest<PublicDriverQrBio>(`/api/partners/${encodeURIComponent(targetPartnerId)}/public-profile`)
+      .then((res) => {
+        if (!cancelled && res && res.id) {
+          setQrDriverBio(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          try {
+            sessionStorage.removeItem('pr_qr_partner_id');
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setQrLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleClearQrDriver = useCallback(() => {
+    setQrDriverBio(null);
+    try {
+      sessionStorage.removeItem('pr_qr_partner_id');
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('qr') || params.has('partnerId') || params.has('driverId')) {
+        window.history.replaceState({}, '', '/passenger');
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleInstantPartnerScanned = useCallback(
+    async (partnerId: string) => {
+      const cleanId = String(partnerId || '').trim();
+      if (!cleanId) return;
+      setQrLoading(true);
+      try {
+        const res = await apiRequest<PublicDriverQrBio>(
+          `/api/partners/${encodeURIComponent(cleanId)}/public-profile`
+        );
+        if (res && res.id) {
+          try {
+            sessionStorage.setItem('pr_qr_partner_id', res.id);
+          } catch {
+            // ignore
+          }
+          setQrDriverBio(res);
+          setProfileSection('overview');
+          setTab('home');
+          toast.success(
+            tr(
+              lang,
+              `Captain ${res.full_name} loaded! Select drop-off to confirm ride.`,
+              `کیپٹن ${res.full_name} لوڈ ہو گئے! فوری بکنگ کے لیے ڈراپ آف منتخب کریں۔`
+            )
+          );
+        } else {
+          toast.error(
+            tr(lang, 'Captain profile could not be found.', 'اس کیو آر کوڈ سے ڈرائیور کا پروفائل نہیں ملا۔')
+          );
+        }
+      } catch (err: any) {
+        toast.error(
+          err?.message ||
+            tr(
+              lang,
+              'Could not load Captain details from QR code.',
+              'کیو آر کوڈ سے ڈرائیور کی تفصیلات لوڈ نہیں ہو سکیں۔'
+            )
+        );
+      } finally {
+        setQrLoading(false);
+      }
+    },
+    [lang, toast]
+  );
+
+  useEffect(() => {
+    const onOpenScanner = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ view?: 'scan' | 'my_qr'; purpose?: 'instant' | 'monthly' }>)?.detail;
+      setQrScannerView(detail?.view || 'scan');
+      setQrScannerPurpose(detail?.purpose || 'instant');
+      setQrScannerOpen(true);
+    };
+    window.addEventListener('open-prorider-qr-scanner', onOpenScanner);
+    return () => window.removeEventListener('open-prorider-qr-scanner', onOpenScanner);
+  }, []);
 
   const preparedVoiceDraftRef = useRef<VoicePreparedRideDraft | null>(null);
 
@@ -1457,6 +1583,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setQrScannerOpen(true)}
+              className="w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-[#D4A017]/20 to-[#F4C430]/10 border border-[#D4A017]/50 text-[#F4C430] hover:brightness-110 transition-all"
+            >
+              <span className="flex items-center gap-3">
+                <ScanLine className="w-4 h-4" />
+                <span>{tr(lang, 'QR Scanner & Attendance', 'کیو آر سکینر و حاضری')}</span>
+              </span>
+            </button>
           </nav>
         </div>
 
@@ -1879,6 +2015,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               }
               livePartnerLocations={mergedLivePartnerLocations}
               passengerLiveLocation={passengerLiveLocation}
+              qrDriverBio={qrDriverBio}
+              qrLoading={qrLoading}
+              onClearQrDriver={handleClearQrDriver}
               onRefreshBookings={loadAll}
               onBookingCreated={handleBookingCreated}
               onFullScreenChange={setBookingFullScreen}
@@ -2063,19 +2202,39 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       {/* Mobile Thumb-Zone Bottom Tab Bar - Hidden on full-screen map & live tracking */}
       {!hideChrome && (
       <nav
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 h-16 pb-safe border-t transition-colors ${
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors ${
           isDark
             ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white shadow-[0_-4px_24px_rgba(0,0,0,0.7)]'
             : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]'
         }`}
       >
-        {[
-          { id: 'home' as PassengerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home },
-          { id: 'bookings' as PassengerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: CarFront, badge: openBookingsCount || undefined },
-          { id: 'wallet' as PassengerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
-          { id: 'profile' as PassengerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
-        ].map((item) => {
+        {(
+          [
+            { kind: 'tab', id: 'home' as PassengerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home },
+            { kind: 'tab', id: 'bookings' as PassengerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: CarFront, badge: openBookingsCount || undefined },
+            { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanLine },
+            { kind: 'tab', id: 'wallet' as PassengerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
+            { kind: 'tab', id: 'profile' as PassengerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
+          ] as const
+        ).map((item) => {
           const Icon = item.icon;
+          if (item.kind === 'scanner') {
+            return (
+              <button
+                key="scanner"
+                type="button"
+                onClick={() => setQrScannerOpen(true)}
+                aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
+                className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#D4A017] transition-transform active:scale-95"
+              >
+                <span className="-mt-4 w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F4C430] via-[#D4A017] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shadow-[0_4px_14px_rgba(212,160,23,0.45)] ring-2 ring-[#0D0D10]/20">
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="tracking-tight leading-none">{item.label}</span>
+              </button>
+            );
+          }
+
           const active = tab === item.id;
           return (
             <button
@@ -2096,7 +2255,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             >
               <div className="relative">
                 <Icon className={`w-5 h-5 transition-transform ${active ? 'scale-110 text-[#F4C430]' : ''}`} />
-                {item.badge ? (
+                {'badge' in item && item.badge ? (
                   <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
                     {item.badge}
                   </span>
@@ -2111,6 +2270,22 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         })}
       </nav>
       )}
+      <QrScannerModal
+        open={qrScannerOpen}
+        role="passenger"
+        lang={lang}
+        bookings={safeBookings}
+        currentUserId={effectiveUser.id !== 'guest' ? effectiveUser.id : firebaseUser?.uid}
+        initialView={qrScannerView}
+        initialPurpose={qrScannerPurpose}
+        onClose={() => {
+          setQrScannerOpen(false);
+          setQrScannerView('scan');
+          setQrScannerPurpose('instant');
+        }}
+        onInstantPartnerScanned={handleInstantPartnerScanned}
+        onAttendanceRecorded={loadAll}
+      />
       <ProRiderAiCopilot
         persona="passenger"
         lang={lang}

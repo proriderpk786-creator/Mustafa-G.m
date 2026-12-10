@@ -4,6 +4,7 @@ import {
   Check,
   CheckCheck,
   Lock,
+  ScanLine,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -15,6 +16,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
 import { tr } from '../i18n/translations';
 import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
+import { decodeShiftNote } from '../utils/qrAttendance';
 import type {
   Booking,
   Language,
@@ -324,16 +326,34 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
             </p>
           </div>
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={tr(lang, 'Close calendar', 'کیلنڈر بند کریں')}
-            className={`p-1 rounded-lg ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {(role === 'passenger' || role === 'partner') && (
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('open-prorider-qr-scanner', {
+                    detail: { view: 'scan', purpose: 'monthly' },
+                  })
+                )
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-[10px] font-extrabold hover:brightness-110 transition-all"
+            >
+              <ScanLine className="w-3 h-3" />
+              <span>{tr(lang, 'QR Scan', 'کیو آر سکین')}</span>
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={tr(lang, 'Close calendar', 'کیلنڈر بند کریں')}
+              className={`p-1 rounded-lg ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Auto-Calculated Escrow & Commission Ledger */}
@@ -528,6 +548,27 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
       <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-2">
         {Array.from({ length: totalDays }, (_, idx) => idx + 1).map((dayNum) => {
           const entry = dayMap.get(dayNum);
+          const decodedShift = decodeShiftNote(entry?.note);
+          const hasMorning = Boolean(
+            entry?.morningDriverAt ||
+              entry?.morningPassengerAt ||
+              decodedShift.morningDriverAt ||
+              decodedShift.morningPassengerAt
+          );
+          const hasEvening = Boolean(
+            entry?.eveningDriverAt ||
+              entry?.eveningPassengerAt ||
+              decodedShift.eveningDriverAt ||
+              decodedShift.eveningPassengerAt
+          );
+          const morningBoth = Boolean(
+            (entry?.morningDriverAt || decodedShift.morningDriverAt) &&
+              (entry?.morningPassengerAt || decodedShift.morningPassengerAt)
+          );
+          const eveningBoth = Boolean(
+            (entry?.eveningDriverAt || decodedShift.eveningDriverAt) &&
+              (entry?.eveningPassengerAt || decodedShift.eveningPassengerAt)
+          );
           const driverDone = Boolean(entry?.driverCompleted);
           const passengerDone = Boolean(entry?.passengerConfirmed);
           const adminDone = Boolean(entry?.adminVerified);
@@ -547,6 +588,8 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                 `Day ${dayNum}` +
                 (driverDone ? ' · Driver Completed' : '') +
                 (passengerDone ? ' · Passenger Confirmed' : '') +
+                (hasMorning ? ' · Morning QR' : '') +
+                (hasEvening ? ' · Evening QR' : '') +
                 (adminDone ? ' · Admin Verified' : '') +
                 (payoutReleased ? ` · Paid Rs. ${entry?.netDriverDayPkr || dailyDriverNetPkr}` : '')
               }
@@ -595,6 +638,28 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                   <span className="opacity-35">—</span>
                 )}
               </div>
+              {(hasMorning || hasEvening) && (
+                <div className="flex items-center gap-1 text-[8px] font-mono font-bold leading-none">
+                  {hasMorning && (
+                    <span
+                      className={`px-1 py-0.2 rounded ${
+                        morningBoth ? 'bg-amber-500/20 text-amber-500' : 'bg-amber-500/10 text-amber-500/80'
+                      }`}
+                    >
+                      {tr(lang, 'AM', 'صبح')}
+                    </span>
+                  )}
+                  {hasEvening && (
+                    <span
+                      className={`px-1 py-0.2 rounded ${
+                        eveningBoth ? 'bg-indigo-500/20 text-indigo-400' : 'bg-indigo-500/10 text-indigo-400/80'
+                      }`}
+                    >
+                      {tr(lang, 'PM', 'شام')}
+                    </span>
+                  )}
+                </div>
+              )}
             </button>
           );
         })}
@@ -617,6 +682,10 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
         <span className="inline-flex items-center gap-1">
           <ShieldCheck className="w-3 h-3 text-sky-500" />
           {tr(lang, 'P = Passenger', 'P = مسافر')}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="px-1 rounded bg-amber-500/20 text-amber-500 font-bold">{tr(lang, 'AM/PM', 'صبح/شام')}</span>
+          {tr(lang, 'Morning & Evening QR Scan', 'صبح و شام کیو آر حاضری')}
         </span>
       </div>
     </div>

@@ -41,8 +41,14 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
-import type { Booking, Language, MonthlyAttendanceDay } from '../types';
+import type { Booking, Language, MonthlyAttendanceDay, PartnerDocument } from '../types';
 import { isPassengerRideRetentionExpired, isRidePurged } from '../utils/bookingExpiry';
+import {
+  decodeShiftNote,
+  encodeShiftNote,
+  resolveActiveAttendanceDayNumber,
+  type AttendanceShift,
+} from '../utils/qrAttendance';
 
 export interface SavedPlaceItem {
   id: string;
@@ -86,7 +92,7 @@ export interface CloudAiMessage {
 
 export interface PartnerApplicationDocCloud {
   uid: string;
-  docType: 'profile_photo' | 'cnic_front' | 'cnic_back' | 'driving_licence' | 'vehicle_registration' | 'vehicle_photo';
+  docType: PartnerDocument['doc_type'];
   fileName: string;
   fileDataUrl: string;
   status: 'pending' | 'approved' | 'rejected';
@@ -603,6 +609,12 @@ interface FirebaseContextValue {
     actorRole: 'passenger' | 'partner' | 'admin',
     targetField?: 'driverCompleted' | 'passengerConfirmed' | 'adminVerified'
   ) => Promise<MonthlyAttendanceDay[]>;
+  recordQrShiftAttendanceDay: (
+    booking: Booking,
+    actorRole: 'passenger' | 'partner',
+    shift: AttendanceShift,
+    explicitDayNumber?: number
+  ) => Promise<{ days: MonthlyAttendanceDay[]; dayNumber: number; shift: AttendanceShift }>;
   onlinePartners: OnlinePartnerCloud[];
   onlinePartnersMap: Record<string, OnlinePartnerCloud>;
   updateOnlinePartnerLocationInFirestore: (input: {
@@ -2795,6 +2807,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (snap) => {
           const cloudList: MonthlyAttendanceDay[] = snap.docs.map((d) => {
             const raw = d.data() as any;
+            const decodedShifts = decodeShiftNote(raw.note);
             return {
               id: raw.id || d.id,
               rideId: raw.rideId || cleanRideId,
@@ -2805,6 +2818,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               driverCompletedAt: raw.driverCompletedAt ?? null,
               passengerConfirmed: Boolean(raw.passengerConfirmed),
               passengerConfirmedAt: raw.passengerConfirmedAt ?? null,
+              morningDriverAt: raw.morningDriverAt ?? decodedShifts.morningDriverAt,
+              morningPassengerAt: raw.morningPassengerAt ?? decodedShifts.morningPassengerAt,
+              eveningDriverAt: raw.eveningDriverAt ?? decodedShifts.eveningDriverAt,
+              eveningPassengerAt: raw.eveningPassengerAt ?? decodedShifts.eveningPassengerAt,
               adminVerified: Boolean(raw.adminVerified),
               note: raw.note || '',
               updatedByRole: raw.updatedByRole || 'passenger',
@@ -2971,6 +2988,158 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const recordQrShiftAttendanceDay = useCallback(
+    async (
+      booking: Booking,
+      actorRole: 'passenger' | 'partner',
+      shift: AttendanceShift,
+      explicitDayNumber?: number
+    ): Promise<{ days: MonthlyAttendanceDay[]; dayNumber: number; shift: AttendanceShift }> => {
+      const cleanRideId = sanitizeId(booking.id);
+      const totalDays = String(booking.package_id || '').toLowerCase().includes('26') ? 26 : 22;
+      const existingList = readLocalRideAttendance(cleanRideId);
+      const dayNumber =
+        explicitDayNumber && explicitDayNumber >= 1 && explicitDayNumber <= totalDays
+          ? explicitDayNumber
+          : resolveActiveAttendanceDayNumber(existingList, totalDays);
+      const dayKey = `day-${String(dayNumber).padStart(2, '0')}`;
+      const nowIso = new Date().toISOString();
+      const prevDay = existingList.find((d) => Number(d.dayNumber) === dayNumber);
+      const prevShifts = decodeShiftNote(prevDay?.note);
+
+      const morningDriverAt =
+        actorRole === 'partner' && shift === 'morning'
+          ? nowIso
+          : prevDay?.morningDriverAt ?? prevShifts.morningDriverAt;
+      const morningPassengerAt =
+        actorRole === 'passenger' && shift === 'morning'
+          ? nowIso
+          : prevDay?.morningPassengerAt ?? prevShifts.morningPassengerAt;
+      const eveningDriverAt =
+        actorRole === 'partner' && shift === 'evening'
+          ? nowIso
+          : prevDay?.eveningDriverAt ?? prevShifts.eveningDriverAt;
+      const eveningPassengerAt =
+        actorRole === 'passenger' && shift === 'evening'
+          ? nowIso
+          : prevDay?.eveningPassengerAt ?? prevShifts.eveningPassengerAt;
+
+      const nextNote = encodeShiftNote({
+        morningDriverAt,
+        morningPassengerAt,
+        eveningDriverAt,
+        eveningPassengerAt,
+        plainNote: prevShifts.plainNote,
+      });
+
+      const nextEntry: MonthlyAttendanceDay = {
+        id: dayKey,
+        rideId: cleanRideId,
+        dayNumber,
+        passengerId: prevDay?.passengerId || booking.passenger_id || firebaseUser?.uid || 'passenger',
+        partnerId: booking.partner_id || prevDay?.partnerId || null,
+        driverCompleted: actorRole === 'partner' ? true : Boolean(prevDay?.driverCompleted),
+        driverCompletedAt:
+          actorRole === 'partner' ? prevDay?.driverCompletedAt || nowIso : prevDay?.driverCompletedAt ?? null,
+        passengerConfirmed: actorRole === 'passenger' ? true : Boolean(prevDay?.passengerConfirmed),
+        passengerConfirmedAt:
+          actorRole === 'passenger' ? prevDay?.passengerConfirmedAt || nowIso : prevDay?.passengerConfirmedAt ?? null,
+        morningDriverAt,
+        morningPassengerAt,
+        eveningDriverAt,
+        eveningPassengerAt,
+        adminVerified: Boolean(prevDay?.adminVerified),
+        note: nextNote,
+        updatedByRole: actorRole,
+        updatedAt: nowIso,
+      };
+
+      const nextList = [...existingList.filter((d) => Number(d.dayNumber) !== dayNumber), nextEntry].sort(
+        (a, b) => a.dayNumber - b.dayNumber
+      );
+      writeLocalRideAttendance(cleanRideId, nextList);
+
+      if (firebaseUser && firebaseUser.emailVerified) {
+        try {
+          const rideRef = doc(db, 'available_rides', cleanRideId);
+          const rideSnap = await getDoc(rideRef);
+          if (rideSnap.exists()) {
+            const rideData = rideSnap.data() as AvailableRideCloud;
+            const attRef = doc(db, 'available_rides', cleanRideId, 'attendance', dayKey);
+            const attSnap = await getDoc(attRef);
+            const resolvedPassengerId = rideData.passengerId || nextEntry.passengerId;
+            const resolvedPartnerId = rideData.partnerId ?? nextEntry.partnerId ?? null;
+
+            if (!attSnap.exists()) {
+              await setDoc(attRef, {
+                id: dayKey,
+                rideId: cleanRideId,
+                dayNumber,
+                passengerId: resolvedPassengerId,
+                ...(resolvedPartnerId ? { partnerId: resolvedPartnerId } : {}),
+                driverCompleted: actorRole === 'partner',
+                ...(actorRole === 'partner' ? { driverCompletedAt: nowIso } : {}),
+                passengerConfirmed: actorRole === 'passenger',
+                ...(actorRole === 'passenger' ? { passengerConfirmedAt: nowIso } : {}),
+                note: nextNote,
+                updatedByRole: actorRole,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              const existingCloud = attSnap.data() as any;
+              const cloudDecoded = decodeShiftNote(existingCloud.note);
+              const mergedNote = encodeShiftNote({
+                morningDriverAt:
+                  actorRole === 'partner' && shift === 'morning'
+                    ? nowIso
+                    : cloudDecoded.morningDriverAt || morningDriverAt,
+                morningPassengerAt:
+                  actorRole === 'passenger' && shift === 'morning'
+                    ? nowIso
+                    : cloudDecoded.morningPassengerAt || morningPassengerAt,
+                eveningDriverAt:
+                  actorRole === 'partner' && shift === 'evening'
+                    ? nowIso
+                    : cloudDecoded.eveningDriverAt || eveningDriverAt,
+                eveningPassengerAt:
+                  actorRole === 'passenger' && shift === 'evening'
+                    ? nowIso
+                    : cloudDecoded.eveningPassengerAt || eveningPassengerAt,
+                plainNote: cloudDecoded.plainNote,
+              });
+
+              if (actorRole === 'passenger') {
+                await updateDoc(attRef, {
+                  passengerConfirmed: true,
+                  passengerConfirmedAt: existingCloud.passengerConfirmedAt || nowIso,
+                  ...(resolvedPartnerId ? { partnerId: resolvedPartnerId } : {}),
+                  note: mergedNote,
+                  updatedByRole: 'passenger',
+                  updatedAt: serverTimestamp(),
+                });
+              } else {
+                await updateDoc(attRef, {
+                  driverCompleted: true,
+                  driverCompletedAt: existingCloud.driverCompletedAt || nowIso,
+                  ...(resolvedPartnerId ? { partnerId: resolvedPartnerId } : {}),
+                  note: mergedNote,
+                  updatedByRole: 'partner',
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          }
+        } catch {
+          // Local cache already updated safely
+        }
+      }
+
+      return { days: readLocalRideAttendance(cleanRideId), dayNumber, shift };
+    },
+    [firebaseUser]
+  );
+
   const updateOnlinePartnerLocationInFirestore = useCallback(
     async (input: {
       displayName: string;
@@ -3086,6 +3255,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         adminRejectMonthlyApplicationInFirestore,
         subscribeRideAttendance,
         toggleRideAttendanceDay,
+        recordQrShiftAttendanceDay,
         onlinePartners,
         onlinePartnersMap,
         updateOnlinePartnerLocationInFirestore,

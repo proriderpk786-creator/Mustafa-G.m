@@ -144,7 +144,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS partner_documents (
       id TEXT PRIMARY KEY,
       partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'vehicle_registration', 'vehicle_photo')),
+      doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back', 'vehicle_registration', 'vehicle_registration_back', 'vehicle_photo')),
       file_name TEXT NOT NULL,
       file_data_url TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
@@ -491,6 +491,19 @@ export function initDatabase() {
     db.exec(`ALTER TABLE booking_applications ADD COLUMN reviewed_at TEXT DEFAULT NULL`);
   }
 
+  const dutyCols = new Set(
+    (db.prepare(`PRAGMA table_info(monthly_duty_logs)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  const dutyMigrations: Array<[string, string]> = [
+    ['morning_driver_at', `ALTER TABLE monthly_duty_logs ADD COLUMN morning_driver_at TEXT DEFAULT NULL`],
+    ['morning_passenger_at', `ALTER TABLE monthly_duty_logs ADD COLUMN morning_passenger_at TEXT DEFAULT NULL`],
+    ['evening_driver_at', `ALTER TABLE monthly_duty_logs ADD COLUMN evening_driver_at TEXT DEFAULT NULL`],
+    ['evening_passenger_at', `ALTER TABLE monthly_duty_logs ADD COLUMN evening_passenger_at TEXT DEFAULT NULL`],
+  ];
+  for (const [col, sql] of dutyMigrations) {
+    if (!dutyCols.has(col)) db.exec(sql);
+  }
+
   const profileCols = new Set(
     (db.prepare(`PRAGMA table_info(partner_profiles)`).all() as Array<{ name: string }>).map((c) => c.name)
   );
@@ -508,16 +521,55 @@ export function initDatabase() {
     ['instant_booking_enabled', `ALTER TABLE partner_profiles ADD COLUMN instant_booking_enabled INTEGER NOT NULL DEFAULT 1`],
     ['is_busy', `ALTER TABLE partner_profiles ADD COLUMN is_busy INTEGER NOT NULL DEFAULT 0`],
     ['active_booking_id', `ALTER TABLE partner_profiles ADD COLUMN active_booking_id TEXT DEFAULT NULL`],
+    ['accept_lower_categories', `ALTER TABLE partner_profiles ADD COLUMN accept_lower_categories INTEGER NOT NULL DEFAULT 0`],
+    ['father_name', `ALTER TABLE partner_profiles ADD COLUMN father_name TEXT DEFAULT ''`],
+    ['cnic_issue_date', `ALTER TABLE partner_profiles ADD COLUMN cnic_issue_date TEXT DEFAULT ''`],
+    ['owner_name', `ALTER TABLE partner_profiles ADD COLUMN owner_name TEXT DEFAULT ''`],
+    ['tax_paid_status', `ALTER TABLE partner_profiles ADD COLUMN tax_paid_status TEXT DEFAULT ''`],
+    ['tax_due_date', `ALTER TABLE partner_profiles ADD COLUMN tax_due_date TEXT DEFAULT ''`],
   ];
   for (const [col, sql] of profileMigrations) {
     if (!profileCols.has(col)) db.exec(sql);
   }
 
-  const docCols = new Set(
-    (db.prepare(`PRAGMA table_info(partner_documents)`).all() as Array<{ name: string }>).map((c) => c.name)
-  );
-  if (!docCols.has('is_public')) {
-    db.exec(`ALTER TABLE partner_documents ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0`);
+  const docTableMeta = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'partner_documents'`)
+    .get() as { sql?: string } | undefined;
+  if (
+    docTableMeta?.sql &&
+    (!docTableMeta.sql.includes('driving_licence_back') || !docTableMeta.sql.includes('vehicle_registration_back'))
+  ) {
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE partner_documents_v2 (
+          id TEXT PRIMARY KEY,
+          partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back', 'vehicle_registration', 'vehicle_registration_back', 'vehicle_photo')),
+          file_name TEXT NOT NULL,
+          file_data_url TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+          expiry_date TEXT DEFAULT '',
+          review_notes TEXT DEFAULT '',
+          is_public INTEGER NOT NULL DEFAULT 0,
+          uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(partner_id, doc_type)
+        );
+        INSERT INTO partner_documents_v2 (id, partner_id, doc_type, file_name, file_data_url, status, expiry_date, review_notes, is_public, uploaded_at)
+        SELECT id, partner_id, doc_type, file_name, file_data_url, status, expiry_date, review_notes, COALESCE(is_public, 0), uploaded_at
+        FROM partner_documents;
+        DROP TABLE partner_documents;
+        ALTER TABLE partner_documents_v2 RENAME TO partner_documents;
+      `);
+    })();
+    db.pragma('foreign_keys = ON');
+  } else {
+    const docCols = new Set(
+      (db.prepare(`PRAGMA table_info(partner_documents)`).all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    if (!docCols.has('is_public')) {
+      db.exec(`ALTER TABLE partner_documents ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0`);
+    }
   }
   if (!existingCols.has('recovery_phrase_hash')) {
     db.exec(`ALTER TABLE users ADD COLUMN recovery_phrase_hash TEXT DEFAULT ''`);

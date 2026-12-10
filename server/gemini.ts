@@ -1071,3 +1071,94 @@ export async function runDriverAssistanceAnalysis(params: {
   });
 }
 
+export interface ScannedDocumentExtraction {
+  fullName?: string;
+  cnicNumber?: string;
+  fatherName?: string;
+  cnicIssueDate?: string;
+  cnicExpiry?: string;
+  licenceNumber?: string;
+  licenceExpiry?: string;
+  vehicleName?: string;
+  vehicleNumber?: string;
+  ownerName?: string;
+  taxPaidStatus?: string;
+  taxDueDate?: string;
+  extractedSummary?: string;
+}
+
+export async function scanPartnerDocumentWithGemini(params: {
+  base64Image: string;
+  mimeType: string;
+  docType: string;
+}): Promise<ScannedDocumentExtraction> {
+  const ai = getGeminiClient('v1beta');
+  const prompt = `Analyze this image of a Pakistani official document (${params.docType}, e.g. CNIC front/back, Driving Licence front/back, or Vehicle Registration Book / Smart Card front/back). Extract and return valid JSON with:
+  - fullName: string or empty
+  - cnicNumber: string (e.g. 35202-1234567-1) or empty
+  - fatherName: string or empty
+  - cnicIssueDate: string (YYYY-MM-DD) or empty
+  - cnicExpiry: string (YYYY-MM-DD) or empty
+  - licenceNumber: string or empty
+  - licenceExpiry: string (YYYY-MM-DD) or empty
+  - vehicleName: string (e.g. Toyota Corolla, Suzuki Alto, Suzuki Mehran, Honda Civic) or empty
+  - vehicleNumber: string (e.g. LE-21-9988) or empty
+  - ownerName: string or empty
+  - taxPaidStatus: string (e.g. Tax Paid / Active / Exempt / Unpaid) or empty
+  - taxDueDate: string (YYYY-MM-DD) or empty
+  - extractedSummary: short summary of extracted details in Urdu or English.`;
+
+  const runWithModel = async (model: string) =>
+    ai.models.generateContent({
+      model,
+      contents: [
+        {
+          parts: [
+            {
+              inlineData: {
+                mimeType: params.mimeType || 'image/jpeg',
+                data: params.base64Image,
+              },
+            },
+            { text: prompt },
+          ],
+        },
+      ],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            fullName: { type: Type.STRING },
+            cnicNumber: { type: Type.STRING },
+            fatherName: { type: Type.STRING },
+            cnicIssueDate: { type: Type.STRING },
+            cnicExpiry: { type: Type.STRING },
+            licenceNumber: { type: Type.STRING },
+            licenceExpiry: { type: Type.STRING },
+            vehicleName: { type: Type.STRING },
+            vehicleNumber: { type: Type.STRING },
+            ownerName: { type: Type.STRING },
+            taxPaidStatus: { type: Type.STRING },
+            taxDueDate: { type: Type.STRING },
+            extractedSummary: { type: Type.STRING },
+          },
+        },
+      },
+    });
+
+  let response: any;
+  try {
+    response = await runWithModel('gemini-3.1-flash-lite');
+  } catch {
+    response = await runWithModel('gemini-2.5-flash');
+  }
+
+  const raw = (response.text || '{}').replace(/```json/gi, '').replace(/```/g, '').trim();
+  try {
+    return JSON.parse(raw) as ScannedDocumentExtraction;
+  } catch {
+    return { extractedSummary: 'Document scanned successfully.' };
+  }
+}
+

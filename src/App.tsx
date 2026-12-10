@@ -41,8 +41,26 @@ function normalizePath(pathname: string): string {
   return '/';
 }
 
+function resolveCurrentRoute(): string {
+  const normalized = normalizePath(window.location.pathname);
+  if (normalized === '/') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const portal = (params.get('portal') || '').toLowerCase();
+      if (portal === 'passenger' || (params.get('qr') === '1' && (params.get('partnerId') || params.get('driverId')))) {
+        return '/passenger';
+      }
+      if (portal === 'partner') return '/partner';
+      if (portal === 'admin') return '/admin';
+    } catch {
+      // ignore URL parsing errors
+    }
+  }
+  return normalized;
+}
+
 export default function App() {
-  const [path, setPath] = useState<string>(() => normalizePath(window.location.pathname));
+  const [path, setPath] = useState<string>(() => resolveCurrentRoute());
   const [lang, setLang] = useState<Language>(() => {
     try {
       return localStorage.getItem('pr_lang') === 'ur' ? 'ur' : 'en';
@@ -85,7 +103,7 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
-    const onPop = () => setPath(normalizePath(window.location.pathname));
+    const onPop = () => setPath(resolveCurrentRoute());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);

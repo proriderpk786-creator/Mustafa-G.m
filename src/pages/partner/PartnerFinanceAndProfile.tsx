@@ -19,6 +19,7 @@ import {
   LogOut,
   Palette,
   Plus,
+  QrCode,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -30,6 +31,8 @@ import {
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
+import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
+import { DriverQrStickerModal } from '../../components/DriverQrStickerModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
@@ -577,8 +580,10 @@ const DOC_FRIENDLY_LABELS: Record<PartnerDocument['doc_type'], { en: string; ur:
   vehicle_photo: { en: 'Vehicle Photo', ur: 'گاڑی کی تصویر' },
   cnic_front: { en: 'CNIC Front', ur: 'شناختی کارڈ فرنٹ', sensitive: true },
   cnic_back: { en: 'CNIC Back', ur: 'شناختی کارڈ بیک', sensitive: true },
-  driving_licence: { en: 'Driving Licence', ur: 'ڈرائیونگ لائسنس', sensitive: true },
-  vehicle_registration: { en: 'Vehicle Book', ur: 'گاڑی کی کاپی', sensitive: true },
+  driving_licence: { en: 'Licence Front', ur: 'لائسنس فرنٹ', sensitive: true },
+  driving_licence_back: { en: 'Licence Back', ur: 'لائسنس بیک', sensitive: true },
+  vehicle_registration: { en: 'Vehicle Book Front', ur: 'گاڑی کاپی فرنٹ', sensitive: true },
+  vehicle_registration_back: { en: 'Vehicle Book Back', ur: 'گاڑی کاپی بیک', sensitive: true },
 };
 
 const DOC_SLOTS_ORDER: PartnerDocument['doc_type'][] = [
@@ -587,7 +592,9 @@ const DOC_SLOTS_ORDER: PartnerDocument['doc_type'][] = [
   'cnic_front',
   'cnic_back',
   'driving_licence',
+  'driving_licence_back',
   'vehicle_registration',
+  'vehicle_registration_back',
 ];
 
 // Screen 30: Pro Partner Clean Profile (Matched to Passenger Mode) + Compact Documents Mini-Cards Vault
@@ -665,6 +672,7 @@ export const PartnerProfileView: React.FC<{
   const [editingOpen, setEditingOpen] = useState(false);
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [activeDocType, setActiveDocType] = useState<PartnerDocument['doc_type'] | null>(null);
   const [activeMediaBox, setActiveMediaBox] = useState<
     { kind: 'cover' } | { kind: 'gallery'; item: ShowcaseGalleryItem } | null
@@ -1027,6 +1035,16 @@ export const PartnerProfileView: React.FC<{
             </button>
           </div>
         </div>
+
+        {/* Driver Rating & Tier Progress Line right below photo */}
+        <CaptainTierProgressBar
+          completedTrips={profile.completed_trips_count ?? tripsCount}
+          avgRating={profile.avg_rating ?? null}
+          ratingCount={profile.rating_count ?? 0}
+          precomputed={profile.captain_tier ?? null}
+          lang={lang}
+          className="text-start"
+        />
       </div>
 
       {/* Grouped Luxury Menu Sections (Zero Clutter) */}
@@ -1050,6 +1068,24 @@ export const PartnerProfileView: React.FC<{
               <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
             </button>
 
+            {/* Vehicle Boarding QR Sticker Button */}
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <QrCode className="w-4 h-4 text-[#D4A017] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">{tr(lang, 'Vehicle Boarding QR Sticker', 'گاڑی کا کیو آر اسٹیکر')}</div>
+                  <p className="text-[10.5px] truncate text-zinc-500">
+                    {tr(lang, 'Print or download car QR pass for instant passenger scans', 'مسافروں کے فوری اسکین اور بکنگ کے لیے گاڑی کا کیو آر نکالیں')}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-zinc-500 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+            </button>
+
             {/* Compact Driver Documents & Photos Button (Opens Small Box Cards Modal) */}
             <button
               type="button"
@@ -1068,12 +1104,12 @@ export const PartnerProfileView: React.FC<{
               <div className="flex items-center gap-2 shrink-0">
                 <span
                   className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    uploadedDocsCount >= 6
+                    uploadedDocsCount >= DOC_SLOTS_ORDER.length
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-500/30'
                       : 'bg-[#FFF8E1] text-[#9E730B] border-[#D4A017]/40'
                   }`}
                 >
-                  {uploadedDocsCount}/6
+                  {uploadedDocsCount}/{DOC_SLOTS_ORDER.length}
                 </span>
                 <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </div>
@@ -1153,6 +1189,50 @@ export const PartnerProfileView: React.FC<{
                 </div>
               </button>
             )}
+
+            {/* Lower Category / Free Picker Mode Toggle for Premium/Higher Category Drivers */}
+            <div className="w-full p-3.5 flex items-center justify-between transition-colors bg-[#FFFDF7] border-b border-[#D4A017]/30 text-[#0D0D10]">
+              <div className="flex items-center gap-3">
+                <Car className="w-4 h-4 text-[#D4A017]" />
+                <div>
+                  <span className="text-xs font-bold block">{tr(lang, 'Accept Lower Category Rides (Free Picker)', 'لو کیٹگری اور اکانومی رائیڈز بھی قبول کریں')}</span>
+                  <span className="text-[10px] text-zinc-500 block">
+                    {tr(lang, 'Allow premium/higher category vehicles to receive lower category rides for more trips', 'پریمیم یا بڑی گاڑیوں کو چھوٹی/اکانومی رائیڈز بھی موصول ہوں')}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const nextVal = !profile.accept_lower_categories;
+                  const updated: PartnerProfile = { ...profile, accept_lower_categories: nextVal ? 1 : 0 };
+                  onProfileUpdated(updated);
+                  try {
+                    await apiRequest('/api/partner/showcase', {
+                      method: 'PUT',
+                      role: 'partner',
+                      body: { acceptLowerCategories: nextVal },
+                    });
+                    toast.success(
+                      nextVal
+                        ? tr(lang, 'Lower category ride acceptance ENABLED.', 'لو کیٹگری رائیڈز قبول کرنے کا موڈ فعال ہو گیا۔')
+                        : tr(lang, 'Lower category ride acceptance DISABLED.', 'لو کیٹگری رائیڈز قبول کرنے کا موڈ غیر فعال ہو گیا۔')
+                    );
+                  } catch {
+                    toast.info(tr(lang, 'Preference saved locally.', 'ترجیح محفوظ کر دی گئی۔'));
+                  }
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  profile.accept_lower_categories ? 'bg-[#D4A017]' : 'bg-zinc-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                    profile.accept_lower_categories ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
 
             <button
               type="button"
@@ -1887,6 +1967,28 @@ export const PartnerProfileView: React.FC<{
             )}
           </div>
         </div>
+      )}
+
+      {qrModalOpen && (
+        <DriverQrStickerModal
+          driver={{
+            id: user.id || profile.user_id,
+            fullName: fullName || user.full_name,
+            cnicNumber: profile.cnic_number,
+            city: profile.operating_city || city || user.city,
+            vehicleCategoryId: profile.vehicle_category_id,
+            vehicleName: profile.vehicle_name,
+            vehicleNumber: profile.vehicle_number,
+            avatarUrl: resolvedAvatar,
+            verificationStatus: profile.verification_status,
+            completedTrips: profile.completed_trips_count ?? tripsCount,
+            avgRating: profile.avg_rating ?? null,
+            ratingCount: profile.rating_count ?? 0,
+            captainTier: profile.captain_tier ?? null,
+          }}
+          lang={lang}
+          onClose={() => setQrModalOpen(false)}
+        />
       )}
     </div>
   );

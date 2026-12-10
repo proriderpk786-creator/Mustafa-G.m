@@ -49,16 +49,29 @@ export interface ShowcaseGalleryItem {
   created_at: string;
 }
 
+export type CaptainTierId = 'bronze' | 'silver' | 'gold' | 'platinum';
+
+export interface CaptainTierInfo {
+  tier: CaptainTierId;
+  priorityRank: 1 | 2 | 3 | 4;
+  progressPct: number;
+}
+
 export interface PartnerProfile {
   user_id: string;
   verification_status: VerificationStatus;
+  father_name?: string;
   cnic_number: string;
+  cnic_issue_date?: string;
   cnic_expiry: string;
   licence_number: string;
   licence_expiry: string;
   vehicle_category_id: string;
   vehicle_name: string;
   vehicle_number: string;
+  owner_name?: string;
+  tax_paid_status?: string;
+  tax_due_date?: string;
   seating_capacity: number;
   fuel_type: string;
   operating_city: string;
@@ -80,12 +93,48 @@ export interface PartnerProfile {
   profile_template?: 'clean_light' | 'obsidian_gold' | 'emerald_pro';
   showcase_gallery?: ShowcaseGalleryItem[];
   reference_phone?: string;
+  accept_lower_categories?: number;
+  completed_trips_count?: number;
+  avg_rating?: number | null;
+  rating_count?: number;
+  captain_tier?: CaptainTierInfo;
+}
+
+export interface PublicDriverQrBio {
+  published?: boolean;
+  id: string;
+  full_name: string;
+  cnic_number?: string;
+  handle?: string;
+  bio?: string;
+  city: string;
+  operating_area?: string;
+  verification_status: string;
+  is_online?: boolean;
+  vehicle_category_id?: string;
+  vehicle_name: string;
+  vehicle_number: string;
+  seating_capacity?: number;
+  avatar_url?: string;
+  vehicle_photo_url?: string;
+  completedTrips: number;
+  avgRating?: number | null;
+  ratingCount?: number;
+  captainTier?: CaptainTierInfo;
 }
 
 export interface PartnerDocument {
   id: string;
   partner_id: string;
-  doc_type: 'profile_photo' | 'cnic_front' | 'cnic_back' | 'driving_licence' | 'vehicle_registration' | 'vehicle_photo';
+  doc_type:
+    | 'profile_photo'
+    | 'cnic_front'
+    | 'cnic_back'
+    | 'driving_licence'
+    | 'driving_licence_back'
+    | 'vehicle_registration'
+    | 'vehicle_registration_back'
+    | 'vehicle_photo';
   file_name: string;
   file_data_url: string;
   status: 'pending' | 'approved' | 'rejected';
@@ -341,6 +390,10 @@ export interface MonthlyAttendanceDay {
   driverCompletedAt?: string | null;
   passengerConfirmed: boolean;
   passengerConfirmedAt?: string | null;
+  morningDriverAt?: string | null;
+  morningPassengerAt?: string | null;
+  eveningDriverAt?: string | null;
+  eveningPassengerAt?: string | null;
   adminVerified?: boolean;
   payoutReleased?: boolean;
   payoutTxRef?: string;
@@ -371,6 +424,8 @@ export interface MonthlyScheduleSummary {
   verifiedCount: number;
   paidDaysCount: number;
   remainingDaysCount: number;
+  morningVerifiedCount?: number;
+  eveningVerifiedCount?: number;
 }
 
 export interface Booking {

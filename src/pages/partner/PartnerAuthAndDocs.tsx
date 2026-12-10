@@ -35,7 +35,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trService, trVerificationStatus } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, resolveStorageUid, setRoleToken, setStoredRoleUser } from '../../utils/api';
-import { getFleetCategoryShortLabel } from '../../utils/fleetCategory';
+import { enforceVehicleTierConstraints, getFleetCategoryShortLabel } from '../../utils/fleetCategory';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import type {
   Language,
@@ -1354,15 +1354,20 @@ function getDraftStorageKey(partnerId: string) {
 interface PartnerRegDraft {
   step?: number;
   fullName?: string;
+  fatherName?: string;
   phone?: string;
   referencePhone?: string;
   cnicNumber?: string;
+  cnicIssueDate?: string;
   cnicExpiry?: string;
   licenceNumber?: string;
   licenceExpiry?: string;
   vehicleCategoryId?: string;
   vehicleName?: string;
   vehicleNumber?: string;
+  ownerName?: string;
+  taxPaidStatus?: string;
+  taxDueDate?: string;
   seatingCapacity?: number;
   fuelType?: string;
   operatingCity?: string;
@@ -1392,16 +1397,21 @@ function writePartnerDraft(partnerId: string, draft: PartnerRegDraft) {
 function upsertSharedPartnerSubmission(entry: {
   user_id: string;
   full_name: string;
+  father_name?: string;
   email: string;
   phone: string;
   reference_phone: string;
   cnic_number: string;
+  cnic_issue_date?: string;
   cnic_expiry: string;
   licence_number: string;
   licence_expiry: string;
   vehicle_category_id: string;
   vehicle_name: string;
   vehicle_number: string;
+  owner_name?: string;
+  tax_paid_status?: string;
+  tax_due_date?: string;
   seating_capacity: number;
   fuel_type: string;
   operating_city: string;
@@ -1480,6 +1490,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   const [fullName, setFullName] = useState(
     () => initialDraft?.fullName || user?.full_name || ''
   );
+  const [fatherName, setFatherName] = useState(
+    () => initialDraft?.fatherName || profile.father_name || ''
+  );
   const [phone, setPhone] = useState(
     () => initialDraft?.phone || cleanPhoneDisplay(user?.phone)
   );
@@ -1488,6 +1501,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   );
   const [cnicNumber, setCnicNumber] = useState(
     () => initialDraft?.cnicNumber || profile.cnic_number || ''
+  );
+  const [cnicIssueDate, setCnicIssueDate] = useState(
+    () => initialDraft?.cnicIssueDate || profile.cnic_issue_date || ''
   );
   const [cnicExpiry, setCnicExpiry] = useState(
     () => initialDraft?.cnicExpiry || profile.cnic_expiry || ''
@@ -1511,6 +1527,15 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   const [vehicleNumber, setVehicleNumber] = useState(
     () => initialDraft?.vehicleNumber || profile.vehicle_number || ''
   );
+  const [ownerName, setOwnerName] = useState(
+    () => initialDraft?.ownerName || profile.owner_name || ''
+  );
+  const [taxPaidStatus, setTaxPaidStatus] = useState(
+    () => initialDraft?.taxPaidStatus || profile.tax_paid_status || ''
+  );
+  const [taxDueDate, setTaxDueDate] = useState(
+    () => initialDraft?.taxDueDate || profile.tax_due_date || ''
+  );
   const [seatingCapacity, setSeatingCapacity] = useState(
     () => initialDraft?.seatingCapacity || profile.seating_capacity || 4
   );
@@ -1533,6 +1558,19 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   const [savingDraft, setSavingDraft] = useState(false);
   const [uploadingType, setUploadingType] = useState<string | null>(null);
 
+  const vehicleNameNorm = vehicleName.trim().toLowerCase();
+  const isMehranVehicle = /mehran|مہران/.test(vehicleNameNorm);
+  const isAltoVehicle = /alto|آلٹو/.test(vehicleNameNorm);
+
+  // Automatically lock category when Mehran or Alto is typed/scanned
+  useEffect(() => {
+    if (!vehicleName.trim()) return;
+    const enforced = enforceVehicleTierConstraints(vehicleCategoryId, vehicleName);
+    if (enforced && enforced !== vehicleCategoryId) {
+      setVehicleCategoryId(enforced);
+    }
+  }, [vehicleName, vehicleCategoryId]);
+
   // If partner switches to Vehicle mode from sidebar, jump straight to vehicle step if earlier
   useEffect(() => {
     if (mode === 'vehicle' && step < 4) {
@@ -1546,15 +1584,20 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     if (partnerId === hydratedId) return;
     const d = readPartnerDraft(partnerId);
     setFullName(d?.fullName || user?.full_name || '');
+    setFatherName(d?.fatherName || profile.father_name || '');
     setPhone(d?.phone || cleanPhoneDisplay(user?.phone));
     setReferencePhone(d?.referencePhone || profile.reference_phone || '');
     setCnicNumber(d?.cnicNumber || profile.cnic_number || '');
+    setCnicIssueDate(d?.cnicIssueDate || profile.cnic_issue_date || '');
     setCnicExpiry(d?.cnicExpiry || profile.cnic_expiry || '');
     setLicenceNumber(d?.licenceNumber || profile.licence_number || '');
     setLicenceExpiry(d?.licenceExpiry || profile.licence_expiry || '');
     setVehicleCategoryId(d?.vehicleCategoryId || profile.vehicle_category_id || fleetCategories[0]?.id || 'fleet-sedan');
     setVehicleName(d?.vehicleName || profile.vehicle_name || '');
     setVehicleNumber(d?.vehicleNumber || profile.vehicle_number || '');
+    setOwnerName(d?.ownerName || profile.owner_name || '');
+    setTaxPaidStatus(d?.taxPaidStatus || profile.tax_paid_status || '');
+    setTaxDueDate(d?.taxDueDate || profile.tax_due_date || '');
     setSeatingCapacity(d?.seatingCapacity || profile.seating_capacity || 4);
     setFuelType(d?.fuelType || profile.fuel_type || 'Petrol');
     setOperatingCity(d?.operatingCity || profile.operating_city || user?.city || 'Islamabad');
@@ -1571,14 +1614,19 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   // Fill empty fields from server/cloud profile whenever profile/user updates (without overwriting user edits)
   useEffect(() => {
     setFullName((prev) => prev || user?.full_name || '');
+    setFatherName((prev) => prev || profile.father_name || '');
     setPhone((prev) => prev || cleanPhoneDisplay(user?.phone));
     setReferencePhone((prev) => prev || profile.reference_phone || '');
     setCnicNumber((prev) => prev || profile.cnic_number || '');
+    setCnicIssueDate((prev) => prev || profile.cnic_issue_date || '');
     setCnicExpiry((prev) => prev || profile.cnic_expiry || '');
     setLicenceNumber((prev) => prev || profile.licence_number || '');
     setLicenceExpiry((prev) => prev || profile.licence_expiry || '');
     setVehicleName((prev) => prev || profile.vehicle_name || '');
     setVehicleNumber((prev) => prev || profile.vehicle_number || '');
+    setOwnerName((prev) => prev || profile.owner_name || '');
+    setTaxPaidStatus((prev) => prev || profile.tax_paid_status || '');
+    setTaxDueDate((prev) => prev || profile.tax_due_date || '');
     if (profile.vehicle_category_id) {
       setVehicleCategoryId((prev) => prev || profile.vehicle_category_id);
     }
@@ -1592,15 +1640,20 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     writePartnerDraft(partnerId, {
       step,
       fullName,
+      fatherName,
       phone,
       referencePhone,
       cnicNumber,
+      cnicIssueDate,
       cnicExpiry,
       licenceNumber,
       licenceExpiry,
       vehicleCategoryId,
       vehicleName,
       vehicleNumber,
+      ownerName,
+      taxPaidStatus,
+      taxDueDate,
       seatingCapacity,
       fuelType,
       operatingCity,
@@ -1611,15 +1664,20 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     partnerId,
     step,
     fullName,
+    fatherName,
     phone,
     referencePhone,
     cnicNumber,
+    cnicIssueDate,
     cnicExpiry,
     licenceNumber,
     licenceExpiry,
     vehicleCategoryId,
     vehicleName,
     vehicleNumber,
+    ownerName,
+    taxPaidStatus,
+    taxDueDate,
     seatingCapacity,
     fuelType,
     operatingCity,
@@ -1698,13 +1756,18 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       ...profile,
       user_id: partnerId,
       reference_phone: referencePhone.trim(),
+      father_name: fatherName.trim(),
       cnic_number: cnicNumber.trim(),
+      cnic_issue_date: cnicIssueDate,
       cnic_expiry: cnicExpiry,
       licence_number: licenceNumber.trim(),
       licence_expiry: licenceExpiry,
-      vehicle_category_id: vehicleCategoryId,
+      vehicle_category_id: enforceVehicleTierConstraints(vehicleCategoryId, vehicleName) || vehicleCategoryId,
       vehicle_name: vehicleName.trim(),
       vehicle_number: vehicleNumber.trim().toUpperCase(),
+      owner_name: ownerName.trim(),
+      tax_paid_status: taxPaidStatus.trim(),
+      tax_due_date: taxDueDate,
       seating_capacity: Number(seatingCapacity) || 4,
       fuel_type: fuelType,
       operating_city: operatingCity,
@@ -1716,16 +1779,21 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     upsertSharedPartnerSubmission({
       user_id: partnerId,
       full_name: cleanName,
+      father_name: fatherName.trim(),
       email: updatedUser.email || firebaseUser?.email || '',
       phone: cleanPhone,
       reference_phone: referencePhone.trim(),
       cnic_number: cnicNumber.trim(),
+      cnic_issue_date: cnicIssueDate,
       cnic_expiry: cnicExpiry,
       licence_number: licenceNumber.trim(),
       licence_expiry: licenceExpiry,
-      vehicle_category_id: vehicleCategoryId,
+      vehicle_category_id: updatedProfile.vehicle_category_id,
       vehicle_name: vehicleName.trim(),
       vehicle_number: vehicleNumber.trim().toUpperCase(),
+      owner_name: ownerName.trim(),
+      tax_paid_status: taxPaidStatus.trim(),
+      tax_due_date: taxDueDate,
       seating_capacity: Number(seatingCapacity) || 4,
       fuel_type: fuelType,
       operating_city: operatingCity,
@@ -1742,9 +1810,17 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     try {
       const { dataUrl, fileName } = await compressAndReadUploadFile(file, 1280, 0.82);
 
-      // Run AI OCR scan for supported documents (best-effort, non-blocking)
+      // Run AI OCR scan for BOTH sides of CNIC, Driving Licence, and Vehicle Registration Book
       let ocr: any = null;
-      if (['cnic_front', 'cnic_back', 'driving_licence', 'vehicle_registration'].includes(docType)) {
+      const ocrSupportedTypes: PartnerDocument['doc_type'][] = [
+        'cnic_front',
+        'cnic_back',
+        'driving_licence',
+        'driving_licence_back',
+        'vehicle_registration',
+        'vehicle_registration_back',
+      ];
+      if (ocrSupportedTypes.includes(docType)) {
         try {
           const res = await apiRequest<any>('/api/gemini/ocr', {
             method: 'POST',
@@ -1753,22 +1829,45 @@ export const PartnerVerificationAndVehicleView: React.FC<{
           });
           ocr = res;
           if (ocr) {
-            if (ocr.fullName && !fullName) setFullName(ocr.fullName);
-            if (ocr.cnicNumber && (docType === 'cnic_front' || docType === 'cnic_back')) {
-              setCnicNumber(ocr.cnicNumber);
+            if (ocr.fullName && (!fullName || docType === 'cnic_front')) setFullName(ocr.fullName);
+            if (ocr.fatherName) setFatherName(ocr.fatherName);
+            if (ocr.cnicNumber && ['cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back'].includes(docType)) {
+              setCnicNumber((prev) => (docType.startsWith('cnic') || !prev ? ocr.cnicNumber : prev));
             }
-            if (ocr.licenceNumber && docType === 'driving_licence') {
+            if (ocr.cnicIssueDate && ['cnic_front', 'cnic_back'].includes(docType)) {
+              setCnicIssueDate(ocr.cnicIssueDate);
+            }
+            if (ocr.cnicExpiry && ['cnic_front', 'cnic_back'].includes(docType)) {
+              setCnicExpiry(ocr.cnicExpiry);
+            }
+            if (ocr.licenceNumber && ['driving_licence', 'driving_licence_back'].includes(docType)) {
               setLicenceNumber(ocr.licenceNumber);
             }
-            if (ocr.licenceExpiry && docType === 'driving_licence') {
+            if (ocr.licenceExpiry && ['driving_licence', 'driving_licence_back'].includes(docType)) {
               setLicenceExpiry(ocr.licenceExpiry);
             }
-            if (ocr.vehicleNumber && docType === 'vehicle_registration') {
-              setVehicleNumber(ocr.vehicleNumber);
+            if (ocr.vehicleNumber && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+              setVehicleNumber(String(ocr.vehicleNumber).toUpperCase());
             }
-            if (ocr.vehicleName && docType === 'vehicle_registration' && !vehicleName) {
+            if (ocr.vehicleName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
               setVehicleName(ocr.vehicleName);
+              const enforced = enforceVehicleTierConstraints(vehicleCategoryId, ocr.vehicleName);
+              if (enforced) setVehicleCategoryId(enforced);
             }
+            if (ocr.ownerName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+              setOwnerName(ocr.ownerName);
+            }
+            if (ocr.taxPaidStatus && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+              setTaxPaidStatus(ocr.taxPaidStatus);
+            }
+            if (ocr.taxDueDate && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+              setTaxDueDate(ocr.taxDueDate);
+            }
+            toast.success(
+              lang === 'ur'
+                ? 'ذہین AI نے دستاویز سکین کر کے نیچے فارم خود بخود بھر دیا ہے!'
+                : 'AI scanned your document and auto-filled the form below!'
+            );
           }
         } catch {
           // OCR is optional when backend is unavailable
@@ -1880,21 +1979,29 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         : 'incomplete';
       persistSnapshotLocally(nextStatus, documents);
 
+      const enforcedCategoryId =
+        enforceVehicleTierConstraints(vehicleCategoryId, vehicleName) || vehicleCategoryId;
+
       try {
         await apiRequest('/api/partner/registration', {
           method: 'PUT',
           role: 'partner',
           body: {
             fullName: fullName.trim(),
+            fatherName: fatherName.trim(),
             phone: phone.trim(),
             referencePhone: referencePhone.trim(),
             cnicNumber: cnicNumber.trim(),
+            cnicIssueDate,
             cnicExpiry,
             licenceNumber: licenceNumber.trim(),
             licenceExpiry,
-            vehicleCategoryId,
+            vehicleCategoryId: enforcedCategoryId,
             vehicleName: vehicleName.trim(),
             vehicleNumber: vehicleNumber.trim().toUpperCase(),
+            ownerName: ownerName.trim(),
+            taxPaidStatus: taxPaidStatus.trim(),
+            taxDueDate,
             seatingCapacity,
             fuelType,
             operatingCity,
@@ -1917,7 +2024,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             cnicExpiry,
             licenceNumber: licenceNumber.trim(),
             licenceExpiry,
-            vehicleCategoryId,
+            vehicleCategoryId: enforcedCategoryId,
             vehicleName: vehicleName.trim(),
             vehicleNumber: vehicleNumber.trim().toUpperCase(),
             seatingCapacity,
@@ -1976,6 +2083,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
     setSaving(true);
     try {
+      const enforcedCategoryId =
+        enforceVehicleTierConstraints(vehicleCategoryId, vehicleName) || vehicleCategoryId;
       const isAlreadyApproved =
         profile.verification_status === 'approved' || myPartnerAppCloud?.verificationStatus === 'approved';
       const targetStatus: PartnerProfile['verification_status'] = isAlreadyApproved
@@ -1992,15 +2101,20 @@ export const PartnerVerificationAndVehicleView: React.FC<{
           role: 'partner',
           body: {
             fullName: fullName.trim(),
+            fatherName: fatherName.trim(),
             phone: phone.trim(),
             referencePhone: referencePhone.trim(),
             cnicNumber: cnicNumber.trim(),
+            cnicIssueDate,
             cnicExpiry,
             licenceNumber: licenceNumber.trim(),
             licenceExpiry,
-            vehicleCategoryId,
+            vehicleCategoryId: enforcedCategoryId,
             vehicleName: vehicleName.trim(),
             vehicleNumber: vehicleNumber.trim().toUpperCase(),
+            ownerName: ownerName.trim(),
+            taxPaidStatus: taxPaidStatus.trim(),
+            taxDueDate,
             seatingCapacity,
             fuelType,
             operatingCity,
@@ -2395,9 +2509,27 @@ export const PartnerVerificationAndVehicleView: React.FC<{
           <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
             <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
               <Sparkles className="w-4 h-4 text-[#D4A017]" />
-              {tr(lang, 'CNIC Details (Saved Automatically to Your ID):', 'شناختی کارڈ کی تفصیلات (آپ کی آئی ڈی میں محفوظ):')}
+              {tr(lang, 'Auto-Scanned CNIC Form (Auto-Filled from Photo):', 'شناختی کارڈ فارم (تصویر سے خودکار بھرا گیا):')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Full Name', 'پورا نام')}</label>
+                <input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Muhammad Ali"
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Father / Husband Name', 'والد / شوہر کا نام')}</label>
+                <input
+                  value={fatherName}
+                  onChange={(e) => setFatherName(e.target.value)}
+                  placeholder="Ahmed Khan"
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
               <div>
                 <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'CNIC Number', 'شناختی کارڈ نمبر')}</label>
                 <input
@@ -2407,14 +2539,25 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   className={`w-full px-3 py-2 rounded-lg border font-mono text-xs ${inputSurface}`}
                 />
               </div>
-              <div>
-                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'CNIC Expiry Date', 'میعاد تاریخ')}</label>
-                <input
-                  type="date"
-                  value={cnicExpiry}
-                  onChange={(e) => setCnicExpiry(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Issue Date', 'تاریخِ اجرا')}</label>
+                  <input
+                    type="date"
+                    value={cnicIssueDate}
+                    onChange={(e) => setCnicIssueDate(e.target.value)}
+                    className={`w-full px-2.5 py-2 rounded-lg border text-xs ${inputSurface}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Expiry Date', 'تاریخِ تنسیخ')}</label>
+                  <input
+                    type="date"
+                    value={cnicExpiry}
+                    onChange={(e) => setCnicExpiry(e.target.value)}
+                    className={`w-full px-2.5 py-2 rounded-lg border text-xs ${inputSurface}`}
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -2451,85 +2594,137 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         </div>
       )}
 
-      {/* Step 3: Driving License */}
+      {/* Step 3: Driving License (Front & Back Both Sides) */}
       {step === 3 && (
         <div className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
               <FileCheck2 className="w-5 h-5 text-[#D4A017]" />
-              {tr(lang, '3. Driving Licence (AI Auto-Scan)', '3. ڈرائیونگ لائسنس (خودکار اسکین)')}
+              {tr(lang, '3. Driving Licence Front & Back (AI Auto-Scan)', '3. ڈرائیونگ لائسنس فرنٹ اور بیک (خودکار اسکین)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
               {tr(
                 lang,
-                'Upload your valid driving licence photo and confirm your licence number and expiry date.',
-                'اپنے کارآمد ڈرائیونگ لائسنس کی تصویر اپ لوڈ کریں اور لائسنس نمبر و میعاد کی تصدیق کریں۔'
+                'Upload clear Front & Back photos of your driving licence. AI will auto-fill the form below.',
+                'ڈرائیونگ لائسنس کے فرنٹ اور بیک دونوں اطراف کی تصویر اپ لوڈ کریں، فارم خودکار بھرا جائے گا۔'
               )}
             </p>
           </div>
 
-          <div className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-2xl space-y-4 ${subSurface}`}>
-            {getDoc('driving_licence')?.file_data_url ? (
-              <div className="relative w-full max-w-sm h-40 rounded-xl overflow-hidden border border-zinc-200 bg-white shadow-sm">
-                <img src={getDoc('driving_licence')?.file_data_url} alt="Driving Licence" className="w-full h-full object-cover" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={`p-4 rounded-xl border space-y-3 ${subSurface}`}>
+              <div className={`text-xs font-bold ${labelTone}`}>{tr(lang, 'Licence Front Copy', 'لائسنس فرنٹ')}</div>
+              {getDoc('driving_licence')?.file_data_url ? (
+                <div className="relative h-32 rounded-lg overflow-hidden border border-zinc-200 bg-white">
+                  <img src={getDoc('driving_licence')?.file_data_url} alt="Licence Front" className="w-full h-full object-cover" />
+                </div>
+              ) : (
+                <div className="h-32 rounded-lg border-2 border-dashed border-zinc-300 flex items-center justify-center text-zinc-400 text-xs">
+                  {tr(lang, 'No Front Uploaded', 'فرنٹ اپ لوڈ نہیں')}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                  {uploadingType === 'driving_licence' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('driving_licence', f);
+                    }}
+                  />
+                </label>
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>{tr(lang, 'Gallery', 'گیلری')}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('driving_licence', f);
+                    }}
+                  />
+                </label>
               </div>
-            ) : (
-              <div className="w-20 h-20 rounded-xl bg-zinc-200 flex items-center justify-center text-zinc-400">
-                <FileCheck2 className="w-8 h-8" />
-              </div>
-            )}
+            </div>
 
-            <div className="flex flex-wrap gap-2 justify-center">
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D0D10] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
-                {uploadingType === 'driving_licence' ? <Loader2 className="w-4 h-4 animate-spin text-[#D4A017]" /> : <Camera className="w-4 h-4 text-[#F4C430]" />}
-                <span>{tr(lang, 'Take Photo (Camera)', 'کیمرہ سے فوٹو لیں')}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void handleDocumentUpload('driving_licence', f);
-                  }}
-                />
-              </label>
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 cursor-pointer shadow-xs border border-zinc-300">
-                <Upload className="w-4 h-4 text-zinc-500" />
-                <span>{tr(lang, 'Upload from Gallery', 'گیلری سے اپ لوڈ')}</span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void handleDocumentUpload('driving_licence', f);
-                  }}
-                />
-              </label>
+            <div className={`p-4 rounded-xl border space-y-3 ${subSurface}`}>
+              <div className={`text-xs font-bold ${labelTone}`}>{tr(lang, 'Licence Back Copy', 'لائسنس بیک')}</div>
+              {getDoc('driving_licence_back')?.file_data_url ? (
+                <div className="relative h-32 rounded-lg overflow-hidden border border-zinc-200 bg-white">
+                  <img src={getDoc('driving_licence_back')?.file_data_url} alt="Licence Back" className="w-full h-full object-cover" />
+                </div>
+              ) : (
+                <div className="h-32 rounded-lg border-2 border-dashed border-zinc-300 flex items-center justify-center text-zinc-400 text-xs">
+                  {tr(lang, 'No Back Uploaded', 'بیک اپ لوڈ نہیں')}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                  {uploadingType === 'driving_licence_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('driving_licence_back', f);
+                    }}
+                  />
+                </label>
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>{tr(lang, 'Gallery', 'گیلری')}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('driving_licence_back', f);
+                    }}
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border text-xs border-[#D4A017]/50 bg-[#FFF9E6]">
-            <div>
-              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Number', 'لائسنس نمبر')}</label>
-              <input
-                value={licenceNumber}
-                onChange={(e) => setLicenceNumber(e.target.value)}
-                placeholder="ISB-123456"
-                className={`w-full px-3 py-2 rounded-lg border font-mono text-xs ${inputSurface}`}
-              />
+          <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
+            <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
+              <Sparkles className="w-4 h-4 text-[#D4A017]" />
+              {tr(lang, 'Auto-Scanned Licence Form:', 'ڈرائیونگ لائسنس فارم (خودکار بھرا گیا):')}
             </div>
-            <div>
-              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Expiry', 'لائسنس کی میعاد')}</label>
-              <input
-                type="date"
-                value={licenceExpiry}
-                onChange={(e) => setLicenceExpiry(e.target.value)}
-                className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Number', 'لائسنس نمبر')}</label>
+                <input
+                  value={licenceNumber}
+                  onChange={(e) => setLicenceNumber(e.target.value)}
+                  placeholder="ISB-123456"
+                  className={`w-full px-3 py-2 rounded-lg border font-mono text-xs ${inputSurface}`}
+                />
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Licence Expiry', 'لائسنس کی میعاد')}</label>
+                <input
+                  type="date"
+                  value={licenceExpiry}
+                  onChange={(e) => setLicenceExpiry(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
             </div>
           </div>
 
@@ -2565,100 +2760,194 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         </div>
       )}
 
-      {/* Step 4: Vehicle Registration Book / Smart Card */}
+      {/* Step 4: Vehicle Registration Book / Smart Card (Front & Back Both Sides) */}
       {step === 4 && (
         <div className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
               <CarFront className="w-5 h-5 text-[#D4A017]" />
-              {tr(lang, '4. Vehicle Registration Book / Smart Card', '4. گاڑی کی رجسٹریشن بک / اسمارٹ کارڈ')}
+              {tr(lang, '4. Vehicle Registration Book Front & Back (AI Auto-Scan)', '4. گاڑی کی رجسٹریشن بک فرنٹ اور بیک (خودکار اسکین)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
               {tr(
                 lang,
-                'Upload your vehicle registration book or smart card and confirm your vehicle number plate & model.',
-                'گاڑی کی رجسٹریشن بک یا اسمارٹ کارڈ اپ لوڈ کریں اور گاڑی کی نمبر پلیٹ اور ماڈل کی تصدیق کریں۔'
+                'Upload both sides of your registration book or smart card. AI extracts plate, model, owner, and token tax details automatically.',
+                'رجسٹریشن بک یا اسمارٹ کارڈ کے فرنٹ اور بیک کی تصاویر اپ لوڈ کریں۔ نمبر پلیٹ، ماڈل، مالک اور ٹوکن ٹیکس خودکار بھر جائے گا۔'
               )}
             </p>
           </div>
 
-          <div className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-2xl space-y-4 ${subSurface}`}>
-            {getDoc('vehicle_registration')?.file_data_url ? (
-              <div className="relative w-full max-w-sm h-40 rounded-xl overflow-hidden border border-zinc-200 bg-white shadow-sm">
-                <img src={getDoc('vehicle_registration')?.file_data_url} alt="Vehicle Book" className="w-full h-full object-cover" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={`p-4 rounded-xl border space-y-3 ${subSurface}`}>
+              <div className={`text-xs font-bold ${labelTone}`}>{tr(lang, 'Registration Book Front', 'رجسٹریشن بک فرنٹ')}</div>
+              {getDoc('vehicle_registration')?.file_data_url ? (
+                <div className="relative h-32 rounded-lg overflow-hidden border border-zinc-200 bg-white">
+                  <img src={getDoc('vehicle_registration')?.file_data_url} alt="Vehicle Book Front" className="w-full h-full object-cover" />
+                </div>
+              ) : (
+                <div className="h-32 rounded-lg border-2 border-dashed border-zinc-300 flex items-center justify-center text-zinc-400 text-xs">
+                  {tr(lang, 'No Front Uploaded', 'فرنٹ اپ لوڈ نہیں')}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                  {uploadingType === 'vehicle_registration' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('vehicle_registration', f);
+                    }}
+                  />
+                </label>
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>{tr(lang, 'Gallery / PDF', 'گیلری')}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('vehicle_registration', f);
+                    }}
+                  />
+                </label>
               </div>
-            ) : (
-              <div className="w-20 h-20 rounded-xl bg-zinc-200 flex items-center justify-center text-zinc-400">
-                <CarFront className="w-8 h-8" />
-              </div>
-            )}
+            </div>
 
-            <div className="flex flex-wrap gap-2 justify-center">
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D0D10] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
-                {uploadingType === 'vehicle_registration' ? <Loader2 className="w-4 h-4 animate-spin text-[#D4A017]" /> : <Camera className="w-4 h-4 text-[#F4C430]" />}
-                <span>{tr(lang, 'Take Photo (Camera)', 'کیمرہ سے فوٹو لیں')}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void handleDocumentUpload('vehicle_registration', f);
-                  }}
-                />
-              </label>
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 cursor-pointer shadow-xs border border-zinc-300">
-                <Upload className="w-4 h-4 text-zinc-500" />
-                <span>{tr(lang, 'Gallery / PDF', 'گیلری یا پی ڈی ایف')}</span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void handleDocumentUpload('vehicle_registration', f);
-                  }}
-                />
-              </label>
+            <div className={`p-4 rounded-xl border space-y-3 ${subSurface}`}>
+              <div className={`text-xs font-bold ${labelTone}`}>{tr(lang, 'Registration Book Back / Tax Token', 'رجسٹریشن بک بیک / ٹوکن ٹیکس')}</div>
+              {getDoc('vehicle_registration_back')?.file_data_url ? (
+                <div className="relative h-32 rounded-lg overflow-hidden border border-zinc-200 bg-white">
+                  <img src={getDoc('vehicle_registration_back')?.file_data_url} alt="Vehicle Book Back" className="w-full h-full object-cover" />
+                </div>
+              ) : (
+                <div className="h-32 rounded-lg border-2 border-dashed border-zinc-300 flex items-center justify-center text-zinc-400 text-xs">
+                  {tr(lang, 'No Back Uploaded', 'بیک اپ لوڈ نہیں')}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                  {uploadingType === 'vehicle_registration_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('vehicle_registration_back', f);
+                    }}
+                  />
+                </label>
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>{tr(lang, 'Gallery / PDF', 'گیلری')}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('vehicle_registration_back', f);
+                    }}
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
-          <div className={`grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl border text-xs ${subSurface}`}>
-            <div>
-              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Vehicle Plate Number', 'نمبر پلیٹ')}</label>
-              <input
-                value={vehicleNumber}
-                onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                placeholder="LEA-4512"
-                className={`w-full px-3 py-2 rounded-lg border font-mono uppercase text-xs ${inputSurface}`}
-              />
+          <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
+            <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
+              <Sparkles className="w-4 h-4 text-[#D4A017]" />
+              {tr(lang, 'Auto-Scanned Vehicle Book Form:', 'رجسٹریشن بک فارم (خودکار بھرا گیا):')}
             </div>
-            <div>
-              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Vehicle Make & Model', 'گاڑی کا ماڈل')}</label>
-              <input
-                value={vehicleName}
-                onChange={(e) => setVehicleName(e.target.value)}
-                placeholder="Suzuki Every / Corolla GLi"
-                className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Vehicle Plate Number', 'نمبر پلیٹ')}</label>
+                <input
+                  value={vehicleNumber}
+                  onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                  placeholder="LEA-4512"
+                  className={`w-full px-3 py-2 rounded-lg border font-mono uppercase text-xs ${inputSurface}`}
+                />
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Vehicle Make & Model', 'گاڑی کا ماڈل')}</label>
+                <input
+                  value={vehicleName}
+                  onChange={(e) => setVehicleName(e.target.value)}
+                  placeholder="Suzuki Alto / Mehran / Corolla"
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Fuel Type', 'ایندھن کی قسم')}</label>
+                <select
+                  value={fuelType}
+                  onChange={(e) => setFuelType(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                >
+                  <option value="Petrol">Petrol</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="CNG">CNG</option>
+                  <option value="Diesel">Diesel</option>
+                  <option value="Electric">Electric</option>
+                </select>
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Registered Owner Name', 'مالک کا نام')}</label>
+                <input
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  placeholder="Owner Name"
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Token / Tax Status', 'ٹوکن ٹیکس اسٹیٹس')}</label>
+                <input
+                  value={taxPaidStatus}
+                  onChange={(e) => setTaxPaidStatus(e.target.value)}
+                  placeholder="Paid / Active"
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
+              <div>
+                <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Tax Paid Upto Date', 'ٹیکس کی میعاد')}</label>
+                <input
+                  type="date"
+                  value={taxDueDate}
+                  onChange={(e) => setTaxDueDate(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
+                />
+              </div>
             </div>
-            <div>
-              <label className={`block font-semibold mb-1 ${labelTone}`}>{tr(lang, 'Fuel Type', 'ایندھن کی قسم')}</label>
-              <select
-                value={fuelType}
-                onChange={(e) => setFuelType(e.target.value)}
-                className={`w-full px-3 py-2 rounded-lg border text-xs ${inputSurface}`}
-              >
-                <option value="Petrol">Petrol</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="CNG">CNG</option>
-                <option value="Diesel">Diesel</option>
-                <option value="Electric">Electric</option>
-              </select>
-            </div>
+            {(isMehranVehicle || isAltoVehicle) && (
+              <div className="rounded-lg border border-amber-400 bg-amber-100/70 px-3 py-2 text-[11px] font-bold text-amber-900">
+                {isMehranVehicle
+                  ? tr(
+                      lang,
+                      'Automatic Category Rule: Suzuki Mehran is locked to Economy class only.',
+                      'خودکار قانون: سوزوکی مہران صرف اکانومی کیٹیگری میں رجسٹر ہو سکتی ہے۔'
+                    )
+                  : tr(
+                      lang,
+                      'Automatic Category Rule: Suzuki Alto is capped at Comfort max (cannot join Comfort Plus, Sedan, SUV, or Luxury).',
+                      'خودکار قانون: سوزوکی آلٹو زیادہ سے زیادہ کمفرٹ کیٹیگری میں رجسٹر ہو سکتی ہے (کمفرٹ پلس یا سیڈان میں نہیں)۔'
+                    )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap justify-between gap-2 pt-4 border-t border-zinc-200/60">
@@ -2856,19 +3145,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             <label className={`block text-xs font-semibold ${labelTone}`}>
               {tr(lang, 'Select Vehicle Category (including Van · 7-seater)', 'گاڑی کی کیٹگری منتخب کریں')}
             </label>
+            {(isMehranVehicle || isAltoVehicle) && (
+              <div className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
+                {isMehranVehicle
+                  ? tr(
+                      lang,
+                      'Mehran detected: locked strictly to Economy category.',
+                      'مہران گاڑی صرف اکانومی کیٹیگری میں رجسٹر ہو سکتی ہے۔'
+                    )
+                  : tr(
+                      lang,
+                      'Alto detected: allowed up to Comfort max (higher categories locked).',
+                      'آلٹو گاڑی صرف اکانومی یا کمفرٹ میں رجسٹر ہو سکتی ہے (کمفرٹ پلس اور بڑی کیٹیگری بند ہے)۔'
+                    )}
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {fleetCategories.map((f) => {
                 const active = vehicleCategoryId === f.id;
+                const canonical = enforceVehicleTierConstraints(f.id, f.name);
+                const blockedForVehicle =
+                  (isMehranVehicle && canonical !== 'fleet-economy') ||
+                  (isAltoVehicle &&
+                    ['fleet-comfort-plus', 'fleet-sedan', 'fleet-suv', 'fleet-premium', 'fleet-luxury'].includes(
+                      canonical
+                    ));
                 return (
                   <button
                     key={f.id}
                     type="button"
+                    disabled={blockedForVehicle}
                     onClick={() => {
-                      setVehicleCategoryId(f.id);
+                      if (blockedForVehicle) return;
+                      const safeCat = enforceVehicleTierConstraints(f.id, vehicleName) || f.id;
+                      setVehicleCategoryId(safeCat);
                       if (f.seating_capacity) setSeatingCapacity(f.seating_capacity);
                     }}
                     className={`p-2.5 rounded-xl border text-start transition-all flex items-center gap-2 ${
-                      active
+                      blockedForVehicle
+                        ? 'opacity-40 cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'
+                        : active
                         ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10] ring-1 ring-[#D4A017]'
                         : 'border-[#E6DAC0] bg-white text-[#0D0D10] hover:border-[#D4A017]'
                     }`}

@@ -18,6 +18,7 @@ import {
   Navigation,
   Phone,
   Plus,
+  QrCode,
   Route,
   Share2,
   ShieldAlert,
@@ -45,6 +46,7 @@ import {
 } from '../../components/BookingMotion';
 import { LuxuryMonogram, VehicleImage } from '../../components/BrandMark';
 import { CancellationReasonModal } from '../../components/CancellationReasonModal';
+import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
 import {
@@ -67,12 +69,15 @@ import type {
   Language,
   MapPoint,
   PublicConfig,
+  PublicDriverQrBio,
   RouteResult,
   ServiceType,
 } from '../../types';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
 import {
+  getCurrentGpsPosition,
   matchFleetCategory,
+  reverseGeocodeCoordinates,
   type AiUiActionDetail,
   type VoicePreparedRideDraft,
 } from '../../utils/voiceAgentActions';
@@ -89,7 +94,7 @@ import {
 } from '../../utils/bookingExpiry';
 import { isActiveBookingStatus, isPendingBookingStatus } from './PassengerSecondaryViews';
 import { enableInAppNotifications } from '../../utils/permissions';
-import { computeSeatFareMultiplier, normalizeFleetCategoryId } from '../../utils/fleetCategory';
+import { computeSeatFareMultiplier, getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
 
 const getLocalPassengerBookingsKey = (userId?: string) => `pr_local_bookings_passenger_${userId || 'guest'}`;
 
@@ -121,6 +126,9 @@ interface PassengerBookingFlowProps {
   onRequireAuth?: () => void;
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
   passengerLiveLocation?: { lat: number; lng: number } | null;
+  qrDriverBio?: PublicDriverQrBio | null;
+  qrLoading?: boolean;
+  onClearQrDriver?: () => void;
   onRefreshBookings: () => Promise<void>;
   onBookingCreated?: (booking: Booking) => void;
   onFullScreenChange?: (isFullScreen: boolean) => void;
@@ -162,6 +170,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   onRequireAuth,
   livePartnerLocations,
   passengerLiveLocation = null,
+  qrDriverBio = null,
+  qrLoading = false,
+  onClearQrDriver,
   onRefreshBookings,
   onBookingCreated,
   onFullScreenChange,
@@ -279,6 +290,57 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [lastWhatsAppUrl, setLastWhatsAppUrl] = useState<string | null>(null);
   const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
   const [cancellingTrackingId, setCancellingTrackingId] = useState<string | null>(null);
+  const appliedQrIdRef = useRef<string | null>(null);
+
+  const lockedQrVehicleCategoryId = useMemo(() => {
+    if (!qrDriverBio) return null;
+    return (
+      normalizeFleetCategoryId(qrDriverBio.vehicle_category_id, qrDriverBio.vehicle_name) ||
+      qrDriverBio.vehicle_category_id ||
+      'fleet-economy'
+    );
+  }, [qrDriverBio]);
+
+  useEffect(() => {
+    if (!qrDriverBio) {
+      appliedQrIdRef.current = null;
+      return;
+    }
+    if (appliedQrIdRef.current === qrDriverBio.id) return;
+    appliedQrIdRef.current = qrDriverBio.id;
+
+    setViewActiveTripTab(false);
+    setConfirmedBooking(null);
+    setShowReviewModal(false);
+    setBookingMode('go_now');
+    setServiceType('pick_and_drop');
+    setPassengersCount(1);
+    setDropoff(null);
+    setRoute(null);
+    if (lockedQrVehicleCategoryId) {
+      setSelectedVehicleId(lockedQrVehicleCategoryId);
+    }
+    setCurrentStep(2);
+
+    // Capture current GPS pickup automatically where the passenger scanned the car's QR sticker
+    void (async () => {
+      try {
+        const gps = await getCurrentGpsPosition(passengerLiveLocation);
+        if (!gps || userTouchedPickupRef.current) return;
+        setPickup({ label: '', lat: gps.lat, lng: gps.lng });
+        const area = await reverseGeocodeCoordinates(gps.lat, gps.lng);
+        if (!userTouchedPickupRef.current) {
+          setPickup({
+            label: area || `${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}`,
+            lat: gps.lat,
+            lng: gps.lng,
+          });
+        }
+      } catch {
+        // Fallback keeps default Islamabad pickup editable on Step 1
+      }
+    })();
+  }, [qrDriverBio, lockedQrVehicleCategoryId, passengerLiveLocation]);
 
   const resetWizardInputs = (mode: 'go_now' | 'schedule', pkgDays = 22) => {
     setDropoff(null);
@@ -880,10 +942,19 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   }, [config?.fleet, serviceType, bookingMode, passengersCount]);
 
   useEffect(() => {
+    if (
+      lockedQrVehicleCategoryId &&
+      vehiclesList.some((v) => v.id === lockedQrVehicleCategoryId)
+    ) {
+      if (selectedVehicleId !== lockedQrVehicleCategoryId) {
+        setSelectedVehicleId(lockedQrVehicleCategoryId);
+      }
+      return;
+    }
     if (vehiclesList.length > 0 && !vehiclesList.some((v) => v.id === selectedVehicleId)) {
       setSelectedVehicleId(vehiclesList[0].id);
     }
-  }, [vehiclesList, selectedVehicleId]);
+  }, [vehiclesList, selectedVehicleId, lockedQrVehicleCategoryId]);
 
   const selectedVehicle = useMemo(() => {
     return vehiclesList.find((v) => v.id === selectedVehicleId) || vehiclesList[0] || null;
@@ -969,6 +1040,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           scheduleDays: travelDays,
           notes,
           proposedFarePkr: offeredFare,
+          ...(qrDriverBio?.id ? { priorityPartnerId: qrDriverBio.id } : {}),
         },
       });
 
@@ -983,6 +1055,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         setConfirmedBooking(createdBooking);
         setShowReviewModal(false);
         setCurrentStep(7);
+        onClearQrDriver?.();
         onBookingCreated?.(createdBooking);
         if (launchViaWhatsApp && bookingMode === 'schedule') {
           const waUrl = buildBookingWhatsAppUrl(createdBooking, {
@@ -1125,7 +1198,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         void fetch('/api/push/dispatch-ride', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(localBooking),
+          body: JSON.stringify({
+            ...localBooking,
+            ...(qrDriverBio?.id ? { priorityPartnerId: qrDriverBio.id } : {}),
+          }),
         }).catch(() => {});
         if (firebaseUser?.emailVerified) {
           void syncBookingSummary({
@@ -1142,6 +1218,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         setConfirmedBooking(localBooking);
         setShowReviewModal(false);
         setCurrentStep(7);
+        onClearQrDriver?.();
         if (launchViaWhatsApp && bookingMode === 'schedule') {
           const waUrl = buildBookingWhatsAppUrl(localBooking, {
             packageDays: selectedPackageDays,
@@ -2067,6 +2144,19 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       {/* STEP 0: SERVICE SELECTOR HOME SCREEN (Matches MODEL 1 & MODEL 2 Luxury Layout) */}
       {!viewActiveTripTab && currentStep === 0 && (
         <div className={`flex-1 flex flex-col w-full px-4 sm:px-6 py-4 sm:py-6 max-w-md sm:max-w-xl mx-auto space-y-5 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+          {qrLoading && (
+            <div className="rounded-2xl border border-[#D4A017]/50 bg-[#0D0D10] text-white p-4 flex items-center gap-3 shadow-md">
+              <Loader2 className="w-5 h-5 text-[#F4C430] animate-spin shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-[#F4C430]">
+                  {tr(lang, 'Loading Captain QR Bio-Data...', 'کیپٹن کی QR تصدیق لوڈ ہو رہی ہے...')}
+                </div>
+                <div className="text-[11px] text-zinc-400">
+                  {tr(lang, 'Fetching CNIC, vehicle plate, and rating profile...', 'شناختی کارڈ، گاڑی نمبر اور ریٹنگ حاصل کی جا رہی ہے...')}
+                </div>
+              </div>
+            </div>
+          )}
           {/* Luxury Greeting Header */}
           <div className="space-y-0.5 pt-1">
             <p className={`text-xs font-medium tracking-wide ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
@@ -2552,6 +2642,67 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   : tr(lang, 'Calculating...', 'حساب ہو رہا ہے...')}
               </span>
             </div>
+
+            {qrDriverBio && (
+              <div className={`rounded-xl border p-2.5 space-y-2 ${
+                isDark ? 'bg-[#16151C] border-[#D4A017]/50 text-white' : 'bg-[#FFFDF5] border-[#D4A017] text-[#0D0D10]'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {qrDriverBio.avatar_url ? (
+                      <img
+                        src={qrDriverBio.avatar_url}
+                        alt={qrDriverBio.full_name}
+                        className="w-10 h-10 rounded-xl object-cover border border-[#D4A017] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-[#0D0D10] text-[#F4C430] font-display font-extrabold text-xs flex items-center justify-center shrink-0">
+                        {(qrDriverBio.full_name || 'DR').slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#D4A017] text-[#0D0D10] text-[9px] font-black uppercase tracking-wider shrink-0">
+                          <QrCode className="w-2.5 h-2.5" />
+                          {tr(lang, 'QR Boarded', 'QR تصدیق شدہ')}
+                        </span>
+                        <span className="font-display font-bold text-xs sm:text-sm truncate">
+                          {qrDriverBio.full_name}
+                        </span>
+                        {qrDriverBio.verification_status === 'approved' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        )}
+                      </div>
+                      <div className={`text-[11px] font-mono truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                        {qrDriverBio.vehicle_name || getFleetCategoryShortLabel(qrDriverBio.vehicle_category_id, qrDriverBio.vehicle_name, lang)}
+                        {qrDriverBio.vehicle_number ? ` · ${qrDriverBio.vehicle_number}` : ''}
+                        {qrDriverBio.cnic_number ? ` · CNIC: ${qrDriverBio.cnic_number}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearQrDriver?.();
+                      setCurrentStep(0);
+                    }}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold shrink-0 ${
+                      isDark ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800' : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                    }`}
+                  >
+                    {tr(lang, 'Exit QR', 'QR ختم')}
+                  </button>
+                </div>
+                <CaptainTierProgressBar
+                  completedTrips={qrDriverBio.completedTrips}
+                  avgRating={qrDriverBio.avgRating}
+                  ratingCount={qrDriverBio.ratingCount}
+                  precomputed={qrDriverBio.captainTier}
+                  lang={lang}
+                  compact
+                />
+              </div>
+            )}
           </div>
 
           <div className="relative flex-1 min-h-[380px]">
@@ -3234,28 +3385,96 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </div>
             )}
 
+            {qrDriverBio && (
+              <div className={`rounded-2xl border-2 p-3.5 sm:p-4 space-y-3 ${
+                isDark ? 'bg-[#17140B] border-[#D4A017] text-white' : 'bg-[#FFFBEB] border-[#D4A017] text-[#0D0D10]'
+              }`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {qrDriverBio.avatar_url ? (
+                      <img
+                        src={qrDriverBio.avatar_url}
+                        alt={qrDriverBio.full_name}
+                        className="w-14 h-14 rounded-2xl object-cover border-2 border-[#D4A017] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-2xl bg-[#0D0D10] text-[#F4C430] font-display font-extrabold text-base flex items-center justify-center shrink-0">
+                        {(qrDriverBio.full_name || 'DR').slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4A017] text-[#0D0D10] text-[10px] font-black uppercase tracking-wider">
+                          <QrCode className="w-3 h-3" />
+                          {tr(lang, 'QR Scanned Captain', 'QR اسکین شدہ کیپٹن')}
+                        </span>
+                        {qrDriverBio.verification_status === 'approved' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-500">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {tr(lang, 'Verified', 'تصدیق شدہ')}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-display font-extrabold text-sm sm:text-base truncate">
+                        {qrDriverBio.full_name}
+                      </h3>
+                      <p className={`text-xs font-mono truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                        {tr(lang, 'CNIC:', 'شناختی کارڈ:')} {qrDriverBio.cnic_number || tr(lang, 'Verified on File', 'تصدیق شدہ')}
+                      </p>
+                      <p className="text-xs font-bold text-[#D4A017] truncate">
+                        {qrDriverBio.vehicle_name || getFleetCategoryShortLabel(qrDriverBio.vehicle_category_id, qrDriverBio.vehicle_name, lang)}
+                        {qrDriverBio.vehicle_number ? ` · ${qrDriverBio.vehicle_number}` : ''}
+                        {qrDriverBio.city ? ` · ${qrDriverBio.city}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onClearQrDriver?.()}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold shrink-0 ${
+                      isDark ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50'
+                    }`}
+                  >
+                    {tr(lang, 'Unlock All Cars', 'دیگر گاڑیاں کھولیں')}
+                  </button>
+                </div>
+                <CaptainTierProgressBar
+                  completedTrips={qrDriverBio.completedTrips}
+                  avgRating={qrDriverBio.avgRating}
+                  ratingCount={qrDriverBio.ratingCount}
+                  precomputed={qrDriverBio.captainTier}
+                  lang={lang}
+                />
+              </div>
+            )}
+
             {/* 2-Column Side-by-Side Fleet Boxes (Pairs left & right on ALL screen sizes) */}
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
               {vehiclesList.map((vehicle) => {
                 const active = selectedVehicleId === vehicle.id;
                 const pricing = calculateVehiclePrice(vehicle);
+                const lockedOutByQr = Boolean(lockedQrVehicleCategoryId && vehicle.id !== lockedQrVehicleCategoryId);
 
                 return (
                   <button
                     key={vehicle.id}
                     type="button"
+                    disabled={lockedOutByQr}
                     onClick={() => {
+                      if (lockedOutByQr) return;
                       pendingAiOfferFareRef.current = null;
                       setSelectedVehicleId(vehicle.id);
                     }}
-                    className={`text-left p-2.5 sm:p-3.5 rounded-xl border-2 transition-all flex flex-col justify-between gap-2 relative active:scale-[0.98] ${
-                      active
+                    className={`text-left p-2.5 sm:p-3.5 rounded-xl border-2 transition-all flex flex-col justify-between gap-2 relative ${
+                      lockedOutByQr
+                        ? 'opacity-40 cursor-not-allowed border-zinc-800/40 bg-zinc-900/20'
+                        : active
                         ? isDark
-                          ? 'border-[#C89211] bg-gradient-to-br from-[#231D0F] via-[#15151C] to-[#1D170B] shadow-lg ring-2 ring-[#C89211]/35'
-                          : 'border-[#C89211] bg-[#FFFBEB] shadow-md ring-2 ring-[#C89211]/30'
+                          ? 'border-[#C89211] bg-gradient-to-br from-[#231D0F] via-[#15151C] to-[#1D170B] shadow-lg ring-2 ring-[#C89211]/35 active:scale-[0.98]'
+                          : 'border-[#C89211] bg-[#FFFBEB] shadow-md ring-2 ring-[#C89211]/30 active:scale-[0.98]'
                         : isDark
-                        ? 'border-zinc-800 bg-[#16161C] hover:border-zinc-700'
-                        : 'border-zinc-200 bg-white hover:border-[#C89211]/60 shadow-xs'
+                        ? 'border-zinc-800 bg-[#16161C] hover:border-zinc-700 active:scale-[0.98]'
+                        : 'border-zinc-200 bg-white hover:border-[#C89211]/60 shadow-xs active:scale-[0.98]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-1.5 w-full">
@@ -3269,7 +3488,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           ? 'bg-gradient-to-b from-[#DFB02D] to-[#C89211] text-[#0D0D10]'
                           : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700'
                       }`}>
-                        {active ? '✓' : `${vehicle.seating_capacity} ${tr(lang, 'Seats', 'سیٹ')}`}
+                        {lockedOutByQr
+                          ? tr(lang, 'Locked', 'لاک')
+                          : active
+                          ? '✓'
+                          : `${vehicle.seating_capacity} ${tr(lang, 'Seats', 'سیٹ')}`}
                       </span>
                     </div>
 
@@ -3727,6 +3950,25 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             </div>
 
             <div className="p-4 sm:p-5 space-y-3 max-h-[68vh] overflow-y-auto text-xs sm:text-sm">
+              {qrDriverBio && (
+                <div
+                  className="rounded-xl border p-3 flex items-center gap-3"
+                  style={{ backgroundColor: '#FFFBEB', borderColor: '#D4A017', color: '#0D0D10' }}
+                >
+                  <QrCode className="w-5 h-5 text-[#B8860B] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-bold text-xs">
+                      {tr(lang, 'Direct QR Priority Booking:', 'QR اسکین ڈائریکٹ بُکنگ:')}{' '}
+                      {qrDriverBio.full_name}
+                    </div>
+                    <div className="text-[11px] font-mono" style={{ color: '#52525B' }}>
+                      {qrDriverBio.vehicle_name || 'Verified Car'}
+                      {qrDriverBio.vehicle_number ? ` · ${qrDriverBio.vehicle_number}` : ''}
+                      {qrDriverBio.cnic_number ? ` · CNIC: ${qrDriverBio.cnic_number}` : ''}
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 px-3.5" style={{ backgroundColor: '#FAFAFA' }}>
                 <div className="py-2.5 flex justify-between gap-3">
                   <span className="shrink-0 font-medium" style={{ color: '#52525B' }}>{tr(lang, 'Pickup (A)', 'پِک اپ (A)')}</span>

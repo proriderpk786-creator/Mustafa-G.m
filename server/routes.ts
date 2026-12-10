@@ -25,6 +25,7 @@ import {
   updatePushDeviceState,
 } from './push.ts';
 import {
+  computeCaptainTier,
   computeRecommendedMapViewport,
   computeSeatFareMultiplier,
   emitToApprovedOnlinePartners,
@@ -44,6 +45,7 @@ import {
   runPredictiveRoutingAnalysis,
   runSafetyMonitoringAnalysis,
   runSearchGrounding,
+  scanPartnerDocumentWithGemini,
   transcribeAudioBuffer,
   type AiPersona,
   type ChatDepth,
@@ -555,6 +557,10 @@ export function buildMonthlySchedulePayload(booking: any) {
       driverCompletedAt: row?.driver_completed_at || null,
       passengerConfirmed: Boolean(row?.passenger_confirmed),
       passengerConfirmedAt: row?.passenger_confirmed_at || null,
+      morningDriverAt: row?.morning_driver_at || null,
+      morningPassengerAt: row?.morning_passenger_at || null,
+      eveningDriverAt: row?.evening_driver_at || null,
+      eveningPassengerAt: row?.evening_passenger_at || null,
       adminVerified: Boolean(row?.admin_verified),
       payoutReleased: Boolean(row?.payout_released),
       payoutTxRef: row?.payout_tx_ref || '',
@@ -572,6 +578,8 @@ export function buildMonthlySchedulePayload(booking: any) {
   const passengerDoneCount = days.filter((d) => d.passengerConfirmed).length;
   const verifiedCount = days.filter((d) => (d.driverCompleted && d.passengerConfirmed) || d.adminVerified).length;
   const paidDaysCount = days.filter((d) => d.payoutReleased).length;
+  const morningVerifiedCount = days.filter((d) => Boolean(d.morningDriverAt && d.morningPassengerAt)).length;
+  const eveningVerifiedCount = days.filter((d) => Boolean(d.eveningDriverAt && d.eveningPassengerAt)).length;
 
   return {
     summary: {
@@ -592,6 +600,8 @@ export function buildMonthlySchedulePayload(booking: any) {
       verifiedCount,
       paidDaysCount,
       remainingDaysCount: Math.max(0, totalDays - verifiedCount),
+      morningVerifiedCount,
+      eveningVerifiedCount,
     },
     days,
   };
@@ -1957,10 +1967,37 @@ export function registerAppRoutes(app: Express) {
       res.status(404).json({ error: 'Account not found' });
       return;
     }
-    const partnerProfile =
-      req.auth!.role === 'partner'
-        ? db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub)
-        : undefined;
+    let partnerProfile: any = undefined;
+    if (req.auth!.role === 'partner') {
+      const rawProf = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
+      if (rawProf) {
+        let showcaseGallery: any[] = [];
+        try {
+          showcaseGallery = JSON.parse(rawProf.showcase_gallery || '[]');
+        } catch {
+          showcaseGallery = [];
+        }
+        const stats = db
+          .prepare(`
+            SELECT
+              (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ? AND cb.status = 'completed') AS completed_trips_count,
+              (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
+              (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = ?) AS rating_count
+          `)
+          .get(req.auth!.sub, req.auth!.sub, req.auth!.sub) as any;
+        const completedTripsCount = Number(stats?.completed_trips_count || 0);
+        const avgRating = stats?.avg_rating !== null && stats?.avg_rating !== undefined ? Number(stats.avg_rating) : null;
+        partnerProfile = {
+          ...rawProf,
+          service_eligibility: JSON.parse(rawProf.service_eligibility || '[]'),
+          showcase_gallery: Array.isArray(showcaseGallery) ? showcaseGallery : [],
+          completed_trips_count: completedTripsCount,
+          avg_rating: avgRating,
+          rating_count: Number(stats?.rating_count || 0),
+          captain_tier: computeCaptainTier(completedTripsCount, avgRating),
+        };
+      }
+    }
     res.json({ user, partnerProfile });
   });
 
@@ -2245,6 +2282,7 @@ export function registerAppRoutes(app: Express) {
       scheduleDays,
       notes,
       proposedFarePkr,
+      priorityPartnerId: requestedPriorityPartnerId,
     } = b;
 
     if (
@@ -2407,10 +2445,34 @@ export function registerAppRoutes(app: Express) {
     let priorityPartnerId: string | null = null;
     let priorityDistanceKm: number | null = null;
 
-    if (bookingMode === 'go_now') {
+    if (requestedPriorityPartnerId && typeof requestedPriorityPartnerId === 'string') {
+      const qrPartner = db
+        .prepare(`
+          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.verification_status, u.status AS user_status
+          FROM partner_profiles pp
+          JOIN users u ON u.id = pp.user_id
+          WHERE pp.user_id = ? AND u.role = 'partner'
+        `)
+        .get(requestedPriorityPartnerId.trim()) as any;
+      if (qrPartner && qrPartner.user_status !== 'suspended' && !['rejected', 'suspended'].includes(qrPartner.verification_status || '')) {
+        priorityPartnerId = qrPartner.user_id;
+        const hasGps =
+          Number.isFinite(Number(qrPartner.current_lat)) &&
+          Number.isFinite(Number(qrPartner.current_lng)) &&
+          (Math.abs(Number(qrPartner.current_lat)) > 0.001 || Math.abs(Number(qrPartner.current_lng)) > 0.001);
+        priorityDistanceKm = hasGps
+          ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(qrPartner.current_lat), Number(qrPartner.current_lng)) * 100) / 100
+          : null;
+      }
+    }
+
+    if (bookingMode === 'go_now' && !priorityPartnerId) {
       const onlinePartners = db
         .prepare(`
-          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.service_eligibility
+          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.service_eligibility,
+                 COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+                 (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
+                 (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
           FROM partner_profiles pp
           JOIN users u ON u.id = pp.user_id
           WHERE COALESCE(u.status, 'active') != 'suspended'
@@ -2429,21 +2491,38 @@ export function registerAppRoutes(app: Express) {
           vehicle_category_id: string | null;
           vehicle_name: string | null;
           service_eligibility: string | null;
+          accept_lower_categories: number;
+          completed_trips: number;
+          avg_rating: number | null;
         }>;
 
       const scored = onlinePartners
-        .filter((p) => isSameFleetCategory(p.vehicle_category_id, p.vehicle_name, fleet.id, fleet.name))
+        .filter((p) =>
+          isRideEligibleForPartner({
+            bookingMode,
+            serviceType,
+            rideCategoryId: fleet.id,
+            rideCategoryName: fleet.name,
+            partnerCategoryId: p.vehicle_category_id,
+            partnerVehicleName: p.vehicle_name,
+            partnerAcceptLowerCategories: p.accept_lower_categories === 1,
+          })
+        )
         .map((p) => {
           const hasGps = Number.isFinite(Number(p.current_lat)) && Number.isFinite(Number(p.current_lng)) && (Number(p.current_lat) !== 0 || Number(p.current_lng) !== 0);
           const distKm = hasGps
             ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(p.current_lat), Number(p.current_lng)) * 100) / 100
             : 9999;
+          const tier = computeCaptainTier(Number(p.completed_trips || 0), p.avg_rating);
+          const effectiveScore = distKm - (tier.priorityRank - 1) * 1.2;
           return {
             userId: p.user_id,
             distKm,
+            priorityRank: tier.priorityRank,
+            effectiveScore,
           };
         })
-        .sort((a, b) => a.distKm - b.distKm);
+        .sort((a, b) => a.effectiveScore - b.effectiveScore);
 
       if (scored.length > 0) {
         priorityPartnerId = scored[0].userId;
@@ -2507,13 +2586,13 @@ export function registerAppRoutes(app: Express) {
 
     const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
 
-    if (bookingMode === 'go_now' && priorityPartnerId) {
+    if (priorityPartnerId) {
       createNotification(
         priorityPartnerId,
         'partner',
-        'Priority Instant Ride',
-        `Priority Instant Request Nearby (${bookingId})`,
-        `You are the nearest Pro Partner${priorityDistanceKm !== null ? ` (${priorityDistanceKm} km away)` : ''}. Fare Rs. ${proposed.toLocaleString()} — Tap to accept directly.`,
+        bookingMode === 'go_now' ? 'Priority Instant Ride' : 'QR Priority Ride',
+        `Priority Ride Request (${bookingId})`,
+        `${bookingMode === 'go_now' ? `Priority request${priorityDistanceKm !== null ? ` (${priorityDistanceKm} km away)` : ''}. ` : ''}Fare Rs. ${proposed.toLocaleString()} — Tap to respond directly.`,
         bookingId
       );
       emitToUser(priorityPartnerId, 'partner', 'booking:priority', {
@@ -2524,13 +2603,14 @@ export function registerAppRoutes(app: Express) {
       });
     }
 
-    // Open Dispatch: notify ALL eligible partner phones (regardless of distance or online toggle)
-    // - Monthly Pick & Drop (schedule + pick_and_drop): ALL categories except Bike & Rickshaw
-    // - Instant Booking (go_now) / other modes: strict matching category
+    // Open Dispatch: notify ALL eligible partner phones (ordered by Captain Tier priority)
     try {
       const candidatePartners = db
         .prepare(`
-          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online
+          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online,
+                 COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+                 (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
+                 (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
           FROM partner_profiles pp
           JOIN users u ON u.id = pp.user_id
           WHERE u.status = 'active'
@@ -2543,22 +2623,32 @@ export function registerAppRoutes(app: Express) {
           vehicle_category_id: string | null;
           vehicle_name: string | null;
           is_online: number;
+          accept_lower_categories: number;
+          completed_trips: number;
+          avg_rating: number | null;
         }>;
 
       const isMonthlyPnD = isMonthlyPickAndDropRide(bookingMode, serviceType);
+      const rankedCandidates = candidatePartners
+        .filter((p) =>
+          isRideEligibleForPartner({
+            bookingMode,
+            serviceType,
+            rideCategoryId: fleet.id,
+            rideCategoryName: fleet.name,
+            partnerCategoryId: p.vehicle_category_id,
+            partnerVehicleName: p.vehicle_name,
+            allowUncategorizedForOpenPickAndDrop: true,
+            partnerAcceptLowerCategories: p.accept_lower_categories === 1,
+          })
+        )
+        .map((p) => ({
+          ...p,
+          priorityRank: computeCaptainTier(Number(p.completed_trips || 0), p.avg_rating).priorityRank,
+        }))
+        .sort((a, b) => b.priorityRank - a.priorityRank);
 
-      for (const p of candidatePartners) {
-        const eligible = isRideEligibleForPartner({
-          bookingMode,
-          serviceType,
-          rideCategoryId: fleet.id,
-          rideCategoryName: fleet.name,
-          partnerCategoryId: p.vehicle_category_id,
-          partnerVehicleName: p.vehicle_name,
-          allowUncategorizedForOpenPickAndDrop: true,
-        });
-        if (!eligible) continue;
-
+      for (const p of rankedCandidates) {
         const hasGps =
           Number.isFinite(Number(p.current_lat)) &&
           Number.isFinite(Number(p.current_lng)) &&
@@ -3174,6 +3264,16 @@ export function registerAppRoutes(app: Express) {
     } catch {
       showcaseGallery = [];
     }
+    const stats = db
+      .prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ? AND cb.status = 'completed') AS completed_trips_count,
+          (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
+          (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = ?) AS rating_count
+      `)
+      .get(req.auth!.sub, req.auth!.sub, req.auth!.sub) as any;
+    const completedTripsCount = Number(stats?.completed_trips_count || 0);
+    const avgRating = stats?.avg_rating !== null && stats?.avg_rating !== undefined ? Number(stats.avg_rating) : null;
     res.json({
       user,
       partnerProfile: partnerProfile
@@ -3181,6 +3281,10 @@ export function registerAppRoutes(app: Express) {
             ...partnerProfile,
             service_eligibility: JSON.parse(partnerProfile.service_eligibility || '[]'),
             showcase_gallery: Array.isArray(showcaseGallery) ? showcaseGallery : [],
+            completed_trips_count: completedTripsCount,
+            avg_rating: avgRating,
+            rating_count: Number(stats?.rating_count || 0),
+            captain_tier: computeCaptainTier(completedTripsCount, avgRating),
           }
         : null,
       documents,
@@ -3192,17 +3296,23 @@ export function registerAppRoutes(app: Express) {
       fullName,
       phone,
       referencePhone,
+      fatherName,
       cnicNumber,
+      cnicIssueDate,
       cnicExpiry,
       licenceNumber,
       licenceExpiry,
       vehicleCategoryId,
       vehicleName,
       vehicleNumber,
+      ownerName,
+      taxPaidStatus,
+      taxDueDate,
       seatingCapacity,
       fuelType,
       operatingCity,
       serviceEligibility,
+      acceptLowerCategories,
       isDraft,
     } = req.body || {};
 
@@ -3249,6 +3359,11 @@ export function registerAppRoutes(app: Express) {
 
     const current = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
 
+    const effectiveVehicleName = typeof vehicleName === 'string' && vehicleName.trim() ? vehicleName.trim() : current.vehicle_name;
+    const rawCatInput = vehicleCategoryId ?? current.vehicle_category_id;
+    const enforcedCategoryId =
+      normalizeFleetCategoryId(rawCatInput, effectiveVehicleName) || (vehicleCategoryId ?? null);
+
     if (cleanFullName || cleanPhone || cleanCity) {
       db.prepare(`
         UPDATE users
@@ -3264,7 +3379,7 @@ export function registerAppRoutes(app: Express) {
     if (
       current.verification_status === 'approved' &&
       ((vehicleNumber && vehicleNumber !== current.vehicle_number) ||
-        (vehicleCategoryId && vehicleCategoryId !== current.vehicle_category_id))
+        (enforcedCategoryId && enforcedCategoryId !== current.vehicle_category_id))
     ) {
       db.prepare(`
         UPDATE partner_profiles
@@ -3274,7 +3389,14 @@ export function registerAppRoutes(app: Express) {
         WHERE user_id = ?
       `).run(
         cleanRefPhone,
-        JSON.stringify({ vehicleCategoryId, vehicleName, vehicleNumber, seatingCapacity, fuelType, serviceEligibility }),
+        JSON.stringify({
+          vehicleCategoryId: enforcedCategoryId,
+          vehicleName,
+          vehicleNumber,
+          seatingCapacity,
+          fuelType,
+          serviceEligibility,
+        }),
         req.auth!.sub
       );
       const updatedUser = db
@@ -3283,6 +3405,7 @@ export function registerAppRoutes(app: Express) {
       res.json({
         queuedForReview: true,
         user: updatedUser,
+        enforcedVehicleCategoryId: enforcedCategoryId,
         message: 'Sensitive vehicle changes saved for Super Admin review before activation.',
       });
       return;
@@ -3306,33 +3429,45 @@ export function registerAppRoutes(app: Express) {
     db.prepare(`
       UPDATE partner_profiles
       SET reference_phone = COALESCE(NULLIF(?, ''), reference_phone),
+          father_name = COALESCE(NULLIF(?, ''), father_name),
           cnic_number = COALESCE(?, cnic_number),
+          cnic_issue_date = COALESCE(NULLIF(?, ''), cnic_issue_date),
           cnic_expiry = COALESCE(?, cnic_expiry),
           licence_number = COALESCE(?, licence_number),
           licence_expiry = COALESCE(?, licence_expiry),
           vehicle_category_id = COALESCE(?, vehicle_category_id),
           vehicle_name = COALESCE(?, vehicle_name),
           vehicle_number = COALESCE(?, vehicle_number),
+          owner_name = COALESCE(NULLIF(?, ''), owner_name),
+          tax_paid_status = COALESCE(NULLIF(?, ''), tax_paid_status),
+          tax_due_date = COALESCE(NULLIF(?, ''), tax_due_date),
           seating_capacity = COALESCE(?, seating_capacity),
           fuel_type = COALESCE(?, fuel_type),
           operating_city = COALESCE(NULLIF(?, ''), operating_city),
           service_eligibility = COALESCE(?, service_eligibility),
+          accept_lower_categories = COALESCE(?, accept_lower_categories),
           verification_status = ?,
           updated_at = datetime('now')
       WHERE user_id = ?
     `).run(
       cleanRefPhone,
+      typeof fatherName === 'string' ? fatherName.trim().slice(0, 120) : '',
       cnicNumber ?? null,
+      typeof cnicIssueDate === 'string' ? cnicIssueDate.trim().slice(0, 40) : '',
       cnicExpiry ?? null,
       licenceNumber ?? null,
       licenceExpiry ?? null,
-      vehicleCategoryId ?? null,
+      enforcedCategoryId ?? null,
       vehicleName ?? null,
       vehicleNumber ?? null,
+      typeof ownerName === 'string' ? ownerName.trim().slice(0, 120) : '',
+      typeof taxPaidStatus === 'string' ? taxPaidStatus.trim().slice(0, 80) : '',
+      typeof taxDueDate === 'string' ? taxDueDate.trim().slice(0, 40) : '',
       seatingCapacity ? Number(seatingCapacity) : null,
       fuelType ?? null,
       cleanCity,
       Array.isArray(serviceEligibility) ? JSON.stringify(serviceEligibility) : null,
+      typeof acceptLowerCategories === 'boolean' ? (acceptLowerCategories ? 1 : 0) : null,
       nextStatus,
       req.auth!.sub
     );
@@ -3364,7 +3499,12 @@ export function registerAppRoutes(app: Express) {
       emitToRole('admin', 'partner:document_uploaded', { partnerId: req.auth!.sub, submitted: true });
     }
 
-    res.json({ user: updatedUser, partnerProfile, submitted: !isDraft });
+    res.json({
+      user: updatedUser,
+      partnerProfile,
+      submitted: !isDraft,
+      enforcedVehicleCategoryId: enforcedCategoryId,
+    });
   };
 
   app.put('/api/partner/registration', requireRole('partner'), handlePartnerRegistrationSave);
@@ -3372,7 +3512,16 @@ export function registerAppRoutes(app: Express) {
 
   app.post('/api/partner/documents', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     const { docType, fileName, fileDataUrl, expiryDate, isPublic } = req.body || {};
-    const validTypes = ['profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'vehicle_registration', 'vehicle_photo'];
+    const validTypes = [
+      'profile_photo',
+      'cnic_front',
+      'cnic_back',
+      'driving_licence',
+      'driving_licence_back',
+      'vehicle_registration',
+      'vehicle_registration_back',
+      'vehicle_photo',
+    ];
     if (!validTypes.includes(docType) || !fileName || !fileDataUrl) {
       res.status(400).json({ error: 'Document type, file name, and uploaded file data are required.' });
       return;
@@ -3476,6 +3625,7 @@ export function registerAppRoutes(app: Express) {
       profilePublished,
       profileTemplate,
       showcaseGallery,
+      acceptLowerCategories,
     } = req.body || {};
 
     const cleanGallery = Array.isArray(showcaseGallery)
@@ -3507,6 +3657,7 @@ export function registerAppRoutes(app: Express) {
           profile_published = COALESCE(?, profile_published),
           profile_template = COALESCE(?, profile_template),
           showcase_gallery = COALESCE(?, showcase_gallery),
+          accept_lower_categories = COALESCE(?, accept_lower_categories),
           updated_at = datetime('now')
       WHERE user_id = ?
     `).run(
@@ -3519,6 +3670,7 @@ export function registerAppRoutes(app: Express) {
       typeof profilePublished === 'boolean' ? (profilePublished ? 1 : 0) : null,
       safeTemplate,
       cleanGallery ? JSON.stringify(cleanGallery) : null,
+      typeof acceptLowerCategories === 'boolean' ? (acceptLowerCategories ? 1 : 0) : null,
       req.auth!.sub
     );
 
@@ -3541,9 +3693,9 @@ export function registerAppRoutes(app: Express) {
     const row = db
       .prepare(`
         SELECT u.id, u.full_name, u.city, u.operating_area,
-               pp.verification_status, pp.vehicle_category_id, pp.vehicle_name, pp.vehicle_number, pp.seating_capacity,
+               pp.verification_status, pp.cnic_number, pp.vehicle_category_id, pp.vehicle_name, pp.vehicle_number, pp.seating_capacity,
                pp.handle, pp.bio, pp.cover_photo_url, pp.cover_is_public, pp.avatar_url, pp.avatar_is_public,
-               pp.profile_published, pp.profile_template, pp.showcase_gallery
+               pp.profile_published, pp.profile_template, pp.showcase_gallery, pp.is_online
         FROM users u
         JOIN partner_profiles pp ON pp.user_id = u.id
         WHERE u.id = ? AND u.role = 'partner'
@@ -3555,49 +3707,71 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
-    if (!row.profile_published) {
-      res.json({
-        published: false,
-        id: row.id,
-        full_name: row.full_name,
-        city: row.city,
-        verification_status: row.verification_status,
-      });
-      return;
-    }
+    const stats = db
+      .prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ? AND cb.status = 'completed') AS completed_trips,
+          (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
+          (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = ?) AS rating_count
+      `)
+      .get(partnerId, partnerId, partnerId) as any;
 
-    const completedTrips = (
-      db.prepare(`SELECT COUNT(*) as c FROM bookings WHERE partner_id = ? AND status = 'completed'`).get(partnerId) as { c: number }
-    ).c;
+    const completedTrips = Number(stats?.completed_trips || 0);
+    const avgRating = stats?.avg_rating !== null && stats?.avg_rating !== undefined ? Number(stats.avg_rating) : null;
+    const ratingCount = Number(stats?.rating_count || 0);
+    const captainTier = computeCaptainTier(completedTrips, avgRating);
 
-    const docs = db
-      .prepare('SELECT id, doc_type, file_name, file_data_url, status, is_public, uploaded_at FROM partner_documents WHERE partner_id = ? AND is_public = 1')
-      .all(partnerId);
+    const normalizedCategoryId =
+      normalizeFleetCategoryId(row.vehicle_category_id, row.vehicle_name) || row.vehicle_category_id || '';
+    const vehiclePhotoRow = db
+      .prepare(`SELECT file_data_url FROM partner_documents WHERE partner_id = ? AND doc_type = 'vehicle_photo' LIMIT 1`)
+      .get(partnerId) as { file_data_url?: string } | undefined;
+    const profilePhotoRow = !row.avatar_url
+      ? (db
+          .prepare(`SELECT file_data_url FROM partner_documents WHERE partner_id = ? AND doc_type = 'profile_photo' LIMIT 1`)
+          .get(partnerId) as { file_data_url?: string } | undefined)
+      : undefined;
+
+    const rawCnic = String(row.cnic_number || '').trim();
+    const docs = row.profile_published
+      ? db
+          .prepare('SELECT id, doc_type, file_name, file_data_url, status, is_public, uploaded_at FROM partner_documents WHERE partner_id = ? AND is_public = 1')
+          .all(partnerId)
+      : [];
 
     let gallery: any[] = [];
-    try {
-      const parsed = JSON.parse(row.showcase_gallery || '[]');
-      gallery = Array.isArray(parsed) ? parsed.filter((g: any) => g && g.is_public === 1) : [];
-    } catch {
-      gallery = [];
+    if (row.profile_published) {
+      try {
+        const parsed = JSON.parse(row.showcase_gallery || '[]');
+        gallery = Array.isArray(parsed) ? parsed.filter((g: any) => g && g.is_public === 1) : [];
+      } catch {
+        gallery = [];
+      }
     }
 
     res.json({
-      published: true,
+      published: Boolean(row.profile_published),
       id: row.id,
       full_name: row.full_name,
-      handle: row.handle || '',
-      bio: row.bio || '',
+      cnic_number: rawCnic,
+      handle: row.profile_published ? row.handle || '' : '',
+      bio: row.profile_published ? row.bio || '' : '',
       city: row.city,
       operating_area: row.operating_area || '',
       verification_status: row.verification_status,
+      is_online: row.is_online === 1,
+      vehicle_category_id: normalizedCategoryId,
       vehicle_name: row.vehicle_name || '',
       vehicle_number: row.vehicle_number || '',
       seating_capacity: row.seating_capacity || 4,
       profile_template: row.profile_template || 'clean_light',
-      cover_photo_url: row.cover_is_public ? row.cover_photo_url || '' : '',
-      avatar_url: row.avatar_is_public ? row.avatar_url || '' : '',
+      cover_photo_url: row.profile_published && row.cover_is_public ? row.cover_photo_url || '' : '',
+      avatar_url: row.avatar_url || profilePhotoRow?.file_data_url || '',
+      vehicle_photo_url: vehiclePhotoRow?.file_data_url || '',
       completedTrips,
+      avgRating,
+      ratingCount,
+      captainTier,
       gallery,
       publicDocuments: docs,
     });
@@ -3862,6 +4036,7 @@ export function registerAppRoutes(app: Express) {
             rideCategoryName: r.vehicle_category_name,
             partnerCategoryId: profile?.vehicle_category_id,
             partnerVehicleName: profile?.vehicle_name,
+            partnerAcceptLowerCategories: profile?.accept_lower_categories === 1,
           })
       )
       .filter((r) => !isBusy || r.booking_mode === 'schedule')
@@ -3948,6 +4123,7 @@ export function registerAppRoutes(app: Express) {
         rideCategoryName: fleet?.name,
         partnerCategoryId: profile?.vehicle_category_id,
         partnerVehicleName: profile?.vehicle_name,
+        partnerAcceptLowerCategories: profile?.accept_lower_categories === 1,
       })
     ) {
       res.status(403).json({
@@ -4199,6 +4375,7 @@ export function registerAppRoutes(app: Express) {
         rideCategoryName: offerFleet?.name,
         partnerCategoryId: profile?.vehicle_category_id,
         partnerVehicleName: profile?.vehicle_name,
+        partnerAcceptLowerCategories: profile?.accept_lower_categories === 1,
       })
     ) {
       res.status(403).json({
@@ -4494,6 +4671,227 @@ export function registerAppRoutes(app: Express) {
 
     res.json({
       ...payload,
+      settledNow: settled,
+    });
+  });
+
+  // QR Code Morning & Evening Monthly Attendance Check-In (Passenger scans Driver QR, or Driver scans Passenger QR)
+  app.post('/api/bookings/:id/monthly-schedule/qr-scan', requireAuth, (req: AuthedRequest, res: Response) => {
+    const booking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(req.params.id) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Monthly ride booking not found.' });
+      return;
+    }
+    if (booking.booking_mode !== 'schedule') {
+      res.status(400).json({ error: 'QR attendance check-in only applies to scheduled monthly rides.' });
+      return;
+    }
+
+    const role = req.auth!.role;
+    const userId = req.auth!.sub;
+    const allowed =
+      role === 'admin' ||
+      (role === 'passenger' && booking.passenger_id === userId) ||
+      (role === 'partner' && booking.partner_id === userId);
+    if (!allowed) {
+      res.status(403).json({ error: 'Forbidden: this QR scan does not match your assigned monthly ride.' });
+      return;
+    }
+    if (!booking.partner_id && role === 'partner') {
+      res.status(400).json({ error: 'This monthly ride has not been assigned to you yet.' });
+      return;
+    }
+
+    const rawShift = String(req.body?.shift || '').trim().toLowerCase();
+    const pktNow = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    const shift: 'morning' | 'evening' =
+      rawShift === 'morning' || rawShift === 'evening'
+        ? rawShift
+        : pktNow.getUTCHours() < 13
+        ? 'morning'
+        : 'evening';
+
+    const totalDays = resolveBookingTotalDays(booking.package_id);
+    const allLogs = db
+      .prepare(`SELECT * FROM monthly_duty_logs WHERE booking_id = ? ORDER BY day_number ASC`)
+      .all(booking.id) as any[];
+    const byDay = new Map<number, any>(allLogs.map((r) => [Number(r.day_number), r]));
+
+    const toPktDateKey = (iso?: string | null) => {
+      if (!iso) return null;
+      const ms = Date.parse(iso);
+      if (!Number.isFinite(ms)) return null;
+      return new Date(ms + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    };
+    const todayPkt = pktNow.toISOString().slice(0, 10);
+
+    let dayNumber = Math.trunc(Number(req.body?.dayNumber));
+    if (!Number.isFinite(dayNumber) || dayNumber < 1 || dayNumber > totalDays) {
+      let resolvedDay: number | null = null;
+      for (let n = 1; n <= totalDays; n++) {
+        const row = byDay.get(n);
+        if (!row) continue;
+        const dates = [
+          row.morning_driver_at,
+          row.morning_passenger_at,
+          row.evening_driver_at,
+          row.evening_passenger_at,
+          row.driver_completed_at,
+          row.passenger_confirmed_at,
+        ];
+        if (dates.some((dt) => toPktDateKey(dt) === todayPkt)) {
+          resolvedDay = n;
+          break;
+        }
+      }
+      if (!resolvedDay) {
+        for (let n = 1; n <= totalDays; n++) {
+          const row = byDay.get(n);
+          if (!row) {
+            resolvedDay = n;
+            break;
+          }
+          if (row.payout_released) continue;
+          if (!(row.driver_completed && row.passenger_confirmed) && !row.admin_verified) {
+            resolvedDay = n;
+            break;
+          }
+        }
+      }
+      dayNumber = resolvedDay || totalDays;
+    }
+
+    const existing = byDay.get(dayNumber);
+    const nowIso = new Date().toISOString();
+    const rowId = existing?.id || genId('DUTY');
+
+    const nextMorningDriver =
+      role === 'partner' && shift === 'morning' ? nowIso : existing?.morning_driver_at || null;
+    const nextMorningPassenger =
+      role === 'passenger' && shift === 'morning' ? nowIso : existing?.morning_passenger_at || null;
+    const nextEveningDriver =
+      role === 'partner' && shift === 'evening' ? nowIso : existing?.evening_driver_at || null;
+    const nextEveningPassenger =
+      role === 'passenger' && shift === 'evening' ? nowIso : existing?.evening_passenger_at || null;
+
+    const nextDriverCompleted =
+      role === 'partner' ? true : Boolean(existing?.driver_completed);
+    const nextPassengerConfirmed =
+      role === 'passenger' ? true : Boolean(existing?.passenger_confirmed);
+    const nextDriverAt =
+      role === 'partner' ? (existing?.driver_completed_at || nowIso) : existing?.driver_completed_at || null;
+    const nextPassengerAt =
+      role === 'passenger' ? (existing?.passenger_confirmed_at || nowIso) : existing?.passenger_confirmed_at || null;
+
+    const tag = `[SHIFT|MD=${nextMorningDriver ? nextMorningDriver.slice(0, 24) : '-'}|MP=${nextMorningPassenger ? nextMorningPassenger.slice(0, 24) : '-'}|ED=${nextEveningDriver ? nextEveningDriver.slice(0, 24) : '-'}|EP=${nextEveningPassenger ? nextEveningPassenger.slice(0, 24) : '-'}]`;
+    const prevPlainNote = String(existing?.note || '')
+      .replace(/\[SHIFT\|MD=[^|\]]*\|MP=[^|\]]*\|ED=[^|\]]*\|EP=[^|\]]*\]/, '')
+      .trim();
+    const nextNote = (prevPlainNote ? `${tag} ${prevPlainNote}` : tag).slice(0, 200);
+
+    if (!existing) {
+      db.prepare(`
+        INSERT INTO monthly_duty_logs (
+          id, booking_id, day_number, passenger_id, partner_id,
+          driver_completed, driver_completed_at,
+          passenger_confirmed, passenger_confirmed_at,
+          morning_driver_at, morning_passenger_at,
+          evening_driver_at, evening_passenger_at,
+          admin_verified, admin_verified_at,
+          note, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, datetime('now'))
+      `).run(
+        rowId,
+        booking.id,
+        dayNumber,
+        booking.passenger_id,
+        booking.partner_id || null,
+        nextDriverCompleted ? 1 : 0,
+        nextDriverAt,
+        nextPassengerConfirmed ? 1 : 0,
+        nextPassengerAt,
+        nextMorningDriver,
+        nextMorningPassenger,
+        nextEveningDriver,
+        nextEveningPassenger,
+        nextNote
+      );
+    } else {
+      db.prepare(`
+        UPDATE monthly_duty_logs
+        SET partner_id = COALESCE(?, partner_id),
+            driver_completed = ?,
+            driver_completed_at = ?,
+            passenger_confirmed = ?,
+            passenger_confirmed_at = ?,
+            morning_driver_at = ?,
+            morning_passenger_at = ?,
+            evening_driver_at = ?,
+            evening_passenger_at = ?,
+            note = ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(
+        booking.partner_id || null,
+        nextDriverCompleted ? 1 : 0,
+        nextDriverAt,
+        nextPassengerConfirmed ? 1 : 0,
+        nextPassengerAt,
+        nextMorningDriver,
+        nextMorningPassenger,
+        nextEveningDriver,
+        nextEveningPassenger,
+        nextNote,
+        existing.id
+      );
+    }
+
+    const settled = settleVerifiedMonthlyDays(booking.id);
+    const shiftLabel = shift === 'morning' ? 'Morning' : 'Evening';
+
+    if (role === 'partner') {
+      createNotification(
+        booking.passenger_id,
+        'passenger',
+        'Booking Updates',
+        `QR ${shiftLabel} Attendance Logged (Day ${dayNumber}/${totalDays})`,
+        `Your captain scanned your ${shiftLabel} QR attendance for Day ${dayNumber} on ${booking.id}.`,
+        booking.id
+      );
+    } else if (role === 'passenger' && booking.partner_id) {
+      createNotification(
+        booking.partner_id,
+        'partner',
+        'Booking Updates',
+        `Passenger ${shiftLabel} QR Attendance (Day ${dayNumber}/${totalDays})`,
+        `Your passenger scanned your ${shiftLabel} QR pass for Day ${dayNumber} on ${booking.id}.`,
+        booking.id
+      );
+    }
+
+    const updatedBooking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(booking.id) as any;
+    const payload = buildMonthlySchedulePayload(updatedBooking);
+
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', {
+      bookingId: booking.id,
+      dayNumber,
+      shift,
+      viaQr: true,
+    });
+    if (booking.partner_id) {
+      emitToUser(booking.partner_id, 'partner', 'booking:updated', {
+        bookingId: booking.id,
+        dayNumber,
+        shift,
+        viaQr: true,
+      });
+    }
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id, dayNumber, shift, viaQr: true });
+
+    res.json({
+      ...payload,
+      scannedDayNumber: dayNumber,
+      scannedShift: shift,
       settledNow: settled,
     });
   });
@@ -5091,20 +5489,25 @@ export function registerAppRoutes(app: Express) {
       const base64Data = matches[2];
 
       const ai = getGeminiClient('v1beta');
-      const prompt = `You are an expert OCR and document analysis engine for Pakistan CNIC (National Identity Card) and Driving Licences.
+      const prompt = `You are an expert OCR and document analysis engine for Pakistani official documents (CNIC, Driving Licence, Vehicle Registration Book / Smart Card).
 Analyze the provided image (${docType || 'document'}) and extract all readable information accurately.
-Also inspect image quality: check if the image is sharp, clear, well-lit, and fully readable, or if it is blurry, dark, incomplete, or unreadable.
 
 Return a valid JSON object with EXACTLY the following keys:
 {
-  "fullName": "Extracted Full Name in English or Urdu transliteration",
+  "fullName": "Extracted Full Name in English or Urdu",
   "cnicNumber": "Extracted CNIC number formatted as XXXXX-XXXXXXX-X",
-  "dateOfBirth": "Extracted Date of Birth (YYYY-MM-DD)",
-  "address": "Extracted Address",
+  "fatherName": "Extracted Father Name",
+  "cnicIssueDate": "Extracted CNIC Date of Issue (YYYY-MM-DD)",
+  "cnicExpiry": "Extracted CNIC Expiry Date (YYYY-MM-DD)",
   "licenceNumber": "Extracted Driving Licence Number",
   "licenceExpiry": "Extracted Licence Expiry Date (YYYY-MM-DD)",
+  "vehicleName": "Extracted Vehicle Name/Model (e.g. Suzuki Alto, Toyota Corolla)",
+  "vehicleNumber": "Extracted Registration Number/Plate (e.g. LE-21-9988)",
+  "ownerName": "Extracted Owner Name from registration book",
+  "taxPaidStatus": "Extracted Tax Status (e.g. Tax Paid / Active / Exempt)",
+  "taxDueDate": "Extracted Token / Tax Paid Upto Date (YYYY-MM-DD)",
   "imageQuality": "sharp" | "blurry" | "unreadable",
-  "qualityMessage": "If image is blurry, incomplete, or unreadable, provide a clear instruction in English and Urdu asking the user to upload a sharper, clearer image. If sharp, return 'Image quality verified successfully.'",
+  "qualityMessage": "Quality feedback message",
   "confidence": 0.95
 }
 If a field is not present in this specific image, return empty string "" for that field.`;
@@ -6043,6 +6446,23 @@ If a field is not present in this specific image, return empty string "" for tha
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Route computation failed' });
+    }
+  });
+
+  app.post('/api/partner/scan-document', async (req: Request, res: Response) => {
+    try {
+      const b = req.body || {};
+      const base64Image = String(b.base64Image || '').trim();
+      const mimeType = String(b.mimeType || 'image/jpeg').trim();
+      const docType = String(b.docType || 'cnic').trim();
+      if (!base64Image) {
+        res.status(400).json({ error: 'Image base64 data required.' });
+        return;
+      }
+      const extraction = await scanPartnerDocumentWithGemini({ base64Image, mimeType, docType });
+      res.json(extraction);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Document OCR scan failed.' });
     }
   });
 }

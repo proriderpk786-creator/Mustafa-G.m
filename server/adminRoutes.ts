@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Express, Response } from 'express';
 import { db } from './db.ts';
 import { requireRole, type AuthedRequest } from './auth.ts';
-import { emitToAll, emitToRole, emitToUser } from './ws.ts';
+import { emitToAll, emitToRole, emitToUser, normalizeFleetCategoryId } from './ws.ts';
 import {
   buildMonthlySchedulePayload,
   purgeExpiredBookings,
@@ -87,6 +87,9 @@ export function registerAdminRoutes(app: Express) {
       .prepare(`
         SELECT u.id, u.full_name, u.phone, u.whatsapp, u.email, u.city, u.operating_area, u.phone_verified, u.status AS user_status, u.created_at,
                pp.*,
+               (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = u.id AND cb.status = 'completed') AS completed_trips_count,
+               (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = u.id) AS avg_rating,
+               (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = u.id) AS rating_count,
                MAX(0, (
                  (SELECT COALESCE(SUM(amount_pkr), 0) FROM wallet_transactions WHERE user_id = u.id AND role = 'partner' AND status = 'confirmed' AND type IN ('credit', 'settlement')) -
                  (SELECT COALESCE(SUM(amount_pkr), 0) FROM wallet_transactions WHERE user_id = u.id AND role = 'partner' AND status = 'confirmed' AND type IN ('commission', 'withdrawal')) -
@@ -288,6 +291,53 @@ export function registerAdminRoutes(app: Express) {
     emitToUser(partnerId, 'partner', 'notification:new', { title: 'Wallet Updated' });
     logAdminAudit(req, 'ADMIN_PARTNER_WALLET', 'success', `${txType.toUpperCase()} Rs. ${amt} for partner ${partnerId} (${txRef})`);
     res.json({ ok: true, txRef });
+  });
+
+  app.patch('/api/admin/partners/:id/preferences', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const partnerId = req.params.id;
+    const { acceptLowerCategories, vehicleCategoryId } = req.body || {};
+    const current = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(partnerId) as any;
+    if (!current) {
+      res.status(404).json({ error: 'Pro Partner profile not found.' });
+      return;
+    }
+
+    const nextLower =
+      typeof acceptLowerCategories === 'boolean'
+        ? acceptLowerCategories
+          ? 1
+          : 0
+        : current.accept_lower_categories ?? 0;
+
+    const enforcedCategory = vehicleCategoryId
+      ? normalizeFleetCategoryId(String(vehicleCategoryId), current.vehicle_name) || String(vehicleCategoryId)
+      : current.vehicle_category_id;
+
+    db.prepare(`
+      UPDATE partner_profiles
+      SET accept_lower_categories = ?,
+          vehicle_category_id = COALESCE(NULLIF(?, ''), vehicle_category_id),
+          updated_at = datetime('now')
+      WHERE user_id = ?
+    `).run(nextLower, enforcedCategory || '', partnerId);
+
+    emitToUser(partnerId, 'partner', 'partner:verification_updated', {
+      acceptLowerCategories: nextLower === 1,
+      vehicleCategoryId: enforcedCategory,
+    });
+    logAdminAudit(
+      req,
+      'UPDATE_PARTNER_PREFERENCES',
+      'success',
+      `Updated partner ${partnerId}: accept_lower_categories=${nextLower}, category=${enforcedCategory || current.vehicle_category_id}`
+    );
+
+    res.json({
+      updated: true,
+      partnerId,
+      acceptLowerCategories: nextLower === 1,
+      vehicleCategoryId: enforcedCategory,
+    });
   });
 
   app.get('/api/admin/bookings', requireRole('admin'), (_req: AuthedRequest, res: Response) => {

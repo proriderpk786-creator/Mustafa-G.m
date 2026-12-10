@@ -470,6 +470,7 @@ export const PartnerRequestsView: React.FC<{
         rideCategoryName: incomingRideNotice.vehicle_category_name,
         partnerCategoryId: profile.vehicle_category_id,
         partnerVehicleName: profile.vehicle_name,
+        partnerAcceptLowerCategories: Boolean(profile.accept_lower_categories),
       }) &&
       !isInstantBookingExpired(incomingRideNotice) &&
       !ringedRideIdsRef.current.has(incomingRideNotice.id) &&
@@ -499,6 +500,7 @@ export const PartnerRequestsView: React.FC<{
       rideCategoryName: negotiationRide.vehicle_category_name,
       partnerCategoryId: profile.vehicle_category_id,
       partnerVehicleName: profile.vehicle_name,
+      partnerAcceptLowerCategories: Boolean(profile.accept_lower_categories),
     });
     if (
       effectivelyBusy ||
