@@ -2104,6 +2104,8 @@ export function registerAppRoutes(app: Express) {
 
     const offersStmt = db.prepare(`
       SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number,
+             pp.vehicle_category_id AS partner_vehicle_category_id, pp.seating_capacity AS partner_seating_capacity,
+             (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = bo.partner_id AND cb.status = 'completed') AS partner_completed_trips,
              COALESCE((SELECT ROUND(AVG(rating), 1) FROM booking_ratings WHERE partner_id = bo.partner_id), 5.0) AS partner_rating,
              COALESCE(
                NULLIF(pp.avatar_url, ''),
@@ -2115,6 +2117,31 @@ export function registerAppRoutes(app: Express) {
       LEFT JOIN partner_profiles pp ON pp.user_id = bo.partner_id
       WHERE bo.booking_id = ?
       ORDER BY bo.created_at DESC
+    `);
+
+    const appsStmt = db.prepare(`
+      SELECT ba.id, ba.booking_id, ba.partner_id, ba.status, ba.note, ba.proposed_fare_pkr,
+             ba.distance_to_pickup_km, ba.created_at, ba.reviewed_at,
+             u.full_name AS partner_name,
+             u.phone AS partner_phone_raw,
+             pp.vehicle_name AS partner_vehicle_name,
+             pp.vehicle_number AS partner_vehicle_number,
+             pp.vehicle_category_id AS partner_vehicle_category_id,
+             pp.seating_capacity AS partner_seating_capacity,
+             pp.verification_status AS partner_verification_status,
+             pp.operating_city AS partner_operating_city,
+             COALESCE(
+               NULLIF(pp.avatar_url, ''),
+               (SELECT pd.file_data_url FROM partner_documents pd WHERE pd.partner_id = ba.partner_id AND pd.doc_type = 'profile_photo' LIMIT 1),
+               ''
+             ) AS partner_selfie_url,
+             (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ba.partner_id AND cb.status = 'completed') AS completed_trips,
+             COALESCE((SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ba.partner_id), 5.0) AS avg_rating
+      FROM booking_applications ba
+      JOIN users u ON u.id = ba.partner_id
+      LEFT JOIN partner_profiles pp ON pp.user_id = ba.partner_id
+      WHERE ba.booking_id = ?
+      ORDER BY CASE WHEN ba.status = 'approved' THEN 0 WHEN ba.status = 'pending' THEN 1 ELSE 2 END, ba.created_at ASC
     `);
 
     const txStmt = db.prepare(`
@@ -2131,12 +2158,35 @@ export function registerAppRoutes(app: Express) {
       const mapViewport = isConfirmedActive
         ? computeRecommendedMapViewport(paxLat, paxLng, r.partner_lat, r.partner_lng)
         : null;
+      const mappedApps = (appsStmt.all(r.id) as any[]).map((a) => ({
+        id: a.id,
+        booking_id: a.booking_id,
+        partner_id: a.partner_id,
+        status: a.status,
+        note: a.note || '',
+        proposed_fare_pkr: a.proposed_fare_pkr,
+        distance_to_pickup_km: a.distance_to_pickup_km,
+        created_at: a.created_at,
+        reviewed_at: a.reviewed_at,
+        partner_name: a.partner_name,
+        partner_phone: a.partner_phone_raw ? maskPhoneNumber(a.partner_phone_raw, r.id) : '',
+        partner_selfie_url: a.partner_selfie_url || '',
+        partner_vehicle_name: a.partner_vehicle_name || '',
+        partner_vehicle_number: a.partner_vehicle_number || '',
+        partner_vehicle_category_id: a.partner_vehicle_category_id || '',
+        partner_seating_capacity: a.partner_seating_capacity || 4,
+        partner_verification_status: a.partner_verification_status || 'approved',
+        partner_operating_city: a.partner_operating_city || '',
+        completed_trips: Number(a.completed_trips || 0),
+        avg_rating: a.avg_rating,
+      }));
       return {
         ...r,
         partner_masked_number: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
         partner_phone: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
         map_viewport: mapViewport,
         schedule_days: JSON.parse(r.schedule_days_json || '[]'),
+        applications: mappedApps,
         offers: offersStmt.all(r.id),
         transactions: txStmt.all(r.id, req.auth!.sub),
       };
@@ -2801,6 +2851,16 @@ export function registerAppRoutes(app: Express) {
 
       db.prepare(`UPDATE booking_offers SET status = 'accepted' WHERE id = ?`).run(offer.id);
       db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND id != ?`).run(bookingId, offer.id);
+      db.prepare(`
+        UPDATE booking_applications
+        SET status = 'approved', reviewed_at = datetime('now'), updated_at = datetime('now')
+        WHERE booking_id = ? AND partner_id = ?
+      `).run(bookingId, offer.partner_id);
+      db.prepare(`
+        UPDATE booking_applications
+        SET status = 'rejected', reviewed_at = datetime('now'), updated_at = datetime('now')
+        WHERE booking_id = ? AND partner_id != ? AND status = 'pending'
+      `).run(bookingId, offer.partner_id);
 
       if (booking.booking_mode === 'go_now' && deductionMode === 'on_accept' && partnerBalanceBefore >= commissionPkr) {
         deductCommissionIfNeeded(
@@ -2838,7 +2898,7 @@ export function registerAppRoutes(app: Express) {
     );
     notifyAdmins(
       'Booking Confirmed',
-      `Instant Booking ${bookingId} Confirmed`,
+      `${booking.booking_mode === 'schedule' ? 'Monthly' : 'Instant'} Booking ${bookingId} Confirmed`,
       `Partner ${offer.partner_id} confirmed fare Rs. ${offer.amount_pkr.toLocaleString()} (${commissionPct}% commission: Rs. ${commissionPkr.toLocaleString()}).`,
       bookingId
     );
@@ -2860,6 +2920,77 @@ export function registerAppRoutes(app: Express) {
     emitToRole('partner', 'booking:updated', { bookingId, status: 'confirmed', partnerId: offer.partner_id, taken: true });
     emitToRole('admin', 'booking:updated', { bookingId, status: 'confirmed' });
     res.json({ confirmed: true, commissionDeductedPkr: deductionMode === 'on_accept' && booking.booking_mode === 'go_now' ? commissionPkr : 0 });
+  });
+
+  app.post('/api/passenger/bookings/:id/select-applicant', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const bookingId = req.params.id;
+    const { applicationId, partnerId } = req.body || {};
+    const booking = db
+      .prepare('SELECT * FROM bookings WHERE id = ? AND passenger_id = ?')
+      .get(bookingId, req.auth!.sub) as any;
+    if (!booking || !['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
+      res.status(409).json({ error: 'This booking is no longer awaiting captain selection.' });
+      return;
+    }
+
+    const appRow = applicationId
+      ? (db
+          .prepare(`SELECT * FROM booking_applications WHERE id = ? AND booking_id = ? AND status = 'pending'`)
+          .get(String(applicationId), bookingId) as any)
+      : (db
+          .prepare(`SELECT * FROM booking_applications WHERE booking_id = ? AND partner_id = ? AND status = 'pending'`)
+          .get(bookingId, String(partnerId || '')) as any);
+
+    if (!appRow) {
+      res.status(404).json({ error: 'Selected driver application not found.' });
+      return;
+    }
+
+    const partnerUser = db
+      .prepare(`SELECT u.full_name, pp.vehicle_name, pp.vehicle_number FROM users u LEFT JOIN partner_profiles pp ON pp.user_id = u.id WHERE u.id = ?`)
+      .get(appRow.partner_id) as any;
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE booking_applications
+        SET note = TRIM(REPLACE(COALESCE(note, ''), '[PASSENGER_SELECTED]', '')),
+            updated_at = datetime('now')
+        WHERE booking_id = ? AND id != ?
+      `).run(bookingId, appRow.id);
+
+      const cleanPrevNote = String(appRow.note || '').replace(/\[PASSENGER_SELECTED\]/g, '').trim();
+      const updatedNote = cleanPrevNote ? `[PASSENGER_SELECTED] ${cleanPrevNote}` : '[PASSENGER_SELECTED] Passenger preferred captain';
+      db.prepare(`
+        UPDATE booking_applications
+        SET note = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `).run(updatedNote.slice(0, 240), appRow.id);
+    })();
+
+    const chosenFare = Number(appRow.proposed_fare_pkr || booking.proposed_fare_pkr || 0);
+    notifyAdmins(
+      'Passenger Captain Selection',
+      `Passenger Selected Captain for ${bookingId}`,
+      `Passenger chose ${partnerUser?.full_name || 'Pro Partner'} (${partnerUser?.vehicle_name || 'Registered Vehicle'} • ${partnerUser?.vehicle_number || '-'}) at Rs. ${chosenFare.toLocaleString()}. Approve & Assign in Admin Bookings to finalize.`,
+      bookingId
+    );
+    createNotification(
+      appRow.partner_id,
+      'partner',
+      'Booking Updates',
+      `Passenger Selected You (${bookingId})`,
+      `Passenger selected your profile for Monthly ride ${bookingId} at Rs. ${chosenFare.toLocaleString()}. Admin is completing final confirmation.`,
+      bookingId
+    );
+
+    emitToRole('admin', 'booking:application', {
+      bookingId,
+      applicationId: appRow.id,
+      partnerId: appRow.partner_id,
+      passengerSelected: true,
+    });
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId, status: booking.status });
+    res.json({ selected: true, applicationId: appRow.id, partnerId: appRow.partner_id });
   });
 
   app.post('/api/passenger/bookings/:id/reject-offer', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -4389,9 +4520,14 @@ export function registerAppRoutes(app: Express) {
 
     const amt = Math.round(Number(req.body?.amountPkr));
     const minAllowed = Math.floor(booking.proposed_fare_pkr * (Number(getSetting('go_now_min_offer_pct', '80')) / 100));
-    const maxAllowed = Math.ceil(booking.proposed_fare_pkr * (Number(getSetting('go_now_max_offer_pct', '135')) / 100));
+    const maxAllowed =
+      booking.booking_mode === 'schedule'
+        ? Math.ceil(booking.proposed_fare_pkr * 1.2)
+        : Math.ceil(booking.proposed_fare_pkr * (Math.max(120, Number(getSetting('go_now_max_offer_pct', '120'))) / 100));
     if (!Number.isFinite(amt) || amt < minAllowed || amt > maxAllowed) {
-      res.status(400).json({ error: `Offer must stay within Admin limits (Rs. ${minAllowed} – Rs. ${maxAllowed}).` });
+      res.status(400).json({
+        error: `Counter offer must stay within allowed limits (Rs. ${minAllowed.toLocaleString()} – Rs. ${maxAllowed.toLocaleString()}, max +20%).`,
+      });
       return;
     }
 
@@ -4409,17 +4545,74 @@ export function registerAppRoutes(app: Express) {
 
     db.prepare(`UPDATE bookings SET status = 'negotiating', updated_at = datetime('now') WHERE id = ?`).run(booking.id);
 
+    let applicationId: string | undefined;
+    if (booking.booking_mode === 'schedule') {
+      const partnerUser = db.prepare(`SELECT full_name, phone FROM users WHERE id = ?`).get(req.auth!.sub) as any;
+      const availableBalancePkr = getPartnerWalletBalance(req.auth!.sub);
+      const existingApp = db
+        .prepare(`SELECT id FROM booking_applications WHERE booking_id = ? AND partner_id = ?`)
+        .get(booking.id, req.auth!.sub) as { id: string } | undefined;
+      applicationId = existingApp?.id || genId('APP');
+
+      const hasGps =
+        Number.isFinite(Number(profile.current_lat)) &&
+        Number.isFinite(Number(profile.current_lng)) &&
+        (Number(profile.current_lat) !== 0 || Number(profile.current_lng) !== 0);
+      const distToPickup =
+        hasGps && Number.isFinite(Number(booking.pickup_lat)) && Number.isFinite(Number(booking.pickup_lng))
+          ? Math.round(haversineDistanceKm(Number(profile.current_lat), Number(profile.current_lng), Number(booking.pickup_lat), Number(booking.pickup_lng)) * 10) / 10
+          : null;
+      const counterNote = `Counter Offer: Rs. ${amt.toLocaleString()}`;
+
+      if (existingApp) {
+        db.prepare(`
+          UPDATE booking_applications
+          SET status = 'pending', note = ?, proposed_fare_pkr = ?, distance_to_pickup_km = ?, wallet_balance_snapshot_pkr = ?, reviewed_at = NULL, updated_at = datetime('now')
+          WHERE id = ?
+        `).run(counterNote, amt, distToPickup, availableBalancePkr, applicationId);
+      } else {
+        db.prepare(`
+          INSERT INTO booking_applications (
+            id, booking_id, partner_id, status, note, proposed_fare_pkr, distance_to_pickup_km, wallet_balance_snapshot_pkr
+          ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+        `).run(applicationId, booking.id, req.auth!.sub, counterNote, amt, distToPickup, availableBalancePkr);
+      }
+
+      const totalApps = (
+        db.prepare(`SELECT COUNT(*) as c FROM booking_applications WHERE booking_id = ? AND status = 'pending'`).get(booking.id) as { c: number }
+      ).c;
+
+      notifyAdmins(
+        'Monthly Counter Offer',
+        `Monthly Counter Offer: ${booking.id}`,
+        `Driver ${partnerUser?.full_name || 'Pro Partner'} (${profile.vehicle_name || 'Vehicle'} • ${profile.vehicle_number || '-'}) sent a counter offer of Rs. ${amt.toLocaleString()} (base Rs. ${Number(booking.proposed_fare_pkr).toLocaleString()}). Review with Passenger & Admin.`,
+        booking.id
+      );
+
+      emitToRole('admin', 'booking:application', {
+        bookingId: booking.id,
+        applicationId,
+        partnerId: req.auth!.sub,
+        partnerName: partnerUser?.full_name || '',
+        partnerPhone: partnerUser?.phone || '',
+        partnerVehicle: profile.vehicle_name || '',
+        proposedFarePkr: amt,
+        totalApplicants: totalApps,
+      });
+    }
+
     createNotification(
       booking.passenger_id,
       'passenger',
       'Driver Offers',
       `New Fare Offer for ${booking.id}`,
-      `A verified Pro Partner offered Rs. ${amt.toLocaleString()}. Review and accept or counter.`,
+      `A verified Pro Partner offered Rs. ${amt.toLocaleString()}. Open ride details to review and accept or counter.`,
       booking.id
     );
     emitToUser(booking.passenger_id, 'passenger', 'booking:offer', { bookingId: booking.id, offerId, amountPkr: amt });
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
-    res.status(201).json({ offerId });
+    res.status(201).json({ offerId, applicationId, isMonthly: booking.booking_mode === 'schedule' });
   });
 
   app.post('/api/partner/requests/:id/skip', requireRole('partner'), (req: AuthedRequest, res: Response) => {

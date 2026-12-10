@@ -567,6 +567,7 @@ interface FirebaseContextValue {
       proposedFarePkr?: number;
       walletBalanceSnapshotPkr?: number;
       note?: string;
+      allowUpdate?: boolean;
     }
   ) => Promise<{ ok: boolean; alreadyApplied?: boolean; reason?: string }>;
   updateAvailableRideStatusInFirestore: (rideId: string, status: Booking['status']) => Promise<boolean>;
@@ -2366,6 +2367,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         proposedFarePkr?: number;
         walletBalanceSnapshotPkr?: number;
         note?: string;
+        allowUpdate?: boolean;
       }
     ): Promise<{ ok: boolean; alreadyApplied?: boolean; reason?: string }> => {
       if (!firebaseUser || !firebaseUser.emailVerified) {
@@ -2385,15 +2387,29 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         const appRef = doc(db, 'available_rides', cleanRideId, 'applications', cleanPartnerUid);
         const existingSnap = await getDoc(appRef);
-        if (existingSnap.exists()) {
-          const existingApp = existingSnap.data() as RideApplicationCloud;
-          setMyRideAppsMap((prev) => ({ ...prev, [cleanRideId]: existingApp }));
-          return { ok: true, alreadyApplied: true };
-        }
         const proposedFare = Math.max(
           0,
           Math.min(10_000_000, Number(partnerInfo.proposedFarePkr ?? rideData.proposedFarePkr) || 500)
         );
+        if (existingSnap.exists()) {
+          const existingApp = existingSnap.data() as RideApplicationCloud;
+          if (partnerInfo.allowUpdate) {
+            const updatedApp: RideApplicationCloud = {
+              ...existingApp,
+              proposedFarePkr: proposedFare,
+              note: (partnerInfo.note || existingApp.note || '').trim().slice(0, 400),
+              updatedAt: serverTimestamp(),
+            };
+            await setDoc(appRef, updatedApp, { merge: true });
+            setMyRideAppsMap((prev) => ({
+              ...prev,
+              [cleanRideId]: { ...updatedApp, createdAt: existingApp.createdAt || new Date().toISOString() },
+            }));
+            return { ok: true, alreadyApplied: false };
+          }
+          setMyRideAppsMap((prev) => ({ ...prev, [cleanRideId]: existingApp }));
+          return { ok: true, alreadyApplied: true };
+        }
         const payload: RideApplicationCloud = {
           id: cleanPartnerUid,
           rideId: cleanRideId,

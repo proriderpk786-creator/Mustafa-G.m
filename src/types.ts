@@ -330,6 +330,11 @@ export interface BookingOffer {
   partner_name?: string;
   partner_vehicle_name?: string;
   partner_vehicle_number?: string;
+  partner_vehicle_category_id?: string;
+  partner_seating_capacity?: number;
+  partner_rating?: number | null;
+  partner_avatar_url?: string;
+  partner_completed_trips?: number;
 }
 
 export interface WalletTransaction {
@@ -370,8 +375,10 @@ export interface BookingApplication {
   partner_whatsapp?: string;
   partner_email?: string;
   partner_city?: string;
+  partner_selfie_url?: string;
   partner_vehicle_name?: string;
   partner_vehicle_number?: string;
+  partner_vehicle_category_id?: string;
   partner_seating_capacity?: number;
   partner_verification_status?: string;
   partner_operating_city?: string;

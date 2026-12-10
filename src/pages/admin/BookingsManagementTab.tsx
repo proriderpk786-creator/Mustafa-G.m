@@ -1531,9 +1531,17 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             </div>
 
                             {app.note && (
-                              <p className="text-[11px] text-zinc-600 italic bg-zinc-50 px-2.5 py-1.5 rounded-lg">
-                                &ldquo;{app.note}&rdquo;
-                              </p>
+                              <div className="space-y-1">
+                                {app.note.includes('[PASSENGER_SELECTED]') && (
+                                  <div className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{tr(lang, 'Passenger Preferred Captain', 'مسافر کا منتخب کردہ کیپٹن')}</span>
+                                  </div>
+                                )}
+                                <p className="text-[11px] text-zinc-600 italic bg-zinc-50 px-2.5 py-1.5 rounded-lg">
+                                  &ldquo;{app.note.replace(/\[PASSENGER_SELECTED\]/g, '').trim() || tr(lang, 'Preferred by passenger', 'مسافر نے منتخب کیا')}&rdquo;
+                                </p>
+                              </div>
                             )}
 
                             {app.status === 'pending' &&

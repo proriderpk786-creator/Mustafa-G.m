@@ -13,6 +13,7 @@ import {
   MoreVertical,
   ShieldCheck,
   ScanLine,
+  ScanQrCode,
   Sparkles,
   Sun,
   User as UserIcon,
@@ -2212,7 +2213,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           [
             { kind: 'tab', id: 'home' as PassengerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home },
             { kind: 'tab', id: 'bookings' as PassengerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: CarFront, badge: openBookingsCount || undefined },
-            { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanLine },
+            { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
             { kind: 'tab', id: 'wallet' as PassengerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
             { kind: 'tab', id: 'profile' as PassengerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
           ] as const
@@ -2225,12 +2226,21 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 type="button"
                 onClick={() => setQrScannerOpen(true)}
                 aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
-                className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#D4A017] transition-transform active:scale-95"
+                className={`relative w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-all active:scale-95 ${
+                  qrScannerOpen
+                    ? 'text-[#F4C430] font-bold'
+                    : isDark
+                    ? 'text-zinc-500 hover:text-zinc-300'
+                    : 'text-zinc-500 hover:text-zinc-800'
+                }`}
               >
-                <span className="-mt-4 w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F4C430] via-[#D4A017] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shadow-[0_4px_14px_rgba(212,160,23,0.45)] ring-2 ring-[#0D0D10]/20">
-                  <Icon className="w-5 h-5" />
-                </span>
-                <span className="tracking-tight leading-none">{item.label}</span>
+                <div className="relative flex items-center justify-center">
+                  <Icon className={`w-5 h-5 transition-transform ${qrScannerOpen ? 'scale-110 text-[#F4C430]' : ''}`} />
+                </div>
+                <span className="tracking-tight">{item.label}</span>
+                {qrScannerOpen && (
+                  <span className="absolute top-0 w-8 h-[2px] rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                )}
               </button>
             );
           }

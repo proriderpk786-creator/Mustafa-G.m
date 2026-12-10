@@ -13,6 +13,7 @@ import {
   Navigation,
   Power,
   ScanLine,
+  ScanQrCode,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -2520,7 +2521,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           [
             { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: requests.length || undefined },
             { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation },
-            { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanLine },
+            { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
             { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
             { kind: 'tab', id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
           ] as const
@@ -2533,12 +2534,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 type="button"
                 onClick={() => setQrScannerOpen(true)}
                 aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
-                className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#B8860B] transition-transform active:scale-95"
+                className={`relative w-full h-full flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 ${
+                  qrScannerOpen
+                    ? 'text-[#B8860B] font-extrabold'
+                    : 'text-zinc-500 font-semibold hover:text-[#0D0D10]'
+                }`}
               >
-                <span className="-mt-4 w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F4C430] via-[#D4A017] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shadow-[0_4px_14px_rgba(212,160,23,0.45)] ring-2 ring-white">
-                  <Icon className="w-5 h-5" />
-                </span>
-                <span className="leading-none">{item.label}</span>
+                {qrScannerOpen && (
+                  <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                )}
+                <div className="relative flex items-center justify-center">
+                  <Icon className="w-[18px] h-[18px]" />
+                </div>
+                <span>{item.label}</span>
               </button>
             );
           }

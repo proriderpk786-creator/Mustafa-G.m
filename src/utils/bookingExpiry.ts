@@ -403,6 +403,104 @@ export function getGoogleMapsPinUrl(lat?: number | null, lng?: number | null, fa
   return `https://maps.google.com/?q=${encodeURIComponent(fallbackQuery || 'Islamabad Pakistan')}`;
 }
 
+export function getGoogleMapsPointUrl(lat?: number | null, lng?: number | null, fallbackQuery?: string): string {
+  const valid = extractValidGpsCoord(lat, lng);
+  if (valid) {
+    return `https://www.google.com/maps/search/?api=1&query=${valid.lat.toFixed(6)},${valid.lng.toFixed(6)}`;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackQuery || 'Islamabad Pakistan')}`;
+}
+
+const WEEKDAY_ORDER = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+const WEEKDAY_FULL_EN: Record<string, string> = {
+  mon: 'Monday',
+  monday: 'Monday',
+  tue: 'Tuesday',
+  tues: 'Tuesday',
+  tuesday: 'Tuesday',
+  wed: 'Wednesday',
+  wednesday: 'Wednesday',
+  thu: 'Thursday',
+  thur: 'Thursday',
+  thurs: 'Thursday',
+  thursday: 'Thursday',
+  fri: 'Friday',
+  friday: 'Friday',
+  sat: 'Saturday',
+  saturday: 'Saturday',
+  sun: 'Sunday',
+  sunday: 'Sunday',
+};
+
+const WEEKDAY_FULL_UR: Record<string, string> = {
+  mon: 'پیر',
+  monday: 'پیر',
+  tue: 'منگل',
+  tues: 'منگل',
+  tuesday: 'منگل',
+  wed: 'بدھ',
+  wednesday: 'بدھ',
+  thu: 'جمعرات',
+  thur: 'جمعرات',
+  thurs: 'جمعرات',
+  thursday: 'جمعرات',
+  fri: 'جمعہ',
+  friday: 'جمعہ',
+  sat: 'ہفتہ',
+  saturday: 'ہفتہ',
+  sun: 'اتوار',
+  sunday: 'اتوار',
+};
+
+export function formatScheduleDaysLabel(
+  days?: string[] | null,
+  lang: Language = 'en',
+  fallback?: string
+): string {
+  const cleanList = Array.isArray(days)
+    ? days.map((d) => String(d || '').trim()).filter(Boolean)
+    : [];
+  if (cleanList.length === 0) {
+    return (
+      fallback ||
+      (lang === 'ur' ? 'پیر تا جمعہ (Mon – Fri)' : 'Monday to Friday (Mon – Fri)')
+    );
+  }
+
+  const normalizedSet = new Set(
+    cleanList.map((d) => {
+      const k = d.toLowerCase();
+      return WEEKDAY_ORDER.find((w) => k.startsWith(w.toLowerCase())) || d;
+    })
+  );
+
+  const hasMonToFri =
+    normalizedSet.size === 5 &&
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].every((d) => normalizedSet.has(d));
+  if (hasMonToFri) {
+    return lang === 'ur' ? 'پیر تا جمعہ (Mon – Fri)' : 'Monday to Friday (Mon – Fri)';
+  }
+
+  const hasMonToSat =
+    normalizedSet.size === 6 &&
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].every((d) => normalizedSet.has(d));
+  if (hasMonToSat) {
+    return lang === 'ur' ? 'پیر تا ہفتہ (Mon – Sat)' : 'Monday to Saturday (Mon – Sat)';
+  }
+
+  const hasAll7 =
+    normalizedSet.size === 7 && WEEKDAY_ORDER.every((d) => normalizedSet.has(d));
+  if (hasAll7) {
+    return lang === 'ur' ? 'روزانہ · پیر تا اتوار (7 دن)' : 'Every Day (Mon – Sun)';
+  }
+
+  const dict = lang === 'ur' ? WEEKDAY_FULL_UR : WEEKDAY_FULL_EN;
+  return cleanList
+    .map((d) => dict[d.toLowerCase()] || d)
+    .join(lang === 'ur' ? '، ' : ', ');
+}
+
 export function getGoogleMapsRouteUrl(
   pickupLat?: number | null,
   pickupLng?: number | null,
