@@ -1887,47 +1887,47 @@ export const PartnerRequestsView: React.FC<{
 
                       {/* Left & Right Boxes: Pickup Location+Time | Drop-off Location+Time */}
                       <div className="grid grid-cols-2 gap-2.5">
-                        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 flex flex-col justify-between gap-1.5 min-w-0">
+                        <div className="pr-no-recolor rounded-xl border-2 border-emerald-500/75 bg-[#0D0D10] text-white p-3 flex flex-col justify-between gap-2 min-w-0 shadow-sm">
                           <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-400">
+                              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                               {tr(lang, 'Pickup', 'پِک اپ')}
                             </span>
-                            <p dir="auto" className="text-xs font-bold leading-snug line-clamp-2 text-[#0D0D10]">
+                            <p dir="auto" className="text-[13px] sm:text-sm font-black leading-snug line-clamp-2 text-white">
                               {ride.pickup_address}
                             </p>
                           </div>
-                          <div className="pt-1 border-t border-emerald-200/70 flex items-center gap-1 text-[11px] font-extrabold text-emerald-900 font-mono">
-                            <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <div className="pt-1.5 border-t border-white/15 flex items-center gap-1.5 text-xs font-black text-[#F4C430] font-mono">
+                            <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                             <span className="truncate">{pickupTimeDisplay}</span>
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-2.5 flex flex-col justify-between gap-1.5 min-w-0">
+                        <div className="pr-no-recolor rounded-xl border-2 border-rose-500/75 bg-[#0D0D10] text-white p-3 flex flex-col justify-between gap-2 min-w-0 shadow-sm">
                           <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-rose-700">
-                              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-rose-400">
+                              <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
                               {tr(lang, 'Drop-off', 'ڈراپ آف')}
                             </span>
-                            <p dir="auto" className="text-xs font-bold leading-snug line-clamp-2 text-[#0D0D10]">
+                            <p dir="auto" className="text-[13px] sm:text-sm font-black leading-snug line-clamp-2 text-white">
                               {ride.dropoff_address}
                             </p>
                           </div>
-                          <div className="pt-1 border-t border-rose-200/70 flex items-center gap-1 text-[11px] font-extrabold text-rose-900 font-mono">
-                            <Clock className="w-3 h-3 text-rose-600 shrink-0" />
+                          <div className="pt-1.5 border-t border-white/15 flex items-center gap-1.5 text-xs font-black text-[#F4C430] font-mono">
+                            <Clock className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                             <span className="truncate">{dropoffTimeDisplay}</span>
                           </div>
                         </div>
                       </div>
 
                       {/* Full-Width Schedule Days Line */}
-                      <div className="rounded-xl bg-[#FAF7F2] border border-[#E5DECD] px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold text-[#0D0D10]">
+                      <div className="pr-no-recolor rounded-xl bg-[#141418] border border-[#D4A017]/65 px-3 py-2.5 flex flex-wrap items-center justify-between gap-1.5 text-xs font-extrabold text-white">
                         <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <CalendarDays className="w-3.5 h-3.5 text-[#B8860B] shrink-0" />
+                          <CalendarDays className="w-3.5 h-3.5 text-[#F4C430] shrink-0" />
                           <span className="truncate">{scheduleDaysText}</span>
                         </span>
                         {isMonthly && (
-                          <span className="text-[#8F6500] shrink-0">
+                          <span className="text-[#F4C430] font-black shrink-0">
                             {ride.return_journey ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}
                           </span>
                         )}
@@ -2084,22 +2084,22 @@ export const PartnerRequestsView: React.FC<{
 
                 {/* Left & Right Two Boxes: Pickup Location + Time + Map | Drop-off Location + Time + Map */}
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/45 p-3 flex flex-col justify-between gap-2.5 min-w-0">
+                  <div className="pr-no-recolor rounded-2xl border-2 border-emerald-400/85 bg-[#0D0D10] text-white p-3.5 flex flex-col justify-between gap-3 min-w-0 shadow-lg">
                     <div className="space-y-1.5">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
-                        <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-400">
+                        <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
                         {tr(lang, 'Pickup', 'پِک اپ')}
                       </span>
-                      <p dir="auto" className="text-xs sm:text-sm font-bold leading-snug break-words text-[#0D0D10]">
+                      <p dir="auto" className="text-sm sm:text-base font-black leading-snug break-words text-white tracking-tight">
                         {detailsRequest.pickup_address}
                       </p>
                     </div>
                     <div className="space-y-2">
-                      <div className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1.5">
-                        <span className="text-[10px] font-bold uppercase text-emerald-700 block">
+                      <div className="rounded-xl bg-zinc-900 border border-emerald-400/40 px-2.5 py-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-300 block">
                           {tr(lang, 'Pickup Time', 'پِک اپ ٹائم')}
                         </span>
-                        <span className="font-mono text-xs sm:text-sm font-black text-[#0D0D10]">
+                        <span className="font-mono text-sm sm:text-base font-black text-[#F4C430]">
                           {detailPickupTime}
                         </span>
                       </div>
@@ -2107,7 +2107,7 @@ export const PartnerRequestsView: React.FC<{
                         href={pickupMapUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+                        className="pr-no-recolor w-full min-h-[40px] px-2.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0D0D10] text-xs font-black flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                       >
                         <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{tr(lang, 'Pickup Map', 'پِک اپ میپ')}</span>
@@ -2115,22 +2115,22 @@ export const PartnerRequestsView: React.FC<{
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50/45 p-3 flex flex-col justify-between gap-2.5 min-w-0">
+                  <div className="pr-no-recolor rounded-2xl border-2 border-rose-400/85 bg-[#0D0D10] text-white p-3.5 flex flex-col justify-between gap-3 min-w-0 shadow-lg">
                     <div className="space-y-1.5">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-rose-700">
-                        <Navigation className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-rose-400">
+                        <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
                         {tr(lang, 'Drop-off', 'ڈراپ آف')}
                       </span>
-                      <p dir="auto" className="text-xs sm:text-sm font-bold leading-snug break-words text-[#0D0D10]">
+                      <p dir="auto" className="text-sm sm:text-base font-black leading-snug break-words text-white tracking-tight">
                         {detailsRequest.dropoff_address}
                       </p>
                     </div>
                     <div className="space-y-2">
-                      <div className="rounded-lg bg-white border border-rose-200 px-2.5 py-1.5">
-                        <span className="text-[10px] font-bold uppercase text-rose-700 block">
+                      <div className="rounded-xl bg-zinc-900 border border-rose-400/40 px-2.5 py-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wide text-rose-300 block">
                           {tr(lang, 'Drop-off Time', 'ڈراپ آف ٹائم')}
                         </span>
-                        <span className="font-mono text-xs sm:text-sm font-black text-[#0D0D10]">
+                        <span className="font-mono text-sm sm:text-base font-black text-[#F4C430]">
                           {detailDropoffTime}
                         </span>
                       </div>
@@ -2138,7 +2138,7 @@ export const PartnerRequestsView: React.FC<{
                         href={dropoffMapUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+                        className="pr-no-recolor w-full min-h-[40px] px-2.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                       >
                         <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{tr(lang, 'Drop-off Map', 'ڈراپ آف میپ')}</span>
@@ -2148,12 +2148,12 @@ export const PartnerRequestsView: React.FC<{
                 </div>
 
                 {/* Full-Width Schedule Days Line */}
-                <div className="rounded-2xl border border-[#D4A017]/45 bg-[#FFF9E6] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0 font-extrabold text-[#0D0D10]">
-                    <CalendarDays className="w-4 h-4 text-[#B8860B] shrink-0" />
+                <div className="pr-no-recolor rounded-2xl border-2 border-[#D4A017]/75 bg-[#141418] text-white px-3.5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm shadow-md">
+                  <div className="flex items-center gap-2 min-w-0 font-black text-white">
+                    <CalendarDays className="w-4 h-4 text-[#F4C430] shrink-0" />
                     <span>{scheduleDaysLine}</span>
                   </div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#8F6500]">
+                  <div className="flex items-center gap-2 font-mono text-xs font-black text-[#F4C430]">
                     {isMonthlyDetail && (
                       <span>
                         {detailsRequest.return_journey ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}
@@ -2170,7 +2170,7 @@ export const PartnerRequestsView: React.FC<{
                   href={fullRouteMapUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#0D0D10] hover:bg-zinc-800 text-[#F4C430] border border-[#D4A017]/60 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors"
+                  className="pr-no-recolor w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#0D0D10] hover:bg-zinc-800 text-[#F4C430] border border-[#D4A017]/60 text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors"
                 >
                   <Route className="w-4 h-4 shrink-0" />
                   <span>{tr(lang, 'Open Full Pick & Drop Route on Google Maps', 'پِک اور ڈراپ کا مکمل روٹ گوگل میپ پر کھولیں')}</span>
