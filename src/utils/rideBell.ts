@@ -6,6 +6,9 @@ export type RideBellSoundId =
   | 'urgent_dispatch'
   | 'soft_gold'
   | 'pak_chime'
+  | 'slow_gentle'
+  | 'desi_ghanti'
+  | 'desi_tabla_chime'
   | 'muted';
 
 export interface RideBellOption {
@@ -17,28 +20,46 @@ export interface RideBellOption {
 
 export const RIDE_BELL_OPTIONS: RideBellOption[] = [
   {
+    id: 'slow_gentle',
+    labelEn: 'Slow Gentle Tone',
+    labelUr: 'دھیمی پرسکون گھنٹی',
+    descriptionEn: 'Slow, soft & calm low-fatigue ring',
+  },
+  {
+    id: 'desi_ghanti',
+    labelEn: 'Desi Ghanti (Brass)',
+    labelUr: 'دیسی پیتل کی گھنٹی',
+    descriptionEn: 'Classic resonant Pakistani brass bell',
+  },
+  {
+    id: 'desi_tabla_chime',
+    labelEn: 'Desi 3-Beat Chime',
+    labelUr: 'دیسی تال دھن (3 بیٹ)',
+    descriptionEn: 'Rhythmic 3-beat eastern chime',
+  },
+  {
     id: 'classic_bell',
     labelEn: 'Classic Bell',
     labelUr: 'کلاسک بیل (5s)',
-    descriptionEn: 'Crisp 5-sec dual-tone dispatch bell',
+    descriptionEn: 'Crisp dual-tone dispatch bell',
   },
   {
     id: 'urgent_dispatch',
     labelEn: 'Urgent Ring',
     labelUr: 'تیز ڈسپیچ رنگ (5s)',
-    descriptionEn: 'High-priority 5-sec alert ring',
+    descriptionEn: 'High-priority alert ring',
   },
   {
     id: 'soft_gold',
     labelEn: 'Soft Chime',
     labelUr: 'نرم گولڈ ٹون (5s)',
-    descriptionEn: 'Warm 5-sec melodic chord chime',
+    descriptionEn: 'Warm melodic chord chime',
   },
   {
     id: 'pak_chime',
     labelEn: 'City Melody',
     labelUr: 'سٹی میلوڈی (5s)',
-    descriptionEn: 'Bright 5-sec rising call melody',
+    descriptionEn: 'Bright rising call melody',
   },
   {
     id: 'muted',
@@ -60,6 +81,9 @@ export function getSavedRideBellSound(role: 'passenger' | 'partner' = 'partner')
       val === 'urgent_dispatch' ||
       val === 'soft_gold' ||
       val === 'pak_chime' ||
+      val === 'slow_gentle' ||
+      val === 'desi_ghanti' ||
+      val === 'desi_tabla_chime' ||
       val === 'muted'
     ) {
       return val;
@@ -198,7 +222,44 @@ export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000)
   const totalSec = Math.max(1.2, Math.min(20, durationMs / 1000));
 
   try {
-    if (sound === 'classic_bell' || sound === 'pak_chime') {
+    if (sound === 'slow_gentle') {
+      // Slow, gentle, calm low-fatigue chime with spaced soft notes
+      const cycle = 2.0;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
+        playTone(ctx, 440.0, t + 0.0, 0.55, 'sine', 0.14);
+        playTone(ctx, 554.37, t + 0.48, 0.65, 'sine', 0.14);
+        playTone(ctx, 659.25, t + 0.98, 0.78, 'sine', 0.13);
+      }
+    } else if (sound === 'desi_ghanti') {
+      // Traditional resonant brass ghanti (bell fundamental + metallic shimmer partials)
+      const cycle = 1.4;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
+        playTone(ctx, 740.0, t + 0.0, 0.65, 'triangle', 0.22);
+        playTone(ctx, 1480.0, t + 0.0, 0.45, 'sine', 0.12);
+        playTone(ctx, 2217.46, t + 0.01, 0.25, 'sine', 0.08);
+        playTone(ctx, 740.0, t + 0.68, 0.55, 'triangle', 0.18);
+        playTone(ctx, 1480.0, t + 0.68, 0.35, 'sine', 0.09);
+      }
+    } else if (sound === 'desi_tabla_chime') {
+      // Rhythmic 3-beat Eastern chime (Dha - Dhin - Na feel)
+      const cycle = 1.5;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
+        playTone(ctx, 293.66, t + 0.0, 0.24, 'triangle', 0.22);
+        playTone(ctx, 587.33, t + 0.0, 0.2, 'sine', 0.14);
+        playTone(ctx, 440.0, t + 0.34, 0.26, 'triangle', 0.2);
+        playTone(ctx, 659.25, t + 0.68, 0.32, 'sine', 0.22);
+        playTone(ctx, 880.0, t + 0.96, 0.38, 'sine', 0.18);
+      }
+    } else if (sound === 'pak_chime') {
+      // Bright City Melody (rising 4-note Pakistani chimes)
+      const cycle = 1.3;
+      for (let t = 0; t < totalSec - 0.1; t += cycle) {
+        playTone(ctx, 587.33, t + 0.0, 0.22, 'sine', 0.2);
+        playTone(ctx, 698.46, t + 0.2, 0.22, 'sine', 0.21);
+        playTone(ctx, 880.0, t + 0.4, 0.26, 'sine', 0.22);
+        playTone(ctx, 1174.66, t + 0.62, 0.45, 'triangle', 0.2);
+      }
+    } else if (sound === 'classic_bell') {
       // Warm peaceful dual-tone dispatch Ding-Dong looped cleanly over duration
       const cycle = 1.2;
       for (let t = 0; t < totalSec - 0.1; t += cycle) {

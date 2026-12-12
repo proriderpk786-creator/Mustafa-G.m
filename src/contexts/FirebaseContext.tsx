@@ -26,6 +26,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -41,7 +42,16 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
-import type { Booking, Language, MonthlyAttendanceDay, PartnerDocument } from '../types';
+import type {
+  Booking,
+  DriverRoute,
+  DriverRouteSeat,
+  DriverRouteStop,
+  Language,
+  MonthlyAttendanceDay,
+  PartnerDocument,
+  SeatGender,
+} from '../types';
 import { isPassengerRideRetentionExpired, isRidePurged } from '../utils/bookingExpiry';
 import {
   decodeShiftNote,
@@ -630,6 +640,34 @@ interface FirebaseContextValue {
     isBusy: boolean;
   }) => Promise<boolean>;
   clearOnlinePartnerInFirestore: () => Promise<void>;
+  driverRoutes: DriverRoute[];
+  myPartnerRoutes: DriverRoute[];
+  driverRoutesSyncReady: boolean;
+  syncDriverRouteToFirestore: (route: DriverRoute) => Promise<boolean>;
+  toggleDriverRouteSeatInFirestore: (routeId: string, seats: DriverRouteSeat[]) => Promise<boolean>;
+  toggleDriverRouteActiveInFirestore: (routeId: string, isActive: boolean) => Promise<boolean>;
+  deleteDriverRouteFromFirestore: (routeId: string) => Promise<boolean>;
+  bookDriverRouteSeatsInFirestore: (input: {
+    routeId: string;
+    seatNumbers: number[];
+    passengerGender: SeatGender;
+    passengerName: string;
+    passengerPhone?: string;
+    serviceType?: 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing';
+    pickupAddress?: string;
+    dropoffAddress?: string;
+    matchedPickupStop?: string;
+    matchedDropoffStop?: string;
+    pickupEta?: string;
+    dropoffEta?: string;
+    totalFarePkr: number;
+    companyPaidPkr: number;
+    driverRemainingPkr: number;
+    paymentPlan: 'company_10pct' | 'full_wallet';
+    paymentMethod?: 'wallet' | 'jazzcash' | 'easypaisa' | 'bank_transfer';
+    tidRef?: string;
+    seatBookingId?: string;
+  }) => Promise<{ ok: boolean; reason?: string }>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -727,6 +765,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [myWalletCloud, setMyWalletCloud] = useState<WalletBalanceCloud | null>(null);
   const [myTopupRequestsCloud, setMyTopupRequestsCloud] = useState<WalletTopupRequestCloud[]>([]);
   const [onlinePartners, setOnlinePartners] = useState<OnlinePartnerCloud[]>([]);
+  const [driverRoutes, setDriverRoutes] = useState<DriverRoute[]>([]);
+  const [driverRoutesSyncReady, setDriverRoutesSyncReady] = useState(false);
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
@@ -1297,12 +1337,80 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     );
 
+    const unsubDriverRoutes = onSnapshot(
+      query(collection(db, 'driver_routes'), limit(80)),
+      (snap) => {
+        const mapped: DriverRoute[] = snap.docs.map((d) => {
+          const data = d.data() as any;
+          let poly: Array<[number, number]> = [];
+          if (typeof data.routePolylineJson === 'string' && data.routePolylineJson) {
+            try {
+              const parsed = JSON.parse(data.routePolylineJson);
+              if (Array.isArray(parsed)) poly = parsed;
+            } catch {}
+          }
+          const seats: DriverRouteSeat[] = Array.isArray(data.seats) ? data.seats : [];
+          const stops: DriverRouteStop[] = Array.isArray(data.stops) ? data.stops : [];
+          const availableCount = seats.filter((s) => s.status === 'available').length;
+          const ladiesCount = seats.filter((s) => s.status === 'booked' && s.gender === 'ladies').length;
+          const gentsCount = seats.filter((s) => s.status === 'booked' && s.gender === 'gents').length;
+          return {
+            id: data.id || d.id,
+            partner_id: data.partnerId || '',
+            partner_name: data.partnerName || 'Verified Pro Partner',
+            partner_avatar_url: data.partnerAvatarUrl || null,
+            partner_verification_status: data.partnerVerificationStatus || 'approved',
+            contact_locked: true,
+            title: data.title || `${data.startAddress || 'Start'} → ${data.endAddress || 'End'}`,
+            service_types: Array.isArray(data.serviceTypes) && data.serviceTypes.length > 0 ? data.serviceTypes : ['pick_and_drop', 'ride_sharing'],
+            start_address: data.startAddress || '',
+            start_lat: Number(data.startLat) || 33.6649,
+            start_lng: Number(data.startLng) || 73.087,
+            end_address: data.endAddress || '',
+            end_lat: Number(data.endLat) || 33.7025,
+            end_lng: Number(data.endLng) || 72.9785,
+            leave_home_time: data.leaveHomeTime || '08:30 AM',
+            pickup_first_time: data.pickupFirstTime || data.leaveHomeTime || '08:30 AM',
+            end_arrival_time: data.endArrivalTime || '09:30 AM',
+            return_departure_time: data.returnDepartureTime || '05:30 PM',
+            return_arrival_time: data.returnArrivalTime || '06:30 PM',
+            is_round_trip: data.isRoundTrip !== false,
+            schedule_days: Array.isArray(data.scheduleDays) ? data.scheduleDays : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+            package_days: Number(data.packageDays) || 22,
+            total_distance_km: Number(data.totalDistanceKm) || 10,
+            estimated_duration_min: Number(data.estimatedDurationMin) || 20,
+            vehicle_category_id: data.vehicleCategoryId || 'fleet-comfort',
+            vehicle_name: data.vehicleName || 'Verified Car',
+            vehicle_number: data.vehicleNumber || '',
+            total_seats: Number(data.totalSeats) || seats.length || 4,
+            rate_per_km_pkr: Number(data.ratePerKmPkr) || 30,
+            route_polyline: poly,
+            stops,
+            seats,
+            available_seats_count: availableCount,
+            booked_ladies_count: ladiesCount,
+            booked_gents_count: gentsCount,
+            is_active: data.isActive !== false,
+            created_at: toIsoTimestamp(data.createdAt),
+            updated_at: toIsoTimestamp(data.updatedAt),
+          };
+        });
+        mapped.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+        setDriverRoutes(mapped);
+        setDriverRoutesSyncReady(true);
+      },
+      () => {
+        setDriverRoutesSyncReady(true);
+      }
+    );
+
     return () => {
       unsubWallet();
       unsubTopups();
       unsubPartnerApp();
       unsubPartnerDocs();
       unsubOnlinePartners();
+      unsubDriverRoutes();
     };
   }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
 
@@ -3206,6 +3314,243 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [firebaseUser]);
 
+  const myPartnerRoutes = React.useMemo(() => {
+    if (!firebaseUser?.uid) return [];
+    const uid = sanitizeId(firebaseUser.uid);
+    return driverRoutes.filter((r) => r.partner_id === uid || r.partner_id === firebaseUser.uid);
+  }, [driverRoutes, firebaseUser?.uid]);
+
+  const syncDriverRouteToFirestore = useCallback(
+    async (route: DriverRoute): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const routeId = sanitizeId(route.id);
+      const partnerId = sanitizeId(firebaseUser.uid);
+      const routeRef = doc(db, 'driver_routes', routeId);
+      const cleanStops = (route.stops || []).slice(0, 12).map((s, idx) => ({
+        id: String(s.id || `STP-${idx + 1}`).slice(0, 64),
+        order: Number(s.order || idx + 1),
+        address: String(s.address || '').slice(0, 260),
+        lat: Number(s.lat) || 0,
+        lng: Number(s.lng) || 0,
+        eta_time: String(s.eta_time || '08:30 AM').slice(0, 32),
+        return_eta_time: String(s.return_eta_time || '05:30 PM').slice(0, 32),
+        km_from_start: Number(s.km_from_start || 0),
+        is_auto_detected: Boolean(s.is_auto_detected),
+      }));
+      const cleanSeats = (route.seats || []).slice(0, 28).map((s) => ({
+        seat_number: Number(s.seat_number),
+        label: String(s.label || `Seat ${s.seat_number}`).slice(0, 40),
+        row_position: s.row_position || 'rear',
+        status: s.status === 'booked' ? 'booked' : 'available',
+        gender: s.status === 'booked' ? (s.gender === 'ladies' ? 'ladies' : 'gents') : null,
+        passenger_id: s.passenger_id || null,
+        passenger_name: s.passenger_name ? String(s.passenger_name).slice(0, 80) : null,
+        booking_id: s.booking_id || null,
+        seat_booking_id: s.seat_booking_id || null,
+        manual_override: Boolean(s.manual_override),
+      }));
+      const polySample = Array.isArray(route.route_polyline) ? route.route_polyline.slice(0, 180) : [];
+      const polyJson = JSON.stringify(polySample).slice(0, 15500);
+
+      try {
+        const existingSnap = await getDoc(routeRef);
+        const payload: Record<string, any> = {
+          id: routeId,
+          partnerId,
+          partnerName: (route.partner_name || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          ...(route.partner_avatar_url ? { partnerAvatarUrl: String(route.partner_avatar_url).slice(0, 500) } : {}),
+          ...(route.partner_verification_status ? { partnerVerificationStatus: String(route.partner_verification_status).slice(0, 40) } : {}),
+          title: (route.title || 'Daily Commute Route').trim().slice(0, 140),
+          serviceTypes: (Array.isArray(route.service_types) && route.service_types.length > 0 ? route.service_types : ['pick_and_drop']).slice(0, 3),
+          startAddress: String(route.start_address || '').trim().slice(0, 300) || 'Pickup',
+          startLat: Math.max(-90, Math.min(90, Number(route.start_lat) || 33.6649)),
+          startLng: Math.max(-180, Math.min(180, Number(route.start_lng) || 73.087)),
+          endAddress: String(route.end_address || '').trim().slice(0, 300) || 'Drop-off',
+          endLat: Math.max(-90, Math.min(90, Number(route.end_lat) || 33.7025)),
+          endLng: Math.max(-180, Math.min(180, Number(route.end_lng) || 72.9785)),
+          leaveHomeTime: String(route.leave_home_time || '08:30 AM').slice(0, 32),
+          pickupFirstTime: String(route.pickup_first_time || route.leave_home_time || '08:30 AM').slice(0, 32),
+          endArrivalTime: String(route.end_arrival_time || '09:30 AM').slice(0, 32),
+          returnDepartureTime: String(route.return_departure_time || '05:30 PM').slice(0, 32),
+          returnArrivalTime: String(route.return_arrival_time || '06:30 PM').slice(0, 32),
+          isRoundTrip: Boolean(route.is_round_trip),
+          scheduleDays: (Array.isArray(route.schedule_days) ? route.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']).slice(0, 7),
+          packageDays: Math.max(1, Math.min(31, Number(route.package_days) || 22)),
+          totalDistanceKm: Math.max(0, Math.min(2000, Number(route.total_distance_km) || 0)),
+          estimatedDurationMin: Math.max(0, Math.min(20000, Number(route.estimated_duration_min) || 0)),
+          vehicleCategoryId: String(route.vehicle_category_id || 'fleet-comfort').slice(0, 64),
+          vehicleName: String(route.vehicle_name || 'Verified Car').slice(0, 120),
+          vehicleNumber: String(route.vehicle_number || '').slice(0, 40),
+          totalSeats: Math.max(1, Math.min(28, Number(route.total_seats) || cleanSeats.length || 4)),
+          ratePerKmPkr: Math.max(0, Math.min(10000, Number(route.rate_per_km_pkr) || 30)),
+          stops: cleanStops,
+          seats: cleanSeats,
+          routePolylineJson: polyJson,
+          isActive: route.is_active !== false,
+          createdAt: existingSnap.exists() && existingSnap.data()?.createdAt ? existingSnap.data().createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(routeRef, payload);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const toggleDriverRouteSeatInFirestore = useCallback(
+    async (routeId: string, seats: DriverRouteSeat[]): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const cleanRouteId = sanitizeId(routeId);
+      const cleanSeats = (seats || []).slice(0, 28).map((s) => ({
+        seat_number: Number(s.seat_number),
+        label: String(s.label || `Seat ${s.seat_number}`).slice(0, 40),
+        row_position: s.row_position || 'rear',
+        status: s.status === 'booked' ? 'booked' : 'available',
+        gender: s.status === 'booked' ? (s.gender === 'ladies' ? 'ladies' : 'gents') : null,
+        passenger_id: s.passenger_id || null,
+        passenger_name: s.passenger_name ? String(s.passenger_name).slice(0, 80) : null,
+        booking_id: s.booking_id || null,
+        seat_booking_id: s.seat_booking_id || null,
+        manual_override: Boolean(s.manual_override),
+      }));
+      try {
+        await updateDoc(doc(db, 'driver_routes', cleanRouteId), {
+          seats: cleanSeats,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const toggleDriverRouteActiveInFirestore = useCallback(
+    async (routeId: string, isActive: boolean): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      try {
+        await updateDoc(doc(db, 'driver_routes', sanitizeId(routeId)), {
+          isActive: Boolean(isActive),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const deleteDriverRouteFromFirestore = useCallback(
+    async (routeId: string): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      try {
+        await deleteDoc(doc(db, 'driver_routes', sanitizeId(routeId)));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const bookDriverRouteSeatsInFirestore = useCallback(
+    async (input: {
+      routeId: string;
+      seatNumbers: number[];
+      passengerGender: SeatGender;
+      passengerName: string;
+      passengerPhone?: string;
+      serviceType?: 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing';
+      pickupAddress?: string;
+      dropoffAddress?: string;
+      matchedPickupStop?: string;
+      matchedDropoffStop?: string;
+      pickupEta?: string;
+      dropoffEta?: string;
+      totalFarePkr: number;
+      companyPaidPkr: number;
+      driverRemainingPkr: number;
+      paymentPlan: 'company_10pct' | 'full_wallet';
+      paymentMethod?: 'wallet' | 'jazzcash' | 'easypaisa' | 'bank_transfer';
+      tidRef?: string;
+      seatBookingId?: string;
+    }): Promise<{ ok: boolean; reason?: string }> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        return { ok: false, reason: 'not_verified' };
+      }
+      const cleanRouteId = sanitizeId(input.routeId);
+      const bookingDocId = sanitizeId(input.seatBookingId || `RSB-${Date.now()}`);
+      const routeRef = doc(db, 'driver_routes', cleanRouteId);
+      const seatBookingRef = doc(db, 'driver_routes', cleanRouteId, 'seat_bookings', bookingDocId);
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(routeRef);
+          if (!snap.exists()) {
+            throw new Error('Route not synced in Firestore');
+          }
+          const data = snap.data() as any;
+          if (data.isActive === false) {
+            throw new Error('Route paused by driver');
+          }
+          const seats: DriverRouteSeat[] = Array.isArray(data.seats) ? [...data.seats] : [];
+          for (const seatNum of input.seatNumbers) {
+            const idx = seats.findIndex((s) => Number(s.seat_number) === Number(seatNum));
+            if (idx === -1) throw new Error(`Seat ${seatNum} not found`);
+            if (seats[idx].status === 'booked') throw new Error(`Seat ${seatNum} is already booked`);
+            seats[idx] = {
+              ...seats[idx],
+              status: 'booked',
+              gender: input.passengerGender,
+              passenger_id: firebaseUser.uid,
+              passenger_name: input.passengerName.trim().slice(0, 80) || 'Passenger',
+              seat_booking_id: bookingDocId,
+              manual_override: false,
+            };
+          }
+          tx.update(routeRef, {
+            seats,
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(seatBookingRef, {
+            id: bookingDocId,
+            routeId: cleanRouteId,
+            partnerId: String(data.partnerId),
+            passengerId: firebaseUser.uid,
+            passengerName: input.passengerName.trim().slice(0, 120) || 'Passenger',
+            ...(input.passengerPhone ? { passengerPhone: String(input.passengerPhone).slice(0, 32) } : {}),
+            passengerGender: input.passengerGender,
+            seatNumbers: input.seatNumbers,
+            serviceType: input.serviceType || 'pick_and_drop',
+            pickupAddress: String(input.pickupAddress || '').slice(0, 300),
+            dropoffAddress: String(input.dropoffAddress || '').slice(0, 300),
+            matchedPickupStop: String(input.matchedPickupStop || '').slice(0, 300),
+            matchedDropoffStop: String(input.matchedDropoffStop || '').slice(0, 300),
+            pickupEta: String(input.pickupEta || '').slice(0, 32),
+            dropoffEta: String(input.dropoffEta || '').slice(0, 32),
+            totalFarePkr: Number(input.totalFarePkr) || 0,
+            companyPaidPkr: Number(input.companyPaidPkr) || 0,
+            driverRemainingPkr: Number(input.driverRemainingPkr) || 0,
+            paymentPlan: input.paymentPlan,
+            paymentMethod: input.paymentMethod || 'wallet',
+            ...(input.tidRef ? { tidRef: String(input.tidRef).slice(0, 80) } : {}),
+            status: 'confirmed',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        });
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, reason: err?.message || 'sync_failed' };
+      }
+    },
+    [firebaseUser]
+  );
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -3276,6 +3621,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         onlinePartnersMap,
         updateOnlinePartnerLocationInFirestore,
         clearOnlinePartnerInFirestore,
+        driverRoutes,
+        myPartnerRoutes,
+        driverRoutesSyncReady,
+        syncDriverRouteToFirestore,
+        toggleDriverRouteSeatInFirestore,
+        toggleDriverRouteActiveInFirestore,
+        deleteDriverRouteFromFirestore,
+        bookDriverRouteSeatsInFirestore,
       }}
     >
       {children}

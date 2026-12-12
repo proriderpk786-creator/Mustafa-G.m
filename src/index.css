@@ -7,7 +7,7 @@ html[data-theme="classic-ivory"] {
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-urdu: 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', serif;
 
-  --pr-bg: #f8f8fa;
+  --pr-bg: #ffffff;
   --pr-surface: #ffffff;
   --pr-surface-alt: #f4f4f6;
   --pr-surface-elevated: #ffffff;
@@ -15,31 +15,35 @@ html[data-theme="classic-ivory"] {
   --pr-text-muted: #52525b;
   --pr-border: #e4e4e7;
   --pr-border-strong: #d4d4d8;
-  --pr-accent: #d4a017;
-  --pr-accent-bright: #f4c430;
-  --pr-accent-deep: #b8860b;
+  --pr-accent: #0d0d10;
+  --pr-accent-bright: #18181b;
+  --pr-accent-deep: #09090b;
   --pr-btn-primary-bg: #0d0d10;
   --pr-btn-primary-text: #ffffff;
-  --pr-btn-gold-bg: linear-gradient(135deg, #b8860b 0%, #e5be53 50%, #c6931e 100%);
-  --pr-btn-gold-text: #0d0d10;
-  --pr-header-bg: rgba(255, 255, 255, 0.94);
+  --pr-btn-secondary-bg: #ffffff;
+  --pr-btn-secondary-text: #0d0d10;
+  --pr-male-accent: #2563eb;
+  --pr-female-accent: #ec4899;
+  --pr-btn-gold-bg: linear-gradient(135deg, #0d0d10 0%, #1f2026 100%);
+  --pr-btn-gold-text: #ffffff;
+  --pr-header-bg: rgba(255, 255, 255, 0.96);
   --pr-sidebar-bg: #0d0d10;
   --pr-sidebar-text: #ffffff;
-  --pr-hero-glow: radial-gradient(circle at 80% 10%, rgba(212, 160, 23, 0.12), transparent 55%);
+  --pr-hero-glow: none;
 
-  /* 3D Refined Glossy Light Mode Tokens (50% softer extrusion, glossy sheen, balanced gold rim) */
-  --pr-3d-edge-gold: rgba(212, 160, 23, 0.68);
-  --pr-3d-edge-gold-soft: rgba(212, 160, 23, 0.32);
-  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.65);
-  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.12);
-  --pr-3d-edge-contrast-outline: rgba(212, 160, 23, 0.22);
+  /* Crisp Raised White & Black Light Mode Tokens (Zero yellow rims) */
+  --pr-3d-edge-gold: rgba(13, 13, 16, 0.24);
+  --pr-3d-edge-gold-soft: rgba(13, 13, 16, 0.11);
+  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.70);
+  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.10);
+  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.14);
   --pr-3d-lip-color: transparent;
   --pr-3d-side-shine-l: transparent;
   --pr-3d-side-shine-r: transparent;
-  --pr-3d-top-shine: rgba(255, 255, 255, 0.90);
-  --pr-3d-shadow-black: rgba(13, 13, 16, 0.08);
-  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.16);
-  --pr-3d-shadow-ambient: rgba(13, 13, 16, 0.07);
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.96);
+  --pr-3d-shadow-black: rgba(13, 13, 16, 0.12);
+  --pr-3d-shadow-gold: rgba(13, 13, 16, 0.09);
+  --pr-3d-shadow-ambient: rgba(13, 13, 16, 0.11);
 }
 
 html[data-theme="obsidian-gold"] {
@@ -233,7 +237,7 @@ html[data-theme="sovereign-noir"] {
   [dir="rtl"] body,
   [dir="rtl"] .font-urdu {
     font-family: var(--font-urdu);
-    line-height: 1.9;
+    line-height: 2.05;
   }
 
   [dir="rtl"] h1,
@@ -242,7 +246,37 @@ html[data-theme="sovereign-noir"] {
   [dir="rtl"] h4,
   [dir="rtl"] .font-display {
     letter-spacing: 0;
-    line-height: 1.65;
+    line-height: 1.75;
+  }
+
+  [dir="rtl"] :is(button, a, span, p, label, h1, h2, h3, h4) {
+    overflow-wrap: anywhere;
+  }
+
+  [dir="rtl"] .truncate:not(.font-mono):not(.pr-keep-truncate) {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    padding-inline: 2px;
+  }
+
+  [dir="rtl"] .truncate.font-mono {
+    padding-inline: 3px;
+  }
+
+  [dir="rtl"] :is(.line-clamp-1, .line-clamp-2, .line-clamp-3) {
+    padding-inline: 4px;
+    padding-block: 2px;
+  }
+
+  @media (max-width: 639px) {
+    [dir="rtl"] main {
+      padding-inline: 0.625rem !important;
+    }
+
+    [dir="rtl"] .pr-raised-card {
+      padding-inline: 1rem !important;
+    }
   }
 }
 
@@ -331,13 +365,13 @@ html[data-theme="pearl-marble"] body {
 }
 
 html[data-theme="pearl-marble"]
-  :is(.bg-\[\#F8F8FA\], .bg-\[\#FCFBF7\], [class*="bg-\[\#F8F8FA\]/"], .bg-\[\#FFFDF7\]):not(.pr-preserve-light):not(.pr-preserve-light *) {
+  :is(.bg-\[\#F8F8FA\], .bg-\[\#FCFBF7\], .bg-\[\#FAF7F2\], .bg-\[\#FAF7F0\], [class*="bg-\[\#F8F8FA\]/"], .bg-\[\#FFFDF7\]):not(.pr-preserve-light):not(.pr-preserve-light *) {
   background-color: var(--pr-bg) !important;
   color: var(--pr-text);
 }
 
 html[data-theme="pearl-marble"]
-  .bg-\[\#FAF6EC\]:not(.pr-preserve-light):not(.pr-preserve-light *) {
+  :is(.bg-\[\#FAF6EC\], .bg-\[\#FFF8E1\], .bg-\[\#FFF9E6\]):not(.pr-preserve-light):not(.pr-preserve-light *) {
   background-color: #f7eed6 !important;
   color: var(--pr-text);
 }
@@ -382,13 +416,13 @@ html[data-theme="sovereign-noir"] body {
 }
 
 html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="sovereign-noir"])
-  :is(.bg-\[\#F8F8FA\], .bg-\[\#FCFBF7\], [class*="bg-\[\#F8F8FA\]/"], .bg-\[\#FFFDF7\]):not(.pr-preserve-light):not(.pr-preserve-light *) {
+  :is(.bg-\[\#F8F8FA\], .bg-\[\#FCFBF7\], .bg-\[\#FAF7F2\], .bg-\[\#FAF7F0\], [class*="bg-\[\#F8F8FA\]/"], .bg-\[\#FFFDF7\]):not(.pr-preserve-light):not(.pr-preserve-light *) {
   background-color: var(--pr-bg) !important;
   color: var(--pr-text);
 }
 
 html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="sovereign-noir"])
-  .bg-\[\#FAF6EC\]:not(.pr-preserve-light):not(.pr-preserve-light *) {
+  :is(.bg-\[\#FAF6EC\], .bg-\[\#FFF8E1\], .bg-\[\#FFF9E6\]):not(.pr-preserve-light):not(.pr-preserve-light *) {
   background-color: rgba(212, 160, 23, 0.14) !important;
   color: var(--pr-text) !important;
 }
@@ -412,7 +446,7 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
 }
 
 html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="sovereign-noir"])
-  :is(.border-zinc-200, .border-zinc-200\/80, .border-zinc-100, .border-zinc-300, .divide-zinc-100 > * + *, .divide-zinc-200 > * + *):not(.pr-preserve-light):not(.pr-preserve-light *) {
+  :is(.border-zinc-200, .border-zinc-200\/80, .border-zinc-100, .border-zinc-300, .border-\[\#E5DECD\], .border-\[\#E6DAC0\], .divide-zinc-100 > * + *, .divide-zinc-200 > * + *):not(.pr-preserve-light):not(.pr-preserve-light *) {
   border-color: var(--pr-border) !important;
 }
 
@@ -433,7 +467,7 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
 }
 
 /* Preserve crisp dark text inside Gold / Amber accent pills & buttons */
-:is(.bg-\[\#D4A017\], .bg-\[\#F4C430\], .bg-amber-400, .bg-amber-500, .pr-gold-cta, .pr-on-accent) {
+:is(.bg-\[\#D4A017\], .bg-\[\#F4C430\], .bg-amber-400, .bg-amber-500, .pr-on-accent) {
   color: #0d0d10 !important;
 }
 
@@ -442,18 +476,12 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   color: #0d0d10 !important;
 }
 
-/* Primary black action buttons become styled accent CTAs in Dark / Navy themes (unless marked pr-no-recolor or gold-text) */
-:is([data-theme="obsidian-gold"], [data-theme="sovereign-noir"])
+/* Primary action buttons in Dark / Navy themes become crisp Pure White with Black text so they pop clearly */
+:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="sovereign-noir"])
   :is(button, a).bg-\[\#0D0D10\]:not(.pr-no-recolor):not(.text-\[\#F4C430\]) {
-  background: var(--pr-btn-primary-bg) !important;
+  background: #ffffff !important;
   color: #0d0d10 !important;
-  border-color: var(--pr-accent-bright) !important;
-}
-
-[data-theme="royal-navy"] :is(button, a).bg-\[\#0D0D10\]:not(.pr-no-recolor):not(.text-\[\#F4C430\]) {
-  background: var(--pr-btn-primary-bg) !important;
-  color: #f4c430 !important;
-  border: 1px solid rgba(244, 196, 48, 0.55) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
 }
 
 [data-theme="royal-navy"] :is(aside, header).bg-\[\#0D0D10\],
@@ -684,7 +712,7 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
     0 1px 2px 0 var(--pr-3d-shadow-ambient) !important;
 }
 
-/* 2. Refined 3D Cards, Panels & Sheet Containers */
+/* 2. Refined Raised Cards, Panels & Sheet Containers */
 :is(
   div[class*="rounded-2xl"][class*="border"],
   div[class*="rounded-3xl"][class*="border"],
@@ -698,12 +726,12 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   border-color: var(--pr-3d-edge-gold-soft);
   box-shadow:
     inset 0 1px 1px 0 var(--pr-3d-top-shine),
-    0 2px 8px -2px var(--pr-3d-shadow-ambient),
-    0 4px 14px -3px var(--pr-3d-shadow-gold);
+    0 4px 12px -2px var(--pr-3d-shadow-ambient),
+    0 8px 22px -4px var(--pr-3d-shadow-gold);
   transition:
     border-color 180ms ease,
     box-shadow 180ms ease,
-    transform 160ms ease;
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :is(
@@ -713,6 +741,49 @@ html:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="so
   article[class*="rounded-3xl"][class*="border"]
 ):hover:not(.inset-0):not(.pr-no-3d):not([class*="leaflet-"]) {
   border-color: var(--pr-3d-edge-gold);
+}
+
+/* Crisp raised card helper for interactive ride cards & inner detail boxes */
+.pr-raised-card {
+  background-color: var(--pr-surface, #ffffff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 22px -5px rgba(13, 13, 16, 0.13),
+    0 3px 8px -2px rgba(13, 13, 16, 0.07);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.pr-raised-card:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 16px 34px -6px rgba(13, 13, 16, 0.19),
+    0 6px 14px -3px rgba(13, 13, 16, 0.10);
+}
+
+.pr-raised-card:active {
+  transform: translateY(-1px) scale(0.992);
+}
+
+.pr-raised-box {
+  background-color: var(--pr-surface, #ffffff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 6px 16px -4px rgba(13, 13, 16, 0.11),
+    0 2px 6px -1px rgba(13, 13, 16, 0.06);
+}
+
+:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="sovereign-noir"]) .pr-raised-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 26px -6px rgba(0, 0, 0, 0.58),
+    0 4px 10px -2px rgba(212, 160, 23, 0.10);
+}
+
+:is([data-theme="obsidian-gold"], [data-theme="royal-navy"], [data-theme="sovereign-noir"]) .pr-raised-box {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 6px 18px -4px rgba(0, 0, 0, 0.45);
 }
 
 /* 3. Refined 3D Menus, Headers, Sidebars & Floating Popovers */

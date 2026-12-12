@@ -537,7 +537,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               type="button"
               disabled={loading}
               onClick={handleGoogleSignIn}
-              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-60 cursor-pointer"
+              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-85 cursor-pointer"
             >
               <span className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                 <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-[#D4A017]/50">
@@ -710,7 +710,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-85"
               >
                 {loading ? tr(lang, 'Verifying...', 'تصدیق ہو رہی ہے...') : tr(lang, 'Verify & Sign In', 'تصدیق کر کے سائن اِن کریں')}
               </button>
@@ -929,7 +929,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm transition-transform hover:scale-[1.01] flex items-center justify-center gap-2 disabled:opacity-60"
+            className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm transition-transform hover:scale-[1.01] flex items-center justify-center gap-2 disabled:opacity-85"
           >
             {loading
               ? tr(lang, 'Please wait...', 'براہ کرم انتظار کریں...')

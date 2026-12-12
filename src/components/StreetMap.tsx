@@ -13,9 +13,17 @@ import {
 import { CarFront, Crosshair, Flame, Layers, Maximize2, Minimize2, Minus, Plus, X } from 'lucide-react';
 import { D3DemandLayer } from './D3DemandLayer';
 import { ErrorBoundary } from './ErrorBoundary';
-import type { DemandHotspot, DemandMapData, DemandPoint, MapPoint, RouteResult, ServiceZone } from '../types';
+import type { DemandHotspot, DemandMapData, DemandPoint, DriverRouteSeat, MapPoint, RouteResult, ServiceZone } from '../types';
 import { isValidGpsCoord } from '../utils/bookingExpiry';
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+
+export interface RouteStopPin {
+  label: string;
+  lat: number;
+  lng: number;
+  eta?: string;
+  order?: number;
+}
 
 interface PartnerMarker {
   id: string;
@@ -38,6 +46,8 @@ interface StreetMapProps {
   zoom?: number;
   pickup?: MapPoint | null;
   dropoff?: MapPoint | null;
+  routeStops?: RouteStopPin[];
+  routeSeatsOverlay?: DriverRouteSeat[];
   route?: RouteResult | null;
   onRouteComputed?: (route: RouteResult | null) => void;
   livePartner?: {
@@ -63,7 +73,7 @@ interface StreetMapProps {
   onDemandLayerChange?: (enabled: boolean) => void;
   focusTarget?: MapFocusTarget | null;
   onHotspotSelect?: (hotspot: DemandHotspot) => void;
-  pickMode?: 'pickup' | 'dropoff' | null;
+  pickMode?: 'pickup' | 'dropoff' | 'stop' | null;
   centerPinMode?: boolean;
   hideMarkers?: boolean;
   hideMapControls?: boolean;
@@ -319,6 +329,7 @@ const MapController: React.FC<{
   center: [number, number];
   pickup?: MapPoint | null;
   dropoff?: MapPoint | null;
+  routeStops?: RouteStopPin[];
   route?: RouteResult | null;
   onRouteComputed?: (route: RouteResult | null) => void;
   livePartner?: { lat: number; lng: number; label?: string; vehicleCategoryId?: string; vehicle?: string } | null;
@@ -345,6 +356,7 @@ const MapController: React.FC<{
   center,
   pickup,
   dropoff,
+  routeStops = [],
   route,
   onRouteComputed,
   livePartner,
@@ -601,6 +613,11 @@ const MapController: React.FC<{
           }
         } else {
           if (pickup) extendPt({ lat: pickup.lat, lng: pickup.lng });
+          if (Array.isArray(routeStops)) {
+            routeStops.forEach((st) => {
+              if (isValidGpsCoord(st.lat, st.lng)) extendPt({ lat: st.lat, lng: st.lng });
+            });
+          }
           if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
             extendPt({ lat: livePartner.lat, lng: livePartner.lng });
           }
@@ -883,9 +900,15 @@ const MapController: React.FC<{
       };
     }
 
-    const request = {
+    const validIntermediates = (routeStops || [])
+      .filter((s) => isValidGpsCoord(s.lat, s.lng))
+      .slice(0, 8)
+      .map((s) => ({ location: { lat: s.lat, lng: s.lng } }));
+
+    const request: any = {
       origin: { lat: pickup.lat, lng: pickup.lng },
       destination: { lat: dropoff.lat, lng: dropoff.lng },
+      ...(validIntermediates.length > 0 ? { intermediates: validIntermediates } : {}),
       travelMode: 'DRIVING',
       fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
     };
@@ -968,6 +991,7 @@ const MapController: React.FC<{
     fitFocusMode,
     liveRouteTarget,
     hotspots,
+    routeStops,
   ]);
 
   return null;
@@ -979,6 +1003,7 @@ const LeafletFallbackMap: React.FC<{
   zoom: number;
   pickup?: MapPoint | null;
   dropoff?: MapPoint | null;
+  routeStops?: RouteStopPin[];
   route?: RouteResult | null;
   livePartner?: { lat: number; lng: number; label?: string; vehicleCategoryId?: string; vehicle?: string } | null;
   passengerLive?: { lat: number; lng: number; label?: string } | null;
@@ -990,7 +1015,7 @@ const LeafletFallbackMap: React.FC<{
   demandAudience: 'partner' | 'passenger';
   showHotspots: boolean;
   onSelectHotspot?: (hotspot: DemandHotspot) => void;
-  pickMode?: 'pickup' | 'dropoff' | null;
+  pickMode?: 'pickup' | 'dropoff' | 'stop' | null;
   centerPinMode?: boolean;
   hideMarkers?: boolean;
   onMapPick?: (lat: number, lng: number) => void;
@@ -1007,6 +1032,7 @@ const LeafletFallbackMap: React.FC<{
   zoom,
   pickup,
   dropoff,
+  routeStops = [],
   route,
   livePartner,
   passengerLive,
@@ -1473,7 +1499,7 @@ const LeafletFallbackMap: React.FC<{
     if (dropoff && !centerPinMode) {
       const iconB = L.divIcon({
         className: 'pr-marker-b',
-        html: `<div style="width:28px;height:28px;border-radius:9999px;background:#DC2626;border:2.5px solid #FFFFFF;color:#FFFFFF;font-weight:800;font-size:13px;display:flex;align-items:center;justify-center;box-shadow:0 3px 10px rgba(0,0,0,0.35);">B</div>`,
+        html: `<div style="width:28px;height:28px;border-radius:9999px;background:#DC2626;border:2.5px solid #FFFFFF;color:#FFFFFF;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.35);">B</div>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14],
       });
@@ -1481,6 +1507,23 @@ const LeafletFallbackMap: React.FC<{
         .bindPopup(`<b>Drop-off (B):</b> ${dropoff.label}`)
         .addTo(group);
       boundsPts.push([dropoff.lat, dropoff.lng]);
+    }
+
+    if (Array.isArray(routeStops) && !centerPinMode) {
+      routeStops.forEach((st, idx) => {
+        if (!isValidGpsCoord(st.lat, st.lng)) return;
+        const num = st.order ?? idx + 1;
+        const stopIcon = L.divIcon({
+          className: 'pr-marker-stop',
+          html: `<div style="width:24px;height:24px;border-radius:9999px;background:#0D0D10;border:2.5px solid #F4C430;color:#F4C430;font-weight:900;font-size:11px;font-family:ui-monospace,monospace;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(0,0,0,0.45);">${num}</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        });
+        L.marker([st.lat, st.lng], { icon: stopIcon, zIndexOffset: 1200 })
+          .bindPopup(`<b>Stop #${num}:</b> ${st.label}${st.eta ? `<br/>ETA: ${st.eta}` : ''}`)
+          .addTo(group);
+        boundsPts.push([st.lat, st.lng]);
+      });
     }
 
     if (livePartner && isValidGpsCoord(livePartner.lat, livePartner.lng)) {
@@ -1573,6 +1616,7 @@ const LeafletFallbackMap: React.FC<{
   }, [
     pickup,
     dropoff,
+    routeStops,
     route,
     livePartner,
     passengerLive,
@@ -1597,6 +1641,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   zoom = 12,
   pickup,
   dropoff,
+  routeStops = [],
+  routeSeatsOverlay = [],
   route,
   onRouteComputed,
   livePartner,
@@ -1668,6 +1714,18 @@ export const StreetMap: React.FC<StreetMapProps> = ({
         ? { ...dropoff, lat: Number(dropoff.lat), lng: Number(dropoff.lng) }
         : null,
     [dropoff]
+  );
+  const safeRouteStops = React.useMemo(
+    () =>
+      (routeStops || [])
+        .filter((s) => s && isValidGpsCoord(s.lat, s.lng))
+        .map((s, idx) => ({
+          ...s,
+          lat: Number(s.lat),
+          lng: Number(s.lng),
+          order: s.order ?? idx + 1,
+        })),
+    [routeStops]
   );
   const safeLivePartner = React.useMemo(
     () =>
@@ -1819,6 +1877,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             zoom={zoom}
             pickup={safePickup}
             dropoff={safeDropoff}
+            routeStops={safeRouteStops}
             route={route}
             livePartner={safeLivePartner}
             passengerLive={safePassengerLive}
@@ -1870,6 +1929,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 center={safeCenter}
                 pickup={safePickup}
                 dropoff={safeDropoff}
+                routeStops={safeRouteStops}
                 route={route}
                 onRouteComputed={onRouteComputed}
                 livePartner={safeLivePartner}
@@ -1935,6 +1995,28 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   <Pin background="#DC2626" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
                 </AdvancedMarker>
               )}
+
+              {!hideMarkers && !centerPinMode && safeRouteStops.map((st, idx) => {
+                const num = st.order ?? idx + 1;
+                return (
+                  <AdvancedMarker
+                    key={`stop-${num}-${st.lat}-${st.lng}`}
+                    position={{ lat: st.lat, lng: st.lng }}
+                    onClick={() =>
+                      setActiveInfo({
+                        title: `Stop #${num}${st.eta ? ` · ${st.eta}` : ''}`,
+                        subtitle: st.label,
+                        lat: st.lat,
+                        lng: st.lng,
+                      })
+                    }
+                  >
+                    <div className="w-6 h-6 rounded-full bg-[#0D0D10] border-2 border-[#F4C430] text-[#F4C430] font-mono text-[11px] font-black flex items-center justify-center shadow-lg">
+                      {num}
+                    </div>
+                  </AdvancedMarker>
+                );
+              })}
 
               {safePassengerLive && (
                 <AdvancedMarker
@@ -2122,9 +2204,37 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
+        {Array.isArray(routeSeatsOverlay) && routeSeatsOverlay.length > 0 && !pickMode && !centerPinMode && (
+          <div className="pr-no-recolor absolute top-3 right-3 z-20 rounded-xl bg-[#0D0D10]/92 backdrop-blur border border-[#D4A017]/65 px-2.5 py-1.5 shadow-lg flex items-center gap-1.5">
+            {routeSeatsOverlay.slice(0, 6).map((s) => {
+              const isBooked = s.status === 'booked';
+              const isLadies = isBooked && s.gender === 'ladies';
+              const isGents = isBooked && s.gender === 'gents';
+              return (
+                <span
+                  key={s.seat_number}
+                  title={`Seat #${s.seat_number}: ${isLadies ? 'Ladies' : isGents ? 'Gents' : 'Available'}`}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-mono text-[10px] font-black border ${
+                    isLadies
+                      ? 'bg-pink-500 border-pink-300 text-white'
+                      : isGents
+                      ? 'bg-blue-600 border-blue-300 text-white'
+                      : 'bg-zinc-900 border-emerald-400/75 text-emerald-300'
+                  }`}
+                >
+                  <span>#{s.seat_number}</span>
+                  <span>{isLadies ? '✓' : isGents ? '✓' : '○'}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         {pickMode && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 bg-[#0D0D10] text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-lg border border-[#D4A017]">
-            Tap anywhere on the map to set {pickMode === 'pickup' ? 'Pickup' : 'Drop-off'} point
+          <div className="pr-no-recolor absolute top-3 left-1/2 -translate-x-1/2 z-20 bg-[#0D0D10] text-[#F4C430] px-4 py-2 rounded-xl text-xs font-bold shadow-lg border border-[#D4A017]">
+            {pickMode === 'stop'
+              ? 'Tap anywhere on the map to pin Intermediate Stop'
+              : `Tap anywhere on the map to set ${pickMode === 'pickup' ? 'Pickup' : 'Drop-off'} point`}
           </div>
         )}
 

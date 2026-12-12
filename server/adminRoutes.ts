@@ -1199,6 +1199,8 @@ function logAdminAudit(
     let sanitizedUiControls: Record<string, unknown> | null = null;
     if (uiControls && typeof uiControls === 'object') {
       const raw = uiControls as Record<string, any>;
+      const hexOr = (val: unknown, fallback: string) =>
+        typeof val === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(val.trim()) ? val.trim() : fallback;
       sanitizedUiControls = {
         aiAssistantEnabled: raw.aiAssistantEnabled !== false,
         aiPassengerEnabled: raw.aiPassengerEnabled !== false,
@@ -1214,6 +1216,14 @@ function logAdminAudit(
         authShowFacebookComingSoon: Boolean(raw.authShowFacebookComingSoon),
         authShowComingSoonFooter: Boolean(raw.authShowComingSoonFooter),
         authShowHeroBannerText: Boolean(raw.authShowHeroBannerText),
+        screenBgColor: hexOr(raw.screenBgColor, '#FFFFFF'),
+        cardBgColor: hexOr(raw.cardBgColor, '#FFFFFF'),
+        primaryBtnBgColor: hexOr(raw.primaryBtnBgColor, '#0D0D10'),
+        primaryBtnTextColor: hexOr(raw.primaryBtnTextColor, '#FFFFFF'),
+        secondaryBtnBgColor: hexOr(raw.secondaryBtnBgColor, '#FFFFFF'),
+        secondaryBtnTextColor: hexOr(raw.secondaryBtnTextColor, '#0D0D10'),
+        maleAcceptColor: hexOr(raw.maleAcceptColor, '#2563EB'),
+        femaleAcceptColor: hexOr(raw.femaleAcceptColor, '#EC4899'),
       };
     }
 

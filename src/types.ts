@@ -238,6 +238,14 @@ export interface UiControlsConfig {
   authShowFacebookComingSoon: boolean;
   authShowComingSoonFooter: boolean;
   authShowHeroBannerText: boolean;
+  screenBgColor?: string;
+  cardBgColor?: string;
+  primaryBtnBgColor?: string;
+  primaryBtnTextColor?: string;
+  secondaryBtnBgColor?: string;
+  secondaryBtnTextColor?: string;
+  maleAcceptColor?: string;
+  femaleAcceptColor?: string;
 }
 
 export interface PublicConfig {
@@ -665,6 +673,7 @@ export interface DriverRoute {
   vehicle_category_id: string;
   vehicle_name: string;
   vehicle_number: string;
+  vehicle_photo_url?: string | null;
   total_seats: number;
   rate_per_km_pkr: number;
   route_polyline: Array<[number, number]>;

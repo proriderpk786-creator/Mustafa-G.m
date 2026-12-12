@@ -165,12 +165,19 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     }
   }, [pickup.lat, pickup.lng, booking.vehicle_category_id]);
 
-  // Initial and periodic polling of online drivers
+  // Initial and periodic polling of online drivers + fast booking-status check so driver acceptance transitions immediately
   useEffect(() => {
     void fetchNearbyDrivers();
     const interval = setInterval(fetchNearbyDrivers, 4000);
     return () => clearInterval(interval);
   }, [fetchNearbyDrivers]);
+
+  useEffect(() => {
+    const syncInterval = setInterval(() => {
+      void onRefreshBookings();
+    }, 3500);
+    return () => clearInterval(syncInterval);
+  }, [onRefreshBookings]);
 
   // Real-time WebSocket updates when any nearby partner moves
   useEffect(() => {
@@ -420,9 +427,9 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       </div>
 
       {/* 4. BOTTOM WHITE/SLEEK INTERACTIVE SHEET */}
-      <div className="relative z-20 mt-auto px-3 sm:px-4 pb-3 sm:pb-5 flex flex-col items-center">
+      <div className="relative z-20 mt-auto px-3 sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-5 flex flex-col items-center">
         <div
-          className={`w-full max-w-md max-h-[58dvh] overflow-y-auto rounded-2xl border shadow-2xl px-4 pt-2 pb-3.5 sm:px-5 sm:pb-4 space-y-2.5 transition-all ${
+          className={`w-full max-w-md max-h-[62dvh] min-h-0 overflow-y-auto rounded-2xl border shadow-2xl px-4 pt-2 pb-3.5 sm:px-5 sm:pb-4 space-y-2.5 transition-all ${
             isDark
               ? 'bg-[#121217]/95 border-zinc-800 text-white'
               : 'bg-white border-zinc-200 text-[#0D0D10]'
@@ -543,57 +550,82 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
 
           {/* Incoming Driver Offers List */}
           {pendingOffers.length > 0 && (
-            <div className="p-3 rounded-2xl border bg-gradient-to-br from-amber-500/15 via-zinc-900 to-zinc-900 border-amber-500/40 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-black uppercase tracking-wider text-amber-400">
+            <div className={`p-3 rounded-2xl border space-y-2.5 ${
+              isDark
+                ? 'bg-amber-500/10 border-amber-500/35'
+                : 'bg-[#FAF7F2] border-zinc-200'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <p className={`text-xs font-black uppercase tracking-wider ${
+                  isDark ? 'text-amber-400' : 'text-[#8F6500]'
+                }`}>
                   {tr(lang, 'Incoming Captain Bids & Offers', 'ڈرائیورز کی آنے والی بولیاں')}
                 </p>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300">
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-[#FFF3CC] text-[#8C6504]'
+                }`}>
                   {pendingOffers.length} {tr(lang, 'Offer(s)', 'آفرز')}
                 </span>
               </div>
               {pendingOffers.map((offer: any) => (
-                <div key={offer.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3 rounded-xl border bg-[#16171F] border-zinc-800">
+                <div
+                  key={offer.id}
+                  className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-xl border ${
+                    isDark
+                      ? 'bg-[#16171F] border-zinc-800 text-white'
+                      : 'bg-white border-zinc-200 text-[#0D0D10] shadow-xs'
+                  }`}
+                >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#D4A017] to-amber-600 text-black flex items-center justify-center font-black text-sm shrink-0 shadow-md">
+                    <div className="pr-no-recolor w-10 h-10 rounded-full bg-gradient-to-br from-[#D4A017] to-amber-600 text-black flex items-center justify-center font-black text-sm shrink-0 shadow-sm overflow-hidden">
                       {offer.partner_avatar_url ? (
-                        <img src={offer.partner_avatar_url} alt="" className="w-full h-full rounded-full object-cover" />
+                        <img src={offer.partner_avatar_url} alt="" className="w-full h-full object-cover" />
                       ) : (
                         <span>{(offer.partner_name || 'C').charAt(0).toUpperCase()}</span>
                       )}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-sm truncate">
+                        <span className={`font-bold text-sm truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                           {offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر')}
                         </span>
-                        <span className="inline-flex items-center gap-0.5 text-[11px] font-mono font-bold text-amber-400 shrink-0">
+                        <span className={`inline-flex items-center gap-0.5 text-[11px] font-mono font-bold shrink-0 ${
+                          isDark ? 'text-amber-400' : 'text-[#B8860B]'
+                        }`}>
                           ★ {Number(offer.partner_rating || 4.9).toFixed(1)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400 truncate">
+                      <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                         {offer.partner_vehicle_name || 'Verified Vehicle'} {offer.partner_vehicle_number ? `· ${offer.partner_vehicle_number}` : ''}
                       </p>
-                      <div className="font-mono font-black text-emerald-400 text-base mt-0.5">
+                      <div className={`font-mono font-black text-base mt-0.5 tabular-nums ${
+                        isDark ? 'text-emerald-400' : 'text-emerald-700'
+                      }`}>
                         Rs. {Number(offer.amount_pkr).toLocaleString()}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-800">
+                  <div className={`flex items-center gap-2 w-full sm:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 ${
+                    isDark ? 'border-zinc-800' : 'border-zinc-200'
+                  }`}>
                     <button
                       type="button"
                       disabled={offerBusyId === offer.id}
                       onClick={() => handleAcceptOffer(offer.id)}
-                      className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-lg transition-transform active:scale-95"
+                      className="pr-no-recolor flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition-transform active:scale-95"
                     >
-                      {tr(lang, 'Accept Offer', 'آفر قبول کریں')}
+                      {tr(lang, 'Accept', 'قبول کریں')}
                     </button>
                     <button
                       type="button"
                       disabled={offerBusyId === offer.id}
                       onClick={() => handleRejectOffer(offer.id)}
-                      className="px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs"
+                      className={`pr-no-recolor px-3 py-2 rounded-xl border font-bold text-xs transition-colors ${
+                        isDark
+                          ? 'border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
+                          : 'border-zinc-300 bg-white hover:bg-zinc-100 text-[#0D0D10]'
+                      }`}
                     >
                       {tr(lang, 'Decline', 'مسترد')}
                     </button>

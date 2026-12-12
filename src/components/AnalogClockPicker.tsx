@@ -130,7 +130,7 @@ export const AnalogClockPicker: React.FC<AnalogClockPickerProps> = ({
       >
         {/* Top Obsidian & Gold Header */}
         <div
-          className="px-5 py-4 flex flex-col gap-3"
+          className="pr-no-recolor px-5 py-4 flex flex-col gap-3"
           style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
         >
           <div className="flex items-center justify-between gap-2">

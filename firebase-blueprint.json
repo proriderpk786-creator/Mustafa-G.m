@@ -664,6 +664,80 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "rideId", "dayNumber", "passengerId", "driverCompleted", "passengerConfirmed", "updatedByRole", "createdAt", "updatedAt"]
+    },
+    "DriverRoute": {
+      "title": "DriverRoute",
+      "description": "Driver registered daily Pick & Drop, Ride Sharing, or Fuel Sharing route with up to 6 ordered stops and Pink/Blue seat occupancy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "partnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "partnerAvatarUrl": { "type": "string", "maxLength": 500 },
+        "partnerVerificationStatus": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "serviceTypes": { "type": "array", "items": { "type": "string" } },
+        "startAddress": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "startLat": { "type": "number" },
+        "startLng": { "type": "number" },
+        "endAddress": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "endLat": { "type": "number" },
+        "endLng": { "type": "number" },
+        "leaveHomeTime": { "type": "string", "maxLength": 32 },
+        "pickupFirstTime": { "type": "string", "maxLength": 32 },
+        "endArrivalTime": { "type": "string", "maxLength": 32 },
+        "returnDepartureTime": { "type": "string", "maxLength": 32 },
+        "returnArrivalTime": { "type": "string", "maxLength": 32 },
+        "isRoundTrip": { "type": "boolean" },
+        "scheduleDays": { "type": "array", "items": { "type": "string" } },
+        "packageDays": { "type": "number" },
+        "totalDistanceKm": { "type": "number" },
+        "estimatedDurationMin": { "type": "number" },
+        "vehicleCategoryId": { "type": "string", "maxLength": 64 },
+        "vehicleName": { "type": "string", "maxLength": 120 },
+        "vehicleNumber": { "type": "string", "maxLength": 40 },
+        "totalSeats": { "type": "number" },
+        "ratePerKmPkr": { "type": "number" },
+        "stops": { "type": "array", "items": { "type": "object" } },
+        "seats": { "type": "array", "items": { "type": "object" } },
+        "routePolylineJson": { "type": "string", "maxLength": 16000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "partnerId", "partnerName", "title", "startAddress", "startLat", "startLng", "endAddress", "endLat", "endLng", "totalSeats", "seats", "isActive", "createdAt", "updatedAt"]
+    },
+    "RouteSeatBooking": {
+      "title": "RouteSeatBooking",
+      "description": "Passenger seat reservation along a driver daily route with 10% company fee or 100% wallet payment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "routeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "partnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "passengerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "passengerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "passengerPhone": { "type": "string", "maxLength": 32 },
+        "passengerGender": { "type": "string", "enum": ["ladies", "gents"] },
+        "seatNumbers": { "type": "array", "items": { "type": "number" } },
+        "serviceType": { "type": "string", "enum": ["pick_and_drop", "ride_sharing", "fuel_sharing"] },
+        "pickupAddress": { "type": "string", "maxLength": 300 },
+        "dropoffAddress": { "type": "string", "maxLength": 300 },
+        "matchedPickupStop": { "type": "string", "maxLength": 300 },
+        "matchedDropoffStop": { "type": "string", "maxLength": 300 },
+        "pickupEta": { "type": "string", "maxLength": 32 },
+        "dropoffEta": { "type": "string", "maxLength": 32 },
+        "totalFarePkr": { "type": "number" },
+        "companyPaidPkr": { "type": "number" },
+        "driverRemainingPkr": { "type": "number" },
+        "paymentPlan": { "type": "string", "enum": ["company_10pct", "full_wallet"] },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "jazzcash", "easypaisa", "bank_transfer"] },
+        "tidRef": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["confirmed", "cancelled", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "routeId", "partnerId", "passengerId", "passengerName", "passengerGender", "seatNumbers", "totalFarePkr", "companyPaidPkr", "driverRemainingPkr", "paymentPlan", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -718,6 +792,14 @@
     "/available_rides/{rideId}/attendance/{dayKey}": {
       "schema": { "$ref": "#/entities/MonthlyAttendanceDay" },
       "description": "22/26-day scheduled monthly commute attendance ticks from Pro Partner, Passenger, and Admin."
+    },
+    "/driver_routes/{routeId}": {
+      "schema": { "$ref": "#/entities/DriverRoute" },
+      "description": "Driver registered daily Pick & Drop, Ride Sharing, and Fuel Sharing routes synced across devices."
+    },
+    "/driver_routes/{routeId}/seat_bookings/{seatBookingId}": {
+      "schema": { "$ref": "#/entities/RouteSeatBooking" },
+      "description": "Passenger seat reservations linked to a driver daily route."
     },
     "/online_partners/{partnerId}": {
       "schema": { "$ref": "#/entities/OnlinePartner" },

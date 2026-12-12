@@ -704,7 +704,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                 onClick={() => pickTheme(item.id)}
                 className={`h-7 px-2 py-1 rounded-lg border text-left transition-all flex items-center justify-between gap-1.5 ${
                   selected
-                    ? 'border-[#D4A017] bg-[#D4A017]/10 ring-1 ring-[#D4A017]'
+                    ? 'border-[#0D0D10] bg-zinc-100 ring-1 ring-[#0D0D10]'
                     : 'border-zinc-200 hover:border-zinc-400 bg-white'
                 }`}
               >
@@ -724,13 +724,116 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                   </div>
                 </div>
                 {selected && (
-                  <Check className="w-3 h-3 text-[#9E730B] stroke-[3] shrink-0" />
+                  <Check className="w-3 h-3 text-[#0D0D10] stroke-[3] shrink-0" />
                 )}
               </button>
             );
           })}
         </div>
       </div>
+
+      {/* 1B. Full App Custom Colors & Male/Female Accept Controls (Super Admin Exclusive) */}
+      {isAdminStudio && (
+        <div className="space-y-3 pt-3 border-t border-zinc-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-[#0D0D10]" />
+              {tr(
+                lang,
+                '1B. Screen, Card, Button & Male/Female Accept Colors (Admin Control)',
+                '1B. اسکرین، کارڈ، بٹن اور میل/فی میل ایکسیپٹ کلرز (ایڈمن کنٹرول)'
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                pickTheme('classic-ivory');
+                setDraftControls((prev) => ({
+                  ...prev,
+                  screenBgColor: '#FFFFFF',
+                  cardBgColor: '#FFFFFF',
+                  primaryBtnBgColor: '#0D0D10',
+                  primaryBtnTextColor: '#FFFFFF',
+                  secondaryBtnBgColor: '#FFFFFF',
+                  secondaryBtnTextColor: '#0D0D10',
+                  maleAcceptColor: '#2563EB',
+                  femaleAcceptColor: '#EC4899',
+                }));
+              }}
+              className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-[11px] font-bold text-[#0D0D10] inline-flex items-center gap-1"
+            >
+              <RotateCcw className="w-3 h-3" />
+              {tr(lang, 'Reset White & Black', 'وائٹ اور بلیک ری سیٹ')}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {(
+              [
+                {
+                  key: 'screenBgColor',
+                  label: tr(lang, 'Screen Background', 'اسکرین بیک گراؤنڈ'),
+                  fallback: '#FFFFFF',
+                },
+                {
+                  key: 'cardBgColor',
+                  label: tr(lang, 'Ride Card Color', 'کارڈ کلر'),
+                  fallback: '#FFFFFF',
+                },
+                {
+                  key: 'primaryBtnBgColor',
+                  label: tr(lang, 'Black Button Fill', 'پرائمری بٹن کلر'),
+                  fallback: '#0D0D10',
+                },
+                {
+                  key: 'primaryBtnTextColor',
+                  label: tr(lang, 'Black Button Text', 'پرائمری بٹن ٹیکسٹ'),
+                  fallback: '#FFFFFF',
+                },
+                {
+                  key: 'secondaryBtnBgColor',
+                  label: tr(lang, 'White Button Fill', 'سیکنڈری بٹن کلر'),
+                  fallback: '#FFFFFF',
+                },
+                {
+                  key: 'secondaryBtnTextColor',
+                  label: tr(lang, 'White Button Text', 'سیکنڈری بٹن ٹیکسٹ'),
+                  fallback: '#0D0D10',
+                },
+                {
+                  key: 'maleAcceptColor',
+                  label: tr(lang, 'Male Accept (Blue)', 'میل ایکسیپٹ (بلو)'),
+                  fallback: '#2563EB',
+                },
+                {
+                  key: 'femaleAcceptColor',
+                  label: tr(lang, 'Female Accept (Pink)', 'فی میل ایکسیپٹ (پنک)'),
+                  fallback: '#EC4899',
+                },
+              ] as const
+            ).map((field) => {
+              const val = String(draftControls[field.key] || field.fallback);
+              return (
+                <label
+                  key={field.key}
+                  className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5 flex items-center justify-between gap-2 cursor-pointer hover:border-zinc-400"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-[#0D0D10] truncate">{field.label}</div>
+                    <div className="text-[10px] font-mono text-zinc-500 uppercase">{val}</div>
+                  </div>
+                  <input
+                    type="color"
+                    value={/^#[0-9A-Fa-f]{6}$/.test(val) ? val : field.fallback}
+                    onChange={(e) => updateControl(field.key, e.target.value.toUpperCase())}
+                    className="w-8 h-8 rounded-lg border border-zinc-300 cursor-pointer bg-transparent p-0 shrink-0"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 2. Home Page Design Selector (Super Admin Exclusive) */}
       {isAdminStudio && (

@@ -49,7 +49,7 @@ import { CancellationReasonModal } from '../../components/CancellationReasonModa
 import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
-import { PassengerRouteBrowserModal } from '../../components/PassengerRouteBrowserModal';
+import { PassengerRouteBrowserModal, type RouteSeatHandoffSelection } from '../../components/PassengerRouteBrowserModal';
 import {
   SecureCallAndChatModal,
   formatMaskedPhone,
@@ -72,6 +72,7 @@ import type {
   PublicConfig,
   PublicDriverQrBio,
   RouteResult,
+  SeatGender,
   ServiceType,
 } from '../../types';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
@@ -292,6 +293,15 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
   const [cancellingTrackingId, setCancellingTrackingId] = useState<string | null>(null);
   const [routeBrowserOpen, setRouteBrowserOpen] = useState(false);
+  const [selectedRouteSeatContext, setSelectedRouteSeatContext] = useState<{
+    routeId: string;
+    routeTitle: string;
+    partnerId: string;
+    partnerName: string;
+    vehicleName: string;
+    seatNumbers: number[];
+    gender: SeatGender;
+  } | null>(null);
   const appliedQrIdRef = useRef<string | null>(null);
 
   const lockedQrVehicleCategoryId = useMemo(() => {
@@ -356,6 +366,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     setPassengersCount(mode === 'go_now' ? 1 : 0);
     setReturnJourney(true);
     setNotes('');
+    setSelectedRouteSeatContext(null);
     setShowReviewModal(false);
     setSubmitError(null);
     setPredictiveRoute(null);
@@ -878,31 +889,62 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     // 2. SCHEDULED / MONTHLY PACKAGES (Pick & Drop, Ride Sharing, Fuel Sharing)
     const dailyTrips = returnJourney ? 2 : 1;
     const totalKm = Math.round(dist * dailyTrips * selectedPackageDays * 10) / 10;
+    const isDriverRouteSeat = Boolean(selectedRouteSeatContext);
 
     let ratePerKm = (v.per_km_min_pkr + v.per_km_max_pkr) / 2;
 
-    if (v.slug.includes('economy')) {
+    if (isDriverRouteSeat) {
+      // Booking individual seat(s) on a registered Driver Route uses shared per-seat routine rates,
+      // matching Pick & Drop, Ride Sharing, or Fuel Sharing instead of whole-vehicle charter rates.
+      if (v.slug.includes('economy')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 25 : serviceType === 'ride_sharing' ? 20 : 18;
+      } else if (v.slug.includes('comfort-plus')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 27 : serviceType === 'ride_sharing' ? 22 : 19;
+      } else if (v.slug === 'comfort') {
+        ratePerKm = serviceType === 'pick_and_drop' ? 26 : serviceType === 'ride_sharing' ? 21 : 18.5;
+      } else if (v.slug.includes('sedan')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 28 : serviceType === 'ride_sharing' ? 22 : 19;
+      } else if (v.slug.includes('suv')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 30 : serviceType === 'ride_sharing' ? 24 : 20;
+      } else if (v.slug.includes('premium')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 34 : serviceType === 'ride_sharing' ? 27 : 23;
+      } else if (v.slug.includes('luxury')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 38 : serviceType === 'ride_sharing' ? 30 : 25;
+      } else if (v.slug.includes('van-7')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 22.5 : serviceType === 'ride_sharing' ? 19 : 17;
+      } else if (v.slug.includes('van-12')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 21.25 : serviceType === 'ride_sharing' ? 18 : 16;
+      } else if (v.slug.includes('van-15')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 20.5 : serviceType === 'ride_sharing' ? 17.5 : 15.5;
+      } else if (v.slug.includes('coaster')) {
+        ratePerKm = serviceType === 'pick_and_drop' ? 17.25 : serviceType === 'ride_sharing' ? 15 : 13.5;
+      } else if (v.slug.includes('bike')) {
+        ratePerKm = 12;
+      } else if (v.slug.includes('rickshaw')) {
+        ratePerKm = 16;
+      }
+    } else if (v.slug.includes('economy')) {
       ratePerKm = serviceType === 'pick_and_drop' ? 25 : serviceType === 'ride_sharing' ? 20 : 18;
     } else if (v.slug.includes('comfort-plus')) {
-      ratePerKm = 40;
+      ratePerKm = serviceType === 'pick_and_drop' ? 40 : serviceType === 'ride_sharing' ? 24 : 21;
     } else if (v.slug === 'comfort') {
-      ratePerKm = 30;
+      ratePerKm = serviceType === 'pick_and_drop' ? 30 : serviceType === 'ride_sharing' ? 22 : 19;
     } else if (v.slug.includes('sedan')) {
-      ratePerKm = 60;
+      ratePerKm = serviceType === 'pick_and_drop' ? 60 : serviceType === 'ride_sharing' ? 25 : 22;
     } else if (v.slug.includes('suv')) {
-      ratePerKm = 70;
+      ratePerKm = serviceType === 'pick_and_drop' ? 70 : serviceType === 'ride_sharing' ? 28 : 24;
     } else if (v.slug.includes('premium')) {
-      ratePerKm = 75;
+      ratePerKm = serviceType === 'pick_and_drop' ? 75 : serviceType === 'ride_sharing' ? 32 : 28;
     } else if (v.slug.includes('luxury')) {
-      ratePerKm = 100;
+      ratePerKm = serviceType === 'pick_and_drop' ? 100 : serviceType === 'ride_sharing' ? 38 : 32;
     } else if (v.slug.includes('van-7')) {
-      ratePerKm = 22.5;
+      ratePerKm = serviceType === 'pick_and_drop' ? 22.5 : serviceType === 'ride_sharing' ? 19 : 17;
     } else if (v.slug.includes('van-12')) {
-      ratePerKm = 21.25;
+      ratePerKm = serviceType === 'pick_and_drop' ? 21.25 : serviceType === 'ride_sharing' ? 18 : 16;
     } else if (v.slug.includes('van-15')) {
-      ratePerKm = 20.5;
+      ratePerKm = serviceType === 'pick_and_drop' ? 20.5 : serviceType === 'ride_sharing' ? 17.5 : 15.5;
     } else if (v.slug.includes('coaster')) {
-      ratePerKm = 17.25;
+      ratePerKm = serviceType === 'pick_and_drop' ? 17.25 : serviceType === 'ride_sharing' ? 15 : 13.5;
     } else if (v.slug.includes('bike')) {
       ratePerKm = 12;
     } else if (v.slug.includes('rickshaw')) {
@@ -965,7 +1007,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const referenceFare = useMemo(() => {
     if (!selectedVehicle) return 20240;
     return calculateVehiclePrice(selectedVehicle).totalPrice;
-  }, [selectedVehicle, route?.distanceKm, returnJourney, selectedPackageDays, serviceType, bookingMode, passengersCount]);
+  }, [selectedVehicle, route?.distanceKm, returnJourney, selectedPackageDays, serviceType, bookingMode, passengersCount, selectedRouteSeatContext]);
 
   useEffect(() => {
     if (pendingAiOfferFareRef.current && pendingAiOfferFareRef.current > 0) {
@@ -1014,6 +1056,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       dropoff.label && !isRawCoordsLabel(dropoff.label)
         ? dropoff.label
         : `Pin (${dropoff.lat.toFixed(4)}, ${dropoff.lng.toFixed(4)})`;
+    const routeTag = selectedRouteSeatContext
+      ? `[RouteSeat:${selectedRouteSeatContext.routeId}#${selectedRouteSeatContext.seatNumbers.join(',')}:${selectedRouteSeatContext.gender}]`
+      : '';
+    const trimmedNotes = notes.trim();
+    const finalNotes = routeTag
+      ? `${routeTag}${trimmedNotes ? ` ${trimmedNotes}` : ''}`.slice(0, 480)
+      : trimmedNotes;
+    const priorityCaptainId = selectedRouteSeatContext?.partnerId || qrDriverBio?.id;
     try {
       const res = await apiRequest<{ booking: Booking }>('/api/passenger/bookings', {
         method: 'POST',
@@ -1040,9 +1090,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           packageId: bookingMode === 'schedule' ? (selectedPackageDays === 22 ? 'pkg-22-days' : 'pkg-26-days') : undefined,
           packageDays: bookingMode === 'schedule' ? selectedPackageDays : undefined,
           scheduleDays: travelDays,
-          notes,
+          notes: finalNotes,
           proposedFarePkr: offeredFare,
-          ...(qrDriverBio?.id ? { priorityPartnerId: qrDriverBio.id } : {}),
+          ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
         },
       });
 
@@ -1054,9 +1104,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           vehicle_category_name: res.booking.vehicle_category_name || selectedVehicle.name,
           schedule_days: Array.isArray(res.booking.schedule_days) ? res.booking.schedule_days : travelDays,
         };
+        autoOpenedActiveIdRef.current = null;
         setConfirmedBooking(createdBooking);
         setShowReviewModal(false);
         setCurrentStep(7);
+        setSelectedRouteSeatContext(null);
         onClearQrDriver?.();
         onBookingCreated?.(createdBooking);
         if (launchViaWhatsApp && bookingMode === 'schedule') {
@@ -1166,7 +1218,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           return_journey: returnJourney ? 1 : 0,
           package_id: bookingMode === 'schedule' ? (selectedPackageDays === 22 ? 'pkg-22-days' : 'pkg-26-days') : null,
           schedule_days: travelDays,
-          notes,
+          notes: finalNotes,
           proposed_fare_pkr: offeredFare,
           agreed_fare_pkr: offeredFare,
           total_bill_pkr: offeredFare,
@@ -1202,7 +1254,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...localBooking,
-            ...(qrDriverBio?.id ? { priorityPartnerId: qrDriverBio.id } : {}),
+            ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
           }),
         }).catch(() => {});
         if (firebaseUser?.emailVerified) {
@@ -1217,9 +1269,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             status: 'searching',
           }).catch(() => {});
         }
+        autoOpenedActiveIdRef.current = null;
         setConfirmedBooking(localBooking);
         setShowReviewModal(false);
         setCurrentStep(7);
+        setSelectedRouteSeatContext(null);
         onClearQrDriver?.();
         if (launchViaWhatsApp && bookingMode === 'schedule') {
           const waUrl = buildBookingWhatsAppUrl(localBooking, {
@@ -1517,23 +1571,29 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const numberedSteps = getNumberedSteps(lang, bookingMode);
   const activeStepMeta = numberedSteps.find((s) => s.step === currentStep) || numberedSteps[0];
   const liveConfirmedForStep7 =
-    (confirmedBooking && bookings.find((b) => b.id === confirmedBooking.id)) || confirmedBooking;
+    (confirmedBooking && bookings.find((b) => b.id === confirmedBooking.id)) ||
+    confirmedBooking ||
+    (currentStep === 7 ? activeBooking : null);
   const currentLiveStage = resolveBookingStageBucket(liveConfirmedForStep7?.status || 'searching');
   const autoOpenedActiveIdRef = useRef<string | null>(null);
 
+  const activeInstantRide = useMemo(() => {
+    if (liveConfirmedForStep7?.id && currentLiveStage === 'active' && (liveConfirmedForStep7.booking_mode || bookingMode) === 'go_now') {
+      return liveConfirmedForStep7;
+    }
+    return dashboardBookings.find((b) => b.booking_mode === 'go_now' && isActiveBookingStatus(b.status)) || null;
+  }, [liveConfirmedForStep7, currentLiveStage, bookingMode, dashboardBookings]);
+
   useEffect(() => {
     if (
-      currentStep === 7 &&
-      liveConfirmedForStep7?.id &&
-      currentLiveStage === 'active' &&
-      (liveConfirmedForStep7.booking_mode || bookingMode) === 'go_now' &&
-      autoOpenedActiveIdRef.current !== liveConfirmedForStep7.id
+      activeInstantRide?.id &&
+      autoOpenedActiveIdRef.current !== activeInstantRide.id
     ) {
-      autoOpenedActiveIdRef.current = liveConfirmedForStep7.id;
-      setTrackedBookingId(liveConfirmedForStep7.id);
+      autoOpenedActiveIdRef.current = activeInstantRide.id;
+      setTrackedBookingId(activeInstantRide.id);
       setViewActiveTripTab(true);
     }
-  }, [currentStep, liveConfirmedForStep7?.id, currentLiveStage, bookingMode]);
+  }, [activeInstantRide?.id, activeInstantRide?.status]);
 
   // Clean end-of-ride transition: clear active screen back to Home, refresh rides, and open Captain Rating Modal
   useEffect(() => {
@@ -1649,9 +1709,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     <div className={isFullMapStep ? `flex-1 flex flex-col w-full ${isDark ? 'bg-[#09090C]' : 'bg-[#FBF9F5]'}` : 'flex-1 flex flex-col w-full'}>
       {/* COMPACT NUMBERED STEP BAR (Shown cleanly on Steps 3-6 after map picking) */}
       {!viewActiveTripTab && currentStep >= 3 && currentStep <= 6 && (
-        <div className={`px-3.5 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 border-b ${
-          isDark ? 'bg-[#0D0D10] text-white border-[#D4A017]/25' : 'bg-[#0D0D10] text-white border-zinc-800'
-        }`}>
+        <div
+          style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+          className={`pr-no-recolor px-3.5 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 border-b ${
+            isDark ? 'border-[#D4A017]/25' : 'border-zinc-800'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1763,6 +1826,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           const etaMins = Math.max(1, Math.round((distKm / 35) * 60));
 
           const exitTrackingToHome = () => {
+            if (tb.id) autoOpenedActiveIdRef.current = tb.id;
             setViewActiveTripTab(false);
             setTrackedBookingId(null);
             if (currentStep === 7) setCurrentStep(0);
@@ -1991,7 +2055,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 )}
 
                 {/* Driver Identity Card (Selfie, Name, Vehicle Model, Number Plate, Fare, Masked In-App Call & Chat/Voice) */}
-                {tb.partner_name && (
+                {(tb.partner_name || tb.partner_id || isActiveBookingStatus(tb.status)) && (
                   <div className={`px-3 py-2.5 rounded-xl border space-y-2 text-xs ${
                     isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F8FAFC] border-zinc-200'
                   }`}>
@@ -2001,7 +2065,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           {tb.partner_selfie_url ? (
                             <img
                               src={tb.partner_selfie_url}
-                              alt={tb.partner_name}
+                              alt={tb.partner_name || 'Captain'}
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -2009,10 +2073,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           )}
                         </div>
                         <div className="min-w-0 space-y-0.5">
-                          <span className="font-bold truncate block text-sm">{tb.partner_name}</span>
+                          <span className="font-bold truncate block text-sm">
+                            {tb.partner_name || tr(lang, 'Verified Pro Captain', 'تصدیق شدہ پرو کیپٹن')}
+                          </span>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[11px] text-zinc-400 truncate">
-                              {tb.partner_vehicle_name || tb.vehicle_category_name || 'Verified Captain'}
+                              {tb.partner_vehicle_name || tb.vehicle_category_name || tr(lang, 'Verified Vehicle', 'تصدیق شدہ گاڑی')}
                             </span>
                             {tb.partner_vehicle_number && (
                               <span className="px-1.5 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[10px] font-black tracking-wider">
@@ -2379,7 +2445,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       {tr(lang, 'DRIVER ROUTES & SEATS', 'ڈرائیور روٹس اور خالی سیٹیں')}
                     </div>
                     <p className={`text-[11px] truncate ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                      {tr(lang, 'Check departure times, Pink/Blue seats & book with 10% fee', 'اوقات، پنک/بلو سیٹیں دیکھیں اور 10% فیس سے بک کریں')}
+                      {tr(lang, 'Check Pickups 1–4, vehicle photo & live 5-seat cabin', 'پک اپ 1 تا 4، گاڑی کی تصویر اور خالی سیٹیں دیکھیں')}
                     </p>
                   </div>
                 </div>
@@ -2491,6 +2557,27 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             )}
           </div>
 
+          {selectedRouteSeatContext && (
+            <div className="px-3 py-2 bg-[#FFF8E1] border-b border-[#D4A017]/50 text-[#0D0D10] flex items-center justify-between gap-2 text-xs z-20 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="pr-no-recolor px-2 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] font-mono text-[10px] font-black shrink-0">
+                  Seat #{selectedRouteSeatContext.seatNumbers.join(', #')} · {selectedRouteSeatContext.gender === 'ladies' ? tr(lang, 'Ladies', 'خواتین') : tr(lang, 'Gents', 'مرد')}
+                </span>
+                <span className="font-bold truncate">
+                  {selectedRouteSeatContext.partnerName} · {selectedRouteSeatContext.routeTitle}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRouteSeatContext(null)}
+                className="p-1 rounded-md text-zinc-600 hover:text-[#0D0D10] hover:bg-amber-200/50 shrink-0"
+                aria-label="Clear selected driver route"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Full-Height Open Map Canvas (absolute inset-0 prevents 0px collapse!) */}
           <div className="relative flex-1 min-h-[380px]">
             <div className="absolute inset-0">
@@ -2537,7 +2624,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           </div>
 
           {/* Clean Bottom Sheet matching reference Cancel / Select */}
-          <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 ${
+          <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))] ${
             isDark ? 'bg-[#121217] border-[#D4A017]/30 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
           }`}>
             <div className="flex items-start justify-between gap-2">
@@ -2678,6 +2765,26 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </span>
             </div>
 
+            {selectedRouteSeatContext && (
+              <div className="rounded-xl border border-[#D4A017] bg-[#FFF8E1] text-[#0D0D10] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="pr-no-recolor px-2 py-0.5 rounded bg-[#0D0D10] text-[#F4C430] font-mono text-[10px] font-black shrink-0">
+                    Seat #{selectedRouteSeatContext.seatNumbers.join(', #')}
+                  </span>
+                  <span className="font-bold truncate">
+                    {selectedRouteSeatContext.partnerName} ({selectedRouteSeatContext.vehicleName})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRouteSeatContext(null)}
+                  className="text-[10.5px] font-extrabold text-zinc-600 hover:text-[#0D0D10] shrink-0"
+                >
+                  × {tr(lang, 'Clear', 'ہٹائیں')}
+                </button>
+              </div>
+            )}
+
             {qrDriverBio && (
               <div className={`rounded-xl border p-2.5 space-y-2 ${
                 isDark ? 'bg-[#16151C] border-[#D4A017]/50 text-white' : 'bg-[#FFFDF5] border-[#D4A017] text-[#0D0D10]'
@@ -2786,7 +2893,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             )}
           </div>
 
-          <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 ${
+          <div className={`px-4 py-3.5 sm:px-6 border-t space-y-3 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))] ${
             isDark ? 'bg-[#121217] border-[#D4A017]/30 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
           }`}>
             <div className="flex items-start justify-between gap-3">
@@ -2880,54 +2987,21 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* STEP 3: PICKUP & DROP-OFF TIME */}
       {!viewActiveTripTab && currentStep === 3 && (
-        <div className="max-w-3xl w-full mx-auto p-4 sm:p-8 space-y-5">
-          {/* Clean Unboxed Route Strip */}
-          <div className="rounded-2xl bg-[#0D0D10] border border-[#D4A017]/35 text-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0 space-y-1 text-xs">
-              <p className="truncate">
-                <span className="text-[#F4C430] font-bold">A:</span> {pickup?.label}
-              </p>
-              <p className="truncate">
-                <span className="text-red-400 font-bold">B:</span> {dropoff?.label}
-              </p>
-            </div>
-            <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
-              <span className="text-[#F4C430] font-bold">{route?.distanceKm || 18.4} km</span>
-              <span className="text-zinc-500">·</span>
-              <span className="text-zinc-200">~{route?.durationMin || 21} min</span>
-            </div>
-          </div>
-
-          {/* Direct Registered Driver Routes Card */}
-          <div className="rounded-2xl border border-[#D4A017]/60 bg-gradient-to-r from-[#FFF8E1] to-white text-[#0D0D10] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="w-9 h-9 rounded-xl bg-[#0D0D10] text-[#F4C430] flex items-center justify-center shrink-0">
-                <Route className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-black text-[#0D0D10]">
-                  {tr(lang, 'Drivers Registered on This Route · Live Pink/Blue Seats', 'اس روٹ پر رجسٹرڈ ڈرائیورز اور خالی سیٹیں')}
-                </div>
-                <p className="text-[11px] text-zinc-600 truncate">
-                  {tr(lang, 'Compare departure times, map fare & unlock driver contact by paying 10% to Company.', 'روانگی کا وقت، میپ کرایہ دیکھیں اور 10% کمپنی فیس ادا کر کے نمبر حاصل کریں۔')}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRouteBrowserOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-black shrink-0 hover:brightness-110"
-            >
-              {tr(lang, 'Browse Driver Routes', 'ڈرائیور روٹس دیکھیں')}
-            </button>
-          </div>
-
-          <div className={`rounded-3xl border p-5 sm:p-7 space-y-5 ${
-            isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white shadow-xl' : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
+        <div className="max-w-3xl w-full mx-auto p-3 sm:p-8 space-y-4 pb-24 md:pb-8">
+          {/* 1. Timing Clocks First — Clean, Prominent & Distraction-Free */}
+          <div className={`pr-raised-card rounded-3xl border p-4 sm:p-7 space-y-4 sm:space-y-5 ${
+            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
           }`}>
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-[#F4C430] text-[#0D0D10] font-mono font-bold text-xs flex items-center justify-center">
+                <span
+                  style={
+                    isDark
+                      ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
+                      : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
+                  }
+                  className="pr-no-recolor w-6 h-6 rounded-full font-mono font-bold text-xs flex items-center justify-center shrink-0"
+                >
                   3
                 </span>
                 <h2 className={`font-display text-xl sm:text-2xl font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
@@ -2943,75 +3017,89 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setActiveClockTarget('pickup')}
-                className={`p-4 sm:p-5 rounded-2xl border-2 text-start transition-all ${
+                style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                className={`pr-raised-box pr-no-recolor overflow-hidden rounded-2xl border-2 text-start transition-all ${
                   pickupTime
                     ? isDark
-                      ? 'border-emerald-500/60 bg-[#181820] hover:border-emerald-400'
-                      : 'border-emerald-500/70 bg-white hover:bg-emerald-50/10'
+                      ? 'border-emerald-500/70 bg-[#181820] hover:border-emerald-400'
+                      : 'border-emerald-500/70 bg-white'
                     : isDark
-                    ? 'border-[#D4A017] bg-[#1E1A10]'
-                    : 'border-[#F4C430] bg-amber-50/20 hover:bg-amber-50/40'
+                    ? 'border-white/30 bg-[#181820] hover:border-white/60'
+                    : 'border-zinc-300 bg-white hover:border-[#0D0D10]'
                 }`}
               >
-                <div className={`flex items-center justify-between text-xs font-bold mb-2 ${isDark ? 'text-zinc-200' : 'text-zinc-800'}`}>
-                  <span className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#D4A017]" /> {tr(lang, 'Pickup time', 'پِک اپ کا وقت')}
+                <div
+                  style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+                  className="pr-no-recolor px-4 py-2.5 flex items-center justify-between text-xs font-bold"
+                >
+                  <span className="flex items-center gap-2 text-white">
+                    <Clock className="w-4 h-4 shrink-0 text-[#F4C430]" /> {tr(lang, 'Pickup time', 'پِک اپ کا وقت')}
                   </span>
-                  <span className={`text-[11px] font-bold ${pickupTime ? 'text-emerald-500' : 'text-amber-500'}`}>
+                  <span className={`text-[11px] font-bold ${pickupTime ? 'text-emerald-400' : 'text-zinc-300'}`}>
                     {pickupTime ? tr(lang, 'Selected', 'منتخب شدہ') : tr(lang, 'Required', 'لازمی')}
                   </span>
                 </div>
-                <div className={`h-11 px-4 rounded-xl flex items-center justify-between font-display text-base sm:text-lg font-bold tabular-nums ${
-                  isDark ? 'bg-[#0D0D10] border border-zinc-800' : 'bg-zinc-100'
-                }`}>
-                  <span className={pickupTime ? (isDark ? 'text-white' : 'text-[#0D0D10]') : 'text-zinc-400 text-sm font-sans font-semibold'}>
+                <div
+                  style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                  className={`px-4 py-3 flex items-center justify-between font-display text-base sm:text-lg font-bold tabular-nums ${
+                    isDark ? 'bg-[#14141B]' : 'bg-white'
+                  }`}
+                >
+                  <span className={pickupTime ? (isDark ? 'text-white' : 'text-[#0D0D10]') : 'text-zinc-500 text-sm font-sans font-semibold'}>
                     {pickupTime || tr(lang, 'Tap to select pickup time', 'پِک اپ کا وقت منتخب کریں')}
                   </span>
-                  <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <ChevronDown className={`w-4 h-4 shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`} />
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveClockTarget('dropoff')}
-                className={`p-4 sm:p-5 rounded-2xl border-2 text-start transition-all ${
+                style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                className={`pr-raised-box pr-no-recolor overflow-hidden rounded-2xl border-2 text-start transition-all ${
                   dropoffTime
                     ? isDark
-                      ? 'border-emerald-500/60 bg-[#181820] hover:border-emerald-400'
-                      : 'border-emerald-500/70 bg-white hover:bg-emerald-50/10'
+                      ? 'border-emerald-500/70 bg-[#181820] hover:border-emerald-400'
+                      : 'border-emerald-500/70 bg-white'
                     : isDark
-                    ? 'border-[#D4A017] bg-[#1E1A10]'
-                    : 'border-[#F4C430] bg-amber-50/20 hover:bg-amber-50/40'
+                    ? 'border-white/30 bg-[#181820] hover:border-white/60'
+                    : 'border-zinc-300 bg-white hover:border-[#0D0D10]'
                 }`}
               >
-                <div className={`flex items-center justify-between text-xs font-bold mb-2 ${isDark ? 'text-zinc-200' : 'text-zinc-800'}`}>
-                  <span className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#D4A017]" /> {tr(lang, 'Drop-off time', 'ڈراپ آف کا وقت')}
+                <div
+                  style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+                  className="pr-no-recolor px-4 py-2.5 flex items-center justify-between text-xs font-bold"
+                >
+                  <span className="flex items-center gap-2 text-white">
+                    <Clock className="w-4 h-4 shrink-0 text-[#F4C430]" /> {tr(lang, 'Drop-off time', 'ڈراپ آف کا وقت')}
                   </span>
-                  <span className={`text-[11px] font-bold ${dropoffTime ? 'text-emerald-500' : 'text-amber-500'}`}>
+                  <span className={`text-[11px] font-bold ${dropoffTime ? 'text-emerald-400' : 'text-zinc-300'}`}>
                     {dropoffTime ? tr(lang, 'Selected', 'منتخب شدہ') : tr(lang, 'Required', 'لازمی')}
                   </span>
                 </div>
-                <div className={`h-11 px-4 rounded-xl flex items-center justify-between font-display text-base sm:text-lg font-bold tabular-nums ${
-                  isDark ? 'bg-[#0D0D10] border border-zinc-800' : 'bg-zinc-100'
-                }`}>
-                  <span className={dropoffTime ? (isDark ? 'text-white' : 'text-[#0D0D10]') : 'text-zinc-400 text-sm font-sans font-semibold'}>
+                <div
+                  style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                  className={`px-4 py-3 flex items-center justify-between font-display text-base sm:text-lg font-bold tabular-nums ${
+                    isDark ? 'bg-[#14141B]' : 'bg-white'
+                  }`}
+                >
+                  <span className={dropoffTime ? (isDark ? 'text-white' : 'text-[#0D0D10]') : 'text-zinc-500 text-sm font-sans font-semibold'}>
                     {dropoffTime || tr(lang, 'Tap to select drop-off time', 'ڈراپ آف کا وقت منتخب کریں')}
                   </span>
-                  <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <ChevronDown className={`w-4 h-4 shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`} />
                 </div>
               </button>
             </div>
 
             {(!pickupTime || !dropoffTime) && (
               <div className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-                isDark ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-900'
+                isDark ? 'bg-[#181820] border-white/15 text-zinc-200' : 'bg-zinc-50 border-zinc-200 text-zinc-700'
               }`}>
-                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
                   {tr(
                     lang,
@@ -3043,12 +3131,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               />
             )}
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setCurrentStep(2)}
-                className={`py-3.5 px-4 rounded-2xl border font-bold text-sm transition-colors ${
-                  isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-[#E5DECD] text-zinc-800 hover:bg-zinc-50'
+                className={`pr-no-recolor py-3.5 px-4 rounded-2xl border-2 font-bold text-sm transition-colors ${
+                  isDark ? 'border-white/25 bg-[#181820] text-white hover:bg-white/10' : 'border-zinc-300 bg-white text-[#0D0D10] hover:bg-zinc-50'
                 }`}
               >
                 {tr(lang, 'Back', 'واپس')}
@@ -3057,10 +3145,91 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 type="button"
                 disabled={!pickupTime || !dropoffTime}
                 onClick={() => setCurrentStep(4)}
-                className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-opacity"
+                style={
+                  isDark
+                    ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
+                    : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
+                }
+                className="pr-no-recolor py-3.5 px-4 rounded-2xl font-extrabold text-sm shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-opacity"
               >
                 {tr(lang, 'Confirm Time & Next', 'وقت کنفرم کریں اور آگے بڑھیں')}
               </button>
+            </div>
+          </div>
+
+          {/* 2. Bottom Split Boxes: Black Top Header + White Bottom Card */}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 items-stretch">
+            {/* Left Compact Box: Selected Route Summary */}
+            <div
+              style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+              className={`pr-raised-card rounded-2xl border overflow-hidden flex flex-col justify-between min-w-0 ${
+                isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+              }`}
+            >
+              <div
+                style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+                className="pr-no-recolor px-3 py-2 flex items-center justify-between gap-1.5"
+              >
+                <span className="text-[10px] font-black uppercase tracking-wider text-zinc-200">
+                  {tr(lang, 'Your Route', 'آپ کا روٹ')}
+                </span>
+                <span className="font-mono text-[11px] font-black tabular-nums text-emerald-400">
+                  {route?.distanceKm || 18.4} {tr(lang, 'km', 'کلومیٹر')}
+                </span>
+              </div>
+              <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
+                <div className="space-y-1 text-xs min-w-0">
+                  <p className="font-bold leading-snug line-clamp-1">
+                    <span className="text-emerald-600 dark:text-emerald-400 font-black">A: </span>
+                    {extractShortAreaName(pickup?.label, tr(lang, 'Pickup', 'پِک اپ'), lang)}
+                  </p>
+                  <p className="font-bold leading-snug line-clamp-1">
+                    <span className="text-rose-600 dark:text-rose-400 font-black">B: </span>
+                    {extractShortAreaName(dropoff?.label, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}
+                  </p>
+                </div>
+                <div className={`pt-2 border-t text-[11px] font-mono font-bold flex items-center gap-1.5 ${
+                  isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-200 text-zinc-600'
+                }`}>
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>~{route?.durationMin || 21} {tr(lang, 'min', 'منٹ')}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Compact Box: Browse Driver Routes */}
+            <div
+              style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+              className={`pr-raised-card rounded-2xl border overflow-hidden flex flex-col justify-between min-w-0 ${
+                isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+              }`}
+            >
+              <div
+                style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+                className="pr-no-recolor px-3 py-2 flex items-center gap-1.5"
+              >
+                <Route className="w-3.5 h-3.5 text-[#F4C430] shrink-0" />
+                <span className="text-xs font-black leading-tight text-white truncate">
+                  {tr(lang, 'Driver Routes', 'ڈرائیور روٹس')}
+                </span>
+              </div>
+              <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
+                <p className={`text-[11px] leading-snug ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Live Pink & Blue seats on this route', 'پنک اور بلو خالی سیٹیں دیکھیں')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setRouteBrowserOpen(true)}
+                  style={
+                    isDark
+                      ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
+                      : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
+                  }
+                  className="pr-no-recolor w-full py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-black text-center shadow-xs hover:opacity-90 transition-opacity"
+                >
+                  {tr(lang, 'Browse Routes', 'روٹس دیکھیں')}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3068,7 +3237,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* STEP 4: DATE, PACKAGE & TRAVEL DAYS */}
       {!viewActiveTripTab && currentStep === 4 && (
-        <div className="max-w-4xl w-full mx-auto p-4 sm:p-8">
+        <div className="max-w-4xl w-full mx-auto p-4 sm:p-8 pb-24 md:pb-8">
           <div className={`rounded-3xl border p-5 sm:p-7 space-y-6 ${
             isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white shadow-xl' : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
           }`}>
@@ -3346,7 +3515,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep(3)}
-                className="py-3.5 px-4 rounded-2xl border border-zinc-300 text-zinc-800 font-bold text-sm hover:bg-zinc-50"
+                className={`py-3.5 px-4 rounded-2xl border font-bold text-sm ${
+                  isDark ? 'border-white/20 bg-[#181820] text-white hover:bg-white/10' : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50'
+                }`}
               >
                 {tr(lang, 'Back', 'واپس')}
               </button>
@@ -3365,7 +3536,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* STEP 5: CHOOSE FLEET VEHICLE (2-COLUMN SIDE-BY-SIDE GRID + TOP STICKY CONFIRM) */}
       {!viewActiveTripTab && currentStep === 5 && (
-        <div className="max-w-5xl w-full mx-auto p-3 sm:p-6 space-y-3">
+        <div className="max-w-5xl w-full mx-auto p-3 sm:p-6 space-y-3 pb-24 md:pb-8">
           {/* Sticky Top Action Bar: Instant Confirm right when a vehicle is selected */}
           <div className={`sticky top-12 md:top-0 z-20 rounded-xl border p-3 sm:p-4 shadow-lg flex items-center justify-between gap-3 ${
             isDark ? 'bg-[#121217]/95 backdrop-blur border-[#C89211]/50 text-white' : 'bg-white/95 backdrop-blur border-[#C89211]/60 text-[#0D0D10]'
@@ -3632,7 +3803,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* STEP 6: BILLING, OFFER FARE & FINAL CONFIRMATION */}
       {!viewActiveTripTab && currentStep === 6 && (
-        <div className="max-w-5xl w-full mx-auto p-4 sm:p-8">
+        <div className="max-w-5xl w-full mx-auto p-4 sm:p-8 pb-24 md:pb-8">
           <div className={`rounded-3xl border p-5 sm:p-7 space-y-6 ${
             isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white shadow-xl' : 'bg-white border-[#E5DECD] text-[#0D0D10] shadow-xs'
           }`}>
@@ -3730,6 +3901,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         className="px-2 py-0.5 rounded-full font-bold text-[10px]"
                         style={{ backgroundColor: '#F4C430', color: '#0D0D10' }}
                       >
+                        {selectedRouteSeatContext
+                          ? `${tr(lang, 'Route Seat', 'روٹ سیٹ')} · `
+                          : ''}
                         {Math.max(1, passengersCount) >= 3
                           ? tr(lang, `${Math.max(1, passengersCount)} Seats · 5% Off`, `${Math.max(1, passengersCount)} سیٹیں · 5% رعایت`)
                           : Math.max(1, passengersCount) === 2
@@ -4208,7 +4382,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               )}
             </div>
 
-            <div className="px-3.5 py-3 border-t border-zinc-200 space-y-2 shrink-0" style={{ backgroundColor: '#FAFAFA' }}>
+            <div className={`px-3.5 py-3 border-t space-y-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAFAFA] border-zinc-200'}`} style={!isDark ? { backgroundColor: '#FAFAFA' } : undefined}>
               {isAuthenticated === false && (
                 <div
                   className="rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold leading-snug"
@@ -4482,8 +4656,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </AnimatePresence>
 
               {liveConfirmed && liveStage === 'pending' && (() => {
-                const pickupArea = extractShortAreaName(liveConfirmed.pickup_address, tr(lang, 'Pickup Point', 'پِک اپ'));
-                const dropoffArea = extractShortAreaName(liveConfirmed.dropoff_address, tr(lang, 'Drop-off Point', 'ڈراپ آف'));
+                const pickupArea = extractShortAreaName(liveConfirmed.pickup_address, tr(lang, 'Pickup Point', 'پِک اپ'), lang);
+                const dropoffArea = extractShortAreaName(liveConfirmed.dropoff_address, tr(lang, 'Drop-off Point', 'ڈراپ آف'), lang);
                 const pickupPinUrl = getGoogleMapsPinUrl(
                   liveConfirmed.pickup_lat,
                   liveConfirmed.pickup_lng,
@@ -4631,86 +4805,46 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </button>
                     </div>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTrackedBookingId(liveConfirmed.id);
-                      setViewActiveTripTab(true);
-                    }}
-                    className="pr-no-recolor w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-md flex items-center justify-center gap-2 hover:brightness-105 transition-all"
-                  >
-                    <MapPin className="w-4 h-4" />
-                    {tr(lang, 'Track Driver Live on Map', 'نقشے پر ڈرائیور لائیو ٹریک کریں')}
-                  </button>
                 </div>
               )}
 
-              <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
-                    setCurrentStep(1);
-                    onGoToBookings(
-                      liveStage === 'completed'
-                        ? 'completed'
-                        : liveStage === 'active'
-                        ? 'active'
-                        : 'pending'
-                    );
+                    if (liveConfirmed && liveStage === 'active') {
+                      setTrackedBookingId(liveConfirmed.id);
+                      setViewActiveTripTab(true);
+                    } else {
+                      resetWizardInputs(bookingMode);
+                      setConfirmedBooking(null);
+                      setCurrentStep(0);
+                      onGoToBookings(
+                        liveStage === 'completed'
+                          ? 'completed'
+                          : liveStage === 'active'
+                          ? 'active'
+                          : 'pending'
+                      );
+                    }
                   }}
-                  className={`pr-no-recolor w-full py-3 rounded-xl font-bold text-xs sm:text-sm transition-colors shadow-sm ${
-                    liveStage === 'active'
-                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                      : isDark
-                      ? 'bg-[#181820] border border-[#D4A017]/50 text-[#F4C430] hover:bg-zinc-900'
-                      : 'bg-[#0D0D10] text-[#F4C430] hover:bg-zinc-900'
-                  }`}
+                  className="pr-no-recolor w-full min-h-[48px] px-3 py-3 rounded-xl bg-[#0D0D10] hover:bg-zinc-900 text-white border border-zinc-800 dark:border-zinc-700 font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                 >
-                  {liveStage === 'active'
-                    ? tr(lang, 'Track in My Rides (Active)', 'میری رائیڈز میں ایکٹیو حالت دیکھیں')
-                    : liveStage === 'completed'
-                    ? tr(lang, 'View Completed Ride & Rate', 'مکمل رائیڈ دیکھیں اور ریٹنگ دیں')
-                    : tr(lang, 'Continue to My Rides (Pending · 60h)', 'میری رائیڈز میں جائیں (پینڈنگ · 60 گھنٹے)')}
+                  <MapPin className="w-4 h-4 text-[#F4C430] shrink-0" />
+                  <span className="truncate">{tr(lang, 'Track My Ride', 'ٹریک مائی رائڈ')}</span>
                 </button>
 
-                {liveConfirmed && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setInvoiceModalBooking(liveConfirmed)}
-                      className={`w-full py-2.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-colors ${
-                        isDark ? 'border-zinc-700 bg-[#181820] text-white hover:border-[#D4A017]' : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:bg-zinc-50'
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5 text-[#D4A017]" />
-                      {tr(lang, 'Open Invoice', 'اوپن انوائس')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTrackedBookingId(liveConfirmed.id);
-                        setViewActiveTripTab(true);
-                      }}
-                      className={`w-full py-2.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-colors ${
-                        isDark ? 'border-[#D4A017]/60 bg-[#1F190D] text-[#F4C430] hover:bg-[#2A220F]' : 'border-[#D4A017] bg-[#FEF9E7] text-[#0D0D10] hover:bg-[#FEF3D0]'
-                      }`}
-                    >
-                      <MapPin className="w-3.5 h-3.5 text-[#D4A017]" />
-                      {tr(lang, 'Track My Ride', 'ٹریک مائی رائڈ')}
-                    </button>
-                  </div>
-                )}
-
                 <button
                   type="button"
                   onClick={() => {
-                    const target = liveConfirmed || confirmedBooking || activeBooking;
-                    if (target) setCancelModalBooking(target);
+                    resetWizardInputs(bookingMode);
+                    setConfirmedBooking(null);
+                    setCurrentStep(0);
                   }}
-                  className="w-full py-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 font-bold text-xs transition-colors flex items-center justify-center gap-1.5"
+                  className="pr-no-recolor w-full min-h-[48px] px-3 py-3 rounded-xl bg-[#0D0D10] hover:bg-zinc-900 text-white border border-zinc-800 dark:border-zinc-700 font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                 >
-                  {tr(lang, 'Cancel Ride', 'کنسل رائڈ')}
+                  <HomeIcon className="w-4 h-4 text-[#F4C430] shrink-0" />
+                  <span className="truncate">{tr(lang, 'Back to Home', 'ہوم پر واپس جائیں')}</span>
                 </button>
               </div>
             </motion.div>
@@ -4885,12 +5019,52 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         serviceType={serviceType}
         packageDays={selectedPackageDays}
         isRoundTrip={returnJourney}
-        isAuthenticated={isAuthenticated}
-        onRequireAuth={onRequireAuth}
-        onSeatBooked={async () => {
-          await onRefreshBookings();
+        onSelectSeatForStandardBooking={(selection: RouteSeatHandoffSelection) => {
+          const rt = selection.route;
+          const canonCat = normalizeFleetCategoryId(rt.vehicle_category_id, rt.vehicle_name);
+          const matchedVeh = vehiclesList.find(
+            (v) => v.id === rt.vehicle_category_id || v.id === canonCat || v.slug === canonCat
+          );
+          setRouteBrowserOpen(false);
+          setViewActiveTripTab(false);
+          setConfirmedBooking(null);
+          setSelectedRouteSeatContext({
+            routeId: rt.id,
+            routeTitle: rt.title || `${rt.start_address} → ${rt.end_address}`,
+            partnerId: rt.partner_id,
+            partnerName: rt.partner_name || 'Verified Captain',
+            vehicleName: rt.vehicle_name || '',
+            seatNumbers: selection.seatNumbers,
+            gender: selection.gender,
+          });
+          setBookingMode('schedule');
+          setServiceType(selection.serviceType);
+          setReturnJourney(Boolean(rt.is_round_trip));
+          setSelectedPackageDays(rt.package_days === 26 ? 26 : 22);
+          setTravelDays(
+            rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
+          );
+          setPickupTime(rt.pickup_first_time || rt.leave_home_time || '08:30 AM');
+          setDropoffTime(rt.return_departure_time || rt.end_arrival_time || '05:30 PM');
+          setStartDate((prev) => prev || new Date().toISOString().slice(0, 10));
+          setPassengersCount(Math.max(1, selection.seatNumbers.length));
+          if (matchedVeh) setSelectedVehicleId(matchedVeh.id);
+          if (!pickup || !userTouchedPickupRef.current) {
+            setPickup({
+              label: rt.start_address,
+              lat: Number(rt.start_lat),
+              lng: Number(rt.start_lng),
+            });
+          }
+          setCurrentStep(1);
+          toast.success(
+            tr(
+              lang,
+              `Seat #${selection.seatNumbers.join(', #')} selected! Now confirm your Pickup & Drop-off on the map for automatic ${trService('en', selection.serviceType)} fare.`,
+              `سیٹ #${selection.seatNumbers.join(', #')} منتخب ہو گئی! اب میپ پر اپنا پک اپ اور ڈراپ آف کنفرم کریں تاکہ خودکار کرایہ نکل سکے۔`
+            )
+          );
         }}
-        onGoToBookings={() => onGoToBookings('active')}
       />
     </div>
   );

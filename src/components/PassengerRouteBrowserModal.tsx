@@ -3,38 +3,53 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarDays,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  CarFront,
+  Check,
   Clock,
-  CreditCard,
+  ExternalLink,
   Loader2,
-  Lock,
+  Map as MapIcon,
   MapPin,
-  MessageSquare,
-  Phone,
+  Navigation,
   Route as RouteIcon,
   ShieldCheck,
+  Sparkles,
   Star,
-  Unlock,
   Users,
-  Wallet as WalletIcon,
   X,
 } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
-import { tr, trDay, trService } from '../i18n/translations';
+import { formatVehicleLabel, tr, trDay, trService } from '../i18n/translations';
 import type {
   DriverRoute,
   Language,
   MapPoint,
   PublicConfig,
+  RouteResult,
   SeatGender,
   ServiceType,
 } from '../types';
 import { apiRequest } from '../utils/api';
-import { triggerExternalUrl } from '../utils/bookingExpiry';
-import { computeSeatFareMultiplier } from '../utils/fleetCategory';
-import { SeatMapSelector } from './SeatMapSelector';
+import {
+  extractShortAreaName,
+  formatShortcutDaysRange,
+  formatSimpleTimeRange,
+  getGoogleMapsRouteUrl,
+  triggerExternalUrl,
+} from '../utils/bookingExpiry';
+import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+import { VehicleImage } from './BrandMark';
+import { SeatMapSelector, normalizeSeatGrid } from './SeatMapSelector';
+import { StreetMap } from './StreetMap';
+
+export interface RouteSeatHandoffSelection {
+  route: DriverRoute;
+  seatNumbers: number[];
+  gender: SeatGender;
+  serviceType: ServiceType;
+}
 
 interface PassengerRouteBrowserModalProps {
   open: boolean;
@@ -46,42 +61,86 @@ interface PassengerRouteBrowserModalProps {
   serviceType: ServiceType;
   packageDays: number;
   isRoundTrip: boolean;
-  isAuthenticated?: boolean;
-  onRequireAuth?: () => void;
-  onSeatBooked?: (result: {
-    bookingId: string;
-    invoiceNumber: string;
-    seatBooking: any;
-  }) => Promise<void> | void;
-  onGoToBookings?: () => void;
+  onSelectSeatForStandardBooking?: (selection: RouteSeatHandoffSelection) => void;
 }
 
-interface SeatConfirmationReceipt {
-  bookingId: string;
-  invoiceNumber: string;
-  seatBooking: {
-    id: string;
-    route_id: string;
-    booking_id: string;
-    seat_numbers: number[];
-    passenger_gender: SeatGender;
-    matched_pickup_stop: string;
-    matched_dropoff_stop: string;
-    pickup_eta: string;
-    dropoff_eta: string;
-    segment_distance_km: number;
-    total_fare_pkr: number;
-    upfront_pct: number;
-    company_paid_pkr: number;
-    driver_remaining_pkr: number;
-    payment_plan: 'company_10pct' | 'full_wallet';
-    payment_method: string;
-    payment_ref: string;
-    partner_name: string;
-    partner_phone: string;
-    partner_whatsapp: string;
-    vehicle_name: string;
-    vehicle_number: string;
+function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const R = 6371;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const x =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((aLat * Math.PI) / 180) *
+      Math.cos((bLat * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
+function enrichRouteCorridor(
+  rt: DriverRoute,
+  pickup: MapPoint | null,
+  dropoff: MapPoint | null
+): DriverRoute {
+  const firstTime = rt.pickup_first_time || rt.leave_home_time || '08:30 AM';
+  const pts: Array<{ address: string; lat: number; lng: number; eta: string }> = [
+    {
+      address: rt.start_address,
+      lat: Number(rt.start_lat),
+      lng: Number(rt.start_lng),
+      eta: firstTime,
+    },
+    ...(rt.stops || []).map((s) => ({
+      address: s.address,
+      lat: Number(s.lat),
+      lng: Number(s.lng),
+      eta: s.eta_time || firstTime,
+    })),
+    {
+      address: rt.end_address,
+      lat: Number(rt.end_lat),
+      lng: Number(rt.end_lng),
+      eta: rt.end_arrival_time || '09:30 AM',
+    },
+  ];
+
+  let matchedPickup = pts[0];
+  let matchedDropoff = pts[pts.length - 1];
+  let pickupDist = 0;
+  let dropoffDist = 0;
+
+  if (pickup) {
+    let bestD = Infinity;
+    for (const p of pts) {
+      const d = haversineKm(pickup.lat, pickup.lng, p.lat, p.lng);
+      if (d < bestD) {
+        bestD = d;
+        matchedPickup = p;
+      }
+    }
+    pickupDist = Number(bestD.toFixed(1));
+  }
+  if (dropoff) {
+    let bestD = Infinity;
+    for (const p of pts) {
+      const d = haversineKm(dropoff.lat, dropoff.lng, p.lat, p.lng);
+      if (d < bestD) {
+        bestD = d;
+        matchedDropoff = p;
+      }
+    }
+    dropoffDist = Number(bestD.toFixed(1));
+  }
+
+  return {
+    ...rt,
+    seats: normalizeSeatGrid(rt.seats || [], rt.total_seats || 4),
+    matched_pickup_stop: rt.matched_pickup_stop || matchedPickup.address,
+    matched_dropoff_stop: rt.matched_dropoff_stop || matchedDropoff.address,
+    matched_pickup_eta: rt.matched_pickup_eta || matchedPickup.eta,
+    matched_dropoff_eta: rt.matched_dropoff_eta || matchedDropoff.eta,
+    pickup_distance_to_route_km: rt.pickup_distance_to_route_km ?? pickupDist,
+    dropoff_distance_to_route_km: rt.dropoff_distance_to_route_km ?? dropoffDist,
   };
 }
 
@@ -89,818 +148,1080 @@ export const PassengerRouteBrowserModal: React.FC<PassengerRouteBrowserModalProp
   open,
   onClose,
   lang = 'en',
-  config = null,
+  config,
   pickup,
   dropoff,
   serviceType,
   packageDays,
   isRoundTrip,
-  isAuthenticated = true,
-  onRequireAuth,
-  onSeatBooked,
-  onGoToBookings,
+  onSelectSeatForStandardBooking,
 }) => {
   const toast = useToast();
+  const { isDark } = useTheme();
+  const { driverRoutes } = useFirebase();
+
   const [routes, setRoutes] = useState<DriverRoute[]>([]);
   const [loading, setLoading] = useState(false);
-  const [matchCorridorOnly, setMatchCorridorOnly] = useState<boolean>(Boolean(pickup && dropoff));
-  const [activeService, setActiveService] = useState<'pick_and_drop' | 'ride_sharing' | 'fuel_sharing'>(
-    serviceType === 'ride_sharing' || serviceType === 'fuel_sharing' ? serviceType : 'pick_and_drop'
-  );
-  const [expandedStopsId, setExpandedStopsId] = useState<string | null>(null);
+  const [serviceFilter, setServiceFilter] = useState<'all' | ServiceType>('all');
 
-  // Selected Route for Seat Booking & Company Fee Payment
-  const [selectedRoute, setSelectedRoute] = useState<DriverRoute | null>(null);
-  const [passengerGender, setPassengerGender] = useState<SeatGender>('gents');
+  // Detail & Way-Out 3-Step View State
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [detailStep, setDetailStep] = useState<1 | 2 | 3>(1);
   const [selectedSeats, setSelectedSeats] = useState<number[]>([]);
-  const [paymentPlan, setPaymentPlan] = useState<'company_10pct' | 'full_wallet'>('company_10pct');
-  const [paymentMethod, setPaymentMethod] = useState<'wallet' | 'jazzcash' | 'easypaisa' | 'bank_transfer'>('wallet');
-  const [tidRef, setTidRef] = useState('');
-  const [walletBalancePkr, setWalletBalancePkr] = useState<number | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [receipt, setReceipt] = useState<SeatConfirmationReceipt | null>(null);
-
-  useEffect(() => {
-    if (serviceType === 'ride_sharing' || serviceType === 'fuel_sharing' || serviceType === 'pick_and_drop') {
-      setActiveService(serviceType);
-    }
-  }, [serviceType]);
-
-  useEffect(() => {
-    setMatchCorridorOnly(Boolean(pickup && dropoff));
-  }, [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng]);
-
-  const loadWalletBalance = useCallback(async () => {
-    if (!isAuthenticated) {
-      setWalletBalancePkr(0);
-      return;
-    }
-    try {
-      const w = await apiRequest<{ availableBalancePkr?: number }>('/api/passenger/wallet', {
-        role: 'passenger',
-      });
-      setWalletBalancePkr(Number(w?.availableBalancePkr || 0));
-    } catch {
-      setWalletBalancePkr(null);
-    }
-  }, [isAuthenticated]);
+  const [passengerGender, setPassengerGender] = useState<SeatGender>('ladies');
+  const [chosenService, setChosenService] = useState<ServiceType>(serviceType);
 
   const loadMatchingRoutes = useCallback(async () => {
-    if (!open) return;
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.set('serviceType', activeService);
-      params.set('packageDays', String(packageDays || 22));
-      params.set('isRoundTrip', isRoundTrip ? '1' : '0');
-      params.set('seatsRequested', '1');
-      if (matchCorridorOnly && pickup && dropoff) {
-        params.set('pickupLat', String(pickup.lat));
-        params.set('pickupLng', String(pickup.lng));
-        params.set('dropoffLat', String(dropoff.lat));
-        params.set('dropoffLng', String(dropoff.lng));
+      const qs = new URLSearchParams();
+      if (pickup && dropoff) {
+        qs.set('pickupLat', String(pickup.lat));
+        qs.set('pickupLng', String(pickup.lng));
+        qs.set('dropoffLat', String(dropoff.lat));
+        qs.set('dropoffLng', String(dropoff.lng));
       }
-      const data = await apiRequest<{ routes: DriverRoute[] }>(`/api/routes/search?${params.toString()}`);
+      qs.set('serviceType', serviceType);
+      qs.set('seatsRequested', '1');
+      qs.set('packageDays', String(packageDays || 22));
+      qs.set('isRoundTrip', isRoundTrip ? '1' : '0');
+
+      const data = await apiRequest<{ routes: DriverRoute[] }>(`/api/routes/search?${qs.toString()}`);
       setRoutes(Array.isArray(data?.routes) ? data.routes : []);
     } catch {
       setRoutes([]);
     } finally {
       setLoading(false);
     }
-  }, [open, activeService, packageDays, isRoundTrip, matchCorridorOnly, pickup, dropoff]);
+  }, [pickup, dropoff, serviceType, packageDays, isRoundTrip]);
 
   useEffect(() => {
     if (!open) return;
+    setSelectedRouteId(null);
+    setDetailStep(1);
+    setSelectedSeats([]);
+    setChosenService(serviceType);
     void loadMatchingRoutes();
-    void loadWalletBalance();
-  }, [open, loadMatchingRoutes, loadWalletBalance]);
+  }, [open, serviceType, loadMatchingRoutes]);
 
-  const dynamicPricing = useMemo(() => {
-    if (!selectedRoute) return null;
-    const baseFare = Number(selectedRoute.auto_fare_pkr || 15000);
-    const count = Math.max(1, selectedSeats.length || 1);
-    const mult = computeSeatFareMultiplier(count).multiplier;
-    const totalFarePkr = Math.round(baseFare * mult);
-    const upfront10PctPkr = Math.round(totalFarePkr * 0.1);
-    const companyPayablePkr = paymentPlan === 'full_wallet' ? totalFarePkr : upfront10PctPkr;
-    const driverRemainingPkr = Math.max(0, totalFarePkr - companyPayablePkr);
-    return {
-      totalFarePkr,
-      upfront10PctPkr,
-      companyPayablePkr,
-      driverRemainingPkr,
-    };
-  }, [selectedRoute, selectedSeats.length, paymentPlan]);
+  const combinedRoutes = useMemo(() => {
+    const byId = new Map<string, DriverRoute>();
+    for (const r of routes) {
+      if (!r?.id || r.is_active === false) continue;
+      byId.set(r.id, enrichRouteCorridor(r, pickup, dropoff));
+    }
+    for (const cr of driverRoutes) {
+      if (!cr?.id || cr.is_active === false) continue;
+      const existing = byId.get(cr.id);
+      if (existing) {
+        byId.set(
+          cr.id,
+          enrichRouteCorridor(
+            {
+              ...existing,
+              seats: Array.isArray(cr.seats) && cr.seats.length > 0 ? cr.seats : existing.seats,
+            },
+            pickup,
+            dropoff
+          )
+        );
+      } else {
+        byId.set(cr.id, enrichRouteCorridor(cr, pickup, dropoff));
+      }
+    }
 
-  const handleConfirmBookSeat = async () => {
+    return Array.from(byId.values())
+      .filter((rt) =>
+        serviceFilter === 'all' ? true : (rt.service_types || []).includes(serviceFilter)
+      )
+      .sort((a, b) => {
+        const distA = Number(a.pickup_distance_to_route_km || 0) + Number(a.dropoff_distance_to_route_km || 0);
+        const distB = Number(b.pickup_distance_to_route_km || 0) + Number(b.dropoff_distance_to_route_km || 0);
+        if (pickup && dropoff && distA !== distB) return distA - distB;
+        return Number(b.available_seats_count || 0) - Number(a.available_seats_count || 0);
+      });
+  }, [routes, driverRoutes, pickup, dropoff, serviceFilter]);
+
+  const selectedRoute = useMemo(
+    () => combinedRoutes.find((r) => r.id === selectedRouteId) || null,
+    [combinedRoutes, selectedRouteId]
+  );
+
+  const fleetList = config?.fleet || [];
+  const resolveFleetForRoute = useCallback(
+    (rt: DriverRoute) => {
+      const canon = normalizeFleetCategoryId(rt.vehicle_category_id, rt.vehicle_name);
+      return (
+        fleetList.find(
+          (f) => f.id === rt.vehicle_category_id || f.id === canon || f.slug === canon
+        ) || null
+      );
+    },
+    [fleetList]
+  );
+
+  const openRouteGuide = (rt: DriverRoute) => {
+    setSelectedRouteId(rt.id);
+    setDetailStep(1);
+    setSelectedSeats([]);
+    const allowedServices = rt.service_types?.length
+      ? rt.service_types
+      : (['pick_and_drop', 'ride_sharing', 'fuel_sharing'] as ServiceType[]);
+    setChosenService(allowedServices.includes(serviceType) ? serviceType : allowedServices[0]);
+  };
+
+  const handleProceedWithSelectedSeats = () => {
     if (!selectedRoute) return;
-    if (!isAuthenticated) {
-      onRequireAuth?.();
-      return;
-    }
     if (selectedSeats.length === 0) {
-      toast.warning(tr(lang, 'Please select at least 1 available seat on the vehicle.', 'کم از کم 1 خالی سیٹ منتخب کریں۔'));
-      return;
-    }
-    if (paymentPlan === 'full_wallet' && paymentMethod !== 'wallet') {
-      setPaymentMethod('wallet');
-    }
-    if (paymentMethod !== 'wallet' && tidRef.trim().length < 4) {
       toast.warning(
         tr(
           lang,
-          'Please enter your Payment Transaction ID (TID) after paying the 10% company fee.',
-          '10% کمپنی فیس ادا کرنے کے بعد ٹرانزیکشن آئی ڈی (TID) درج کریں۔'
+          'Please tap at least one open (○) seat first.',
+          'پہلے کم از کم ایک خالی (○) سیٹ منتخب کریں۔'
         )
       );
       return;
     }
-
-    setSubmitting(true);
-    try {
-      const res = await apiRequest<SeatConfirmationReceipt>(
-        `/api/passenger/routes/${selectedRoute.id}/book-seat`,
-        {
-          method: 'POST',
-          role: 'passenger',
-          body: {
-            seatNumbers: selectedSeats,
-            passengerGender,
-            paymentPlan,
-            paymentMethod: paymentPlan === 'full_wallet' ? 'wallet' : paymentMethod,
-            tidRef: tidRef.trim(),
-            serviceType: activeService,
-            packageDays: packageDays || selectedRoute.package_days || 22,
-            isRoundTrip,
-            pickupAddress: pickup?.label || selectedRoute.matched_pickup_stop || selectedRoute.start_address,
-            pickupLat: pickup?.lat ?? selectedRoute.start_lat,
-            pickupLng: pickup?.lng ?? selectedRoute.start_lng,
-            dropoffAddress: dropoff?.label || selectedRoute.matched_dropoff_stop || selectedRoute.end_address,
-            dropoffLat: dropoff?.lat ?? selectedRoute.end_lat,
-            dropoffLng: dropoff?.lng ?? selectedRoute.end_lng,
-          },
-        }
-      );
-
-      setReceipt(res);
-      toast.success(
-        tr(
-          lang,
-          `Seat #${selectedSeats.join(', ')} confirmed! Driver contact is now unlocked.`,
-          `سیٹ #${selectedSeats.join(', ')} کنفرم ہو گئی! ڈرائیور کا رابطہ نمبر ان لاک ہو گیا ہے۔`
-        )
-      );
-      await loadMatchingRoutes();
-      await loadWalletBalance();
-      await onSeatBooked?.(res);
-    } catch (err: any) {
-      toast.error(err?.message || tr(lang, 'Could not complete seat booking.', 'سیٹ بکنگ مکمل نہیں ہو سکی۔'));
-    } finally {
-      setSubmitting(false);
+    if (onSelectSeatForStandardBooking) {
+      onSelectSeatForStandardBooking({
+        route: selectedRoute,
+        seatNumbers: selectedSeats,
+        gender: passengerGender,
+        serviceType: chosenService,
+      });
     }
+    onClose();
   };
 
   if (!open) return null;
 
-  const companyAccountNumber = config?.supportWhatsapp || '03125007782';
+  const primaryBtnStyle = isDark
+    ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
+    : { backgroundColor: '#0D0D10', color: '#FFFFFF' };
+
+  const secondaryBtnStyle = isDark
+    ? { backgroundColor: '#1E1E28', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.2)' }
+    : { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#D4D4D8' };
+
+  const selectedStopPins = selectedRoute
+    ? (selectedRoute.stops || []).slice(0, 3).map((st, idx) => ({
+        label: st.address,
+        lat: st.lat,
+        lng: st.lng,
+        eta: st.eta_time,
+        order: idx + 2,
+      }))
+    : [];
+
+  const selectedRouteResult: RouteResult | null = selectedRoute
+    ? {
+        distanceKm: Number(selectedRoute.total_distance_km || 8),
+        durationMin: Number(selectedRoute.estimated_duration_min || 20),
+        coordinates:
+          Array.isArray(selectedRoute.route_polyline) && selectedRoute.route_polyline.length >= 2
+            ? selectedRoute.route_polyline
+            : [
+                [selectedRoute.start_lat, selectedRoute.start_lng],
+                ...selectedStopPins.map((s) => [s.lat, s.lng] as [number, number]),
+                [selectedRoute.end_lat, selectedRoute.end_lng],
+              ],
+      }
+    : null;
+
+  const selectedFleet = selectedRoute ? resolveFleetForRoute(selectedRoute) : null;
+  const selectedAllowedServices: ServiceType[] = selectedRoute?.service_types?.length
+    ? selectedRoute.service_types
+    : ['pick_and_drop', 'ride_sharing', 'fuel_sharing'];
+
+  const selectedStartShort = selectedRoute
+    ? extractShortAreaName(selectedRoute.start_address, tr(lang, 'Start', 'آغاز'), lang)
+    : '';
+  const selectedEndShort = selectedRoute
+    ? extractShortAreaName(selectedRoute.end_address, tr(lang, 'End', 'منزل'), lang)
+    : '';
+  const selectedVehicleLabel = selectedRoute
+    ? formatVehicleLabel(selectedRoute.vehicle_name || selectedFleet?.name, lang)
+    : '';
+  const selectedPickup1Clock = selectedRoute
+    ? selectedRoute.pickup_first_time || selectedRoute.leave_home_time || '08:30 AM'
+    : '08:30 AM';
+  const selectedSimpleTime = selectedRoute
+    ? formatSimpleTimeRange(
+        selectedPickup1Clock,
+        selectedRoute.is_round_trip && selectedRoute.return_arrival_time
+          ? selectedRoute.return_arrival_time
+          : selectedRoute.end_arrival_time,
+        lang,
+        selectedPickup1Clock
+      )
+    : '';
+  const selectedShortcutDays = selectedRoute
+    ? formatShortcutDaysRange(selectedRoute.schedule_days, lang)
+    : '';
+
+  const selectedWayOutPoints = selectedRoute
+    ? [
+        {
+          id: 'start',
+          stepLabel: '1',
+          roleLabel: tr(lang, 'Pickup 1 · Start', 'پہلا پک اپ · آغاز'),
+          shortName: selectedStartShort,
+          fullAddress: selectedRoute.start_address,
+          time: selectedPickup1Clock,
+          kind: 'start' as const,
+        },
+        ...(selectedRoute.stops || []).slice(0, 3).map((st, idx) => ({
+          id: st.id || `stop-${idx}`,
+          stepLabel: String(idx + 2),
+          roleLabel: tr(lang, `Pickup ${idx + 2}`, `پک اپ ${idx + 2}`),
+          shortName: extractShortAreaName(st.address, tr(lang, `Stop ${idx + 2}`, `اسٹاپ ${idx + 2}`), lang),
+          fullAddress: st.address,
+          time: st.eta_time || selectedPickup1Clock,
+          kind: 'stop' as const,
+        })),
+        {
+          id: 'end',
+          stepLabel: 'B',
+          roleLabel: tr(lang, 'Final End Point', 'آخری منزل'),
+          shortName: selectedEndShort,
+          fullAddress: selectedRoute.end_address,
+          time: selectedRoute.end_arrival_time || '',
+          kind: 'end' as const,
+        },
+      ]
+    : [];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="w-full max-w-2xl max-h-[88dvh] rounded-3xl border border-[#D4A017]/60 bg-white text-[#0D0D10] shadow-2xl flex flex-col overflow-hidden">
-        {/* Compact Modal Header */}
-        <div className="px-4 py-3.5 bg-[#0D0D10] text-white border-b border-[#D4A017]/40 flex items-center justify-between gap-2 shrink-0">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+      <div
+        style={
+          !isDark
+            ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
+            : { backgroundColor: '#0E0E13', color: '#FFFFFF' }
+        }
+        className={`w-full h-full sm:h-auto sm:max-h-[92dvh] sm:max-w-3xl sm:rounded-3xl border shadow-2xl flex flex-col overflow-hidden ${
+          isDark ? 'border-white/15' : 'border-zinc-200'
+        }`}
+      >
+        {/* Top Modal Header (Black Top Navigation Bar) */}
+        <div
+          style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
+          className="pr-no-recolor px-4 py-3.5 border-b border-white/15 flex items-center justify-between gap-3 shrink-0"
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            {selectedRoute && !receipt ? (
+            {selectedRoute ? (
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedRoute(null);
+                  setSelectedRouteId(null);
                   setSelectedSeats([]);
                 }}
-                className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 text-[#F4C430] flex items-center justify-center shrink-0"
-                aria-label="Back to routes"
+                style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.28)' }}
+                className="pr-no-recolor w-9 h-9 rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity"
+                aria-label={tr(lang, 'Back to routes', 'واپس روٹس پر جائیں')}
               >
-                <ArrowLeft className="w-4 h-4" />
+                <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
             ) : (
-              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
+              <span
+                style={{ backgroundColor: '#FFFFFF', color: '#0D0D10' }}
+                className="pr-no-recolor w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              >
                 <RouteIcon className="w-4 h-4" />
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-black text-[#F4C430] truncate">
-                {receipt
-                  ? tr(lang, 'Seat Confirmed & Driver Unlocked!', 'سیٹ کنفرم اور ڈرائیور نمبر ان لاک!')
-                  : selectedRoute
-                  ? tr(lang, 'Select Seat & Pay Company Fee', 'سیٹ منتخب کریں اور کمپنی فیس ادا کریں')
-                  : tr(lang, 'Registered Driver Routes & Live Seats', 'ڈرائیور روٹس اور خالی سیٹیں')}
+              <h2 className="font-display text-sm sm:text-base font-black text-white truncate">
+                {selectedRoute
+                  ? selectedRoute.title || `${selectedStartShort} → ${selectedEndShort}`
+                  : tr(lang, 'Driver Routes & Active Vehicles', 'ڈرائیور روٹس اور گاڑیاں')}
               </h2>
-              <p className="text-[11px] text-zinc-300 truncate">
-                {pickup && dropoff
-                  ? `${pickup.label.split(',')[0]} → ${dropoff.label.split(',')[0]}`
-                  : tr(lang, 'Sorted by morning departure timings · Auto Map Fare', 'صبح روانگی کے اوقات کے مطابق · آٹو میپ کرایہ')}
+              <p className="text-[11px] font-semibold text-zinc-300 truncate">
+                {selectedRoute
+                  ? `${selectedVehicleLabel} · ${tr(
+                      lang,
+                      `${selectedRoute.total_distance_km} km · ~${selectedRoute.estimated_duration_min} min`,
+                      `${selectedRoute.total_distance_km} کلومیٹر · ~${selectedRoute.estimated_duration_min} منٹ`
+                    )}`
+                  : tr(
+                      lang,
+                      `${combinedRoutes.length} route(s) available · Tap any card for stops, vehicle & seats`,
+                      `${combinedRoutes.length} روٹ دستیاب · اسٹاپس، گاڑی اور سیٹوں کے لیے کارڈ کھولیں`
+                    )}
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              setSelectedRoute(null);
-              setReceipt(null);
-              setSelectedSeats([]);
-              onClose();
-            }}
-            className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex items-center justify-center shrink-0"
-            aria-label="Close"
+            onClick={onClose}
+            style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.28)' }}
+            className="pr-no-recolor w-9 h-9 rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity"
+            aria-label={tr(lang, 'Close modal', 'بند کریں')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 bg-[#FAF7F2]">
-          {/* RECEIPT VIEW AFTER PAYMENT */}
-          {receipt ? (
-            <div className="space-y-4">
-              <div className="rounded-2xl border-2 border-emerald-500 bg-white p-4 space-y-3 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-emerald-700 font-black text-sm">
-                    <CheckCircle2 className="w-5 h-5" />
-                    <span>{tr(lang, 'Seat Reserved Successfully!', 'سیٹ کامیابی سے بک ہو گئی!')}</span>
-                  </div>
-                  <span className="font-mono text-xs font-extrabold text-[#B8860B]">
-                    {receipt.bookingId}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded-xl bg-[#FAF7F2] border border-[#E5DECD] p-2.5">
-                    <span className="text-[10px] font-bold text-zinc-500 uppercase">
-                      {tr(lang, 'Seats Booked', 'بک شدہ سیٹیں')}
-                    </span>
-                    <div className="mt-1 flex items-center gap-1.5 font-extrabold">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[11px] ${
-                          receipt.seatBooking.passenger_gender === 'ladies'
-                            ? 'bg-pink-100 text-pink-800'
-                            : 'bg-blue-100 text-blue-800'
-                        }`}
-                      >
-                        #{(receipt.seatBooking.seat_numbers || []).join(', ')} ·{' '}
-                        {receipt.seatBooking.passenger_gender === 'ladies'
-                          ? tr(lang, 'Ladies Pink ✓', 'خواتین پنک ✓')
-                          : tr(lang, 'Gents Blue ✓', 'مرد بلو ✓')}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[#FAF7F2] border border-[#E5DECD] p-2.5">
-                    <span className="text-[10px] font-bold text-zinc-500 uppercase">
-                      {tr(lang, 'Company Paid', 'کمپنی کو ادا')}
-                    </span>
-                    <div className="mt-1 font-mono font-black text-emerald-700">
-                      Rs. {Number(receipt.seatBooking.company_paid_pkr || 0).toLocaleString()} ({receipt.seatBooking.upfront_pct}%)
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E5DECD] p-3 space-y-1 text-xs">
-                  <p className="font-bold">
-                    <span className="text-emerald-700">{receipt.seatBooking.pickup_eta}</span> ·{' '}
-                    {receipt.seatBooking.matched_pickup_stop}
-                  </p>
-                  <p className="font-bold">
-                    <span className="text-rose-700">{receipt.seatBooking.dropoff_eta}</span> ·{' '}
-                    {receipt.seatBooking.matched_dropoff_stop}
-                  </p>
-                  {receipt.seatBooking.driver_remaining_pkr > 0 && (
-                    <p className="text-[11px] font-semibold text-amber-800 pt-1">
-                      {tr(
-                        lang,
-                        `Remaining payable directly to driver: Rs. ${receipt.seatBooking.driver_remaining_pkr.toLocaleString()}`,
-                        `بقیہ رقم براہ راست ڈرائیور کو ادا کریں: Rs. ${receipt.seatBooking.driver_remaining_pkr.toLocaleString()}`
-                      )}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* UNLOCKED DRIVER CONTACT CARD */}
-              <div className="rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] text-white p-4 space-y-3 shadow-md">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[#F4C430] text-xs font-black uppercase">
-                    <Unlock className="w-4 h-4" />
-                    <span>{tr(lang, 'Driver Contact Unlocked', 'ڈرائیور کا رابطہ نمبر ان لاک ہو گیا')}</span>
-                  </div>
-                  <span className="font-mono text-[11px] text-zinc-300">
-                    {receipt.seatBooking.vehicle_number || receipt.seatBooking.vehicle_name}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-base font-black text-white">{receipt.seatBooking.partner_name}</div>
-                    <div className="text-xs text-zinc-300">{receipt.seatBooking.vehicle_name}</div>
-                    <div className="font-mono text-sm font-bold text-[#F4C430] mt-0.5">
-                      {receipt.seatBooking.partner_phone}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {receipt.seatBooking.partner_phone && (
-                      <a
-                        href={`tel:${receipt.seatBooking.partner_phone}`}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>{tr(lang, 'Call Driver', 'کال کریں')}</span>
-                      </a>
-                    )}
-                    {receipt.seatBooking.partner_whatsapp && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const waDigits = String(receipt.seatBooking.partner_whatsapp || '').replace(/\D+/g, '');
-                          const intl = waDigits.startsWith('0') ? `92${waDigits.slice(1)}` : waDigits;
-                          triggerExternalUrl(
-                            `https://wa.me/${intl}?text=${encodeURIComponent(
-                              `Assalam-o-Alaikum Captain ${receipt.seatBooking.partner_name}, I booked Seat #${(receipt.seatBooking.seat_numbers || []).join(', ')} on PRO RIDER (${receipt.bookingId}).`
-                            )}`
-                          );
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-[#F4C430] text-[#0D0D10] text-xs font-black flex items-center gap-1.5"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>WhatsApp</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReceipt(null);
-                    setSelectedRoute(null);
-                    onClose();
-                    onGoToBookings?.();
-                  }}
-                  className="py-3 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-black"
-                >
-                  {tr(lang, 'Open My Rides', 'میری رائیڈز دیکھیں')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReceipt(null);
-                    setSelectedRoute(null);
-                    onClose();
-                  }}
-                  className="py-3 rounded-xl bg-white border border-zinc-300 text-[#0D0D10] text-xs font-bold"
-                >
-                  {tr(lang, 'Done', 'مکمل')}
-                </button>
-              </div>
+        {/* LIST VIEW: Clean Pure White Raised Cards Showing Route + Vehicle + Schedule + Seats */}
+        {!selectedRoute && (
+          <>
+            {/* Service Filter Bar — Clean White Strip in Light Mode */}
+            <div
+              className={`px-4 py-2.5 border-b flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 ${
+                isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-zinc-200'
+              }`}
+            >
+              {(
+                [
+                  { id: 'all', en: 'All Routes', ur: 'تمام روٹس' },
+                  { id: 'pick_and_drop', en: 'Pick & Drop', ur: 'پِک اینڈ ڈراپ' },
+                  { id: 'ride_sharing', en: 'Ride Sharing', ur: 'رائیڈ شیئرنگ' },
+                  { id: 'fuel_sharing', en: 'Fuel Sharing', ur: 'فیول شیئرنگ' },
+                ] as const
+              ).map((f) => {
+                const isActive = serviceFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setServiceFilter(f.id)}
+                    style={
+                      isActive
+                        ? primaryBtnStyle
+                        : isDark
+                        ? { backgroundColor: '#1D1D26', color: '#E4E4E7', borderColor: 'rgba(255,255,255,0.16)' }
+                        : { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#E4E4E7' }
+                    }
+                    className="pr-no-recolor px-3.5 py-2 rounded-xl border text-xs font-extrabold whitespace-nowrap shrink-0 transition-opacity hover:opacity-90"
+                  >
+                    {tr(lang, f.en, f.ur)}
+                  </button>
+                );
+              })}
             </div>
-          ) : selectedRoute && dynamicPricing ? (
-            /* STEP 2 INSIDE MODAL: SEAT MAP + 10% COMPANY / 100% WALLET PAYMENT */
-            <div className="space-y-4">
-              {/* Summary Strip */}
-              <div className="rounded-2xl bg-white border border-[#D4A017]/50 p-3.5 space-y-2 shadow-2xs">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-mono text-xs font-black text-[#B8860B]">
-                      {selectedRoute.leave_home_time} → {selectedRoute.end_arrival_time}
-                      {selectedRoute.is_round_trip && ` · ${tr(lang, 'Return', 'واپسی')} ${selectedRoute.return_departure_time}`}
-                    </div>
-                    <h3 className="font-display text-sm sm:text-base font-black text-[#0D0D10] truncate">
-                      {selectedRoute.partner_name} · {selectedRoute.vehicle_name}
-                    </h3>
-                    <p className="text-[11px] text-zinc-600 truncate">
-                      {selectedRoute.matched_pickup_stop || selectedRoute.start_address} ({selectedRoute.matched_pickup_eta || selectedRoute.leave_home_time})
-                      {' → '}
-                      {selectedRoute.matched_dropoff_stop || selectedRoute.end_address} ({selectedRoute.matched_dropoff_eta || selectedRoute.end_arrival_time})
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="block text-[10px] font-bold text-zinc-500">
-                      {tr(lang, 'Auto Map Fare', 'میپ کرایہ')}
-                    </span>
-                    <span className="font-mono text-base font-black text-[#0D0D10]">
-                      Rs. {dynamicPricing.totalFarePkr.toLocaleString()}
-                    </span>
-                  </div>
+
+            <div
+              className={`flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 ${
+                isDark ? 'bg-[#0E0E13]' : 'bg-zinc-50/70'
+              }`}
+            >
+              {loading && combinedRoutes.length === 0 ? (
+                <div className={`py-12 flex flex-col items-center justify-center gap-2 text-xs font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                  <Loader2 className="w-6 h-6 animate-spin" />
+                  <span>{tr(lang, 'Finding verified driver routes...', 'تصدیق شدہ ڈرائیور روٹس تلاش کیے جا رہے ہیں...')}</span>
                 </div>
-              </div>
-
-              {/* Interactive Pink/Blue Seat Map */}
-              <SeatMapSelector
-                seats={selectedRoute.seats}
-                totalSeats={selectedRoute.total_seats}
-                lang={lang}
-                mode="passenger"
-                selectedSeats={selectedSeats}
-                onChangeSelectedSeats={setSelectedSeats}
-                passengerGender={passengerGender}
-                onChangePassengerGender={setPassengerGender}
-              />
-
-              {/* Company Payment Schedule (10% Upfront vs 100% Wallet) */}
-              <div className="rounded-2xl border border-[#D4A017]/60 bg-white p-3.5 sm:p-4 space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs sm:text-sm font-black text-[#0D0D10] flex items-center gap-1.5">
-                    <CreditCard className="w-4 h-4 text-[#D4A017]" />
-                    {tr(lang, 'Pay Company to Lock Seat & Unlock Contact', 'سیٹ اور نمبر ان لاک کرنے کے لیے کمپنی کو ادائیگی کریں')}
-                  </h4>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-md">
-                    <Lock className="w-3 h-3" />
-                    {tr(lang, 'Contact Locked Until Paid', 'ادائیگی تک نمبر خفیہ ہے')}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentPlan('company_10pct')}
-                    className={`p-3 rounded-xl border-2 text-start transition-all ${
-                      paymentPlan === 'company_10pct'
-                        ? 'border-[#D4A017] bg-[#FFF8E1] shadow-xs'
-                        : 'border-[#E5DECD] bg-[#FAF7F2]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-[#0D0D10]">
-                        {tr(lang, '10% Company Fee Now', 'ابھی 10% کمپنی فیس')}
-                      </span>
-                      <span className="font-mono text-xs font-black text-[#B8860B]">
-                        Rs. {dynamicPricing.upfront10PctPkr.toLocaleString()}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-zinc-600 mt-1">
-                      {tr(
-                        lang,
-                        `Pay 10% now; remaining Rs. ${(dynamicPricing.totalFarePkr - dynamicPricing.upfront10PctPkr).toLocaleString()} (90%) direct to driver.`,
-                        `ابھی 10% ادا کریں؛ بقیہ 90% (Rs. ${(dynamicPricing.totalFarePkr - dynamicPricing.upfront10PctPkr).toLocaleString()}) ڈرائیور کو دیں۔`
-                      )}
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentPlan('full_wallet');
-                      setPaymentMethod('wallet');
-                    }}
-                    className={`p-3 rounded-xl border-2 text-start transition-all ${
-                      paymentPlan === 'full_wallet'
-                        ? 'border-[#0D0D10] bg-[#0D0D10] text-white shadow-xs'
-                        : 'border-[#E5DECD] bg-[#FAF7F2] text-[#0D0D10]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className={`text-xs font-black ${paymentPlan === 'full_wallet' ? 'text-[#F4C430]' : 'text-[#0D0D10]'}`}>
-                        {tr(lang, '100% Full Wallet Escrow', '100% مکمل والیٹ ادائیگی')}
-                      </span>
-                      <span className={`font-mono text-xs font-black ${paymentPlan === 'full_wallet' ? 'text-white' : 'text-emerald-700'}`}>
-                        Rs. {dynamicPricing.totalFarePkr.toLocaleString()}
-                      </span>
-                    </div>
-                    <p className={`text-[11px] mt-1 ${paymentPlan === 'full_wallet' ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                      {tr(
-                        lang,
-                        'Pay full package from your PRO RIDER Wallet. Rs. 0 cash needed for driver.',
-                        'پورا کرایہ والیٹ سے ادا کریں، ڈرائیور کو الگ رقم دینے کی ضرورت نہیں۔'
-                      )}
-                    </p>
-                  </button>
-                </div>
-
-                {/* Payment Method Selector */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-zinc-700">
-                      {tr(lang, 'Payment Method:', 'ادائیگی کا طریقہ:')}
-                    </span>
-                    <span className="font-mono text-[11px] font-bold text-[#8C6504] flex items-center gap-1">
-                      <WalletIcon className="w-3.5 h-3.5" />
-                      {tr(lang, 'Wallet Balance:', 'والیٹ بیلنس:')} Rs.{' '}
-                      {walletBalancePkr !== null ? walletBalancePkr.toLocaleString() : '...'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {(
-                      [
-                        { id: 'wallet', label: tr(lang, 'Wallet', 'والیٹ') },
-                        { id: 'jazzcash', label: 'JazzCash' },
-                        { id: 'easypaisa', label: 'EasyPaisa' },
-                        { id: 'bank_transfer', label: tr(lang, 'Bank', 'بینک') },
-                      ] as const
-                    ).map((m) => {
-                      const disabled = paymentPlan === 'full_wallet' && m.id !== 'wallet';
-                      const active = paymentMethod === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => setPaymentMethod(m.id)}
-                          className={`py-2 px-2.5 rounded-xl border text-xs font-extrabold transition-all disabled:opacity-40 ${
-                            active
-                              ? 'bg-[#0D0D10] border-[#D4A017] text-[#F4C430]'
-                              : 'bg-[#FAF7F2] border-[#E5DECD] text-[#0D0D10]'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {paymentMethod !== 'wallet' && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2 text-xs">
-                      <p className="font-bold text-amber-950">
-                        {tr(
-                          lang,
-                          `Send Rs. ${dynamicPricing.companyPayablePkr.toLocaleString()} to PRO RIDER Company Account (${companyAccountNumber}) and enter TID below:`,
-                          `کمپنی اکاؤنٹ (${companyAccountNumber}) پر Rs. ${dynamicPricing.companyPayablePkr.toLocaleString()} بھیج کر نیچے TID لکھیں:`
-                        )}
-                      </p>
-                      <input
-                        type="text"
-                        value={tidRef}
-                        onChange={(e) => setTidRef(e.target.value)}
-                        placeholder={tr(lang, 'Enter Transaction ID (e.g. TID-849201)', 'ٹرانزیکشن آئی ڈی (TID) لکھیں...')}
-                        className="w-full h-10 px-3 rounded-xl border border-amber-400 bg-white font-mono text-xs font-bold text-[#0D0D10] outline-none"
-                      />
-                    </div>
-                  )}
-
-                  {paymentMethod === 'wallet' &&
-                    walletBalancePkr !== null &&
-                    walletBalancePkr < dynamicPricing.companyPayablePkr && (
-                      <p className="text-[11px] font-bold text-rose-600">
-                        {tr(
-                          lang,
-                          `Wallet balance is lower than Rs. ${dynamicPricing.companyPayablePkr.toLocaleString()}. Top up your Wallet or switch to JazzCash / EasyPaisa / Bank for the 10% fee.`,
-                          `والیٹ بیلنس کم ہے۔ والیٹ ری چارج کریں یا 10% فیس کے لیے JazzCash / EasyPaisa / Bank منتخب کریں۔`
-                        )}
-                      </p>
-                    )}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={submitting || selectedSeats.length === 0}
-                  onClick={() => void handleConfirmBookSeat()}
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] text-sm font-black shadow-md flex items-center justify-center gap-2 hover:brightness-105 disabled:opacity-55"
+              ) : combinedRoutes.length === 0 ? (
+                <div
+                  style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                  className={`pr-raised-card rounded-3xl border border-dashed p-8 text-center space-y-3 ${
+                    isDark ? 'bg-[#14141A] border-white/20 text-white' : 'bg-white border-zinc-300 text-[#0D0D10]'
+                  }`}
                 >
-                  {submitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Unlock className="w-4 h-4" />
-                  )}
-                  <span>
-                    {selectedSeats.length === 0
-                      ? tr(lang, 'Select an Available Seat Above', 'اوپر سے خالی سیٹ منتخب کریں')
-                      : tr(
-                          lang,
-                          `Pay Rs. ${dynamicPricing.companyPayablePkr.toLocaleString()} & Unlock Seat #${selectedSeats.join(', ')}`,
-                          `Rs. ${dynamicPricing.companyPayablePkr.toLocaleString()} ادا کر کے سیٹ #${selectedSeats.join(', ')} اور نمبر ان لاک کریں`
-                        )}
-                  </span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* STEP 1 INSIDE MODAL: ROUTE LIST SORTED BY TIME */
-            <div className="space-y-3">
-              {/* Filter Bar */}
-              <div className="rounded-2xl bg-white border border-[#E5DECD] p-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {(['pick_and_drop', 'ride_sharing', 'fuel_sharing'] as const).map((svc) => (
-                    <button
-                      key={svc}
-                      type="button"
-                      onClick={() => setActiveService(svc)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                        activeService === svc
-                          ? 'bg-[#0D0D10] border-[#D4A017] text-[#F4C430]'
-                          : 'bg-[#FAF7F2] border-[#E5DECD] text-zinc-700'
-                      }`}
-                    >
-                      {trService(lang, svc)}
-                    </button>
-                  ))}
-                </div>
-
-                {pickup && dropoff && (
+                  <MapPin className="w-9 h-9 mx-auto text-emerald-600" />
+                  <h3 className="text-sm sm:text-base font-black">
+                    {tr(lang, 'No Registered Driver Routes Match Right Now', 'ابھی اس فلٹر پر کوئی رجسٹرڈ روٹ موجود نہیں')}
+                  </h3>
+                  <p className={`text-xs max-w-md mx-auto leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                    {tr(
+                      lang,
+                      'You can continue using the booking map to send your Pick & Drop, Ride Sharing, or Fuel Sharing request to verified captains.',
+                      'آپ بکنگ میپ پر اپنا پِک اپ اور ڈراپ آف لگا کر تصدیق شدہ ڈرائیورز کو عام درخواست بھیج سکتے ہیں۔'
+                    )}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => setMatchCorridorOnly((v) => !v)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border ${
-                      matchCorridorOnly
-                        ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
-                        : 'bg-zinc-100 border-zinc-300 text-zinc-700'
-                    }`}
+                    onClick={onClose}
+                    style={primaryBtnStyle}
+                    className="pr-no-recolor px-5 py-2.5 rounded-xl text-xs font-black shadow-sm"
                   >
-                    {matchCorridorOnly
-                      ? tr(lang, 'Matched to My Corridor', 'میرے روٹ کے مطابق')
-                      : tr(lang, 'Showing All City Routes', 'شہر کے تمام روٹس')}
+                    {tr(lang, 'Back to Booking Map', 'بکنگ میپ پر واپس جائیں')}
                   </button>
-                )}
-              </div>
-
-              {loading ? (
-                <div className="p-8 rounded-2xl bg-white border border-[#E5DECD] flex items-center justify-center gap-2 text-xs font-bold text-zinc-600">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#D4A017]" />
-                  <span>{tr(lang, 'Finding drivers & calculating map fares...', 'ڈرائیورز کے روٹس اور کرایہ تلاش کیا جا رہا ہے...')}</span>
-                </div>
-              ) : routes.length === 0 ? (
-                <div className="p-7 rounded-2xl bg-white border border-dashed border-[#D4A017]/50 text-center space-y-2.5">
-                  <MapPin className="w-8 h-8 text-[#D4A017] mx-auto" />
-                  <p className="text-sm font-extrabold text-[#0D0D10]">
-                    {matchCorridorOnly
-                      ? tr(lang, 'No registered driver routes matched this exact corridor yet.', 'ابھی اس روٹ پر کوئی رجسٹرڈ ڈرائیور نہیں ملا۔')
-                      : tr(lang, 'No active registered driver routes yet.', 'ابھی کوئی فعال ڈرائیور روٹ رجسٹر نہیں ہے۔')}
-                  </p>
-                  {matchCorridorOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setMatchCorridorOnly(false)}
-                      className="px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold"
-                    >
-                      {tr(lang, 'Browse All City Routes Instead', 'شہر کے تمام دستیاب روٹس دیکھیں')}
-                    </button>
-                  )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {routes.map((rt) => {
-                    const seatsList = Array.isArray(rt.seats) ? rt.seats : [];
-                    const availCount = seatsList.filter((s) => s.status === 'available').length;
-                    const ladiesCount = seatsList.filter((s) => s.status === 'booked' && s.gender === 'ladies').length;
-                    const gentsCount = seatsList.filter((s) => s.status === 'booked' && s.gender === 'gents').length;
-                    const stopsOpen = expandedStopsId === rt.id;
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {combinedRoutes.map((rt) => {
+                    const grid = normalizeSeatGrid(rt.seats || [], rt.total_seats || 4);
+                    const availCount = grid.filter((s) => s.status === 'available').length;
+                    const ladiesCount = grid.filter((s) => s.status === 'booked' && s.gender === 'ladies').length;
+                    const gentsCount = grid.filter((s) => s.status === 'booked' && s.gender === 'gents').length;
+                    const fleet = resolveFleetForRoute(rt);
+                    const vehicleSrc = rt.vehicle_photo_url || fleet?.image_url;
+                    const vehicleLabel = formatVehicleLabel(rt.vehicle_name || fleet?.name, lang);
+                    const pickup1Clock = rt.pickup_first_time || rt.leave_home_time || '08:30 AM';
+                    const routeSimpleTime = formatSimpleTimeRange(
+                      pickup1Clock,
+                      rt.is_round_trip && rt.return_arrival_time ? rt.return_arrival_time : rt.end_arrival_time,
+                      lang,
+                      pickup1Clock
+                    );
+                    const routeShortcutDays = formatShortcutDaysRange(rt.schedule_days, lang);
+                    const startShort = extractShortAreaName(rt.start_address, tr(lang, 'Start', 'آغاز'), lang);
+                    const endShort = extractShortAreaName(rt.end_address, tr(lang, 'End', 'منزل'), lang);
+                    const stopCount = (rt.stops || []).length;
 
                     return (
                       <div
                         key={rt.id}
-                        className="rounded-2xl border border-[#D4A017]/50 bg-white p-3.5 sm:p-4 space-y-3 shadow-xs"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openRouteGuide(rt)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openRouteGuide(rt);
+                          }
+                        }}
+                        style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                        className={`pr-raised-card rounded-3xl border p-4 sm:p-5 space-y-3.5 cursor-pointer active:scale-[0.992] transition-all flex flex-col justify-between ${
+                          isDark
+                            ? 'bg-[#14141A] border-white/15 text-white hover:border-white/35'
+                            : 'bg-white border-zinc-200 text-[#0D0D10] hover:border-zinc-400'
+                        }`}
                       >
-                        {/* Top Time + Price Row */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="px-2 py-0.5 rounded-md bg-[#0D0D10] text-[#F4C430] font-mono text-[11px] font-black">
-                                <Clock className="w-3 h-3 inline mr-1 -mt-0.5" />
-                                {rt.leave_home_time} → {rt.end_arrival_time}
-                              </span>
-                              {rt.is_round_trip && (
-                                <span className="px-2 py-0.5 rounded-md bg-[#FAF7F2] border border-[#E5DECD] font-mono text-[10.5px] font-bold text-zinc-700">
-                                  {tr(lang, 'Return', 'واپسی')}: {rt.return_departure_time}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-display text-sm sm:text-base font-black text-[#0D0D10]">
-                                {rt.partner_name}
-                              </span>
-                              {rt.partner_verification_status === 'approved' && (
-                                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                              )}
-                              {rt.partner_rating && (
-                                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#B8860B]">
-                                  <Star className="w-3 h-3 fill-[#F4C430] text-[#F4C430]" />
-                                  {Number(rt.partner_rating).toFixed(1)}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-zinc-600 font-semibold">
-                              {rt.vehicle_name || 'Verified Car'}
-                              {rt.vehicle_number ? ` · ${rt.vehicle_number}` : ''} ·{' '}
-                              <span className="inline-flex items-center gap-1 text-amber-800">
-                                <Lock className="w-2.5 h-2.5" />
-                                {tr(lang, 'Phone unlocks on booking', 'فون بکنگ پر کھلے گا')}
-                              </span>
-                            </p>
-                          </div>
-
-                          <div className="text-right shrink-0">
-                            <div className="font-mono text-base sm:text-lg font-black text-[#0D0D10]">
-                              Rs. {Number(rt.auto_fare_pkr || 0).toLocaleString()}
-                            </div>
-                            <div className="text-[10.5px] font-bold text-emerald-700">
-                              {tr(lang, '10% Company:', '10% کمپنی:')} Rs.{' '}
-                              {Number(rt.deposit_10pct_pkr || 0).toLocaleString()}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Matched Stops & Route Corridor */}
-                        <div className="rounded-xl bg-[#FAF7F2] border border-[#E5DECD] p-2.5 space-y-1 text-xs">
+                        <div className="space-y-3">
+                          {/* 1. Quiet Top Metadata Line (No Badge Sandwich) + Captain Header */}
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-emerald-900 truncate">
-                              A: {rt.matched_pickup_stop || rt.start_address}
-                            </span>
-                            <span className="font-mono font-bold text-emerald-700 shrink-0">
-                              {rt.matched_pickup_eta || rt.pickup_first_time || rt.leave_home_time}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-rose-900 truncate">
-                              B: {rt.matched_dropoff_stop || rt.end_address}
-                            </span>
-                            <span className="font-mono font-bold text-rose-700 shrink-0">
-                              {rt.matched_dropoff_eta || rt.end_arrival_time}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10.5px] text-zinc-600">
-                            <span className="flex items-center gap-1">
-                              <CalendarDays className="w-3 h-3 text-[#D4A017]" />
-                              {rt.schedule_days.map((d) => trDay(lang, d)).join(', ')}
-                            </span>
-                            {rt.stops && rt.stops.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setExpandedStopsId(stopsOpen ? null : rt.id)}
-                                className="font-bold text-[#B8860B] flex items-center gap-0.5 hover:underline"
-                              >
-                                <span>
-                                  {stopsOpen
-                                    ? tr(lang, 'Hide Stops', 'اسٹاپس چھپائیں')
-                                    : tr(lang, `View ${rt.stops.length} Stops & ETAs`, `${rt.stops.length} اسٹاپس اور وقت دیکھیں`)}
-                                </span>
-                                {stopsOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                              </button>
-                            )}
-                          </div>
-
-                          {stopsOpen && rt.stops && rt.stops.length > 0 && (
-                            <div className="pt-2 mt-1 border-t border-[#E5DECD] space-y-1">
-                              {rt.stops.map((st, idx) => (
-                                <div key={st.id} className="flex items-center justify-between text-[11px]">
-                                  <span className="truncate font-semibold">
-                                    {idx + 1}. {st.address}
-                                  </span>
-                                  <span className="font-mono text-zinc-600 shrink-0">
-                                    {st.eta_time} ({st.km_from_start} km)
-                                  </span>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {rt.partner_avatar_url ? (
+                                <img
+                                  src={rt.partner_avatar_url}
+                                  alt={rt.partner_name || 'Captain'}
+                                  referrerPolicy="no-referrer"
+                                  className={`w-10 h-10 rounded-xl object-cover border shrink-0 ${
+                                    isDark ? 'border-white/20' : 'border-zinc-200'
+                                  }`}
+                                />
+                              ) : (
+                                <div
+                                  style={primaryBtnStyle}
+                                  className="pr-no-recolor w-10 h-10 rounded-xl font-display font-black text-xs flex items-center justify-center shrink-0"
+                                >
+                                  {(rt.partner_name || 'PR').slice(0, 2).toUpperCase()}
                                 </div>
-                              ))}
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1">
+                                  <span className="font-display text-sm font-black truncate">
+                                    {rt.partner_name || tr(lang, 'Verified Captain', 'تصدیق شدہ کیپٹن')}
+                                  </span>
+                                  {rt.partner_verification_status === 'approved' && (
+                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                  )}
+                                </div>
+                                <div className={`flex items-center gap-1.5 text-[11px] font-semibold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                                  <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                                  <span className="tabular-nums">{rt.partner_rating || '4.9'}</span>
+                                  <span>·</span>
+                                  <span>{rt.is_round_trip ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}</span>
+                                  {stopCount > 0 && (
+                                    <>
+                                      <span>·</span>
+                                      <span>{tr(lang, `${stopCount + 2} stops`, `${stopCount + 2} اسٹاپس`)}</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
                             </div>
-                          )}
-                        </div>
 
-                        {/* Seat Status Badges + Action Button */}
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-400 text-emerald-800">
-                              <Users className="w-3 h-3 inline mr-1 -mt-0.5" />
-                              {availCount} {tr(lang, 'Available', 'خالی')}
+                            <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 shrink-0 tabular-nums">
+                              {availCount} {tr(lang, 'open', 'خالی')}
                             </span>
-                            {ladiesCount > 0 && (
-                              <span className="px-2 py-0.5 rounded-md bg-pink-100 border border-pink-300 text-pink-900">
-                                {ladiesCount} {tr(lang, 'Ladies ✓', 'خواتین ✓')}
-                              </span>
-                            )}
-                            {gentsCount > 0 && (
-                              <span className="px-2 py-0.5 rounded-md bg-blue-100 border border-blue-300 text-blue-900">
-                                {gentsCount} {tr(lang, 'Gents ✓', 'مرد ✓')}
-                              </span>
+                          </div>
+
+                          {/* 2. Vehicle Showcase Box: Shows Exactly What Vehicle Runs on This Route */}
+                          <div
+                            style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                            className={`pr-raised-box rounded-2xl border p-2.5 flex items-center gap-3 ${
+                              isDark ? 'bg-[#1B1B24] border-white/12' : 'bg-white border-zinc-200'
+                            }`}
+                          >
+                            <VehicleImage
+                              src={vehicleSrc}
+                              alt={vehicleLabel}
+                              categorySlug={fleet?.slug}
+                              className={`w-20 h-14 rounded-xl border shrink-0 object-cover ${
+                                isDark ? 'border-white/15' : 'border-zinc-200'
+                              }`}
+                            />
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-black truncate">{vehicleLabel}</span>
+                                {rt.vehicle_number && (
+                                  <span className={`font-mono text-[11px] font-black shrink-0 ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                                    {rt.vehicle_number}
+                                  </span>
+                                )}
+                              </div>
+                              <p className={`text-[11px] font-semibold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                                {tr(lang, `${rt.total_seats + 1}-Seat Cabin`, `${rt.total_seats + 1} سیٹ گاڑی`)} · {rt.total_distance_km} {tr(lang, 'km', 'کلومیٹر')}
+                              </p>
+                              <p className={`text-[10.5px] font-medium truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                {(rt.service_types || ['pick_and_drop', 'ride_sharing']).map((s) => trService(lang, s)).join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* 3. Clean Route Start → End Corridor & Proximity */}
+                          <div className="space-y-1 px-0.5">
+                            <div className="flex items-center gap-1.5 text-xs sm:text-[13px] font-black">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                              <span className="truncate">{startShort}</span>
+                              <ArrowRight className={`w-3.5 h-3.5 shrink-0 opacity-60 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                              <span className="truncate">{endShort}</span>
+                            </div>
+                            {pickup && dropoff && (
+                              <p className={`text-[11px] font-semibold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                {tr(
+                                  lang,
+                                  `~${rt.pickup_distance_to_route_km ?? 0} km from pickup · ~${rt.dropoff_distance_to_route_km ?? 0} km to drop-off`,
+                                  `پِک اپ سے ~${rt.pickup_distance_to_route_km ?? 0} کلومیٹر · ڈراپ آف سے ~${rt.dropoff_distance_to_route_km ?? 0} کلومیٹر`
+                                )}
+                              </p>
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={availCount === 0}
-                            onClick={() => {
-                              setSelectedRoute(rt);
-                              setSelectedSeats([]);
-                              setReceipt(null);
-                            }}
-                            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] text-xs font-black flex items-center gap-1.5 shadow-xs hover:brightness-105 disabled:opacity-50"
+                          {/* 4. Prominent Raised Simple Time + Shortcut Days Strip */}
+                          <div
+                            style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                            className={`pr-raised-box rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2 ${
+                              isDark ? 'bg-[#1B1B24] border-white/12' : 'bg-white border-zinc-200'
+                            }`}
                           >
-                            <span>
-                              {availCount === 0
-                                ? tr(lang, 'Vehicle Full', 'تمام سیٹیں فل ہیں')
-                                : tr(lang, 'Select Seat & Book', 'سیٹ منتخب کریں اور بک کریں')}
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Clock className="w-4 h-4 shrink-0" />
+                              <span className="text-xs sm:text-sm font-black tracking-tight truncate tabular-nums">
+                                {routeSimpleTime}
+                              </span>
+                            </div>
+                            <span
+                              style={primaryBtnStyle}
+                              className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black tracking-wide shrink-0"
+                            >
+                              <CalendarDays className="w-3 h-3 shrink-0" />
+                              <span>{routeShortcutDays}</span>
                             </span>
-                            {availCount > 0 && (
-                              <ArrowRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                            )}
-                          </button>
+                          </div>
+
+                          {/* 5. Compact Pink Ladies / Blue Gents / Open Seat Chips */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {grid.map((s) => {
+                              const isLadies = s.status === 'booked' && s.gender === 'ladies';
+                              const isGents = s.status === 'booked' && s.gender === 'gents';
+                              return (
+                                <span
+                                  key={s.seat_number}
+                                  className={`pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-extrabold font-mono ${
+                                    isLadies
+                                      ? 'bg-pink-100 border-pink-400 text-pink-900'
+                                      : isGents
+                                      ? 'bg-blue-100 border-blue-400 text-blue-900'
+                                      : 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                                  }`}
+                                >
+                                  <span>#{s.seat_number}</span>
+                                  {isLadies ? (
+                                    <Check className="w-2.5 h-2.5 text-pink-700 stroke-[3]" />
+                                  ) : isGents ? (
+                                    <Check className="w-2.5 h-2.5 text-blue-700 stroke-[3]" />
+                                  ) : (
+                                    <span>○</span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                            <span className={`ml-auto text-[11px] font-bold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                              {ladiesCount}L / {gentsCount}G
+                            </span>
+                          </div>
                         </div>
+
+                        {/* 6. Crisp Primary Card Action */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openRouteGuide(rt);
+                          }}
+                          style={primaryBtnStyle}
+                          className="pr-no-recolor w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-between shadow-sm hover:opacity-90 transition-opacity"
+                        >
+                          <span>{tr(lang, 'View Route, Way-Out & Seats', 'روٹ، تفصیل اور سیٹیں دیکھیں')}</span>
+                          <ArrowRight className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                        </button>
                       </div>
                     );
                   })}
                 </div>
               )}
             </div>
-          )}
-        </div>
+          </>
+        )}
+
+        {/* DETAIL & WAY-OUT VIEW */}
+        {selectedRoute && (
+          <>
+            {/* 3-Step Tab Switcher — Reference 4 White Tab Strip */}
+            <div
+              className={`px-4 py-2.5 border-b grid grid-cols-3 gap-2 shrink-0 ${
+                isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-zinc-200'
+              }`}
+            >
+              {[
+                { step: 1 as const, en: '1. Way-Out & Map', ur: '1. روٹ اور میپ' },
+                { step: 2 as const, en: '2. Stops & Vehicle', ur: '2. اسٹاپس و گاڑی' },
+                { step: 3 as const, en: '3. Select Seat', ur: '3. سیٹ منتخب' },
+              ].map((t) => {
+                const isActive = detailStep === t.step;
+                return (
+                  <button
+                    key={t.step}
+                    type="button"
+                    onClick={() => setDetailStep(t.step)}
+                    style={
+                      isActive
+                        ? primaryBtnStyle
+                        : isDark
+                        ? { backgroundColor: '#1D1D26', color: '#E4E4E7', borderColor: 'rgba(255,255,255,0.16)' }
+                        : { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#E4E4E7' }
+                    }
+                    className="pr-no-recolor py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-extrabold transition-opacity hover:opacity-90 truncate shadow-2xs"
+                  >
+                    {tr(lang, t.en, t.ur)}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={`flex-1 min-h-0 overflow-y-auto p-4 space-y-4 ${isDark ? 'bg-[#0E0E13]' : 'bg-zinc-50/70'}`}>
+              {/* Hero Compact Summary Card (Vehicle + Schedule + Route) */}
+              <div
+                style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                className={`pr-raised-card rounded-2xl border p-3.5 flex items-center gap-3 ${
+                  isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                }`}
+              >
+                <VehicleImage
+                  src={selectedRoute.vehicle_photo_url || selectedFleet?.image_url}
+                  alt={selectedVehicleLabel}
+                  categorySlug={selectedFleet?.slug}
+                  className={`w-20 h-14 rounded-xl border shrink-0 object-cover ${
+                    isDark ? 'border-white/15' : 'border-zinc-200'
+                  }`}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black truncate">{selectedVehicleLabel}</span>
+                    <span
+                      style={primaryBtnStyle}
+                      className="pr-no-recolor px-2 py-0.5 rounded-md text-[10.5px] font-black shrink-0"
+                    >
+                      {selectedShortcutDays}
+                    </span>
+                  </div>
+                  <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    <span>{selectedRoute.partner_name || tr(lang, 'Verified Captain', 'تصدیق شدہ کیپٹن')}</span>
+                    {selectedRoute.vehicle_number && (
+                      <>
+                        <span>·</span>
+                        <span className="font-mono font-bold">{selectedRoute.vehicle_number}</span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span className="tabular-nums">{selectedSimpleTime}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* STEP 1: Interactive Way-Out Map + Quick Route Breakdown */}
+              {detailStep === 1 && (
+                <div className="space-y-3.5">
+                  <div className={`rounded-2xl overflow-hidden border ${isDark ? 'border-white/15' : 'border-zinc-200'}`}>
+                    <StreetMap
+                      center={[selectedRoute.start_lat, selectedRoute.start_lng]}
+                      zoom={12}
+                      pickup={{
+                        label: selectedRoute.start_address,
+                        lat: selectedRoute.start_lat,
+                        lng: selectedRoute.start_lng,
+                      }}
+                      dropoff={{
+                        label: selectedRoute.end_address,
+                        lat: selectedRoute.end_lat,
+                        lng: selectedRoute.end_lng,
+                      }}
+                      routeStops={selectedStopPins}
+                      routeSeatsOverlay={selectedRoute.seats}
+                      route={selectedRouteResult}
+                      showDemandLayer={false}
+                      heightClass="h-60 sm:h-72"
+                    />
+                  </div>
+
+                  {/* Quick Way-Out Breakdown + Google Maps Launcher */}
+                  <div
+                    style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                    className={`pr-raised-card rounded-2xl border p-4 space-y-3 ${
+                      isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <span className={`text-[10.5px] font-black uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          {tr(lang, 'Route Way-Out Sequence', 'روٹ کا مکمل راستہ')}
+                        </span>
+                        <div className="text-sm font-black truncate">
+                          {selectedStartShort} → {selectedEndShort}
+                        </div>
+                        <div className={`font-mono text-[11px] font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          {selectedRoute.total_distance_km} {tr(lang, 'km', 'کلومیٹر')} · ~{selectedRoute.estimated_duration_min} {tr(lang, 'min', 'منٹ')}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerExternalUrl(
+                            getGoogleMapsRouteUrl(
+                              selectedRoute.start_lat,
+                              selectedRoute.start_lng,
+                              selectedRoute.end_lat,
+                              selectedRoute.end_lng,
+                              selectedRoute.start_address,
+                              selectedRoute.end_address,
+                              selectedRoute.stops
+                            )
+                          )
+                        }
+                        style={primaryBtnStyle}
+                        className="pr-no-recolor px-3.5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 shadow-xs hover:opacity-90"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{tr(lang, 'Open Way-Out in Maps', 'گوگل میپس میں دیکھیں')}</span>
+                      </button>
+                    </div>
+
+                    {/* Visual Compact Stop-by-Stop Way-Out Strip */}
+                    <div className={`pt-2.5 border-t space-y-2 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
+                      {selectedWayOutPoints.map((pt) => (
+                        <div key={pt.id} className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`pr-no-recolor w-5 h-5 rounded-full font-mono text-[10px] font-black flex items-center justify-center shrink-0 ${
+                                pt.kind === 'start'
+                                  ? 'bg-emerald-600 text-white'
+                                  : pt.kind === 'end'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-[#D4A017] text-white'
+                              }`}
+                            >
+                              {pt.stepLabel}
+                            </span>
+                            <span dir="auto" className="font-bold truncate">{pt.shortName}</span>
+                            <span dir="auto" className={`text-[10.5px] truncate hidden sm:inline ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                              · {pt.fullAddress}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] font-black shrink-0 tabular-nums">{pt.time}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 2: Full Way-Out Timeline (Pickups 1–4 & End), Return Timing & Vehicle Photo */}
+              {detailStep === 2 && (
+                <div className="space-y-4">
+                  {/* Full Vertical Way-Out Stops Card */}
+                  <div
+                    style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                    className={`pr-raised-card rounded-2xl border p-4 space-y-3 ${
+                      isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs sm:text-sm font-black flex items-center gap-1.5">
+                        <Navigation className="w-4 h-4 text-emerald-600" />
+                        <span>{tr(lang, 'Complete Route Stops & Arrival Times', 'مکمل روٹ اسٹاپس اور اوقات')}</span>
+                      </h4>
+                      <span className={`text-[11px] font-mono font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {selectedWayOutPoints.length} {tr(lang, 'points', 'پوائنٹس')}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {selectedWayOutPoints.map((pt) => (
+                        <div
+                          key={pt.id}
+                          style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                          className={`pr-raised-box rounded-xl border px-3 py-2.5 flex items-center justify-between gap-3 ${
+                            pt.kind === 'start'
+                              ? isDark
+                                ? 'bg-[#171E1B] border-emerald-500/45'
+                                : 'bg-white border-emerald-300'
+                              : pt.kind === 'end'
+                              ? isDark
+                                ? 'bg-[#20171B] border-rose-500/45'
+                                : 'bg-white border-rose-300'
+                              : isDark
+                              ? 'bg-[#1B1B24] border-white/12'
+                              : 'bg-white border-zinc-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`pr-no-recolor w-7 h-7 rounded-full font-mono text-xs font-black flex items-center justify-center shrink-0 ${
+                                pt.kind === 'start'
+                                  ? 'bg-emerald-600 text-white'
+                                  : pt.kind === 'end'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-[#D4A017] text-white'
+                              }`}
+                            >
+                              {pt.stepLabel}
+                            </span>
+                            <div className="min-w-0">
+                              <div
+                                dir="auto"
+                                className={`text-[10.5px] font-black ${
+                                  pt.kind === 'start'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : pt.kind === 'end'
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : isDark
+                                    ? 'text-zinc-400'
+                                    : 'text-zinc-500'
+                                }`}
+                              >
+                                {pt.roleLabel} · {pt.shortName}
+                              </div>
+                              <div dir="auto" className="text-xs font-bold break-words">{pt.fullAddress}</div>
+                            </div>
+                          </div>
+                          <span className="font-mono text-xs font-black shrink-0 tabular-nums">{pt.time}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Morning, Return & Days Schedule Box */}
+                  <div
+                    style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                    className={`pr-raised-card rounded-2xl border p-4 space-y-3 text-xs ${
+                      isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 shrink-0" />
+                        <span className="text-sm font-black tabular-nums">{selectedSimpleTime}</span>
+                      </div>
+                      <span
+                        style={primaryBtnStyle}
+                        className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black"
+                      >
+                        <CalendarDays className="w-3.5 h-3.5" />
+                        <span>{selectedShortcutDays}</span>
+                      </span>
+                    </div>
+
+                    {selectedRoute.is_round_trip && selectedRoute.return_departure_time && (
+                      <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
+                        <span className="font-bold">{tr(lang, 'Return Journey:', 'واپسی کا وقت:')}</span>
+                        <span className="font-mono font-black tabular-nums">
+                          {selectedRoute.return_departure_time} → {selectedRoute.return_arrival_time}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {(selectedRoute.schedule_days || []).map((d) => (
+                        <span
+                          key={d}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                            isDark ? 'bg-[#1B1B24] border-white/15 text-zinc-200' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                          }`}
+                        >
+                          {trDay(lang, d)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Full Vehicle Showcase Card */}
+                  <div
+                    style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                    className={`pr-raised-card rounded-2xl border overflow-hidden ${
+                      isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <div className={`px-4 py-2.5 border-b flex items-center justify-between ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
+                      <span className="text-xs font-black flex items-center gap-1.5">
+                        <CarFront className="w-4 h-4" />
+                        {tr(lang, 'Vehicle Running on This Route', 'اس روٹ پر چلنے والی گاڑی')}
+                      </span>
+                      {selectedRoute.vehicle_number && (
+                        <span className="font-mono text-xs font-black">{selectedRoute.vehicle_number}</span>
+                      )}
+                    </div>
+                    <div className={`relative h-48 sm:h-56 w-full ${isDark ? 'bg-[#1B1B24]' : 'bg-zinc-100'}`}>
+                      <VehicleImage
+                        src={selectedRoute.vehicle_photo_url || selectedFleet?.image_url}
+                        alt={selectedVehicleLabel}
+                        categorySlug={selectedFleet?.slug}
+                        className="w-full h-full object-cover rounded-none"
+                      />
+                      <div className="pr-no-recolor absolute bottom-2.5 left-2.5 right-2.5 rounded-xl bg-[#0D0D10]/85 backdrop-blur px-3.5 py-2 text-white flex items-center justify-between text-xs">
+                        <span className="font-black truncate">{selectedVehicleLabel}</span>
+                        <span className="font-mono text-[11px] text-zinc-200 shrink-0">
+                          {tr(lang, `${selectedRoute.total_seats + 1}-Seat Cabin`, `${selectedRoute.total_seats + 1} سیٹ گاڑی`)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 3: Service Selection + Interactive Cabin Seat Selector */}
+              {detailStep === 3 && (
+                <div className="space-y-4">
+                  {/* Choose Service Type */}
+                  <div
+                    style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                    className={`pr-raised-card rounded-2xl border p-4 space-y-2.5 ${
+                      isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <label className="text-xs sm:text-sm font-black flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      {tr(lang, 'Choose Your Booking Service', 'اپنی بکنگ سروس منتخب کریں')}
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {selectedAllowedServices.map((st) => {
+                        const active = chosenService === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setChosenService(st)}
+                            style={active ? primaryBtnStyle : secondaryBtnStyle}
+                            className="pr-no-recolor py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-extrabold transition-opacity hover:opacity-90 truncate"
+                          >
+                            {trService(lang, st)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Interactive Cabin Seat Map */}
+                  <SeatMapSelector
+                    seats={selectedRoute.seats}
+                    totalSeats={selectedRoute.total_seats}
+                    lang={lang}
+                    mode="passenger"
+                    dark={isDark}
+                    selectedSeats={selectedSeats}
+                    onChangeSelectedSeats={setSelectedSeats}
+                    passengerGender={passengerGender}
+                    onChangePassengerGender={setPassengerGender}
+                  />
+
+                  {/* Automatic Map Fare & Approval Notice */}
+                  <div
+                    style={!isDark ? { backgroundColor: '#FFFFFF' } : undefined}
+                    className={`pr-raised-box rounded-2xl border p-3.5 flex items-start gap-2.5 text-xs ${
+                      isDark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-black">
+                        {tr(
+                          lang,
+                          'Automatic Fare & Captain + Admin Approval',
+                          'خودکار کرایہ اور ڈرائیور + ایڈمن منظوری'
+                        )}
+                      </p>
+                      <p className={`text-[11px] leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                        {tr(
+                          lang,
+                          'Next, confirm your Pickup & Drop-off pins on the booking map. Your fare calculates automatically and your seat request goes directly to this Captain & Admin.',
+                          'اگلے مرحلے میں بکنگ میپ پر اپنا پِک اپ اور ڈراپ آف پن کنفرم کریں۔ کرایہ خودکار نکل آئے گا اور سیٹ کی درخواست سیدھی کیپٹن اور ایڈمن کو جائے گی۔'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom 2-Button Navigation Footer */}
+            <div
+              className={`px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t grid grid-cols-2 gap-2.5 shrink-0 ${
+                isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-zinc-200'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (detailStep === 1) {
+                    setSelectedRouteId(null);
+                    setSelectedSeats([]);
+                  } else {
+                    setDetailStep((s) => (s === 3 ? 2 : 1));
+                  }
+                }}
+                style={secondaryBtnStyle}
+                className="pr-no-recolor py-3.5 px-4 rounded-xl border text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90"
+              >
+                <ArrowLeft className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                <span>
+                  {detailStep === 1
+                    ? tr(lang, 'All Routes', 'تمام روٹس')
+                    : tr(lang, 'Back', 'پیچھے')}
+                </span>
+              </button>
+
+              {detailStep < 3 ? (
+                <button
+                  type="button"
+                  onClick={() => setDetailStep((s) => (s === 1 ? 2 : 3))}
+                  style={primaryBtnStyle}
+                  className="pr-no-recolor py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-sm hover:opacity-90"
+                >
+                  <span>
+                    {detailStep === 1
+                      ? tr(lang, 'Next: Stops & Car', 'اگلا: اسٹاپس اور گاڑی')
+                      : tr(lang, 'Next: Select Seat', 'اگلا: سیٹ منتخب کریں')}
+                  </span>
+                  <ArrowRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={selectedSeats.length === 0}
+                  onClick={handleProceedWithSelectedSeats}
+                  style={primaryBtnStyle}
+                  className="pr-no-recolor py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-md disabled:opacity-45 disabled:cursor-not-allowed hover:opacity-90"
+                >
+                  <span>
+                    {selectedSeats.length > 0
+                      ? tr(
+                          lang,
+                          `Continue with Seat #${selectedSeats.join(', #')}`,
+                          `سیٹ #${selectedSeats.join(', #')} کے ساتھ آگے بڑھیں`
+                        )
+                      : tr(lang, 'Select Open Seat', 'خالی سیٹ منتخب کریں')}
+                  </span>
+                  <ArrowRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

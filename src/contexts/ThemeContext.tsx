@@ -26,14 +26,14 @@ export interface LayoutMeta<T extends string> {
 export const APP_THEMES: ThemeMeta[] = [
   {
     id: 'classic-ivory',
-    nameEn: 'Classic Ivory & Obsidian',
-    nameUr: 'کلاسک آئیوری اور اوبسیڈین',
-    descEn: 'Clean ivory studio light with obsidian & gold accents',
-    descUr: 'صاف آئیوری لائٹ اور سیاہ و سنہری بٹن',
+    nameEn: 'Pure White & Black',
+    nameUr: 'خالص سفید اور سیاہ',
+    descEn: 'Pure white screen & raised white cards with crisp black buttons',
+    descUr: 'خالص سفید اسکرین، سفید کارڈز اور سیاہ بٹن',
     isDark: false,
-    bgHex: '#F8F8FA',
+    bgHex: '#FFFFFF',
     surfaceHex: '#FFFFFF',
-    accentHex: '#D4A017',
+    accentHex: '#0D0D10',
     textHex: '#0D0D10',
   },
   {
@@ -186,7 +186,7 @@ export const ThemeProvider: React.FC<{
 }> = ({ config, children }) => {
   const adminDefault = useMemo(
     () => ({
-      themeId: isValidTheme(config.themeConfig?.themeId) ? config.themeConfig!.themeId : 'obsidian-gold',
+      themeId: isValidTheme(config.themeConfig?.themeId) ? config.themeConfig!.themeId : 'classic-ivory',
       homeLayout: isValidHome(config.themeConfig?.homeLayout) ? config.themeConfig!.homeLayout : 'sovereign',
       authLayout: isValidAuth(config.themeConfig?.authLayout) ? config.themeConfig!.authLayout : 'hero-sheet',
       forceGlobal: Boolean(config.themeConfig?.forceGlobal),
@@ -198,9 +198,9 @@ export const ThemeProvider: React.FC<{
   const [themeId, setThemeState] = useState<AppThemeId>(() => {
     try {
       const saved = localStorage.getItem(LS_THEME);
-      return isValidTheme(saved) ? saved : 'obsidian-gold';
+      return isValidTheme(saved) ? saved : 'classic-ivory';
     } catch {
-      return 'obsidian-gold';
+      return 'classic-ivory';
     }
   });
 
@@ -242,21 +242,7 @@ export const ThemeProvider: React.FC<{
     }
   }, [adminDefault]);
 
-  // Apply data-theme attribute & live CSS custom properties onto <html> and <body>
-  useEffect(() => {
-    const meta = APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[0];
-    const root = document.documentElement;
-    root.setAttribute('data-theme', meta.id);
-    root.style.colorScheme = meta.isDark ? 'dark' : 'light';
-    root.style.setProperty('--pr-bg', meta.bgHex);
-    root.style.setProperty('--pr-surface', meta.surfaceHex);
-    root.style.setProperty('--pr-text', meta.textHex);
-    root.style.setProperty('--pr-accent', meta.accentHex);
-    if (document.body) {
-      document.body.style.backgroundColor = meta.bgHex;
-      document.body.style.color = meta.textHex;
-    }
-  }, [themeId]);
+  // Apply theme CSS effect moved below uiControls declaration
 
   const setThemeId = useCallback((id: AppThemeId) => {
     setThemeState(id);
@@ -318,8 +304,47 @@ export const ThemeProvider: React.FC<{
       authShowFacebookComingSoon: Boolean(raw.authShowFacebookComingSoon),
       authShowComingSoonFooter: Boolean(raw.authShowComingSoonFooter),
       authShowHeroBannerText: Boolean(raw.authShowHeroBannerText),
+      screenBgColor: typeof raw.screenBgColor === 'string' && raw.screenBgColor ? raw.screenBgColor : DEFAULT_UI_CONTROLS.screenBgColor,
+      cardBgColor: typeof raw.cardBgColor === 'string' && raw.cardBgColor ? raw.cardBgColor : DEFAULT_UI_CONTROLS.cardBgColor,
+      primaryBtnBgColor: typeof raw.primaryBtnBgColor === 'string' && raw.primaryBtnBgColor ? raw.primaryBtnBgColor : DEFAULT_UI_CONTROLS.primaryBtnBgColor,
+      primaryBtnTextColor: typeof raw.primaryBtnTextColor === 'string' && raw.primaryBtnTextColor ? raw.primaryBtnTextColor : DEFAULT_UI_CONTROLS.primaryBtnTextColor,
+      secondaryBtnBgColor: typeof raw.secondaryBtnBgColor === 'string' && raw.secondaryBtnBgColor ? raw.secondaryBtnBgColor : DEFAULT_UI_CONTROLS.secondaryBtnBgColor,
+      secondaryBtnTextColor: typeof raw.secondaryBtnTextColor === 'string' && raw.secondaryBtnTextColor ? raw.secondaryBtnTextColor : DEFAULT_UI_CONTROLS.secondaryBtnTextColor,
+      maleAcceptColor: typeof raw.maleAcceptColor === 'string' && raw.maleAcceptColor ? raw.maleAcceptColor : DEFAULT_UI_CONTROLS.maleAcceptColor,
+      femaleAcceptColor: typeof raw.femaleAcceptColor === 'string' && raw.femaleAcceptColor ? raw.femaleAcceptColor : DEFAULT_UI_CONTROLS.femaleAcceptColor,
     };
   }, [config.uiControls]);
+
+  // Apply data-theme attribute & live CSS custom properties onto <html> and <body>
+  useEffect(() => {
+    const meta = APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[0];
+    const root = document.documentElement;
+    const effectiveBg =
+      !meta.isDark && meta.id === 'classic-ivory' && uiControls.screenBgColor
+        ? uiControls.screenBgColor
+        : meta.bgHex;
+    const effectiveSurface =
+      !meta.isDark && meta.id === 'classic-ivory' && uiControls.cardBgColor
+        ? uiControls.cardBgColor
+        : meta.surfaceHex;
+
+    root.setAttribute('data-theme', meta.id);
+    root.style.colorScheme = meta.isDark ? 'dark' : 'light';
+    root.style.setProperty('--pr-bg', effectiveBg);
+    root.style.setProperty('--pr-surface', effectiveSurface);
+    root.style.setProperty('--pr-text', meta.textHex);
+    root.style.setProperty('--pr-accent', meta.accentHex);
+    root.style.setProperty('--pr-btn-primary-bg', uiControls.primaryBtnBgColor || '#0D0D10');
+    root.style.setProperty('--pr-btn-primary-text', uiControls.primaryBtnTextColor || '#FFFFFF');
+    root.style.setProperty('--pr-btn-secondary-bg', uiControls.secondaryBtnBgColor || '#FFFFFF');
+    root.style.setProperty('--pr-btn-secondary-text', uiControls.secondaryBtnTextColor || '#0D0D10');
+    root.style.setProperty('--pr-male-accent', uiControls.maleAcceptColor || '#2563EB');
+    root.style.setProperty('--pr-female-accent', uiControls.femaleAcceptColor || '#EC4899');
+    if (document.body) {
+      document.body.style.backgroundColor = effectiveBg;
+      document.body.style.color = meta.textHex;
+    }
+  }, [themeId, uiControls]);
 
   const getThemeLabel = useCallback((id: AppThemeId, lang: Language) => {
     const found = APP_THEMES.find((t) => t.id === id);

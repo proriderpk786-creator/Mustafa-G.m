@@ -113,16 +113,16 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
     if (isSelected) {
       cardClass =
         passengerGender === 'ladies'
-          ? 'bg-pink-500 text-white border-pink-700 ring-2 ring-[#F4C430] shadow-md'
-          : 'bg-blue-600 text-white border-blue-800 ring-2 ring-[#F4C430] shadow-md';
+          ? 'pr-no-recolor bg-pink-600 text-white border-pink-800 ring-2 ring-[#F4C430] shadow-md'
+          : 'pr-no-recolor bg-blue-600 text-white border-blue-800 ring-2 ring-[#F4C430] shadow-md';
     } else if (isLadies) {
-      cardClass = 'bg-pink-100 border-pink-400 text-pink-900 shadow-2xs';
+      cardClass = 'pr-no-recolor bg-pink-100 border-pink-500 text-pink-950 shadow-2xs';
     } else if (isGents) {
-      cardClass = 'bg-blue-100 border-blue-400 text-blue-900 shadow-2xs';
+      cardClass = 'pr-no-recolor bg-blue-100 border-blue-500 text-blue-950 shadow-2xs';
     } else {
       cardClass = dark
-        ? 'bg-[#171720] border-emerald-500/60 text-emerald-300 hover:border-[#F4C430] hover:bg-[#1E1D15]'
-        : 'bg-white border-emerald-500/70 text-emerald-800 hover:border-[#D4A017] hover:bg-amber-50/40';
+        ? 'bg-[#171720] border-emerald-500/75 text-emerald-300 hover:border-[#F4C430] hover:bg-[#1E1D15]'
+        : 'bg-white border-emerald-500/80 text-emerald-900 hover:border-[#D4A017] hover:bg-amber-50/40';
     }
 
     const disabled =
@@ -137,14 +137,14 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
         disabled={disabled}
         onClick={() => handleSeatPress(seat)}
         className={`relative rounded-xl border-2 transition-all flex flex-col items-center justify-center text-center ${
-          compact ? 'px-2 py-2 min-h-[54px]' : 'px-2.5 py-2.5 min-h-[64px]'
+          compact ? 'px-2 py-2 min-h-[56px]' : 'px-2.5 py-2.5 min-h-[66px]'
         } ${disabled ? 'cursor-default' : 'cursor-pointer active:scale-95'} ${cardClass}`}
       >
-        <div className="flex items-center justify-center gap-1">
+        <div className="flex items-center justify-center gap-1.5">
           <span className="font-mono text-[11px] font-black leading-none">
             #{seat.seat_number}
           </span>
-          {(isBooked || isSelected) && (
+          {isBooked || isSelected ? (
             <span
               className={`w-4 h-4 rounded-full flex items-center justify-center ${
                 isSelected
@@ -156,6 +156,8 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
             >
               <Check className="w-2.5 h-2.5 stroke-[3]" />
             </span>
+          ) : (
+            <span className="w-3.5 h-3.5 rounded-full border-2 border-emerald-500 inline-block" />
           )}
         </div>
 
@@ -166,7 +168,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
             ? tr(lang, 'Ladies ✓', 'خواتین ✓')
             : isGents
             ? tr(lang, 'Gents ✓', 'مرد ✓')
-            : tr(lang, 'Available', 'خالی')}
+            : tr(lang, 'Available ○', 'خالی ○')}
         </span>
 
         {seat.seat_number === 1 && (
@@ -195,43 +197,51 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
 
   return (
     <div
-      className={`rounded-2xl border p-3 sm:p-4 space-y-3 ${
-        dark ? 'bg-[#111116] border-[#D4A017]/35 text-white' : 'bg-[#FAF7F2] border-[#E5DECD] text-[#0D0D10]'
+      style={!dark ? { backgroundColor: '#FFFFFF' } : undefined}
+      className={`pr-raised-card rounded-2xl border p-3 sm:p-4 space-y-3 ${
+        dark ? 'bg-[#14141A] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
       }`}
     >
       {/* Top Legend & Live Counts */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-bold">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-500/70 text-emerald-800">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            {tr(lang, `Available (${availableCount})`, `خالی (${availableCount})`)}
+          <span className="pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-500/80 text-emerald-900">
+            <span className="w-2.5 h-2.5 rounded-full border-2 border-emerald-600" />
+            {tr(lang, `Open (${availableCount})`, `خالی (${availableCount})`)}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-pink-100 border border-pink-400 text-pink-900">
-            <Check className="w-3 h-3 text-pink-700" />
+          <span className="pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-pink-100 border border-pink-500 text-pink-950">
+            <Check className="w-3 h-3 text-pink-700 stroke-[3]" />
             {tr(lang, `Ladies (${ladiesCount})`, `خواتین (${ladiesCount})`)}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100 border border-blue-400 text-blue-900">
-            <Check className="w-3 h-3 text-blue-700" />
+          <span className="pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100 border border-blue-500 text-blue-950">
+            <Check className="w-3 h-3 text-blue-700 stroke-[3]" />
             {tr(lang, `Gents (${gentsCount})`, `مرد (${gentsCount})`)}
           </span>
         </div>
+        <span className="text-[10px] font-mono font-bold opacity-75">
+          {tr(lang, `${gridSeats.length}-Seat Cabin`, `${gridSeats.length} سیٹ گاڑی`)}
+        </span>
       </div>
 
       {/* Mode Specific Controls */}
       {mode === 'driver' && (
-        <div className="rounded-xl border border-[#D4A017]/35 bg-white p-2.5 space-y-2">
-          <p className="text-[11px] font-bold text-[#0D0D10]">
+        <div
+          className={`rounded-xl border p-2.5 space-y-2 ${
+            dark ? 'bg-[#1B1B24] border-white/15' : 'bg-zinc-50 border-zinc-200'
+          }`}
+        >
+          <p className={`text-[11px] font-bold ${dark ? 'text-zinc-200' : 'text-[#0D0D10]'}`}>
             {tr(
               lang,
-              'Tap any seat below to update occupancy (Pink = Ladies ✓, Blue = Gents ✓, White = Available):',
-              'کسی بھی سیٹ پر کلک کر کے اسٹیٹس بدلیں (پنک = خواتین ✓، بلو = مرد ✓، سفید = خالی):'
+              'Tap any seat below to update occupancy (Pink = Ladies ✓, Blue = Gents ✓, ○ = Available):',
+              'کسی بھی سیٹ پر کلک کر کے اسٹیٹس بدلیں (پنک = خواتین ✓، بلو = مرد ✓، ○ = خالی):'
             )}
           </p>
           <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={() => setDriverBrush('ladies')}
-              className={`py-1.5 px-2 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
+              className={`pr-no-recolor py-1.5 px-2 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
                 driverBrush === 'ladies'
                   ? 'bg-pink-600 border-pink-700 text-white shadow-xs'
                   : 'bg-pink-50 border-pink-300 text-pink-900 hover:bg-pink-100'
@@ -243,7 +253,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
             <button
               type="button"
               onClick={() => setDriverBrush('gents')}
-              className={`py-1.5 px-2 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
+              className={`pr-no-recolor py-1.5 px-2 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
                 driverBrush === 'gents'
                   ? 'bg-blue-600 border-blue-700 text-white shadow-xs'
                   : 'bg-blue-50 border-blue-300 text-blue-900 hover:bg-blue-100'
@@ -255,20 +265,20 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
             <button
               type="button"
               onClick={() => setDriverBrush('available')}
-              className={`py-1.5 px-2 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
+              className={`pr-no-recolor py-1.5 px-2 rounded-lg border text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
                 driverBrush === 'available'
                   ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
                   : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
               }`}
             >
-              <span>{tr(lang, 'Set Available', 'خالی کریں')}</span>
+              <span>{tr(lang, 'Set Available ○', 'خالی کریں ○')}</span>
             </button>
           </div>
         </div>
       )}
 
       {mode === 'passenger' && (
-        <div className={`rounded-xl border p-2.5 space-y-2 ${dark ? 'bg-[#171720] border-[#D4A017]/30' : 'bg-white border-[#E5DECD]'}`}>
+        <div className={`rounded-xl border p-2.5 space-y-2 ${dark ? 'bg-[#1B1B24] border-white/15' : 'bg-zinc-50 border-zinc-200'}`}>
           <p className={`text-[11px] font-bold ${dark ? 'text-zinc-200' : 'text-[#0D0D10]'}`}>
             {tr(
               lang,
@@ -312,17 +322,17 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
       {/* Vehicle Cabin Layout */}
       <div
         className={`rounded-2xl border-2 p-3 space-y-2.5 ${
-          dark ? 'bg-[#0D0D10] border-zinc-700' : 'bg-white border-zinc-300'
+          dark ? 'bg-[#0D0D10] border-white/20' : 'bg-white border-zinc-300'
         }`}
       >
         {/* Front Cabin Row: Driver + Front Seat #1 */}
-        <div className="grid grid-cols-2 gap-2.5 pb-2 border-b border-dashed border-zinc-300">
+        <div className={`grid grid-cols-2 gap-2.5 pb-2 border-b border-dashed ${dark ? 'border-white/15' : 'border-zinc-300'}`}>
           <div
             className={`rounded-xl border px-2.5 py-2 flex items-center justify-center gap-2 ${
-              dark ? 'bg-zinc-900 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-300 text-zinc-800'
+              dark ? 'bg-zinc-900 border-white/15 text-zinc-200' : 'bg-zinc-100 border-zinc-300 text-zinc-800'
             }`}
           >
-            <ShieldCheck className="w-4 h-4 text-[#D4A017] shrink-0" />
+            <ShieldCheck className={`w-4 h-4 shrink-0 ${dark ? 'text-white' : 'text-[#0D0D10]'}`} />
             <div className="text-left min-w-0">
               <div className="text-[10.5px] font-black uppercase tracking-wide truncate">
                 {tr(lang, 'Driver', 'ڈرائیور')}

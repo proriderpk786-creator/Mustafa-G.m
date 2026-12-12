@@ -19,6 +19,14 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   authShowFacebookComingSoon: false,
   authShowComingSoonFooter: false,
   authShowHeroBannerText: false,
+  screenBgColor: '#FFFFFF',
+  cardBgColor: '#FFFFFF',
+  primaryBtnBgColor: '#0D0D10',
+  primaryBtnTextColor: '#FFFFFF',
+  secondaryBtnBgColor: '#FFFFFF',
+  secondaryBtnTextColor: '#0D0D10',
+  maleAcceptColor: '#2563EB',
+  femaleAcceptColor: '#EC4899',
 };
 
 export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
@@ -35,7 +43,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
     ratePerKm: 38,
   },
   themeConfig: {
-    themeId: 'obsidian-gold',
+    themeId: 'classic-ivory',
     homeLayout: 'sovereign',
     authLayout: 'hero-sheet',
     forceGlobal: false,

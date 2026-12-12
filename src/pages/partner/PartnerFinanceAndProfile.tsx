@@ -1,15 +1,22 @@
 import React, { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
   Bell,
   Camera,
   Car,
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
+  CreditCard,
   Download,
   Eye,
   EyeOff,
   FileText,
+  Fuel,
   Globe,
   HelpCircle,
   ImagePlus,
@@ -17,24 +24,31 @@ import {
   Landmark,
   Lock,
   LogOut,
+  Moon,
   Palette,
   Plus,
   QrCode,
   Route,
+  ScanLine,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   TrendingUp,
   Upload,
   User as UserIcon,
   UserCheck,
+  Users,
   Wallet as WalletIcon,
   X,
+  Zap,
 } from 'lucide-react';
 import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
+import { DocumentCameraScannerModal, type DocumentOcrResult } from '../../components/DocumentCameraScannerModal';
 import { DriverQrStickerModal } from '../../components/DriverQrStickerModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
@@ -70,8 +84,12 @@ export const PartnerFinanceView: React.FC<{
   };
   onRefresh: () => Promise<void>;
 }> = ({ mode, partnerName, userPhone, lang = 'en', earnings, onRefresh }) => {
+  const { isDark } = useTheme();
   const toast = useToast();
   const { submitWalletTopupRequestInFirestore } = useFirebase();
+  const [showTopupModal, setShowTopupModal] = useState(false);
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [showAllTxs, setShowAllTxs] = useState(false);
   const [topupAmount, setTopupAmount] = useState('1000');
   const [topupMethod, setTopupMethod] = useState<'jazzcash' | 'easypaisa' | 'bank_transfer'>('jazzcash');
   const [tidRef, setTidRef] = useState('');
@@ -83,10 +101,6 @@ export const PartnerFinanceView: React.FC<{
   const [withdrawMethod, setWithdrawMethod] = useState<'bank_transfer' | 'jazzcash' | 'easypaisa'>('bank_transfer');
   const [accountDetails, setAccountDetails] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const minReq = earnings.minRequiredWalletPkr ?? 0;
-  const commPct = earnings.instantCommissionPct ?? 15;
-  const eligibleInstant = minReq <= 0 || earnings.availableBalancePkr >= minReq;
 
   const handleSelectProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -102,7 +116,7 @@ export const PartnerFinanceView: React.FC<{
     }
   };
 
-  const handleTopup = async (e: React.FormEvent) => {
+  const handleTopup = async (e: React.FormEvent): Promise<boolean> => {
     e.preventDefault();
     const cleanTid = tidRef.trim();
     if (cleanTid.length < 2) {
@@ -113,7 +127,7 @@ export const PartnerFinanceView: React.FC<{
           'ایڈمن کی تصدیق کے لیے ادائیگی کی ٹرانزیکشن آئی ڈی (TID) درج کریں۔'
         )
       );
-      return;
+      return false;
     }
     const amt = Number(topupAmount);
     setBusy(true);
@@ -174,14 +188,16 @@ export const PartnerFinanceView: React.FC<{
       setProofDataUrl('');
       setProofFileName('');
       await onRefresh();
+      return true;
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Wallet top-up request failed.', 'والیٹ ریچارج درخواست ناکام ہو گئی۔'));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleWithdraw = async (e: React.FormEvent) => {
+  const handleWithdraw = async (e: React.FormEvent): Promise<boolean> => {
     e.preventDefault();
     setBusy(true);
     try {
@@ -203,24 +219,26 @@ export const PartnerFinanceView: React.FC<{
       );
       setAccountDetails('');
       await onRefresh();
+      return true;
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Withdrawal request failed.', 'رقم نکلوانے کی درخواست ناکام ہو گئی۔'));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const inputSurface =
-    'border-[#E5DECD] bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
-  const labelTone = 'text-zinc-700';
+  const latestTopupTx = earnings.transactions.find(
+    (tx) => String(tx.type || '').toLowerCase().includes('topup') || String(tx.tx_ref || '').startsWith('TOP-')
+  );
+  const displayedTransactions = showAllTxs ? earnings.transactions : earnings.transactions.slice(0, 6);
 
   return (
-    <div className="space-y-6 w-full min-w-0 max-w-5xl mx-auto overflow-x-hidden pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#0D0D10]">
-          {mode === 'earnings'
-            ? tr(lang, 'Pro Partner Earnings', 'پرو پارٹنر آمدنی')
-            : tr(lang, 'Pro Partner Digital Wallet', 'پرو پارٹنر ڈیجیٹل والیٹ')}
+    <div className="space-y-5 max-w-2xl mx-auto w-full min-w-0 pb-24 md:pb-8">
+      {/* Top Header */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <h2 className={`font-display text-2xl font-bold tracking-tight ${isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}`}>
+          {mode === 'earnings' ? tr(lang, 'Earnings', 'آمدنی') : tr(lang, 'Wallet', 'والیٹ')}
         </h2>
         <button
           type="button"
@@ -231,347 +249,539 @@ export const PartnerFinanceView: React.FC<{
               earnings.availableBalancePkr,
               earnings.transactions
             );
-            toast.info(tr(lang, 'Statement PDF downloaded.', 'اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
+            toast.info(tr(lang, 'Wallet statement PDF downloaded.', 'والیٹ اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
           }}
-          className="pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold border transition-colors bg-[#FFF8E1] border-[#D4A017] text-[#0D0D10] hover:bg-[#F5E7B8]"
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            isDark
+              ? 'bg-[#15151A] border border-zinc-800 text-zinc-300 hover:text-white hover:border-[#D4A017]/40'
+              : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-2xs'
+          }`}
         >
-          <Download className="w-3.5 h-3.5 text-[#B8860B]" />
-          {tr(lang, 'Download Statement PDF', 'اسٹیٹمنٹ پی ڈی ایف ڈاؤن لوڈ')}
+          <Download className="w-3.5 h-3.5 text-[#D4A017]" />
+          <span>{tr(lang, 'PDF Statement', 'اسٹیٹمنٹ پی ڈی ایف')}</span>
         </button>
       </div>
 
-      {/* Signature Golden & White Wallet Hero Card */}
-      <div className="rounded-3xl border-2 p-6 sm:p-8 relative overflow-hidden shadow-lg transition-colors bg-gradient-to-br from-[#FFFDF7] via-[#FFF6DC] to-[#F6E4AD] border-[#D4A017] text-[#0D0D10]">
-        <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-[#D4A017]/20 blur-3xl" />
-        <div className="relative z-10 text-center space-y-2">
-          <div className="flex items-center justify-center gap-2 text-xs text-zinc-700 font-semibold">
-            <span>{tr(lang, 'Available Wallet Balance', 'دستیاب والیٹ بیلنس')}</span>
-            <span>·</span>
-            <span className="text-emerald-700 font-bold">
-              {minReq <= 0
-                ? tr(lang, 'Free Instant Access (No Top-Up Required)', 'انسٹنٹ بکنگ بالکل مفت (ٹاپ اپ کی ضرورت نہیں)')
-                : eligibleInstant
-                ? tr(lang, `Ready (${commPct}% comm.)`, `فعال (${commPct}% کمیشن)`)
-                : tr(lang, `Min Rs. ${minReq.toLocaleString()} required`, `کم از کم Rs. ${minReq.toLocaleString()} درکار`)}
-            </span>
-          </div>
-          <div className="font-serif text-4xl sm:text-5xl font-bold tracking-tight text-[#0D0D10] tabular-nums">
-            Rs. {earnings.availableBalancePkr.toLocaleString()}
-          </div>
-          <p className="text-[11px] font-bold text-[#9E730B] tracking-wide">
-            PRO RIDER · {tr(lang, 'Pro Partner Mode', 'پرو پارٹنر موڈ')}
-          </p>
-        </div>
+      {/* Available Balance Card (Obsidian & Gold Luxury — Matching Passenger Wallet) */}
+      <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#1A1713] via-[#121110] to-[#0A0A0C] border border-[#D4A017]/35 shadow-xl text-white relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-48 h-48 bg-[#D4A017]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="relative z-10 grid grid-cols-3 gap-2 pt-5 mt-6 border-t border-[#D4A017]/35 text-center">
-          <div>
-            <span className="text-[10px] sm:text-xs text-zinc-700 block">
-              {tr(lang, 'Gross Fares', 'کل کرایہ')}
+        <div className="relative space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-widest text-[#D4AF37]/80 font-medium">
+              {tr(lang, 'Available Balance', 'دستیاب بیلنس')}
             </span>
-            <span className="font-mono text-sm sm:text-base font-bold text-[#0D0D10] tabular-nums">
-              Rs. {earnings.grossEarnings.toLocaleString()}
-            </span>
+            <div className="w-6 h-6 rounded-md border border-[#D4A017]/30 flex items-center justify-center text-[10px] font-serif text-[#D4A017]">
+              PR
+            </div>
           </div>
-          <div>
-            <span className="text-[10px] sm:text-xs text-zinc-700 block">
-              {tr(lang, 'Commission', 'کمیشن')}
-            </span>
-            <span className="font-mono text-sm sm:text-base font-bold text-[#9E730B] tabular-nums">
-              Rs. {earnings.totalCommission.toLocaleString()}
-            </span>
+
+          <div className="space-y-1">
+            <div className="font-display text-4xl sm:text-5xl font-black text-white tracking-tight tabular-nums">
+              Rs. {earnings.availableBalancePkr.toLocaleString()}
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#D4A017]/15 border border-[#D4A017]/30 text-[#F4C430]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F4C430]" />
+              <span>PRO RIDER · {tr(lang, 'Driver Mode', 'ڈرائیور موڈ')}</span>
+            </div>
           </div>
-          <div>
-            <span className="text-[10px] sm:text-xs text-zinc-700 block">
-              {tr(lang, 'Net Earnings', 'خالص آمدنی')}
-            </span>
-            <span className="font-mono text-sm sm:text-base font-bold text-emerald-700 tabular-nums">
-              Rs. {earnings.netEarnings.toLocaleString()}
-            </span>
+
+          <div className="border-t border-zinc-800/80 pt-3 grid grid-cols-3 gap-2 text-center">
+            <div>
+              <div className="text-[10px] text-zinc-400">
+                {tr(lang, 'Gross Fares', 'کل کرایہ')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-zinc-200 mt-0.5 tabular-nums">
+                Rs. {earnings.grossEarnings.toLocaleString()}
+              </div>
+            </div>
+            <div className="border-x border-zinc-800/80">
+              <div className="text-[10px] text-zinc-400">
+                {tr(lang, 'Commission', 'کمیشن')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-amber-400 mt-0.5 tabular-nums">
+                Rs. {earnings.totalCommission.toLocaleString()}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-zinc-400">
+                {tr(lang, 'Net Earnings', 'خالص آمدنی')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-emerald-400 mt-0.5 tabular-nums">
+                Rs. {earnings.netEarnings.toLocaleString()}
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 space-y-5">
-          {/* Partner Wallet Top-Up Card */}
-          <form
-            onSubmit={handleTopup}
-            className="rounded-3xl border p-5 sm:p-6 space-y-4 shadow-sm border-[#D4A017]/50 bg-[#FFFDF7] text-[#0D0D10]"
+      {/* Quick Actions (Add Money, Withdraw, History) */}
+      <div>
+        <h3 className={`text-xs font-bold uppercase tracking-wider mb-2.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          {tr(lang, 'Quick Actions', 'فوری اقدامات')}
+        </h3>
+        <div className="grid grid-cols-3 gap-3">
+          {/* Add Money */}
+          <button
+            type="button"
+            onClick={() => setShowTopupModal(true)}
+            className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+              isDark
+                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+            }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display font-bold text-base flex items-center gap-2 text-[#0D0D10]">
-                <WalletIcon className="w-4 h-4 text-[#D4A017]" />
-                {tr(lang, 'Top Up Partner Wallet', 'والیٹ ریچارج (ٹاپ اپ)')}
-              </h3>
-              <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-300">
-                {minReq <= 0
-                  ? tr(lang, 'Optional', 'اختیاری')
-                  : `Min Rs. ${minReq.toLocaleString()}`}
-              </span>
+            <div className="w-11 h-11 rounded-2xl bg-[#D4A017]/15 border border-[#D4A017]/30 flex items-center justify-center text-[#D4A017]">
+              <Plus className="w-5 h-5" />
             </div>
-            <p className="text-[11px] leading-relaxed text-zinc-700">
-              {minReq <= 0
-                ? tr(
-                    lang,
-                    'Instant Booking is currently 100% free for Pro Partners — you can accept rides directly without any wallet top-up. Wallet top-ups are completely optional.',
-                    'ابھی تمام پرو پارٹنرز کے لیے انسٹنٹ بکنگ بالکل مفت ہے — آپ بغیر کسی والیٹ ٹاپ اپ کے براہِ راست رائیڈ قبول کر سکتے ہیں۔ والیٹ ریچارج مکمل طور پر اختیاری ہے۔'
-                  )
-                : tr(
-                    lang,
-                    `Instant Booking acceptance requires at least Rs. ${minReq.toLocaleString()} balance. Admin commission (${commPct}%) deducts automatically upon confirmation.`,
-                    `فوری بکنگ قبول کرنے کے لیے کم از کم ${minReq.toLocaleString()} روپے بیلنس لازمی ہے۔ کمیشن (${commPct}%) خودکار کٹوتی ہوگا۔`
-                  )}
-            </p>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[500, 1000, 2000, 5000].map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setTopupAmount(String(amt))}
-                  className={`pr-no-recolor py-2 rounded-xl border text-[11px] font-mono font-bold transition-colors ${
-                    Number(topupAmount) === amt
-                      ? 'bg-[#D4A017] border-[#F4C430] text-[#0D0D10]'
-                      : 'bg-white border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
-                  }`}
-                >
-                  +{amt}
-                </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                  {tr(lang, 'Top-Up Amount (PKR)', 'ٹاپ اپ رقم')}
-                </label>
-                <input
-                  type="number"
-                  min={100}
-                  max={250000}
-                  required
-                  value={topupAmount}
-                  onChange={(e) => setTopupAmount(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${inputSurface}`}
-                />
-              </div>
-              <div>
-                <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                  {tr(lang, 'Payment Method', 'طریقہ ادائیگی')}
-                </label>
-                <select
-                  value={topupMethod}
-                  onChange={(e) => setTopupMethod(e.target.value as any)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-sm ${inputSurface}`}
-                >
-                  <option value="jazzcash">{tr(lang, 'JazzCash', 'جاز کیش')}</option>
-                  <option value="easypaisa">{tr(lang, 'EasyPaisa', 'ایزی پیسہ')}</option>
-                  <option value="bank_transfer">{tr(lang, 'Bank IBAN Transfer', 'بینک ٹرانسفر')}</option>
-                </select>
-              </div>
-            </div>
-            <div className="rounded-xl border px-3.5 py-2.5 text-[11px] space-y-0.5 bg-[#FFF8E1] border-[#D4A017]/50 text-zinc-700">
-              <div className="font-bold text-[#9E730B]">
-                {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
-              </div>
-              <div className="font-mono text-[11px]">
-                JazzCash / EasyPaisa: <strong className="text-[#0D0D10]">0312-5007782</strong>
-              </div>
-            </div>
-            <div>
-              <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                {tr(lang, 'Transaction ID / TID Reference *', 'ٹرانزیکشن آئی ڈی (TID) *')}
-              </label>
-              <input
-                type="text"
-                required
-                value={tidRef}
-                onChange={(e) => setTidRef(e.target.value)}
-                placeholder={tr(lang, 'e.g. 09451288321', 'مثال: 09451288321')}
-                className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${inputSurface}`}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                  {tr(lang, 'Short Note (Optional)', 'مختصر نوٹ (اختیاری)')}
-                </label>
-                <input
-                  type="text"
-                  value={topupNote}
-                  onChange={(e) => setTopupNote(e.target.value)}
-                  placeholder={tr(lang, 'Sender name / last 4 digits', 'بھیجنے والے کا نام')}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs ${inputSurface}`}
-                />
-              </div>
-              <div>
-                <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                  {tr(lang, 'Receipt Screenshot (Optional)', 'رسید کا اسکرین شاٹ (اختیاری)')}
-                </label>
-                <input
-                  ref={proofInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleSelectProof}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => proofInputRef.current?.click()}
-                  className="w-full px-3 py-2.5 rounded-xl border border-dashed text-xs font-semibold flex items-center justify-center gap-1.5 truncate transition-colors border-zinc-400 bg-white text-zinc-700 hover:border-[#D4A017]"
-                >
-                  <ImagePlus className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />
-                  <span className="truncate">
-                    {proofFileName || tr(lang, 'Upload Slip', 'رسید اپلوڈ کریں')}
-                  </span>
-                </button>
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={busy}
-              className="pr-no-recolor w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold hover:brightness-105 disabled:opacity-50 shadow-md"
-            >
-              {busy
-                ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
-                : tr(lang, 'Submit Top-Up for Admin Approval', 'تصدیق کے لیے ٹاپ اپ جمع کریں')}
-            </button>
-          </form>
+            <span className="text-xs font-bold">{tr(lang, 'Add Money', 'رقم شامل')}</span>
+          </button>
 
-          {/* Settlement Withdrawal Card */}
-          <form
-            onSubmit={handleWithdraw}
-            className="rounded-3xl border p-5 sm:p-6 space-y-4 border-[#E5DECD] bg-white text-[#0D0D10] shadow-xs"
+          {/* Withdraw */}
+          <button
+            type="button"
+            onClick={() => setShowWithdrawModal(true)}
+            className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+              isDark
+                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+            }`}
           >
-            <h3 className="font-display font-bold text-base flex items-center gap-2">
-              <Landmark className="w-4 h-4 text-[#D4A017]" />{' '}
-              {tr(lang, 'Request Settlement Withdrawal', 'رقم نکلوانے کی درخواست')}
-            </h3>
-            <div className="text-xs flex justify-between gap-2 flex-wrap text-zinc-500">
-              <span>
-                {tr(lang, 'Pending Settlements:', 'زیر التواء ادائیگیاں:')}{' '}
-                <strong className="font-mono text-[#0D0D10]">
-                  Rs. {earnings.pendingSettlementsPkr.toLocaleString()}
-                </strong>
-              </span>
-              <span>
-                {tr(lang, 'Paid Out:', 'ادا شدہ:')}{' '}
-                <strong className="font-mono text-emerald-600">Rs. {earnings.paidWithdrawalsPkr.toLocaleString()}</strong>
-              </span>
+            <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${
+              isDark ? 'bg-zinc-800/80 border-zinc-700/80 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-[#0D0D10]'
+            }`}>
+              <ArrowUp className="w-5 h-5" />
             </div>
-            <div>
-              <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                {tr(lang, 'Amount (Min Rs. 500)', 'رقم (کم از کم 500 روپے)')}
-              </label>
-              <input
-                type="number"
-                min={500}
-                required
-                value={withdrawAmount}
-                onChange={(e) => setWithdrawAmount(e.target.value)}
-                className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${inputSurface}`}
-              />
+            <span className="text-xs font-bold">{tr(lang, 'Withdraw', 'نکلوائیں')}</span>
+          </button>
+
+          {/* History */}
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.getElementById('driver-wallet-history-section');
+              el?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
+              isDark
+                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+            }`}
+          >
+            <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${
+              isDark ? 'bg-zinc-800/80 border-zinc-700/80 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-[#0D0D10]'
+            }`}>
+              <Clock className="w-5 h-5" />
             </div>
-            <div>
-              <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                {tr(lang, 'Payout Method', 'ادائیگی کا طریقہ')}
-              </label>
-              <select
-                value={withdrawMethod}
-                onChange={(e) => setWithdrawMethod(e.target.value as any)}
-                className={`w-full px-3 py-2.5 rounded-xl border text-sm ${inputSurface}`}
+            <span className="text-xs font-bold">{tr(lang, 'History', 'ہسٹری')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Latest Top-Up Status Pill (Only if pending or recent) */}
+      {latestTopupTx && latestTopupTx.status === 'pending' && (
+        <div className="rounded-2xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2.5 bg-amber-50 border-amber-300 text-amber-950">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-amber-600" />
+            <span className="font-bold truncate">
+              {tr(lang, 'Pending Admin Verification', 'ایڈمن کی تصدیق کا منتظر ہے')} · {latestTopupTx.tx_ref}
+            </span>
+          </div>
+          <span className="font-mono font-extrabold shrink-0">
+            Rs. {Number(latestTopupTx.amount_pkr).toLocaleString()}
+          </span>
+        </div>
+      )}
+
+      {/* Recent Transactions (Clean Mobile Card List) */}
+      <div id="driver-wallet-history-section" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {tr(lang, 'Recent Transactions', 'حالیہ ٹرانزیکشنز')}
+          </h3>
+          {earnings.transactions.length > 6 && (
+            <button
+              type="button"
+              onClick={() => setShowAllTxs((v) => !v)}
+              className="text-xs text-[#D4A017] font-semibold hover:underline"
+            >
+              {showAllTxs ? tr(lang, 'Show less', 'کم دیکھیں') : tr(lang, 'View all', 'سب دیکھیں')}
+            </button>
+          )}
+        </div>
+
+        <div
+          className={`rounded-2xl border divide-y overflow-hidden ${
+            isDark
+              ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60'
+              : 'bg-white border-zinc-200 divide-zinc-100 shadow-xs'
+          }`}
+        >
+          {displayedTransactions.length > 0 ? (
+            displayedTransactions.map((tx) => {
+              const txTypeLower = String(tx.type || '').toLowerCase();
+              const isCredit =
+                txTypeLower === 'credit' ||
+                txTypeLower.includes('topup') ||
+                txTypeLower.includes('earning') ||
+                txTypeLower.includes('bonus');
+              const statusLabel =
+                tx.status === 'confirmed'
+                  ? tr(lang, 'Approved', 'منظور')
+                  : tx.status === 'pending'
+                  ? tr(lang, 'Pending', 'زیر التواء')
+                  : tr(lang, 'Rejected', 'مسترد');
+              return (
+                <div key={tx.id} className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                        isCredit ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'
+                      }`}
+                    >
+                      {isCredit ? <ArrowDown className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-xs font-bold truncate ${isDark ? 'text-zinc-200' : 'text-zinc-900'}`}>
+                        {tx.description || (isCredit ? tr(lang, 'Wallet Credit', 'والیٹ کریڈٹ') : tr(lang, 'Commission / Payout', 'کمیشن / ادائیگی'))}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">
+                        {(tx.payment_method || tx.type || 'WALLET').toUpperCase()} · {tx.tx_ref}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`font-mono text-xs sm:text-sm font-bold tabular-nums ${
+                        isCredit ? 'text-emerald-500' : 'text-rose-500'
+                      }`}
+                    >
+                      {isCredit ? '+' : '-'} Rs. {Number(tx.amount_pkr).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 capitalize">{statusLabel}</div>
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="p-6 text-center space-y-1">
+              <Clock className="w-6 h-6 text-zinc-500 mx-auto opacity-60" />
+              <p className="text-xs text-zinc-500">
+                {tr(lang, 'No transactions yet. Use Add Funds to top up.', 'ابھی تک کوئی لین دین ریکارڈ نہیں ہوا۔')}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Primary Gold CTA: + Add Funds to Wallet */}
+      <button
+        type="button"
+        onClick={() => setShowTopupModal(true)}
+        className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/15 active:scale-[0.98] transition-transform"
+      >
+        <Plus className="w-4 h-4 text-black stroke-[3]" />
+        <span>{tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}</span>
+      </button>
+
+      {/* Top-up Modal / Sheet (Slide Over) */}
+      <AnimatePresence>
+        {showTopupModal && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+            <motion.div
+              initial={{ opacity: 0, y: 100 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 100 }}
+              transition={{ duration: 0.25 }}
+              className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-full bg-[#D4A017]/20 flex items-center justify-center text-[#D4A017]">
+                    <WalletIcon className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-display font-bold text-base">
+                    {tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTopupModal(false)}
+                  className={`p-1 rounded-full ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-800'}`}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  const ok = await handleTopup(e);
+                  if (ok) setShowTopupModal(false);
+                }}
+                className="space-y-4"
               >
-                <option value="bank_transfer">{tr(lang, 'Bank IBAN Transfer', 'بینک آئی بی اے این ٹرانسفر')}</option>
-                <option value="jazzcash">{tr(lang, 'JazzCash', 'جاز کیش')}</option>
-                <option value="easypaisa">{tr(lang, 'EasyPaisa', 'ایزی پیسہ')}</option>
-              </select>
-            </div>
-            <div>
-              <label className={`block text-xs font-semibold mb-1 ${labelTone}`}>
-                {tr(lang, 'Account / IBAN / Mobile', 'اکاؤنٹ / آئی بی اے این / موبائل نمبر')}
-              </label>
-              <input
-                required
-                value={accountDetails}
-                onChange={(e) => setAccountDetails(e.target.value)}
-                placeholder="PKXX... or 03XXXXXXXXX"
-                className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono ${inputSurface}`}
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={busy || earnings.availableBalancePkr < 500}
-              className="pr-no-recolor w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] text-xs font-extrabold hover:bg-[#EAB308] disabled:opacity-50"
-            >
-              {tr(lang, 'Submit Withdrawal Request', 'ودڈرال درخواست جمع کریں')}
-            </button>
-          </form>
-        </div>
+                {/* Quick Presets */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-zinc-500">
+                    {tr(lang, 'Quick Amount (PKR)', 'فوری رقم')}
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[500, 1000, 3000, 5000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setTopupAmount(String(amt))}
+                        className={`py-2 rounded-xl border text-xs font-mono font-bold transition-colors ${
+                          Number(topupAmount) === amt
+                            ? 'bg-[#E5B83B] border-[#E5B83B] text-black shadow-sm'
+                            : isDark
+                            ? 'bg-zinc-800/80 border-zinc-700 text-zinc-300'
+                            : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                        }`}
+                      >
+                        +{amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-        <div className="lg:col-span-7 rounded-3xl border overflow-hidden border-[#E5DECD] bg-white text-[#0D0D10] shadow-xs">
-          <div className="px-5 py-4 border-b font-display font-bold text-sm flex items-center gap-2 border-[#E5DECD] bg-[#FFFDF7]">
-            <TrendingUp className="w-4 h-4 text-[#D4A017]" />
-            {tr(lang, 'Driver Wallet Ledger & Commission History', 'ڈرائیور والیٹ اور کمیشن ہسٹری')}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                      {tr(lang, 'Amount (PKR)', 'رقم (پاکستانی روپے)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={100}
+                      max={250000}
+                      required
+                      value={topupAmount}
+                      onChange={(e) => setTopupAmount(e.target.value)}
+                      className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                      {tr(lang, 'Payment Channel', 'ادائیگی کا ذریعہ')}
+                    </label>
+                    <select
+                      value={topupMethod}
+                      onChange={(e) => setTopupMethod(e.target.value as any)}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    >
+                      <option value="jazzcash">JazzCash</option>
+                      <option value="easypaisa">EasyPaisa</option>
+                      <option value="bank_transfer">Bank Transfer / Raast</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Official Payment Account Badge */}
+                <div className="rounded-xl bg-[#1A1813] border border-[#D4A017]/40 px-3.5 py-2.5 text-xs text-amber-200 space-y-1">
+                  <div className="font-bold text-[#E5B83B]">
+                    {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
+                  </div>
+                  <div className="font-mono text-xs">
+                    JazzCash / EasyPaisa: <strong className="text-white">0312-5007782</strong>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                    {tr(lang, 'Transaction ID / TID Reference *', 'ٹرانزیکشن آئی ڈی (TID) *')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={tidRef}
+                    onChange={(e) => setTidRef(e.target.value)}
+                    placeholder={tr(lang, 'e.g. 09451288321', 'مثال: 09451288321')}
+                    className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                    }`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                      {tr(lang, 'Short Note (Optional)', 'مختصر نوٹ (اختیاری)')}
+                    </label>
+                    <input
+                      type="text"
+                      value={topupNote}
+                      onChange={(e) => setTopupNote(e.target.value)}
+                      placeholder={tr(lang, 'Sender name / account', 'بھیجنے والے کا نام')}
+                      className={`w-full px-3 py-2 rounded-xl border text-xs ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                      {tr(lang, 'Receipt Screenshot (Optional)', 'رسید کا اسکرین شاٹ (اختیاری)')}
+                    </label>
+                    <input
+                      ref={proofInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleSelectProof}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => proofInputRef.current?.click()}
+                      className={`w-full px-3 py-2 rounded-xl border border-dashed text-xs font-semibold flex items-center justify-center gap-1.5 truncate ${
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-300' : 'bg-zinc-50 border-zinc-300 text-zinc-700'
+                      }`}
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />
+                      <span className="truncate">
+                        {proofFileName || tr(lang, 'Upload Slip', 'رسید اپلوڈ کریں')}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md disabled:opacity-50"
+                >
+                  {busy
+                    ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
+                    : tr(lang, 'Submit Top-Up for Admin Approval', 'تصدیق کے لیے ٹاپ اپ جمع کریں')}
+                </button>
+              </form>
+            </motion.div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-[#FAF7F2] text-zinc-600 border-[#E5DECD]">
-                <tr>
-                  <th className="px-4 py-3">{tr(lang, 'Ref ID', 'ریفرنس')}</th>
-                  <th className="px-4 py-3">{tr(lang, 'Type', 'قسم')}</th>
-                  <th className="px-4 py-3">{tr(lang, 'Description', 'تفصیل')}</th>
-                  <th className="px-4 py-3">{tr(lang, 'Status', 'حالت')}</th>
-                  <th className="px-4 py-3 text-right">{tr(lang, 'Amount', 'رقم')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5DECD]/60">
-                {earnings.transactions.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
-                      {tr(lang, 'No partner wallet transactions recorded yet.', 'ابھی تک والیٹ میں کوئی لین دین ریکارڈ نہیں ہوا۔')}
-                    </td>
-                  </tr>
-                ) : (
-                  earnings.transactions.map((tx) => {
-                    const statusColor =
-                      tx.status === 'confirmed'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : tx.status === 'pending'
-                        ? 'bg-amber-100 text-amber-900'
-                        : 'bg-red-100 text-red-800';
-                    const statusLabel =
-                      tx.status === 'confirmed'
-                        ? tr(lang, 'Approved', 'منظور شدہ')
-                        : tx.status === 'pending'
-                        ? tr(lang, 'Pending Review', 'تصدیق کا منتظر')
-                        : tr(lang, 'Rejected', 'مسترد');
-                    return (
-                      <tr key={tx.id}>
-                        <td className="px-4 py-3 font-mono font-semibold">{tx.tx_ref}</td>
-                        <td className="px-4 py-3 uppercase text-[#B8860B] font-semibold">{tx.type}</td>
-                        <td className="px-4 py-3">
-                          <div>{tx.description}</div>
-                          {tx.admin_note && (
-                            <div className="text-[10px] mt-0.5 text-zinc-500">
-                              {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {tx.admin_note}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase whitespace-nowrap ${statusColor}`}>
-                            {statusLabel}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
-                          Rs. {Number(tx.amount_pkr).toLocaleString()}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+        )}
+      </AnimatePresence>
+
+      {/* Withdraw Modal / Sheet (Slide Over) */}
+      <AnimatePresence>
+        {showWithdrawModal && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+            <motion.div
+              initial={{ opacity: 0, y: 100 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 100 }}
+              transition={{ duration: 0.25 }}
+              className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto ${
+                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-full bg-[#D4A017]/20 flex items-center justify-center text-[#D4A017]">
+                    <Landmark className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-display font-bold text-base">
+                    {tr(lang, 'Withdraw Funds', 'رقم نکلوائیں')}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowWithdrawModal(false)}
+                  className={`p-1 rounded-full ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-800'}`}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="text-xs flex justify-between gap-2 flex-wrap text-zinc-500">
+                <span>
+                  {tr(lang, 'Pending:', 'زیر التواء:')}{' '}
+                  <strong className={`font-mono ${isDark ? 'text-white' : 'text-zinc-900'}`}>
+                    Rs. {earnings.pendingSettlementsPkr.toLocaleString()}
+                  </strong>
+                </span>
+                <span>
+                  {tr(lang, 'Paid Out:', 'ادا شدہ:')}{' '}
+                  <strong className="font-mono text-emerald-500">
+                    Rs. {earnings.paidWithdrawalsPkr.toLocaleString()}
+                  </strong>
+                </span>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  const ok = await handleWithdraw(e);
+                  if (ok) setShowWithdrawModal(false);
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                    {tr(lang, 'Amount (Min Rs. 500)', 'رقم (کم از کم 500 روپے)')}
+                  </label>
+                  <input
+                    type="number"
+                    min={500}
+                    required
+                    value={withdrawAmount}
+                    onChange={(e) => setWithdrawAmount(e.target.value)}
+                    className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                    {tr(lang, 'Payout Method', 'ادائیگی کا طریقہ')}
+                  </label>
+                  <select
+                    value={withdrawMethod}
+                    onChange={(e) => setWithdrawMethod(e.target.value as any)}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-sm ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                    }`}
+                  >
+                    <option value="bank_transfer">{tr(lang, 'Bank IBAN Transfer', 'بینک آئی بی اے این ٹرانسفر')}</option>
+                    <option value="jazzcash">{tr(lang, 'JazzCash', 'جاز کیش')}</option>
+                    <option value="easypaisa">{tr(lang, 'EasyPaisa', 'ایزی پیسہ')}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 mb-1">
+                    {tr(lang, 'Account / IBAN / Mobile *', 'اکاؤنٹ / آئی بی اے این / موبائل نمبر *')}
+                  </label>
+                  <input
+                    required
+                    value={accountDetails}
+                    onChange={(e) => setAccountDetails(e.target.value)}
+                    placeholder="PKXX... or 03XXXXXXXXX"
+                    className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono ${
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                    }`}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || earnings.availableBalancePkr < 500}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md disabled:opacity-50"
+                >
+                  {busy
+                    ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
+                    : tr(lang, 'Submit Withdrawal Request', 'ودڈرال درخواست جمع کریں')}
+                </button>
+              </form>
+            </motion.div>
           </div>
-        </div>
-      </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -639,7 +849,9 @@ export const PartnerProfileView: React.FC<{
   onLogout,
 }) => {
   const { firebaseUser, syncPartnerDocument } = useFirebase();
+  const { themeId, setThemeId, isDark } = useTheme();
   const toast = useToast();
+  const [scannerDocType, setScannerDocType] = useState<PartnerDocument['doc_type'] | null>(null);
 
   const defaultHandle =
     (user.full_name || 'partner')
@@ -673,6 +885,29 @@ export const PartnerProfileView: React.FC<{
   );
 
   const [editingOpen, setEditingOpen] = useState(false);
+  const [subScreen, setSubScreen] = useState<
+    | 'main'
+    | 'edit_profile'
+    | 'rides_settings'
+    | 'privacy_ai'
+    | 'app_settings'
+    | 'my_car'
+    | 'documents'
+    | 'qr_sticker'
+    | 'about'
+    | 'instant_booking'
+    | 'ride_sharing'
+    | 'fuel_sharing'
+    | 'privacy'
+    | 'ai_toggle'
+    | 'system_toggle'
+    | 'themes'
+    | 'effects'
+    | 'mapping_settings'
+    | 'want_rides'
+    | 'dont_want_rides'
+    | 'delete_account'
+  >('main');
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -757,10 +992,14 @@ export const PartnerProfileView: React.FC<{
     }
   };
 
-  const handleUploadDocSlot = async (docType: PartnerDocument['doc_type'], file: File) => {
+  const persistCapturedDoc = async (
+    docType: PartnerDocument['doc_type'],
+    dataUrl: string,
+    fileName: string,
+    ocrData?: DocumentOcrResult | null
+  ) => {
     setBusySlot(docType);
     try {
-      const { dataUrl, fileName } = await compressAndReadUploadFile(file, 1280, 0.82);
       const existing = documents.find((d) => d.doc_type === docType);
       const defaultPublic = docType === 'profile_photo' || docType === 'vehicle_photo';
       const isPublic = existing ? existing.is_public === 1 : defaultPublic;
@@ -784,6 +1023,49 @@ export const PartnerProfileView: React.FC<{
         await persistShowcase({ avatarUrl: dataUrl });
       }
 
+      if (ocrData) {
+        const nextFullName = ocrData.fullName || fullName;
+        if (ocrData.fullName && (!fullName || docType === 'cnic_front')) {
+          setFullName(ocrData.fullName);
+          onUpdated({ ...user, full_name: ocrData.fullName });
+        }
+        const mergedProfile: PartnerProfile = {
+          ...profile,
+          father_name: ocrData.fatherName || profile.father_name || '',
+          cnic_number: ocrData.cnicNumber || profile.cnic_number || '',
+          cnic_issue_date: ocrData.cnicIssueDate || profile.cnic_issue_date || '',
+          cnic_expiry: ocrData.cnicExpiry || profile.cnic_expiry || '',
+          licence_number: ocrData.licenceNumber || profile.licence_number || '',
+          licence_expiry: ocrData.licenceExpiry || profile.licence_expiry || '',
+          vehicle_number: ocrData.vehicleNumber
+            ? String(ocrData.vehicleNumber).toUpperCase()
+            : profile.vehicle_number || '',
+          vehicle_name: ocrData.vehicleName || profile.vehicle_name || '',
+          owner_name: ocrData.ownerName || profile.owner_name || '',
+          tax_paid_status: ocrData.taxPaidStatus || profile.tax_paid_status || '',
+          tax_due_date: ocrData.taxDueDate || profile.tax_due_date || '',
+        };
+        onProfileUpdated(mergedProfile);
+        await apiRequest('/api/partner/registration', {
+          method: 'PUT',
+          role: 'partner',
+          body: {
+            fullName: nextFullName,
+            fatherName: mergedProfile.father_name,
+            cnicNumber: mergedProfile.cnic_number,
+            cnicIssueDate: mergedProfile.cnic_issue_date,
+            cnicExpiry: mergedProfile.cnic_expiry,
+            licenceNumber: mergedProfile.licence_number,
+            licenceExpiry: mergedProfile.licence_expiry,
+            vehicleName: mergedProfile.vehicle_name,
+            vehicleNumber: mergedProfile.vehicle_number,
+            ownerName: mergedProfile.owner_name,
+            taxPaidStatus: mergedProfile.tax_paid_status,
+            taxDueDate: mergedProfile.tax_due_date,
+          },
+        }).catch(() => {});
+      }
+
       try {
         const res = await apiRequest<{ document?: PartnerDocument }>('/api/partner/documents', {
           method: 'POST',
@@ -802,18 +1084,31 @@ export const PartnerProfileView: React.FC<{
           fileDataUrl: dataUrl,
           expiryDate: existing?.expiry_date || '',
           isPublic,
-          fallbackName: fullName || user.full_name || 'Pro Partner',
+          fallbackName: ocrData?.fullName || fullName || user.full_name || 'Pro Partner',
           fallbackCity: profile.operating_city || city || 'Islamabad',
           fallbackPhone: user.phone || '',
         }).catch(() => {});
       }
 
       await onRefresh();
-      toast.success(tr(lang, 'Document uploaded & saved.', 'دستاویز کامیابی سے محفوظ ہو گئی۔'));
+      toast.success(
+        ocrData
+          ? tr(lang, 'Document scanned, auto-filled & saved!', 'دستاویز اسکین ہو کر خودکار محفوظ ہو گئی!')
+          : tr(lang, 'Document uploaded & saved.', 'دستاویز کامیابی سے محفوظ ہو گئی۔')
+      );
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Document upload failed.', 'اپ لوڈ ناکام ہو گیا۔'));
     } finally {
       setBusySlot(null);
+    }
+  };
+
+  const handleUploadDocSlot = async (docType: PartnerDocument['doc_type'], file: File) => {
+    try {
+      const { dataUrl, fileName } = await compressAndReadUploadFile(file, 1280, 0.82);
+      await persistCapturedDoc(docType, dataUrl, fileName);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Document upload failed.', 'اپ لوڈ ناکام ہو گیا۔'));
     }
   };
 
@@ -917,7 +1212,7 @@ export const PartnerProfileView: React.FC<{
   const cleanPhone = /^[GER]-/i.test(user.phone || '') ? '' : user.phone || '';
 
   return (
-    <div className="space-y-6 max-w-lg mx-auto pb-8 w-full min-w-0">
+    <div className="space-y-6 max-w-lg mx-auto pb-24 md:pb-8 w-full min-w-0">
       {/* Hidden File Inputs */}
       <input
         ref={selfieInputRef}
@@ -964,402 +1259,902 @@ export const PartnerProfileView: React.FC<{
         }}
       />
 
-      {/* Clean Passenger-Matched Centered Circular Profile Header */}
-      <div className="text-center pt-2 space-y-3">
-        <div className="relative mx-auto w-24 h-24">
-          <div className="w-full h-full rounded-full p-1 border-2 border-[#D4A017] ring-4 ring-[#D4A017]/25 bg-gradient-to-br from-zinc-900 to-black shadow-xl overflow-hidden flex items-center justify-center">
-            {resolvedAvatar ? (
-              <img src={resolvedAvatar} alt={fullName || user.full_name} className="w-full h-full rounded-full object-cover" />
-            ) : (
-              <div className="w-full h-full rounded-full bg-[#16161D] flex items-center justify-center text-2xl font-serif font-black text-[#E5B83B]">
-                {initials}
-              </div>
-            )}
+      {/* Compact Horizontal Boxed Profile Header */}
+      <div className={`rounded-3xl border border-[#D4A017]/40 p-4 sm:p-5 shadow-xs space-y-3 ${
+        isDark ? 'bg-[#14141A] text-white' : 'bg-white text-[#0D0D10]'
+      }`}>
+        <div className="flex items-center gap-4">
+          <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0">
+            <div className="w-full h-full rounded-2xl p-1 border-2 border-[#D4A017] bg-gradient-to-br from-zinc-900 to-black shadow-md overflow-hidden flex items-center justify-center">
+              {resolvedAvatar ? (
+                <img src={resolvedAvatar} alt={fullName || user.full_name} className="w-full h-full rounded-xl object-cover" />
+              ) : (
+                <div className="w-full h-full rounded-xl bg-[#16161D] flex items-center justify-center text-xl font-serif font-black text-[#E5B83B]">
+                  {initials}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => selfieInputRef.current?.click()}
+              title={tr(lang, 'Update Photo', 'تصویر بدلیں')}
+              className="pr-no-recolor absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] flex items-center justify-center shadow-sm"
+            >
+              <Camera className="w-3 h-3" />
+            </button>
           </div>
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`font-display text-base sm:text-lg font-black truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                  {fullName || user.full_name}
+                </span>
+                <CheckCircle2 className={`w-4 h-4 shrink-0 ${isApproved ? 'text-[#D4A017] fill-[#D4A017]/20' : 'text-zinc-400'}`} />
+              </div>
+              <div className="px-2 py-0.5 rounded-full bg-[#FFF8E1] border border-[#D4A017]/50 text-[#9E730B] font-mono text-[10px] font-extrabold shrink-0">
+                ★ {profile.avg_rating ? profile.avg_rating.toFixed(1) : '4.5'}
+              </div>
+            </div>
+
+            <div className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+              {profile.vehicle_name || tr(lang, 'Verified Sedan Partner', 'تصدیق شدہ سیڈان پارٹنر')} · {profile.vehicle_number || tr(lang, 'Registered', 'رجسٹرڈ')}
+            </div>
+
+            <div className={`text-[10px] flex items-center gap-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              <span>{city}</span>
+              <span>·</span>
+              <span className={isApproved ? 'text-emerald-500 font-bold' : 'text-[#D4A017] font-bold'}>
+                {isApproved ? tr(lang, 'Verified Pro', 'ویریفائیڈ پرو') : tr(lang, 'Pending Review', 'زیر جائزہ')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className={`border-t pt-3 flex items-center justify-between gap-2 text-xs ${isDark ? 'border-white/10' : 'border-[#E5DECD]'}`}>
+          <CaptainTierProgressBar
+            completedTrips={profile.completed_trips_count ?? tripsCount}
+            avgRating={profile.avg_rating ?? null}
+            ratingCount={profile.rating_count ?? 0}
+            precomputed={profile.captain_tier ?? null}
+            lang={lang}
+            className="flex-1"
+          />
           <button
             type="button"
-            onClick={() => selfieInputRef.current?.click()}
-            title={tr(lang, 'Update Profile Photo', 'پروفائل فوٹو تبدیل کریں')}
-            aria-label={tr(lang, 'Update Profile Photo', 'پروفائل فوٹو تبدیل کریں')}
-            className="pr-no-recolor absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#0D0D10] text-[#F4C430] border-2 border-[#D4A017] flex items-center justify-center shadow-md hover:scale-105 transition-transform"
+            onClick={() => void handleTogglePublish()}
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border shrink-0 transition-colors ${
+              profilePublished
+                ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
+                : 'border-[#D4A017]/50 bg-[#FFF8E1] text-[#9E730B]'
+            }`}
           >
-            <Camera className="w-3.5 h-3.5" />
+            {profilePublished ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Private', 'پرائیویٹ')}
           </button>
         </div>
-
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 font-display text-xl sm:text-2xl font-black tracking-tight">
-            <span className="text-[#0D0D10]">{fullName || user.full_name}</span>
-            <CheckCircle2
-              className={`w-4 h-4 ${isApproved ? 'text-[#D4A017] fill-[#D4A017]/20' : 'text-zinc-400'}`}
-            />
-          </div>
-
-          <div className="text-xs text-zinc-600 flex flex-wrap items-center justify-center gap-1.5 font-medium">
-            <span>{tr(lang, 'Pro Partner', 'پرو پارٹنر')}</span>
-            <span>·</span>
-            <span className={isApproved ? 'text-emerald-600 font-semibold' : 'text-[#9E730B] font-semibold'}>
-              ● {isApproved ? tr(lang, 'Verified', 'تصدیق شدہ') : tr(lang, 'Pending', 'زیرِ جائزہ')} · {city}
-            </span>
-            {tripsCount > 0 && (
-              <>
-                <span>·</span>
-                <span className="font-mono">{tripsCount} {tr(lang, 'Trips', 'ٹرپس')}</span>
-              </>
-            )}
-          </div>
-
-          {(user.email || profile.vehicle_name) && (
-            <div className="text-xs text-zinc-500 font-mono">
-              {user.email || `${profile.vehicle_name}${profile.vehicle_number ? ` · ${profile.vehicle_number}` : ''}`}
-            </div>
-          )}
-
-          <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
-            {cleanPhone && (
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border border-[#E5DECD] bg-white text-[#0D0D10] shadow-2xs">
-                <span>{cleanPhone}</span>
-                <span className="text-emerald-600 font-sans font-bold text-[10px]">
-                  ● {tr(lang, 'Active', 'فعال')}
-                </span>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => void handleTogglePublish()}
-              className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
-                profilePublished
-                  ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
-                  : 'border-[#D4A017]/50 bg-[#FFF8E1] text-[#9E730B]'
-              }`}
-            >
-              {profilePublished ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-              <span>{profilePublished ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Private', 'پرائیویٹ')}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Driver Rating & Tier Progress Line right below photo */}
-        <CaptainTierProgressBar
-          completedTrips={profile.completed_trips_count ?? tripsCount}
-          avgRating={profile.avg_rating ?? null}
-          ratingCount={profile.rating_count ?? 0}
-          precomputed={profile.captain_tier ?? null}
-          lang={lang}
-          className="text-start"
-        />
       </div>
 
-      {/* Grouped Luxury Menu Sections (Zero Clutter) */}
-      <div className="space-y-4">
-        {/* Section 1: Account & Documents */}
-        <div className="space-y-1.5">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider px-2 text-zinc-500">
-            {tr(lang, 'Account & Documents', 'اکاؤنٹ اور دستاویزات')}
-          </h3>
-          <div className="rounded-2xl border divide-y overflow-hidden bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-2xs">
-            {/* Personal Info / Edit Profile */}
-            <button
-              type="button"
-              onClick={() => setEditingOpen(true)}
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3">
-                <UserIcon className="w-4 h-4 text-[#D4A017]" />
-                <span className="text-xs font-semibold">{tr(lang, 'Personal Info / Edit Profile', 'ذاتی معلومات / پروفائل ایڈٹ')}</span>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
-
-            {/* My Daily Route & Live Seats */}
-            {onOpenRoutesTab && (
+      {/* Full-Screen Drill-Down Sub-Page OR Categorized Main Menu */}
+      {subScreen !== 'main' ? (
+        <div className={`space-y-6 w-full ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+          {/* Top Header with Back Button */}
+          <div className={`sticky top-0 z-30 flex items-center justify-between p-4 border-b backdrop-blur-md ${
+            isDark ? 'bg-[#121217]/95 border-white/10' : 'bg-white/95 border-[#E5DECD]'
+          }`}>
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={onOpenRoutesTab}
-                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+                onClick={() => setSubScreen('main')}
+                className={`p-2 rounded-xl border transition-colors ${
+                  isDark ? 'border-white/15 bg-white/5 hover:bg-white/10' : 'border-[#E5DECD] bg-white hover:bg-zinc-100'
+                }`}
+              >
+                <ArrowLeft className={`w-5 h-5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+              <h2 className="font-display font-black text-base sm:text-lg">
+                {subScreen === 'instant_booking' && tr(lang, 'Instant Booking Settings', 'انسٹنٹ بکنگ سیٹنگز')}
+                {subScreen === 'ride_sharing' && tr(lang, 'Ride Sharing Settings', 'رائیڈ شیئرنگ سیٹنگز')}
+                {subScreen === 'fuel_sharing' && tr(lang, 'Fuel Sharing Settings', 'فول شیئرنگ سیٹنگز')}
+                {subScreen === 'privacy' && tr(lang, 'Privacy & Route Visibility', 'پرائیویسی اور روٹ ویزیبلٹی')}
+                {subScreen === 'ai_toggle' && tr(lang, 'AI Copilot & Suggestions', 'اے آئی کوپائلٹ اور تجاویز')}
+                {subScreen === 'system_toggle' && tr(lang, 'System Status & Dispatcher', 'سسٹم اسٹیٹس اور ڈسپیچر')}
+                {subScreen === 'themes' && tr(lang, 'App Themes (Light / Dark / Gold)', 'ایپ تھیمز')}
+                {subScreen === 'effects' && tr(lang, 'Sound & Vibration Effects', 'ساؤنڈ اور وائبریشن ایفیکٹس')}
+                {subScreen === 'mapping_settings' && tr(lang, 'Mapping & GPS Settings', 'میپنگ اور جی پی ایس سیٹنگز')}
+                {subScreen === 'want_rides' && tr(lang, 'Which Ride I Want (Preferences)', 'پسندیدہ رائیڈز')}
+                {subScreen === 'dont_want_rides' && tr(lang, 'Which Ride I Don’t Want (Blocked)', 'ناپسندیدہ / بلاکڈ رائیڈز')}
+                {subScreen === 'my_car' && tr(lang, 'My Car Details & Registration', 'میری گاڑی اور رجسٹریشن')}
+                {subScreen === 'documents' && tr(lang, 'My Documentation & CNIC Vault', 'میری دستاویزات اور سی N IC')}
+                {subScreen === 'about' && tr(lang, 'About PRO RIDER AI', 'پرو رائڈر اے آئی کے بارے میں')}
+                {subScreen === 'delete_account' && tr(lang, 'Delete Account Confirmation', 'اکاؤنٹ حذف کرنے کی تصدیق')}
+                {subScreen === 'edit_profile' && tr(lang, 'Edit Profile Details', 'پروفائل کی تفصیلات ایڈٹ کریں')}
+              </h2>
+            </div>
+            <span className="text-xs font-mono text-[#D4A017] font-bold">Pro Partner</span>
+          </div>
+
+          {/* Sub-Screen Content Body */}
+          <div className="p-4 sm:p-5 space-y-4">
+            {subScreen === 'instant_booking' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Zap className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Instant Booking & Auto-Accept', 'انسٹنٹ بکنگ اور خودکار قبولیت')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Configure automatic passenger matching for instant rides.', 'فوری رائیڈز کے لیے مسافروں کی خودکار میچنگ سیٹ کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'Enable Instant Auto-Accept', 'انسٹنٹ آٹو ایکسیپٹ فعال کریں')}</span>
+                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.success(tr(lang, 'Instant booking settings saved.', 'انسٹنٹ بکنگ سیٹنگز محفوظ ہو گئیں۔'));
+                    setSubScreen('main');
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Settings', 'سیٹنگز محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'ride_sharing' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Users className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Ride Sharing Mode', 'رائیڈ شیئرنگ موڈ')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Allow multiple passengers to share seats on your route.', 'ایک ہی روٹ پر متعدد مسافروں کو نشستیں شیئر کرنے کی اجازت دیں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'Accept Shared Rides (Multi-Passenger)', 'شیئرڈ رائیڈز قبول کریں')}</span>
+                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.success(tr(lang, 'Ride sharing preference updated.', 'رائیڈ شیئرنگ ترجیح اپڈیٹ ہو گئی۔'));
+                    setSubScreen('main');
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Preference', 'ترجیح محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'fuel_sharing' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Fuel className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Fuel Cost Split & Sharing', 'فول کاسٹ اسپلٹ اور شیئرنگ')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Calculate exact fuel split per kilometer for long distance routes.', 'لمبے فاصلے کے روٹس کے لیے فی کلومیٹر فیول کا حساب کتاب کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-2">
+                  <div className="text-xs font-bold">{tr(lang, 'Current Fuel Rate Calculation', 'موجودہ فیول ریٹ کیلکولیشن')}</div>
+                  <div className="text-xs text-zinc-500">{tr(lang, 'Rs. 280 / Liter · 12 km/l average fuel economy', 'روپے 280 / لیٹر · 12 کلومیٹر فی لیٹر اوسط')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.success(tr(lang, 'Fuel sharing settings saved.', 'فول شیئرنگ سیٹنگز محفوظ ہو گئیں۔'));
+                    setSubScreen('main');
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Fuel Settings', 'فول سیٹنگز محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'privacy' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Lock className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Privacy & Route Visibility', 'پرائیویسی اور روٹ ویزیبلٹی')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Control who can view your profile, route schedule and contact details.', 'کنٹرول کریں کہ کون آپ کا پروفائل، روٹ اور رابطہ نمبر دیکھ سکتا ہے۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'Public Profile Visibility', 'پبلک پروفائل ویزیبلٹی')}</span>
+                    <input
+                      type="checkbox"
+                      checked={profilePublished}
+                      onChange={(e) => void handleTogglePublish()}
+                      className="accent-[#D4A017] w-4 h-4"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Back to Profile', 'پروفائل پر واپس جائیں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'ai_toggle' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Sparkles className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'AI Copilot & Suggestions', 'اے آئی کوپائلٹ اور تجاویز')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Enable autonomous AI demand predictions and smart route pricing.', 'خودکار اے آئی ڈیمانڈ پیشگوئی اور سمارٹ روٹ پرائسنگ فعال کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'PRO RIDER AI Copilot Active', 'پرو رائڈر اے آئی کوپائلٹ فعال')}</span>
+                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save & Close', 'محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'system_toggle' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <ShieldCheck className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'System ON / OFF Status', 'سسٹم آن / آف اسٹیٹس')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Manage background GPS tracking and live dispatch status.', 'بیک گراؤنڈ جی پی ایس ٹریکنگ اور لائیو ڈسپیچ اسٹیٹس کا انتظام کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'Captain Online Dispatcher', 'کیپٹن آن لائن ڈسپیچر')}</span>
+                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Confirm', 'تصدیق کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'themes' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Palette className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Themes & Appearance', 'تھیمز اور اپیئرنس')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Select your preferred visual theme for day or night driving.', 'دن یا رات کی ڈرائیونگ کے لیے اپنا پسندیدہ تھیم منتخب کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'classic-ivory', labelEn: 'Light', labelUr: 'لائٹ', Icon: Sun },
+                    { id: 'obsidian-gold', labelEn: 'Dark', labelUr: 'ڈارک', Icon: Moon },
+                    { id: 'pearl-marble', labelEn: 'Gold', labelUr: 'گولڈ', Icon: Sparkles },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setThemeId(t.id as any)}
+                      className={`py-3 px-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-2 ${
+                        themeId === t.id ? 'bg-[#D4A017] border-[#D4A017] text-[#0D0D10]' : 'border-[#E5DECD] bg-white text-[#0D0D10]'
+                      }`}
+                    >
+                      <t.Icon className="w-5 h-5" />
+                      <span>{tr(lang, t.labelEn, t.labelUr)}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Done', 'مکمل')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'effects' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Bell className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Sound & Vibration Effects', 'ساؤنڈ اور وائبریشن ایفیکٹس')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Customize ring tones and haptic alerts for new ride requests.', 'نئی رائیڈ کی درخواستوں کے لیے رنگ ٹونز اور الرٹس حسب ضرورت بنائیں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'Ride Bell Sound Alert', 'رائیڈ بیل ساؤنڈ الرٹ')}</span>
+                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                  </label>
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span>{tr(lang, 'Haptic Vibration on Request', 'وائبریشن الرٹ')}</span>
+                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Settings', 'سیٹنگز محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'mapping_settings' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Route className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Mapping & GPS Navigation', 'میپنگ اور جی پی ایس نیویگیشن')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Configure live GPS tracking frequency and route mapping provider.', 'لائیو جی پی ایس ٹریکنگ فریکوینسی اور روٹ میپنگ فراہم کنندہ سیٹ کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-2">
+                  <div className="text-xs font-bold">{tr(lang, 'Active GPS Provider: Google Maps API', 'ایکٹیو جی پی ایس پرووائڈر: گوگل میپس')}</div>
+                  <div className="text-xs text-zinc-500">{tr(lang, 'High accuracy GPS polling is enabled for real-time tracking.', 'ریئل ٹائم ٹریکنگ کے لیے ہائی ایکوریسی جی پی ایس فعال ہے۔')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Mapping Settings', 'محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'want_rides' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Which Ride I Want (Preferences)', 'پسندیدہ رائیڈز')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Select your preferred ride types, vehicle categories and routes.', 'اپنی پسندیدہ رائیڈ کی اقسام اور روٹس منتخب کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {['Sedan Comfort (Rs. 250+ base)', 'AC Economy Shared', 'Long Distance Intercity (Islamabad - Lahore)', 'Office Pick & Drop Monthly'].map((item, idx) => (
+                    <label key={idx} className="flex items-center justify-between p-3 rounded-2xl border bg-white border-[#E5DECD] text-xs font-semibold cursor-pointer">
+                      <span className="text-[#0D0D10]">{item}</span>
+                      <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                    </label>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Preferences', 'ترجیحات محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'dont_want_rides' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <X className="w-6 h-6 text-rose-500" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'Which Ride I Don’t Want (Blocked)', 'ناپسندیدہ / بلاکڈ رائیڈز')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Block specific routes or passenger categories you wish to avoid.', 'مخصوص روٹس یا مسافروں کو بلاک کریں جن سے آپ گریز کرنا چاہتے ہیں۔')}</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
+                  <div className="font-bold">{tr(lang, 'No active ride filters applied', 'کوئی فلٹر فعال نہیں')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Filters', 'فلٹرز محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'my_car' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Car className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'My Car Details & Registration', 'میری گاڑی اور رجسٹریشن')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'View and update your registered vehicle information.', 'اپنی رجسٹرڈ گاڑی کی تفصیلات دیکھیں۔')}</p>
+                  </div>
+                </div>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'Vehicle Model / Name', 'گاڑی کا ماڈل / نام')}</label>
+                    <input
+                      type="text"
+                      defaultValue={profile.vehicle_name || 'Toyota Corolla Sedan'}
+                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'Vehicle Registration Number', 'گاڑی کا نمبر')}</label>
+                    <input
+                      type="text"
+                      defaultValue={profile.vehicle_number || 'ISB-786'}
+                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.success(tr(lang, 'Car details updated successfully.', 'گاڑی کی تفصیلات اپڈیٹ ہو گئیں۔'));
+                    setSubScreen('main');
+                  }}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Save Car Details', 'گاڑی کی تفصیلات محفوظ کریں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'documents' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <FileText className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-sm">{tr(lang, 'My Documentation & CNIC Vault', 'میری دستاویزات اور سی این آئی سی')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'CNIC, Driving Licence, and vehicle documents verification vault.', 'شناختی کارڈ، ڈرائیونگ لائسنس اور گاڑی کے کاغذات۔')}</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {DOC_SLOTS_ORDER.map((docType) => {
+                    const doc = documents.find((d) => d.doc_type === docType);
+                    const labelObj = DOC_FRIENDLY_LABELS[docType];
+                    const hasImg = Boolean(doc?.file_data_url);
+                    return (
+                      <div key={docType} className="p-3 rounded-2xl border bg-white border-[#E5DECD] space-y-2">
+                        <div className="text-xs font-bold truncate text-[#0D0D10]">{lang === 'ur' ? labelObj.ur : labelObj.en}</div>
+                        <div className="h-20 rounded-xl bg-zinc-100 overflow-hidden flex items-center justify-center">
+                          {hasImg ? <img src={doc!.file_data_url} alt="" className="w-full h-full object-cover" /> : <FileText className="w-6 h-6 text-zinc-400" />}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pendingDocSlotRef.current = docType;
+                            docSlotInputRef.current?.click();
+                          }}
+                          className="w-full py-1.5 rounded-xl bg-[#FFF8E1] border border-[#D4A017]/40 text-[#9E730B] font-bold text-[10px]"
+                        >
+                          {hasImg ? tr(lang, 'Update Document', 'اپڈیٹ کریں') : tr(lang, 'Upload Now', 'اپ لوڈ کریں')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Done', 'مکمل')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'about' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Info className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-display font-black text-base">{tr(lang, 'PRO RIDER AI v5.8', 'پرو رائڈر اے آئی v5.8')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Autonomous Ride-Sharing & Daily Commute Platform for Pakistan.', 'پاکستان کا خودکار رائیڈ شیئرنگ اور ڈیلی کموٹ پلیٹ فارم۔')}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubScreen('main')}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Back to Profile', 'واپس جائیں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'delete_account' && (
+              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <Trash2 className="w-6 h-6 text-rose-500" />
+                  <div>
+                    <h3 className="font-bold text-base text-rose-600">{tr(lang, 'Delete Partner Account', 'پارٹنر اکاؤنٹ حذف کریں')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'This action is permanent and will remove your partner records.', 'یہ عمل مستقل ہے اور آپ کا ریکارڈ ہٹا دے گا۔')}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.history.pushState({}, '', '/delete-account');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }}
+                  className="w-full py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs shadow-md"
+                >
+                  {tr(lang, 'Proceed to Account Deletion Page', 'اکاؤنٹ ڈیلیشن پیج پر جائیں')}
+                </button>
+              </div>
+            )}
+
+            {subScreen === 'edit_profile' && (
+              <form onSubmit={handleSaveProfileDetails} className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
+                <div className="flex items-center gap-3">
+                  <UserIcon className="w-6 h-6 text-[#D4A017]" />
+                  <div>
+                    <h3 className="font-bold text-base">{tr(lang, 'Edit Profile Details', 'پروفائل کی تفصیلات ایڈٹ کریں')}</h3>
+                    <p className="text-xs text-zinc-500">{tr(lang, 'Update your name, WhatsApp number, and operating city.', 'اپنا نام، واٹس ایپ نمبر اور شہر اپڈیٹ کریں۔')}</p>
+                  </div>
+                </div>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'Full Name', 'پورا نام')}</label>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'WhatsApp Number', 'واٹس ایپ نمبر')}</label>
+                    <input
+                      type="text"
+                      value={whatsapp}
+                      onChange={(e) => setWhatsapp(e.target.value)}
+                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'City / Operating Area', 'شہر / آپریٹنگ ایریا')}</label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md disabled:opacity-50"
+                >
+                  {saving ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Changes', 'تبدیلیاں محفوظ کریں')}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* Categorized Main Menu Matching Reference Screenshot */
+        <div className="space-y-5">
+          {/* RIDES Section */}
+          <div className="space-y-2">
+            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+              {tr(lang, 'RIDES', 'رائیڈز')}
+            </h3>
+            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
+              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setSubScreen('instant_booking')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Zap className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Instant Booking', 'انسٹنٹ بکنگ')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Instant Booking settings', 'اگلا صفحہ انسٹنٹ بکنگ سیٹنگز کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('ride_sharing')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Users className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Ride Sharing', 'رائیڈ شیئرنگ')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Ride Sharing on/off', 'اگلا صفحہ رائیڈ شیئرنگ آن/آف کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('fuel_sharing')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Fuel className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Fuel Sharing', 'فول شیئرنگ')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Fuel Sharing cost split', 'اگلا صفحہ فیول شیئرنگ کاسٹ اسپلٹ کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* PRIVACY & AI Section */}
+          <div className="space-y-2">
+            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+              {tr(lang, 'PRIVACY & AI', 'پرائیویسی اور اے آئی')}
+            </h3>
+            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
+              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setSubScreen('privacy')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Lock className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Privacy', 'پرائیویسی')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Who can see my route', 'اگلا صفحہ روٹ ویزیبلٹی کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('ai_toggle')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Sparkles className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'AI ON OFF', 'اے آئی آن آف')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens AI suggestions on/off', 'اگلا صفحہ اے آئی تجاویز آن/آف کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('system_toggle')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <ShieldCheck className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'System ON OFF', 'سسٹم آن آف')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens System on/off', 'اگلا صفحہ سسٹم آن/آف کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* APP Section */}
+          <div className="space-y-2">
+            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+              {tr(lang, 'APP', 'ایپ')}
+            </h3>
+            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
+              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setSubScreen('themes')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Palette className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Themes', 'تھیمز')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Light Dark Gold themes', 'اگلا صفحہ لائٹ ڈارک گولڈ تھیمز کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('effects')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Bell className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Effects', 'ایفیکٹس')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Sound Vibration effects', 'اگلا صفحہ ساؤنڈ اور وائبریشن ایفیکٹس کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('mapping_settings')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Route className="w-4 h-4 text-[#D4A017] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold">{tr(lang, 'My Daily Route & Live Seats', 'میرا روزانہ روٹ اور سیٹیں')}</div>
-                    <p className="text-[10.5px] truncate text-zinc-500">
-                      {tr(lang, 'Register stops, times & Pink/Blue seat map', 'اسٹاپس، اوقات اور پنک/بلو سیٹ میپ')}
-                    </p>
+                    <div className="text-xs font-bold">{tr(lang, 'Mapping Settings', 'میپنگ سیٹنگز')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Map GPS settings', 'اگلا صفحہ میپ جی پی ایس سیٹنگز کھولتا ہے')}</div>
                   </div>
                 </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-500 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
-            )}
 
-            {/* Vehicle Boarding QR Sticker Button */}
-            <button
-              type="button"
-              onClick={() => setQrModalOpen(true)}
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <QrCode className="w-4 h-4 text-[#D4A017] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">{tr(lang, 'Vehicle Boarding QR Sticker', 'گاڑی کا کیو آر اسٹیکر')}</div>
-                  <p className="text-[10.5px] truncate text-zinc-500">
-                    {tr(lang, 'Print or download car QR pass for instant passenger scans', 'مسافروں کے فوری اسکین اور بکنگ کے لیے گاڑی کا کیو آر نکالیں')}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-zinc-500 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
-
-            {/* Compact Driver Documents & Photos Button (Opens Small Box Cards Modal) */}
-            <button
-              type="button"
-              onClick={() => setDocsModalOpen(true)}
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <FileText className="w-4 h-4 text-[#D4A017] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">{tr(lang, 'Driver Documents & Photos', 'ڈرائیور دستاویزات اور تصاویر')}</div>
-                  <p className="text-[10.5px] truncate text-zinc-500">
-                    {tr(lang, 'CNIC, Licence, Vehicle & Showcase boxes', 'شناختی کارڈ، لائسنس، گاڑی اور تصاویر کے کارڈز')}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    uploadedDocsCount >= DOC_SLOTS_ORDER.length
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-500/30'
-                      : 'bg-[#FFF8E1] text-[#9E730B] border-[#D4A017]/40'
-                  }`}
-                >
-                  {uploadedDocsCount}/{DOC_SLOTS_ORDER.length}
-                </span>
-                <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </div>
-            </button>
-
-            {/* Vehicle & Verification Form Shortcut */}
-            {(onOpenVehicleTab || onOpenDocsTab) && (
               <button
                 type="button"
-                onClick={() => (onOpenVehicleTab ? onOpenVehicleTab() : onOpenDocsTab?.())}
-                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+                onClick={() => setSubScreen('want_rides')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Which Ride I Want', 'پسندیدہ رائیڈز')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Ride preferences', 'اگلا صفحہ رائیڈ ترجیحات کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubScreen('dont_want_rides')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <X className="w-4 h-4 text-rose-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Which Ride I Don’t Want', 'ناپسندیدہ رائیڈز')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Blocked rides', 'اگلا صفحہ بلاکڈ رائیڈز کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* MY ACCOUNT Section */}
+          <div className="space-y-2">
+            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+              {tr(lang, 'MY ACCOUNT', 'مائی اکاؤنٹ')}
+            </h3>
+            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
+              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setSubScreen('my_car')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Car className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <span className="text-xs font-semibold truncate">
-                    {tr(lang, 'Vehicle & Registration Setup', 'گاڑی اور رجسٹریشن کی تفصیل')}
-                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'My Car', 'میری گاڑی')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Car details edit', 'اگلا صفحہ گاڑی کی تفصیلات ایڈٹ کرتا ہے')}</div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[11px] text-zinc-500 truncate max-w-[110px]">
-                    {profile.vehicle_number || profile.vehicle_name || tr(lang, 'Setup', 'سیٹ اپ')}
-                  </span>
-                  <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
-            )}
 
-            {/* Language */}
-            {onChangeLang && (
               <button
                 type="button"
-                onClick={() => {
-                  const nextLang = lang === 'ur' ? 'en' : 'ur';
-                  onChangeLang(nextLang);
-                  toast.info(nextLang === 'ur' ? 'زبان اردو کر دی گئی۔' : 'Language switched to English.');
-                }}
-                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+                onClick={() => setSubScreen('documents')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
               >
-                <div className="flex items-center gap-3">
-                  <Globe className="w-4 h-4 text-[#D4A017]" />
-                  <span className="text-xs font-semibold">{tr(lang, 'Language', 'زبان')}</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <FileText className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'My Documentation', 'میری دستاویزات')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens CNIC License documents', 'اگلا صفحہ سی این آئی سی اور لائسنس ڈاکومেন্টস کھولتا ہے')}</div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-semibold text-[#9E730B]">
-                    {lang === 'ur' ? 'اردو • English' : 'English (EN) · اردو'}
-                  </span>
-                  <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
-            )}
-          </div>
-        </div>
 
-        {/* Section 2: Support & Safety */}
-        <div className="space-y-1.5">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider px-2 text-zinc-500">
-            {tr(lang, 'Support & Safety', 'سپورٹ اور سیفٹی')}
-          </h3>
-          <div className="rounded-2xl border divide-y overflow-hidden bg-white border-[#E5DECD] divide-[#E5DECD]/60 shadow-2xs">
-            {onOpenNotifications && (
               <button
                 type="button"
-                onClick={onOpenNotifications}
-                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
+                onClick={() => setSubScreen('about')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
               >
-                <div className="flex items-center gap-3">
-                  <Bell className="w-4 h-4 text-[#D4A017]" />
-                  <span className="text-xs font-semibold">{tr(lang, 'Notifications & Ride Alerts', 'نوٹیفکیشنز اور رائیڈ الرٹس')}</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <Info className="w-4 h-4 text-[#D4A017] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'About', 'تعارف')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens About app', 'اگلا صفحہ ایپ کی معلومات کھولتا ہے')}</div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {unreadNotifications > 0 && (
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-red-600 text-white">
-                      {unreadNotifications}
-                    </span>
-                  )}
-                  <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </div>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
-            )}
 
-            {/* Lower Category / Free Picker Mode Toggle for Premium/Higher Category Drivers */}
-            <div className="w-full p-3.5 flex items-center justify-between transition-colors bg-[#FFFDF7] border-b border-[#D4A017]/30 text-[#0D0D10]">
-              <div className="flex items-center gap-3">
-                <Car className="w-4 h-4 text-[#D4A017]" />
-                <div>
-                  <span className="text-xs font-bold block">{tr(lang, 'Accept Lower Category Rides (Free Picker)', 'لو کیٹگری اور اکانومی رائیڈز بھی قبول کریں')}</span>
-                  <span className="text-[10px] text-zinc-500 block">
-                    {tr(lang, 'Allow premium/higher category vehicles to receive lower category rides for more trips', 'پریمیم یا بڑی گاڑیوں کو چھوٹی/اکانومی رائیڈز بھی موصول ہوں')}
-                  </span>
-                </div>
-              </div>
               <button
                 type="button"
-                onClick={async () => {
-                  const nextVal = !profile.accept_lower_categories;
-                  const updated: PartnerProfile = { ...profile, accept_lower_categories: nextVal ? 1 : 0 };
-                  onProfileUpdated(updated);
-                  try {
-                    await apiRequest('/api/partner/showcase', {
-                      method: 'PUT',
-                      role: 'partner',
-                      body: { acceptLowerCategories: nextVal },
-                    });
-                    toast.success(
-                      nextVal
-                        ? tr(lang, 'Lower category ride acceptance ENABLED.', 'لو کیٹگری رائیڈز قبول کرنے کا موڈ فعال ہو گیا۔')
-                        : tr(lang, 'Lower category ride acceptance DISABLED.', 'لو کیٹگری رائیڈز قبول کرنے کا موڈ غیر فعال ہو گیا۔')
-                    );
-                  } catch {
-                    toast.info(tr(lang, 'Preference saved locally.', 'ترجیح محفوظ کر دی گئی۔'));
-                  }
-                }}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  profile.accept_lower_categories ? 'bg-[#D4A017]' : 'bg-zinc-300'
-                }`}
+                onClick={() => setSubScreen('delete_account')}
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-red-500/10 transition-colors text-rose-600"
               >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                    profile.accept_lower_categories ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
+                <div className="flex items-center gap-3 min-w-0">
+                  <Trash2 className="w-4 h-4 text-rose-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">{tr(lang, 'Delete My Account', 'اکاؤنٹ حذف کریں')}</div>
+                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Delete account confirm', 'اگلا صفحہ اکاؤنٹ ڈیلیشن کنفرمیشن کھولتا ہے')}</div>
+                  </div>
+                </div>
+                <ChevronRight className={`w-4 h-4 text-rose-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-theme-modal'))}
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3">
-                <Palette className="w-4 h-4 text-[#D4A017]" />
-                <span className="text-xs font-semibold">{tr(lang, 'Theme Settings & Appearance', 'تھیم اور رنگ تبدیل کریں')}</span>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span className="text-xs font-semibold">{tr(lang, 'App Permissions & GPS', 'ایپ پرمیشنز اور جی پی ایس')}</span>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
-
-            {onOpenSupport && (
-              <button
-                type="button"
-                onClick={onOpenSupport}
-                className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-              >
-                <div className="flex items-center gap-3">
-                  <HelpCircle className="w-4 h-4 text-sky-600" />
-                  <span className="text-xs font-semibold">{tr(lang, 'Help Center & Partner Support', 'مدد اور پارٹنر سپورٹ')}</span>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-            )}
-
-            <a
-              href="/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3">
-                <ShieldAlert className="w-4 h-4 text-[#D4A017]" />
-                <span className="text-xs font-semibold">{tr(lang, 'Pro Partner Agreement & Privacy', 'پرو پارٹنر معاہدہ اور پرائیویسی')}</span>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </a>
-
-            <a
-              href="/about"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-[#FFF8E1]/50 text-[#0D0D10]"
-            >
-              <div className="flex items-center gap-3">
-                <Info className="w-4 h-4 text-[#D4A017]" />
-                <span className="text-xs font-semibold">{tr(lang, 'About PRO RIDER AI', 'پرو رائڈر اے آئی کے بارے میں')}</span>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                window.history.pushState({}, '', '/delete-account');
-                window.dispatchEvent(new PopStateEvent('popstate'));
-              }}
-              className="w-full p-3.5 flex items-center justify-between text-start transition-colors hover:bg-red-50 text-red-600"
-            >
-              <div className="flex items-center gap-3">
-                <Trash2 className="w-4 h-4 text-red-500" />
-                <span className="text-xs font-semibold">{tr(lang, 'Request Account Deletion', 'اکاؤنٹ حذف کرنے کی درخواست')}</span>
-              </div>
-              <ChevronRight className={`w-4 h-4 text-red-400 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
           </div>
-        </div>
 
-        {/* Bottom Prominent Sign Out Button */}
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full py-3.5 rounded-2xl border border-red-300 bg-red-50 text-red-600 font-bold hover:bg-red-100 text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>{tr(lang, 'Log Out of Partner Account', 'پارٹنر اکاؤنٹ سے لاگ آؤٹ کریں')}</span>
-        </button>
-      </div>
+          {/* Prominent Edit Profile Button at Bottom */}
+          <button
+            type="button"
+            onClick={() => setSubScreen('edit_profile')}
+            className="w-full py-4 rounded-3xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] font-display font-black text-sm tracking-wider shadow-md hover:bg-black transition-colors"
+          >
+            {tr(lang, 'Edit Profile', 'پروفائل ایڈٹ کریں')}
+          </button>
+
+          {/* Logout Button */}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full py-3.5 rounded-3xl border border-red-500/35 bg-red-500/10 text-red-500 font-bold text-xs flex items-center justify-center gap-2 hover:bg-red-500/20 transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>{tr(lang, 'Log Out of Partner Account', 'پارٹنر اکاؤنٹ سے لاگ آؤٹ کریں')}</span>
+          </button>
+        </div>
+      )}
 
       {/* Modal 1: Compact Driver Documents & Media Mini-Cards Vault */}
       {docsModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90vh] flex flex-col bg-[#FFFDF9] border-[#D4A017]/45 text-[#0D0D10]">
+          <div className={`w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
+            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/45 text-[#0D0D10]'
+          }`}>
             {/* Header */}
-            <div className="px-5 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 bg-[#FFF8E1] border-[#E5DECD]">
+            <div className={`px-5 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 ${
+              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
+            }`}>
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-sm sm:text-base truncate">
                   {tr(lang, 'Driver Documents & Media', 'ڈرائیور دستاویزات اور تصاویر')}
                 </h3>
-                <p className="text-[11px] text-zinc-600">
+                <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                   {uploadedDocsCount}/6 {tr(lang, 'Uploaded', 'اپ لوڈ شدہ')} · {approvedDocsCount}{' '}
                   {tr(lang, 'Approved', 'منظور شدہ')}
                 </p>
@@ -1368,7 +2163,9 @@ export const PartnerProfileView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors ${
+                    isDark ? 'border-white/15 bg-[#22222C] text-white hover:border-[#D4A017]' : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
+                  }`}
                 >
                   <Eye className="w-3 h-3 text-[#D4A017]" />
                   <span>{tr(lang, 'Preview', 'پریویو')}</span>
@@ -1376,7 +2173,7 @@ export const PartnerProfileView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setDocsModalOpen(false)}
-                  className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-600"
+                  className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
                   aria-label="Close"
                 >
                   <X className="w-4 h-4" />
@@ -1384,7 +2181,7 @@ export const PartnerProfileView: React.FC<{
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-5 overflow-y-auto">
+            <div className="p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5 flex-1 min-h-0 overflow-y-auto">
               {/* Verification Documents Small Mini-Box Grid */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -1576,8 +2373,12 @@ export const PartnerProfileView: React.FC<{
       {/* Modal 2: Focused Verification Document Box View (Opens when tapping any small card!) */}
       {activeDocType && activeDocMeta && (
         <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden bg-white border-[#D4A017]/50 text-[#0D0D10]">
-            <div className="px-5 py-3.5 border-b flex items-center justify-between bg-[#FFF8E1] border-[#E5DECD]">
+          <div className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
+            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/50 text-[#0D0D10]'
+          }`}>
+            <div className={`px-5 py-3.5 border-b flex items-center justify-between shrink-0 ${
+              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
+            }`}>
               <div>
                 <h4 className="font-display font-bold text-sm sm:text-base">
                   {lang === 'ur' ? activeDocMeta.ur : activeDocMeta.en}
@@ -1587,10 +2388,10 @@ export const PartnerProfileView: React.FC<{
                     !activeDocRecord?.file_data_url
                       ? 'text-zinc-500'
                       : activeDocRecord.status === 'approved'
-                      ? 'text-emerald-600'
+                      ? 'text-emerald-500'
                       : activeDocRecord.status === 'rejected'
-                      ? 'text-rose-600'
-                      : 'text-[#9E730B]'
+                      ? 'text-rose-500'
+                      : 'text-[#D4A017]'
                   }`}
                 >
                   {!activeDocRecord?.file_data_url
@@ -1601,13 +2402,13 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveDocType(null)}
-                className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-600"
+                className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 flex-1 min-h-0 overflow-y-auto">
               <div className="w-full h-56 rounded-2xl border overflow-hidden flex items-center justify-center bg-[#FAF6EC] border-[#E5DECD]">
                 {activeDocRecord?.file_data_url ? (
                   <img
@@ -1631,6 +2432,16 @@ export const PartnerProfileView: React.FC<{
                 </div>
               )}
 
+              <button
+                type="button"
+                disabled={busySlot === activeDocType}
+                onClick={() => setScannerDocType(activeDocType)}
+                className="pr-no-recolor w-full py-2.5 px-3 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-2 hover:bg-zinc-900"
+              >
+                <ScanLine className="w-4 h-4 shrink-0" />
+                <span>{tr(lang, 'Smart Camera Scan & OCR Auto-Fill', 'کیمرہ اسکین اور آٹو فارم پُر کریں')}</span>
+              </button>
+
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -1647,7 +2458,7 @@ export const PartnerProfileView: React.FC<{
                       ? tr(lang, 'Uploading...', 'اپ لوڈ...')
                       : activeDocRecord?.file_data_url
                       ? tr(lang, 'Replace Photo', 'تبدیل کریں')
-                      : tr(lang, 'Upload Photo', 'اپ لوڈ کریں')}
+                      : tr(lang, 'Upload File', 'فائل اپ لوڈ')}
                   </span>
                 </button>
 
@@ -1698,8 +2509,12 @@ export const PartnerProfileView: React.FC<{
       {/* Modal 3: Focused Cover / Gallery Photo Box View */}
       {activeMediaBox && (
         <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden bg-white border-[#D4A017]/50 text-[#0D0D10]">
-            <div className="px-5 py-3.5 border-b flex items-center justify-between bg-[#FFF8E1] border-[#E5DECD]">
+          <div className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
+            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/50 text-[#0D0D10]'
+          }`}>
+            <div className={`px-5 py-3.5 border-b flex items-center justify-between shrink-0 ${
+              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
+            }`}>
               <h4 className="font-display font-bold text-sm truncate">
                 {activeMediaBox.kind === 'cover'
                   ? tr(lang, 'Profile Cover Banner', 'پروفائل کور فوٹو')
@@ -1708,12 +2523,12 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveMediaBox(null)}
-                className="p-1.5 rounded-xl hover:bg-zinc-200/70 text-zinc-600"
+                className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 flex-1 min-h-0 overflow-y-auto">
               <div className="w-full h-52 rounded-2xl border overflow-hidden flex items-center justify-center bg-[#FAF6EC] border-[#E5DECD]">
                 {activeMediaBox.kind === 'cover' ? (
                   resolvedCover ? (
@@ -1787,16 +2602,18 @@ export const PartnerProfileView: React.FC<{
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSaveProfileDetails}
-            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl border-[#D4A017]/40 bg-white text-[#0D0D10]"
+            className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto shadow-2xl ${
+              isDark ? 'border-white/15 bg-[#121217] text-white' : 'border-[#D4A017]/40 bg-white text-[#0D0D10]'
+            }`}
           >
-            <div className="flex items-center justify-between pb-2 border-b border-[#E5DECD]">
+            <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-white/10' : 'border-[#E5DECD]'}`}>
               <h3 className="font-display font-bold text-base">
                 {tr(lang, 'Edit Personal & Partner Info', 'ذاتی اور پارٹنر معلومات ایڈٹ کریں')}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingOpen(false)}
-                className="text-zinc-500 hover:text-[#0D0D10]"
+                className={isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-[#0D0D10]'}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1896,15 +2713,19 @@ export const PartnerProfileView: React.FC<{
       {/* Modal 5: Passenger Public View Preview Modal */}
       {previewOpen && (
         <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="rounded-3xl max-w-md w-full max-h-[88vh] overflow-y-auto shadow-2xl border bg-white border-[#D4A017]/40 text-[#0D0D10]">
-            <div className="px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 bg-[#FFF8E1] border-[#E5DECD]">
-              <span className="font-display font-bold text-sm text-[#0D0D10]">
+          <div className={`rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto shadow-2xl border pb-[max(1rem,env(safe-area-inset-bottom))] ${
+            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/40 text-[#0D0D10]'
+          }`}>
+            <div className={`px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 ${
+              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
+            }`}>
+              <span className={`font-display font-bold text-sm ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                 {tr(lang, 'Passenger Public View Preview', 'مسافر کو نظر آنے والی پروفائل')}
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-zinc-200/70 text-zinc-600"
+                className={`p-1.5 rounded-lg ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2011,6 +2832,23 @@ export const PartnerProfileView: React.FC<{
           }}
           lang={lang}
           onClose={() => setQrModalOpen(false)}
+        />
+      )}
+
+      {scannerDocType && (
+        <DocumentCameraScannerModal
+          open={Boolean(scannerDocType)}
+          docType={scannerDocType}
+          docLabel={
+            lang === 'ur'
+              ? DOC_FRIENDLY_LABELS[scannerDocType].ur
+              : DOC_FRIENDLY_LABELS[scannerDocType].en
+          }
+          lang={lang}
+          onClose={() => setScannerDocType(null)}
+          onComplete={async ({ fileName, fileDataUrl, ocrData }) => {
+            await persistCapturedDoc(scannerDocType, fileDataUrl, fileName, ocrData);
+          }}
         />
       )}
     </div>

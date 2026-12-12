@@ -362,16 +362,235 @@ export function runOneTimeCleanSlatePurge(): boolean {
   }
 }
 
-export function extractShortAreaName(address?: string, fallback = 'Selected Location'): string {
-  const clean = String(address || '').trim();
-  if (!clean) return fallback;
-  const parts = clean
-    .split(',')
+const URDU_CHAR_RE = /[\u0600-\u06FF]/;
+
+const CITY_COUNTRY_TAIL_RE =
+  /^(pakistan|پاکستان|rawalpindi|راولپنڈی|islamabad|اسلام\s*آباد|lahore|لاہور|karachi|کراچی|punjab|پنجاب|sindh|سندھ|kpk|ict|cantt|cantonment|\d{4,6})$/i;
+
+const GENERIC_SUB_UNIT_RE =
+  /^(phase|ph|sector|sec|block|blk|street|st|lane|avenue|ave|plot|house|road|rd|گلی|سیکٹر|فیز|بلاک)\b/i;
+
+function pickSegmentForLanguage(raw: string, lang: Language): string {
+  const parts = raw
+    .split(/\s*[·/|]\s*/)
     .map((p) => p.trim())
-    .filter((p) => p && !/^pakistan$/i.test(p));
-  if (parts.length === 0) return clean.slice(0, 60);
-  if (parts.length === 1) return parts[0].slice(0, 65);
-  return `${parts[0]}, ${parts[parts.length - 1]}`.slice(0, 72);
+    .filter(Boolean);
+  if (parts.length <= 1) return raw;
+  const urduPart = parts.find((p) => URDU_CHAR_RE.test(p));
+  const latinPart = parts.find((p) => !URDU_CHAR_RE.test(p));
+  if (lang === 'ur' && urduPart) return urduPart;
+  if (lang === 'en' && latinPart) return latinPart;
+  return parts[0];
+}
+
+function toUrduSectorCode(code: string): string {
+  const letterMap: Record<string, string> = {
+    E: 'ای',
+    F: 'ایف',
+    G: 'جی',
+    H: 'ایچ',
+    I: 'آئی',
+    D: 'ڈی',
+  };
+  const m = code.trim().match(/^([DEFGHI])[- ]?(\d{1,2})(?:\/(\d))?$/i);
+  if (!m) return code;
+  const urLetter = letterMap[m[1].toUpperCase()] || m[1].toUpperCase();
+  return `${urLetter} ${m[2]}${m[3] ? `/${m[3]}` : ''}`;
+}
+
+function toUrduInitial(word: string): string {
+  const trimmed = word.trim();
+  if (!trimmed) return '';
+  const first = trimmed[0];
+  const map: Record<string, string> = {
+    'ب': 'بی',
+    'پ': 'پی',
+    'ت': 'ٹی',
+    'ج': 'جے',
+    'چ': 'سی',
+    'د': 'ڈی',
+    'ڈ': 'ڈی',
+    'ر': 'آر',
+    'ز': 'زی',
+    'س': 'ایس',
+    'ش': 'ایس',
+    'ع': 'اے',
+    'غ': 'جی',
+    'ف': 'ایف',
+    'ک': 'کے',
+    'ق': 'کیو',
+    'گ': 'جی',
+    'ل': 'ایل',
+    'م': 'ایم',
+    'ن': 'این',
+    'و': 'ڈبلیو',
+    'ہ': 'ایچ',
+    'ح': 'ایچ',
+  };
+  return map[first] || first;
+}
+
+function formatAreaShortcut(rawArea: string, lang: Language): string {
+  let text = rawArea.replace(/\s+/g, ' ').trim();
+  if (!text) return text;
+
+  // Compact parenthetical notes e.g. "F-7 Markaz (Jinnah Super)" -> "F-7 Markaz"
+  text = text.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // Extract phase suffix if present so shortcuts preserve e.g. "B. Town Ph 7"
+  const phaseMatch = text.match(/\b(?:phase|ph|فیز)\s*[-#:]?\s*(\d+[a-z]?|[ivx]+)\b/i);
+  const phaseSuffixEn = phaseMatch ? ` Ph ${phaseMatch[1].toUpperCase()}` : '';
+  const phaseSuffixUr = phaseMatch ? ` ${phaseMatch[1].toUpperCase()}` : '';
+
+  const lower = text.toLowerCase();
+
+  // Named Pakistani town & landmark shortcuts
+  if (/\bbahria\s*town\b|بحریہ\s*ٹاؤن/i.test(text)) {
+    const civic = /civic\s*center|سول|سفاری|safari|enclave|انکلیو/i.test(text);
+    if (civic && /enclave|انکلیو/i.test(text)) {
+      return lang === 'ur' ? 'بی انکلیو' : 'B. Enclave';
+    }
+    return lang === 'ur' ? `بی ٹاؤن${phaseSuffixUr}` : `B. Town${phaseSuffixEn}`;
+  }
+  if (/\bbahria\s*enclave\b|بحریہ\s*انکلیو/i.test(text)) {
+    return lang === 'ur' ? 'بی انکلیو' : 'B. Enclave';
+  }
+  if (/\bgh?[ao]u?ri\s*town\b|غوری\s*ٹاؤن|گوری\s*ٹاؤن/i.test(text)) {
+    return lang === 'ur' ? `جی ٹاؤن${phaseSuffixUr}` : `G. Town${phaseSuffixEn}`;
+  }
+  if (/\bgulberg\s*greens?\b|گلبرگ\s*گرینز/i.test(text)) {
+    return lang === 'ur' ? 'جی گرینز' : 'G. Greens';
+  }
+  if (/\bjohar\s*town\b|جوہر\s*ٹاؤن/i.test(text)) {
+    return lang === 'ur' ? `جے ٹاؤن${phaseSuffixUr}` : `J. Town${phaseSuffixEn}`;
+  }
+  if (/\bmodel\s*town\b|ماڈل\s*ٹاؤن/i.test(text)) {
+    return lang === 'ur' ? 'ایم ٹاؤن' : 'M. Town';
+  }
+  if (/\bsatellite\s*town\b|سیٹلائٹ\s*ٹاؤن/i.test(text)) {
+    return lang === 'ur' ? 'ایس ٹاؤن' : 'S. Town';
+  }
+  if (/\bfaisal\s*town\b|فیصل\s*ٹاؤن/i.test(text)) {
+    return lang === 'ur' ? 'ایف ٹاؤن' : 'F. Town';
+  }
+  if (/\bkorang\s*town\b|کورنگ\s*ٹاؤن/i.test(text)) {
+    return lang === 'ur' ? 'کے ٹاؤن' : 'K. Town';
+  }
+  if (/\bchaklala\s*scheme\b|چکلالہ\s*اسکیم/i.test(text)) {
+    const num = text.match(/\b(iii|ii|i|3|2|1)\b/i)?.[1]?.toUpperCase() || '';
+    const numTxt = num ? ` ${num}` : '';
+    return lang === 'ur' ? `سی اسکیم${numTxt}` : `C. Scheme${numTxt}`;
+  }
+  if (/\bs[ao]a?wa?n\s*garden\b|سوان\s*گارڈن/i.test(text)) {
+    return lang === 'ur' ? 'ایس گارڈن' : 'S. Garden';
+  }
+  if (/\bt[-\s]?chowk\b|ٹی\s*چوک/i.test(text)) {
+    return lang === 'ur' ? 'ٹی چوک' : 'T-Chowk';
+  }
+  if (/\bblue\s*area\b|بلیو\s*ایریا/i.test(text)) {
+    return lang === 'ur' ? 'بلیو ایریا' : 'Blue Area';
+  }
+  if (/\bcentaurus\b|سینٹورس/i.test(text)) {
+    return lang === 'ur' ? 'سینٹورس' : 'Centaurus';
+  }
+  if (/\bfaizabad\b|فیض\s*آباد/i.test(text)) {
+    return lang === 'ur' ? 'فیض آباد' : 'Faizabad';
+  }
+  if (/\bzero\s*point\b|زیرو\s*پوائنٹ/i.test(text)) {
+    return lang === 'ur' ? 'زیرو پوائنٹ' : 'Zero Point';
+  }
+  if (/\bpwd\b|پی\s*ڈبلیو\s*ڈی/i.test(text)) {
+    return lang === 'ur' ? 'پی ڈبلیو ڈی' : 'PWD';
+  }
+  if (/\bdha\b|ڈی\s*ایچ\s*اے/i.test(text)) {
+    return lang === 'ur' ? `ڈی ایچ اے${phaseSuffixUr}` : `DHA${phaseSuffixEn}`;
+  }
+  if (/\bsaddar\b|صدر/i.test(text)) {
+    return lang === 'ur' ? 'صدر' : 'Saddar';
+  }
+  if (/\bgiga\s*mall\b|گیگا\s*مال/i.test(text)) {
+    return lang === 'ur' ? 'گیگا مال' : 'Giga Mall';
+  }
+  if (/\bairport\b|ایئرپورٹ/i.test(text)) {
+    return lang === 'ur' ? 'ایئرپورٹ' : 'Airport';
+  }
+  if (/\bnust\b|نسٹ/i.test(text)) {
+    return lang === 'ur' ? 'نسٹ' : 'NUST';
+  }
+  if (/\bcomsats\b|کامسیٹس/i.test(text)) {
+    return lang === 'ur' ? 'کامسیٹس' : 'COMSATS';
+  }
+
+  // Islamabad Sectors e.g. F-7 Markaz, G-11/3, I-8 Markaz
+  const sectorMatch = text.match(/\b([DEFGHI][-\s]?\d{1,2}(?:\/\d)?)\b/i);
+  if (sectorMatch) {
+    const rawCode = sectorMatch[1].toUpperCase().replace(/\s+/g, '-');
+    const hasMarkaz = /\bmarkaz\b|مرکز/i.test(lower);
+    if (lang === 'ur') {
+      return `${toUrduSectorCode(rawCode)}${hasMarkaz ? ' مرکز' : ''}`;
+    }
+    return `${rawCode}${hasMarkaz ? ' Markaz' : ''}`;
+  }
+
+  // Generic "<Name> Town" shortcut: "Gulshan Town" -> "G. Town", "گلشن ٹاؤن" -> "جی ٹاؤن"
+  const enTownMatch = text.match(/^([A-Za-z]+)\s+Town\b(.*)$/i);
+  if (enTownMatch && lang === 'en') {
+    const initial = enTownMatch[1][0].toUpperCase();
+    const rest = enTownMatch[2].replace(/\bphase\b/gi, 'Ph').trim();
+    return `${initial}. Town${rest ? ` ${rest}` : ''}`.slice(0, 32);
+  }
+  const urTownMatch = text.match(/^([\u0600-\u06FF]+)\s+ٹاؤن(.*)$/);
+  if (urTownMatch && lang === 'ur') {
+    const initial = toUrduInitial(urTownMatch[1]);
+    return `${initial} ٹاؤن${phaseSuffixUr}`.slice(0, 32);
+  }
+
+  // Fallback tidy formatting
+  if (lang === 'en') {
+    return text
+      .replace(/\bPhase\b/gi, 'Ph')
+      .replace(/\bSector\b/gi, 'Sec')
+      .replace(/\bFlyover\b/gi, '')
+      .replace(/\bInterchange\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 34);
+  }
+
+  return text
+    .replace(/\bPhase\b/gi, 'فیز')
+    .replace(/\bSector\b/gi, 'سیکٹر')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 36);
+}
+
+export function extractShortAreaName(
+  address?: string,
+  fallback = 'Selected Location',
+  lang: Language = 'en'
+): string {
+  const raw = String(address || '').trim();
+  if (!raw) return fallback;
+  const clean = pickSegmentForLanguage(raw, lang);
+  const parts = clean
+    .split(/[,،]/)
+    .map((p) => p.trim())
+    .filter((p) => p && !CITY_COUNTRY_TAIL_RE.test(p));
+
+  if (parts.length === 0) {
+    const firstPart = clean.split(/[,،]/)[0]?.trim() || clean;
+    return formatAreaShortcut(firstPart, lang) || fallback;
+  }
+
+  let candidate = parts[0];
+  if (parts.length >= 2 && GENERIC_SUB_UNIT_RE.test(parts[0])) {
+    candidate = `${parts[1]} ${parts[0]}`;
+  } else if (parts.length >= 2 && /\b(phase|ph|civic|markaz|فیز|مرکز)\b/i.test(parts[1])) {
+    candidate = `${parts[0]} ${parts[1]}`;
+  }
+
+  return formatAreaShortcut(candidate, lang) || fallback;
 }
 
 export function isValidGpsCoord(lat?: unknown, lng?: unknown): boolean {
@@ -464,7 +683,7 @@ export function formatScheduleDaysLabel(
   if (cleanList.length === 0) {
     return (
       fallback ||
-      (lang === 'ur' ? 'پیر تا جمعہ (Mon – Fri)' : 'Monday to Friday (Mon – Fri)')
+      (lang === 'ur' ? 'پیر تا جمعہ' : 'Monday to Friday')
     );
   }
 
@@ -479,20 +698,20 @@ export function formatScheduleDaysLabel(
     normalizedSet.size === 5 &&
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].every((d) => normalizedSet.has(d));
   if (hasMonToFri) {
-    return lang === 'ur' ? 'پیر تا جمعہ (Mon – Fri)' : 'Monday to Friday (Mon – Fri)';
+    return lang === 'ur' ? 'پیر تا جمعہ' : 'Monday to Friday';
   }
 
   const hasMonToSat =
     normalizedSet.size === 6 &&
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].every((d) => normalizedSet.has(d));
   if (hasMonToSat) {
-    return lang === 'ur' ? 'پیر تا ہفتہ (Mon – Sat)' : 'Monday to Saturday (Mon – Sat)';
+    return lang === 'ur' ? 'پیر تا ہفتہ' : 'Monday to Saturday';
   }
 
   const hasAll7 =
     normalizedSet.size === 7 && WEEKDAY_ORDER.every((d) => normalizedSet.has(d));
   if (hasAll7) {
-    return lang === 'ur' ? 'روزانہ · پیر تا اتوار (7 دن)' : 'Every Day (Mon – Sun)';
+    return lang === 'ur' ? 'روزانہ · پیر تا اتوار' : 'Every Day (Mon – Sun)';
   }
 
   const dict = lang === 'ur' ? WEEKDAY_FULL_UR : WEEKDAY_FULL_EN;
@@ -507,7 +726,8 @@ export function getGoogleMapsRouteUrl(
   dropoffLat?: number | null,
   dropoffLng?: number | null,
   pickupLabel?: string,
-  dropoffLabel?: string
+  dropoffLabel?: string,
+  waypoints?: Array<{ lat?: number | null; lng?: number | null; address?: string }>
 ): string {
   const pLat = Number(pickupLat);
   const pLng = Number(pickupLng);
@@ -517,7 +737,22 @@ export function getGoogleMapsRouteUrl(
   const hasDest = Number.isFinite(dLat) && Number.isFinite(dLng) && (Math.abs(dLat) > 0.001 || Math.abs(dLng) > 0.001);
   const origin = hasOrigin ? `${pLat.toFixed(6)},${pLng.toFixed(6)}` : encodeURIComponent(pickupLabel || 'Islamabad');
   const destination = hasDest ? `${dLat.toFixed(6)},${dLng.toFixed(6)}` : encodeURIComponent(dropoffLabel || 'Rawalpindi');
-  return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving`;
+  const validWaypoints = Array.isArray(waypoints)
+    ? waypoints
+        .slice(0, 10)
+        .map((w) => {
+          const wLat = Number(w?.lat);
+          const wLng = Number(w?.lng);
+          if (Number.isFinite(wLat) && Number.isFinite(wLng) && (Math.abs(wLat) > 0.001 || Math.abs(wLng) > 0.001)) {
+            return `${wLat.toFixed(6)},${wLng.toFixed(6)}`;
+          }
+          if (w?.address?.trim()) return encodeURIComponent(w.address.trim());
+          return '';
+        })
+        .filter(Boolean)
+    : [];
+  const waypointsParam = validWaypoints.length > 0 ? `&waypoints=${validWaypoints.join('|')}` : '';
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}${waypointsParam}&travelmode=driving`;
 }
 
 export function getGoogleMapsNavigationUrl(
@@ -647,4 +882,160 @@ export function triggerExternalUrl(url: string): void {
       // ignore
     }
   }
+}
+
+export function isFemaleBooking(
+  booking: (Partial<Booking> & Record<string, any>) | null | undefined
+): boolean {
+  if (!booking) return false;
+  const pGender = String(booking.passenger_gender || '').toLowerCase().trim();
+  const sGender = String(booking.seat_gender || '').toLowerCase().trim();
+  if (pGender === 'female' || pGender === 'ladies' || sGender === 'female' || sGender === 'ladies') {
+    return true;
+  }
+  if (Boolean(booking.female_only)) return true;
+  const notes = String(booking.notes || '');
+  return /:ladies\b|\bfemale[\s_-]?only\b|\bladies[\s_-]?only\b|\bfemale passenger\b/i.test(notes);
+}
+
+interface ParsedClock {
+  hour12: number;
+  minute: number;
+  ampm: 'AM' | 'PM';
+}
+
+function parseClockString(raw?: string | null): ParsedClock | null {
+  if (!raw) return null;
+  const cleaned = String(raw).trim();
+  if (!cleaned) return null;
+  const match = cleaned.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = match[2] ? Number(match[2]) : 0;
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+
+  let ampm: 'AM' | 'PM';
+  if (match[3]) {
+    ampm = match[3].toUpperCase() === 'PM' ? 'PM' : 'AM';
+    if (hour === 0) hour = 12;
+    if (hour > 12) {
+      ampm = hour >= 12 ? 'PM' : 'AM';
+      hour = ((hour - 1) % 12) + 1;
+    }
+  } else {
+    if (hour > 23) return null;
+    ampm = hour >= 12 ? 'PM' : 'AM';
+    hour = hour % 12 === 0 ? 12 : hour % 12;
+  }
+
+  return { hour12: hour, minute, ampm };
+}
+
+function formatClockCompact(clock: ParsedClock): string {
+  return clock.minute === 0
+    ? String(clock.hour12)
+    : `${clock.hour12}:${String(clock.minute).padStart(2, '0')}`;
+}
+
+export function formatSimpleTimeRange(
+  startTime?: string | null,
+  endTime?: string | null,
+  lang: Language = 'en',
+  fallback?: string
+): string {
+  const activeLang: Language = lang === 'ur' ? 'ur' : 'en';
+  const defaultFallback = activeLang === 'ur' ? '9 تا 6 شام' : '9 to 6 PM';
+  const resolvedFallback = fallback || defaultFallback;
+
+  const start = parseClockString(startTime);
+  const end = parseClockString(endTime);
+
+  if (activeLang === 'ur') {
+    const amLabel = 'صبح';
+    const pmLabel = 'شام';
+    if (start && end) {
+      const sText = formatClockCompact(start);
+      const eText = formatClockCompact(end);
+      if (start.ampm === 'PM' && end.ampm === 'AM') {
+        return `${sText} ${pmLabel} تا ${eText} ${amLabel}`;
+      }
+      return `${sText} تا ${eText} ${end.ampm === 'AM' ? amLabel : pmLabel}`;
+    }
+    if (start) {
+      return `${formatClockCompact(start)} ${start.ampm === 'AM' ? amLabel : pmLabel}`;
+    }
+    const rawStart = String(startTime || '').trim();
+    if (!rawStart) return resolvedFallback;
+    if (/immediate|فوری/i.test(rawStart)) return 'فوری';
+    return rawStart
+      .replace(/\bAM\b/gi, amLabel)
+      .replace(/\bPM\b/gi, pmLabel);
+  }
+
+  if (start && end) {
+    const sText = formatClockCompact(start);
+    const eText = formatClockCompact(end);
+    if (start.ampm === 'PM' && end.ampm === 'AM') {
+      return `${sText} PM to ${eText} AM`;
+    }
+    return `${sText} to ${eText} ${end.ampm}`;
+  }
+
+  if (start) {
+    return `${formatClockCompact(start)} ${start.ampm}`;
+  }
+
+  const rawStart = String(startTime || '').trim();
+  return rawStart || resolvedFallback;
+}
+
+const SHORT_WEEKDAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+const SHORT_WEEKDAY_LABELS_EN = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
+const SHORT_WEEKDAY_LABELS_UR = ['پیر', 'منگل', 'بدھ', 'جمعرات', 'جمعہ', 'ہفتہ', 'اتوار'] as const;
+
+export function formatShortcutDaysRange(
+  days?: string[] | null,
+  lang: Language = 'en',
+  fallback?: string
+): string {
+  const activeLang: Language = lang === 'ur' ? 'ur' : 'en';
+  const labels = activeLang === 'ur' ? SHORT_WEEKDAY_LABELS_UR : SHORT_WEEKDAY_LABELS_EN;
+  const arrow = activeLang === 'ur' ? ' ← ' : ' → ';
+  const defaultFallback = activeLang === 'ur' ? 'پیر ← جمعہ' : 'MON → FRI';
+  const resolvedFallback = fallback || defaultFallback;
+
+  if (!Array.isArray(days) || days.length === 0) return resolvedFallback;
+
+  const indices = Array.from(
+    new Set(
+      days
+        .map((d) => String(d || '').trim().toLowerCase().slice(0, 3))
+        .map((abbr) => SHORT_WEEKDAY_ORDER.indexOf(abbr as (typeof SHORT_WEEKDAY_ORDER)[number]))
+        .filter((idx) => idx >= 0)
+    )
+  ).sort((a, b) => a - b);
+
+  if (indices.length === 0) {
+    if (activeLang === 'ur') {
+      return (
+        days
+          .map((d) => {
+            const k = String(d || '').trim().toLowerCase();
+            return WEEKDAY_FULL_UR[k] || String(d).trim();
+          })
+          .filter(Boolean)
+          .join(' · ') || resolvedFallback
+      );
+    }
+    return days.map((d) => String(d).trim().slice(0, 3).toUpperCase()).filter(Boolean).join(' · ') || resolvedFallback;
+  }
+  if (indices.length === 1) {
+    return labels[indices[0]];
+  }
+  const first = indices[0];
+  const last = indices[indices.length - 1];
+  if (last - first + 1 === indices.length) {
+    return `${labels[first]}${arrow}${labels[last]}`;
+  }
+  return indices.map((idx) => labels[idx]).join(' · ');
 }

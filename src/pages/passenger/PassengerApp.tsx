@@ -949,6 +949,47 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     }
   }, []);
 
+  const BOOKING_STAGE_RANK: Record<string, number> = {
+    searching: 1,
+    negotiating: 1,
+    confirmed: 2,
+    accepted: 2,
+    assigned: 2,
+    on_the_way: 3,
+    arrived: 4,
+    started: 5,
+    completed: 6,
+    cancelled: 6,
+  };
+
+  const mergeBookingPreservingProgression = (existing: Booking | undefined, incoming: Booking): Booking => {
+    if (!existing) return incoming;
+    const existingRank = BOOKING_STAGE_RANK[String(existing.status || '').toLowerCase()] || 0;
+    const incomingRank = BOOKING_STAGE_RANK[String(incoming.status || '').toLowerCase()] || 0;
+    const primary = incomingRank >= existingRank ? incoming : existing;
+    const secondary = incomingRank >= existingRank ? existing : incoming;
+    return {
+      ...secondary,
+      ...primary,
+      status: primary.status,
+      partner_id: primary.partner_id || secondary.partner_id || null,
+      partner_name: primary.partner_name || secondary.partner_name || undefined,
+      partner_phone: primary.partner_phone || secondary.partner_phone || undefined,
+      partner_whatsapp: primary.partner_whatsapp || secondary.partner_whatsapp || undefined,
+      partner_vehicle_name: primary.partner_vehicle_name || secondary.partner_vehicle_name || undefined,
+      partner_vehicle_number: primary.partner_vehicle_number || secondary.partner_vehicle_number || undefined,
+      partner_selfie_url: primary.partner_selfie_url || secondary.partner_selfie_url || undefined,
+      partner_masked_number: existing.partner_masked_number || incoming.partner_masked_number,
+      partner_lat: primary.partner_lat ?? secondary.partner_lat,
+      partner_lng: primary.partner_lng ?? secondary.partner_lng,
+      agreed_fare_pkr: primary.agreed_fare_pkr || secondary.agreed_fare_pkr,
+      total_bill_pkr: primary.total_bill_pkr || secondary.total_bill_pkr,
+      map_viewport: existing.map_viewport || incoming.map_viewport,
+      offers: Array.isArray(primary.offers) && primary.offers.length > 0 ? primary.offers : secondary.offers,
+      applications: Array.isArray(primary.applications) && primary.applications.length > 0 ? primary.applications : secondary.applications,
+    };
+  };
+
   const loadAll = useCallback(async () => {
     if (!token) return;
     const [meRes, bkRes, wlRes, ntRes, tkRes] = await Promise.allSettled([
@@ -987,23 +1028,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         if (b?.id && b.id.startsWith('BK-')) mergedMap.set(b.id, b);
       }
       for (const b of serverList) {
-        if (b?.id) mergedMap.set(b.id, b);
+        if (b?.id) mergedMap.set(b.id, mergeBookingPreservingProgression(mergedMap.get(b.id), b));
       }
       for (const cb of cloudMapped) {
         if (cb?.id) {
-          const existing = mergedMap.get(cb.id);
-          mergedMap.set(
-            cb.id,
-            existing
-              ? {
-                  ...existing,
-                  ...cb,
-                  partner_selfie_url: cb.partner_selfie_url || existing.partner_selfie_url,
-                  partner_masked_number: existing.partner_masked_number || cb.partner_masked_number,
-                  map_viewport: existing.map_viewport || cb.map_viewport,
-                }
-              : cb
-          );
+          mergedMap.set(cb.id, mergeBookingPreservingProgression(mergedMap.get(cb.id), cb));
         }
       }
       const combined = Array.from(mergedMap.values())
@@ -1046,19 +1075,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         }
         for (const cb of cloudMapped) {
           if (cb?.id) {
-            const existing = mergedMap.get(cb.id);
-            mergedMap.set(
-              cb.id,
-              existing
-                ? {
-                    ...existing,
-                    ...cb,
-                    partner_selfie_url: cb.partner_selfie_url || existing.partner_selfie_url,
-                    partner_masked_number: existing.partner_masked_number || cb.partner_masked_number,
-                    map_viewport: existing.map_viewport || cb.map_viewport,
-                  }
-                : cb
-            );
+            mergedMap.set(cb.id, mergeBookingPreservingProgression(mergedMap.get(cb.id), cb));
           }
         }
         return Array.from(mergedMap.values())
@@ -1153,19 +1170,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       }
       for (const cb of cloudMapped) {
         if (!cb?.id) continue;
-        const existing = map.get(cb.id);
-        map.set(
-          cb.id,
-          existing
-            ? {
-                ...existing,
-                ...cb,
-                partner_selfie_url: cb.partner_selfie_url || existing.partner_selfie_url,
-                partner_masked_number: existing.partner_masked_number || cb.partner_masked_number,
-                map_viewport: existing.map_viewport || cb.map_viewport,
-              }
-            : cb
-        );
+        map.set(cb.id, mergeBookingPreservingProgression(map.get(cb.id), cb));
       }
       const next = Array.from(map.values())
         .filter((b) => !isPassengerRideRetentionExpired(b))
@@ -1338,6 +1343,21 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     } else if (
       ['booking:offer', 'booking:updated', 'booking:chain_promoted', 'notification:new'].includes(event)
     ) {
+      if ((event === 'booking:updated' || event === 'booking:chain_promoted') && data?.bookingId && data?.status) {
+        setBookings((prev) =>
+          (Array.isArray(prev) ? prev : []).map((b) =>
+            b.id === data.bookingId
+              ? mergeBookingPreservingProgression(b, {
+                  ...b,
+                  status: data.status,
+                  ...(data.partnerId ? { partner_id: data.partnerId } : {}),
+                  ...(Number.isFinite(Number(data.partnerLat)) ? { partner_lat: Number(data.partnerLat) } : {}),
+                  ...(Number.isFinite(Number(data.partnerLng)) ? { partner_lng: Number(data.partnerLng) } : {}),
+                })
+              : b
+          )
+        );
+      }
       if (event === 'booking:offer' || event === 'booking:updated' || event === 'booking:chain_promoted') {
         playRideBell(bellSoundRef.current);
         if ((event === 'booking:updated' || event === 'booking:chain_promoted') && data?.status === 'confirmed') {

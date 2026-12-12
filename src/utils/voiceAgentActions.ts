@@ -776,13 +776,19 @@ export function computeVoiceEstimate(params: {
   let rate = 25;
   if (slug.includes('economy')) {
     rate = params.serviceType === 'pick_and_drop' ? 25 : params.serviceType === 'ride_sharing' ? 20 : 18;
-  } else if (slug.includes('comfort-plus')) rate = 40;
-  else if (slug === 'comfort') rate = 30;
-  else if (slug.includes('sedan')) rate = 60;
-  else if (slug.includes('suv')) rate = 70;
-  else if (slug.includes('van-7')) rate = 22.5;
-  else if (slug.includes('coaster')) rate = 17.25;
-  else if (slug.includes('bike')) rate = 12;
+  } else if (slug.includes('comfort-plus')) {
+    rate = params.serviceType === 'pick_and_drop' ? 40 : params.serviceType === 'ride_sharing' ? 24 : 21;
+  } else if (slug === 'comfort') {
+    rate = params.serviceType === 'pick_and_drop' ? 30 : params.serviceType === 'ride_sharing' ? 22 : 19;
+  } else if (slug.includes('sedan')) {
+    rate = params.serviceType === 'pick_and_drop' ? 60 : params.serviceType === 'ride_sharing' ? 25 : 22;
+  } else if (slug.includes('suv')) {
+    rate = params.serviceType === 'pick_and_drop' ? 70 : params.serviceType === 'ride_sharing' ? 28 : 24;
+  } else if (slug.includes('van-7')) {
+    rate = params.serviceType === 'pick_and_drop' ? 22.5 : params.serviceType === 'ride_sharing' ? 19 : 17;
+  } else if (slug.includes('coaster')) {
+    rate = params.serviceType === 'pick_and_drop' ? 17.25 : params.serviceType === 'ride_sharing' ? 15 : 13.5;
+  } else if (slug.includes('bike')) rate = 12;
   else if (slug.includes('rickshaw')) rate = 16;
 
   const dailyTrips = params.returnJourney ? 2 : 1;

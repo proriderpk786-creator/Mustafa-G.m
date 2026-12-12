@@ -9,14 +9,17 @@ import {
   HelpCircle,
   Home,
   LogOut,
+  Moon,
   MoreVertical,
   Navigation,
+  Palette,
   Power,
   Route as RouteIcon,
   ScanLine,
   ScanQrCode,
   ShieldCheck,
   Sparkles,
+  Sun,
   TrendingUp,
   User as UserIcon,
   Volume2,
@@ -262,7 +265,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { uiControls } = useTheme();
+  const { themeId, setThemeId, isDark, uiControls } = useTheme();
   const {
     firebaseUser,
     authReady,
@@ -295,6 +298,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     readStoredPartnerDocs(initialStorageUid)
   );
   const [tab, setTab] = useState<PartnerTab>('requests');
+  const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>('requests');
   const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(undefined);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
@@ -517,8 +521,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
     if (name === 'navigate_partner_screen') {
       const target = String(args.target || 'requests').toLowerCase();
-      if (target.includes('trip')) setTab('trips');
-      else if (target.includes('wallet') || target.includes('earning')) setTab('wallet');
+      if (target.includes('trip')) {
+        setRidesSection('trips');
+        setTab('trips');
+      } else if (target.includes('ride') || target.includes('share') || target.includes('pick')) {
+        setRidesSection('requests');
+        setTab('trips');
+      } else if (target.includes('wallet') || target.includes('earning')) setTab('wallet');
       else if (target.includes('doc')) setTab('documents');
       else if (target.includes('notif')) setTab('notifications');
       else if (target.includes('profile')) setTab('profile');
@@ -1140,7 +1149,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           ),
         });
       }
-      setNotifications(Array.isArray(ntRes?.notifications) ? ntRes.notifications : []);
+      const rawNotifs = Array.isArray(ntRes?.notifications) ? ntRes.notifications : [];
+      let deletedNotifIds: string[] = [];
+      try {
+        const storedDel = localStorage.getItem('pr_deleted_notif_ids_partner');
+        const parsedDel = storedDel ? JSON.parse(storedDel) : [];
+        if (Array.isArray(parsedDel)) deletedNotifIds = parsedDel.map(String);
+      } catch {}
+      setNotifications(rawNotifs.filter((n) => !deletedNotifIds.includes(n.id)));
       setTickets(Array.isArray(tkRes?.tickets) ? tkRes.tickets : []);
       void loadDemand();
     } catch (err) {
@@ -1384,7 +1400,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       return;
     }
     if (seenRequestIdsRef.current === null) {
-      seenRequestIdsRef.current = new Set(requests.map((r) => r.id));
+      let persistedSeen: string[] = [];
+      try {
+        const raw = sessionStorage.getItem('pr_partner_seen_ride_alerts');
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) persistedSeen = parsed.map(String);
+      } catch {}
+      seenRequestIdsRef.current = new Set([...persistedSeen, ...requests.map((r) => r.id)]);
       return;
     }
     const newlyArrived = requests.filter(
@@ -1404,6 +1426,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     );
     if (newlyArrived.length > 0) {
       newlyArrived.forEach((r) => seenRequestIdsRef.current!.add(r.id));
+      try {
+        sessionStorage.setItem(
+          'pr_partner_seen_ride_alerts',
+          JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
+        );
+      } catch {}
       const hasActiveTripNow = (tripsRef.current || []).some((tItem) =>
         ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
       );
@@ -1910,11 +1938,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
   const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const unreadCount = safeNotifications.filter((n) => n.is_read === 0).length;
+  const latestNotif = safeNotifications[0] || null;
+  const safeRequests = Array.isArray(requests) ? requests : [];
+  const safeTrips = Array.isArray(trips) ? trips : [];
+  const instantRequestsCount = safeRequests.filter((r) => r.booking_mode === 'go_now').length;
+  const sharedRequestsCount = safeRequests.filter((r) => r.booking_mode !== 'go_now').length;
+  const activeTripsCount = safeTrips.filter((tItem) =>
+    ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+  ).length;
 
   const navItems: Array<{ id: PartnerTab; label: string; icon: any; badge?: number }> = [
-    { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: requests.length || undefined },
+    { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: instantRequestsCount || undefined },
     { id: 'routes', label: lang === 'ur' ? 'میرا روٹ اور سیٹیں' : 'My Route & Seats', icon: RouteIcon },
-    { id: 'trips', label: t(lang, 'myTrips'), icon: Navigation },
+    { id: 'trips', label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: sharedRequestsCount || undefined },
     { id: 'earnings', label: t(lang, 'earnings'), icon: TrendingUp },
     { id: 'wallet', label: t(lang, 'wallet'), icon: WalletIcon },
     { id: 'vehicle', label: t(lang, 'vehicle'), icon: Car },
@@ -1927,13 +1963,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
-      className="pr-preserve-light min-h-screen w-full max-w-full overflow-x-clip flex flex-col md:flex-row transition-colors bg-[#FAF7F2] text-[#0D0D10]"
+      className={`min-h-screen w-full max-w-full overflow-x-clip flex flex-col md:flex-row transition-colors ${
+        isDark ? 'bg-[#09090C] text-white' : 'bg-[#FAF7F2] text-[#0D0D10]'
+      }`}
     >
-      {/* Desktop Bright Golden & White Pro Partner Sidebar */}
-      <aside className="hidden md:flex md:w-64 bg-white text-[#0D0D10] border-r border-[#D4A017]/30 flex-col justify-between p-5 shrink-0 sticky top-0 h-screen shadow-xs">
+      {/* Desktop Theme-Aware Pro Partner Sidebar */}
+      <aside className={`hidden md:flex md:w-64 border-r flex-col justify-between p-5 shrink-0 sticky top-0 h-screen shadow-xs transition-colors ${
+        isDark ? 'bg-[#111116] text-white border-white/15' : 'bg-white text-[#0D0D10] border-[#D4A017]/30'
+      }`}>
         <div className="space-y-5 overflow-y-auto">
           <button type="button" onClick={() => setTab('requests')} className="text-left">
-            <BrandLogo dark={false} lang={lang} />
+            <BrandLogo dark={isDark} lang={lang} />
           </button>
 
           <button
@@ -1942,6 +1982,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors ${
               profile.is_online
                 ? 'bg-emerald-50 border-emerald-500/60 text-emerald-800'
+                : isDark
+                ? 'bg-[#1B1B24] border-white/15 text-white hover:border-[#D4A017]'
                 : 'bg-[#FAF7F2] border-[#D4A017]/35 text-[#0D0D10] hover:border-[#D4A017]'
             }`}
           >
@@ -1951,7 +1993,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 ? tr(lang, 'Online · Receiving', 'آن لائن · رائیڈز فعال')
                 : tr(lang, 'Offline Mode', 'آف لائن موڈ')}
             </span>
-            <span className="font-mono text-[10px] uppercase text-[#8C6504]">
+            <span className="font-mono text-[10px] uppercase text-[#D4A017]">
               {trVerificationStatus(lang, profile.verification_status)}
             </span>
           </button>
@@ -1964,15 +2006,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
+                  onClick={() => {
+                    if (item.id === 'trips') {
+                      setRidesSection('requests');
+                    }
+                    setTab(item.id);
+                  }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                     active
                       ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-bold shadow-sm'
+                      : isDark
+                      ? 'text-zinc-300 hover:bg-white/5 hover:text-white'
                       : 'text-zinc-700 hover:bg-[#FAF7F2] hover:text-[#0D0D10]'
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Icon className={`w-4 h-4 ${active ? 'text-[#0D0D10]' : 'text-[#B8860B]'}`} />
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#0D0D10]' : 'text-[#D4A017]'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge ? (
@@ -1986,7 +2035,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <button
               type="button"
               onClick={() => setQrScannerOpen(true)}
-              className="w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 hover:brightness-110 transition-all shadow-xs"
+              className="pr-no-recolor w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 hover:brightness-110 transition-all shadow-xs"
             >
               <span className="flex items-center gap-3">
                 <ScanLine className="w-4 h-4" />
@@ -1996,17 +2045,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </nav>
         </div>
 
-        <div className="space-y-2 pt-3 border-t border-[#E6DAC0]">
-          <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#D4A017]/35 text-xs">
-            <p className="font-bold text-[#8C6504] truncate">{user.full_name}</p>
-            <p className="text-[11px] text-zinc-600">
+        <div className={`space-y-2 pt-3 border-t ${isDark ? 'border-white/10' : 'border-[#E6DAC0]'}`}>
+          <div className={`p-3 rounded-xl border text-xs ${
+            isDark ? 'bg-[#1B1B24] border-white/15' : 'bg-[#FAF7F2] border-[#D4A017]/35'
+          }`}>
+            <p className="font-bold text-[#D4A017] truncate">{user.full_name}</p>
+            <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Pro Partner', 'پرو پارٹنر')} · {user.city}
             </p>
           </div>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
-            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-700 hover:text-[#0D0D10] hover:bg-[#FAF7F2]"
+            className={`w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold ${
+              isDark ? 'text-zinc-300 hover:text-white hover:bg-white/5' : 'text-zinc-700 hover:text-[#0D0D10] hover:bg-[#FAF7F2]'
+            }`}
           >
             <ShieldCheck className="w-4 h-4 text-[#D4A017]" />
             {lang === 'ur' ? 'ایپ پرمیشنز' : 'App Permissions'}
@@ -2014,7 +2067,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            className={`w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold ${
+              isDark ? 'text-rose-400 hover:text-rose-300 hover:bg-rose-500/10' : 'text-rose-600 hover:text-rose-700 hover:bg-rose-50'
+            }`}
           >
             <LogOut className="w-4 h-4" />
             {t(lang, 'logout')}
@@ -2023,11 +2078,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 w-full pb-20 md:pb-6">
+      <div className="flex-1 flex flex-col min-w-0 w-full">
         <header
           className={`sticky top-0 z-20 px-3 sm:px-6 h-14 sm:h-16 border-b backdrop-blur-md transition-colors ${
             tab === 'requests' ? 'hidden md:flex' : 'flex'
-          } items-center justify-between gap-2 w-full bg-white/95 border-[#D4A017]/30 text-[#0D0D10]`}
+          } items-center justify-between gap-2 w-full ${
+            isDark ? 'bg-[#111116]/95 border-white/15 text-white' : 'bg-white/95 border-[#D4A017]/30 text-[#0D0D10]'
+          }`}
         >
           <div className="flex items-center gap-2.5 min-w-0 shrink">
             <button
@@ -2036,7 +2093,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               className="md:hidden shrink-0"
               aria-label="PRO RIDER Home"
             >
-              <LuxuryMonogram size="md" dark={false} />
+              <LuxuryMonogram size="md" dark={isDark} />
             </button>
             <button
               type="button"
@@ -2044,99 +2101,41 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
                 profile.is_online
                   ? 'bg-emerald-50 border-emerald-500/60 text-emerald-800'
+                  : isDark
+                  ? 'bg-[#1D1D26] border-white/15 text-white'
                   : 'bg-[#FAF7F2] border-[#D4A017]/35 text-[#0D0D10]'
               }`}
             >
               <Power className="w-3 h-3 text-[#D4A017]" />
               {profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
             </button>
-            <span className="hidden sm:inline text-xs font-semibold truncate text-zinc-600">
+            <span className={`hidden sm:inline text-xs font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
               {tr(lang, 'Pro Partner', 'پرو پارٹنر')} · {profile.vehicle_name || tr(lang, 'Complete Vehicle Setup', 'گاڑی کی تفصیلات مکمل کریں')}
             </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {uiControls.aiAssistantEnabled && uiControls.aiPartnerEnabled && (
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
-                aria-label={tr(lang, 'Open AI Voice & Concierge', 'اے آئی وائس کھولیں')}
-                className="pr-no-recolor inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl text-[11px] font-bold border shadow-sm active:scale-95 transition-all whitespace-nowrap shrink-0 bg-[#FFF8E1] text-[#0D0D10] border-[#D4A017]/70 hover:bg-[#FFF0BD]"
-              >
-                <span className="w-5 h-5 rounded-lg bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0">
-                  <Sparkles className="w-3 h-3" />
-                </span>
-                <span className="tracking-wide">{tr(lang, 'AI', 'اے آئی')}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setTab('notifications')}
-              aria-label={t(lang, 'notifications')}
-              className="relative p-1.5 rounded-xl border transition-colors border-[#D4A017]/35 bg-white text-[#0D0D10] hover:border-[#D4A017]"
-            >
-              <Bell className="w-4 h-4 text-[#D4A017]" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                unlockRideBellAudio();
-                playRideBell(bellSoundRef.current === 'muted' ? 'soft_gold' : bellSoundRef.current, 5000);
-              }}
-              aria-label={tr(lang, 'Test Ride Bell Sound', 'رائیڈ بیل آواز ٹیسٹ کریں')}
-              title={tr(lang, 'Test Ride Bell Sound', 'رائیڈ بیل آواز ٹیسٹ کریں')}
-              className="p-1.5 rounded-xl border transition-colors border-[#D4A017]/35 bg-amber-50 text-amber-800 hover:border-[#D4A017]"
-            >
-              <Volume2 className="w-4 h-4 text-[#D4A017]" />
-            </button>
-
-            <PWAInstallButton dark={false} lang={lang} compact />
-
-            {/* 3-Dots Quick Menu Icon */}
-            <button
-              type="button"
-              onClick={() => setQuickMenuOpen(true)}
-              aria-label={tr(lang, 'Quick Menu', 'کوئیک مینو')}
-              className="p-1.5 rounded-xl border transition-colors inline-flex items-center justify-center border-[#D4A017]/35 bg-white text-[#0D0D10] hover:border-[#D4A017]"
-            >
-              <MoreVertical className="w-4 h-4" />
-            </button>
-
-            {/* Desktop Partner profile badge */}
-            <button
-              type="button"
-              onClick={() => setTab('profile')}
-              aria-label={t(lang, 'profile')}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shrink-0 bg-[#FAF7F2] text-[#0D0D10] border-[#D4A017]/40 hover:border-[#D4A017]"
-            >
-              <UserIcon className="w-3.5 h-3.5 text-[#D4A017]" />
-              <span className="max-w-[110px] truncate">{user.full_name}</span>
-            </button>
+            <PWAInstallButton dark={isDark} lang={lang} compact />
           </div>
         </header>
 
-        {/* Quick Menu Slide-Over Drawer for Pro Partner (Golden & White) */}
+        {/* Quick Menu Slide-Over Drawer for Pro Partner */}
         {quickMenuOpen && (
           <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
             <div
               onClick={() => setQuickMenuOpen(false)}
               className="absolute inset-0 bg-black/45 backdrop-blur-xs"
             />
-            <div className="relative w-72 sm:w-80 h-full p-5 flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto bg-white border-[#D4A017]/40 text-[#0D0D10]">
+            <div className={`relative w-72 sm:w-80 h-full p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto ${
+              isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/40 text-[#0D0D10]'
+            }`}>
               <div className="space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-[#E6DAC0]">
+                <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-[#E6DAC0]'}`}>
                   <div className="flex items-center gap-2.5">
-                    <LuxuryMonogram size="sm" dark={false} />
+                    <LuxuryMonogram size="sm" dark={isDark} />
                     <div>
-                      <div className="font-serif font-bold text-sm tracking-wide text-[#8C6504]">PRO PARTNER</div>
-                      <p className="text-[10px] text-zinc-600 truncate max-w-[160px]">{user.email || user.phone}</p>
+                      <div className="font-serif font-bold text-sm tracking-wide text-[#D4A017]">{tr(lang, 'PRO PARTNER', 'پرو پارٹنر')}</div>
+                      <p className={`text-[10px] truncate max-w-[160px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{user.email || user.phone}</p>
                     </div>
                   </div>
                   <button
@@ -2165,7 +2164,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       <span>{profile.is_online ? tr(lang, 'Online · Accepting', 'آن لائن · فعال') : tr(lang, 'Offline Mode', 'آف لائن موڈ')}</span>
                     </div>
                     <span className="text-[10px] font-mono uppercase">
-                      {profile.is_online ? 'ON' : 'OFF'}
+                      {profile.is_online ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}
                     </span>
                   </button>
 
@@ -2268,6 +2267,50 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     </span>
                   </button>
 
+                  <div className="rounded-xl border border-[#D4A017]/35 bg-[#FAF7F2] p-2.5 space-y-2 mb-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5 text-[#D4A017]" />
+                        {tr(lang, 'Driver Theme', 'ڈرائیور تھیم')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickMenuOpen(false);
+                          window.dispatchEvent(new CustomEvent('open-prorider-theme-modal'));
+                        }}
+                        className="text-[10px] font-extrabold text-[#B8860B] hover:underline"
+                      >
+                        {tr(lang, 'All 5 Themes', 'تمام 5 تھیمز')}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'classic-ivory' as const, en: 'Light', ur: 'لائٹ', Icon: Sun },
+                        { id: 'obsidian-gold' as const, en: 'Dark', ur: 'ڈارک', Icon: Moon },
+                        { id: 'pearl-marble' as const, en: 'Gold', ur: 'گولڈ', Icon: Sparkles },
+                      ].map((tOpt) => {
+                        const active = themeId === tOpt.id;
+                        const TIcon = tOpt.Icon;
+                        return (
+                          <button
+                            key={tOpt.id}
+                            type="button"
+                            onClick={() => setThemeId(tOpt.id)}
+                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+                              active
+                                ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] border-[#D4A017] text-[#0D0D10]'
+                                : 'bg-white border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
+                            }`}
+                          >
+                            <TIcon className="w-3 h-3 shrink-0" />
+                            <span>{tr(lang, tOpt.en, tOpt.ur)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -2317,7 +2360,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </div>
         )}
 
-        <main className="flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 space-y-4">
+        <main className="flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4">
           {availabilityError && (
             <div className="rounded-xl border px-4 py-3 text-xs font-semibold bg-[#FFF8E1] border-[#D4A017]/50 text-[#5C4100]">
               {availabilityError}
@@ -2329,9 +2372,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               lang={lang}
               config={config}
               approved={approved}
+              feedScope="instant_only"
+              latestNotificationTitle={latestNotif?.title || latestNotif?.body || null}
               isBusy={
                 serverBusy ||
-                (Array.isArray(trips) ? trips : []).some((tItem) =>
+                safeTrips.some((tItem) =>
                   ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
                 )
               }
@@ -2360,13 +2405,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               partnerWhatsapp={user.whatsapp}
               partnerEmail={user.email}
               profile={profile}
-              requests={Array.isArray(requests) ? requests : []}
-              activeMonthlyTrips={(Array.isArray(trips) ? trips : []).filter(
+              requests={safeRequests}
+              activeMonthlyTrips={safeTrips.filter(
                 (tItem) =>
                   tItem.booking_mode === 'schedule' &&
                   ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
               )}
-              activeInstantTrips={(Array.isArray(trips) ? trips : []).filter(
+              activeInstantTrips={safeTrips.filter(
                 (tItem) =>
                   tItem.booking_mode === 'go_now' &&
                   ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
@@ -2395,6 +2440,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onGoToWallet={() => setTab('wallet')}
               onOpenScheduleTab={() => {
                 setTripsInitialTab('schedule');
+                setRidesSection('trips');
                 setTab('trips');
               }}
               onOpenRoutesTab={() => setTab('routes')}
@@ -2412,32 +2458,172 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <PartnerRoutesPanel
               lang={lang}
               profile={profile}
+              documents={Array.isArray(documents) ? documents : []}
+              fleetCategories={config?.fleet}
               onRefreshDashboard={loadAll}
             />
           )}
           {tab === 'trips' && (
-            <PartnerTripsView
-              lang={lang}
-              config={config}
-              trips={Array.isArray(trips) ? trips : []}
-              chainedRide={chainedRide}
-              onDeclineChainedRide={async (bookingId) => {
-                try {
-                  await apiRequest(`/api/partner/chained-rides/${bookingId}/decline`, {
-                    method: 'POST',
-                    role: 'partner',
-                  });
-                  setChainedRide(null);
-                  await loadAll();
-                } catch {
-                  setChainedRide(null);
-                }
-              }}
-              initialTab={tripsInitialTab}
-              gpsSharing={gpsSharing}
-              onToggleGpsSharing={() => setGpsSharing((v) => !v)}
-              onRefresh={loadAll}
-            />
+            <div className="space-y-4">
+              {/* Sub-Navigation inside Rides Tab: Pick & Drop / Ride Share / Fuel Share vs My Trips */}
+              <div className={`max-w-2xl mx-auto grid grid-cols-2 gap-2 p-1.5 rounded-2xl border border-[#D4A017]/35 shadow-xs ${
+                isDark ? 'bg-[#14141A]' : 'bg-white'
+              }`}>
+                <button
+                  type="button"
+                  onClick={() => setRidesSection('requests')}
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
+                    ridesSection === 'requests'
+                      ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] shadow-sm'
+                      : isDark
+                      ? 'text-zinc-300 hover:text-white hover:bg-white/5'
+                      : 'text-zinc-600 hover:text-[#0D0D10] hover:bg-[#FAF7F2]'
+                  }`}
+                >
+                  <span className="truncate">{tr(lang, 'Pick & Drop · Share', 'پک اینڈ ڈراپ و شیئرنگ')}</span>
+                  {sharedRequestsCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                        ridesSection === 'requests'
+                          ? 'bg-[#0D0D10] text-[#F4C430]'
+                          : 'bg-[#FFF3CC] text-[#8C6504]'
+                      }`}
+                    >
+                      {sharedRequestsCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRidesSection('trips')}
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
+                    ridesSection === 'trips'
+                      ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] shadow-sm'
+                      : 'text-zinc-600 hover:text-[#0D0D10] hover:bg-[#FAF7F2]'
+                  }`}
+                >
+                  <span className="truncate">{tr(lang, 'My Trips & Schedule', 'میری ٹرپس و شیڈول')}</span>
+                  {activeTripsCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                        ridesSection === 'trips'
+                          ? 'bg-[#0D0D10] text-[#F4C430]'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {activeTripsCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {ridesSection === 'requests' ? (
+                <PartnerRequestsView
+                  lang={lang}
+                  config={config}
+                  approved={approved}
+                  feedScope="shared_only"
+                  hideDutyTopBar
+                  latestNotificationTitle={latestNotif?.title || latestNotif?.body || null}
+                  isBusy={serverBusy || activeTripsCount > 0}
+                  chainedRide={chainedRide}
+                  onDeclineChainedRide={async (bookingId) => {
+                    try {
+                      await apiRequest(`/api/partner/chained-rides/${bookingId}/decline`, {
+                        method: 'POST',
+                        role: 'partner',
+                      });
+                      setChainedRide(null);
+                      await loadAll();
+                    } catch {
+                      setChainedRide(null);
+                    }
+                  }}
+                  partnerSelfieUrl={(() => {
+                    const selfieDoc = (Array.isArray(documents) ? documents : []).find(
+                      (d) => d.doc_type === 'profile_photo' && d.file_data_url
+                    );
+                    const raw = String(selfieDoc?.file_data_url || '').trim();
+                    return /^(https?:\/\/|\/assets\/)/i.test(raw) && raw.length <= 500 ? raw : undefined;
+                  })()}
+                  partnerName={user.full_name}
+                  partnerPhone={user.phone}
+                  partnerWhatsapp={user.whatsapp}
+                  partnerEmail={user.email}
+                  profile={profile}
+                  requests={safeRequests}
+                  activeMonthlyTrips={safeTrips.filter(
+                    (tItem) =>
+                      tItem.booking_mode === 'schedule' &&
+                      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+                  )}
+                  activeInstantTrips={safeTrips.filter(
+                    (tItem) =>
+                      tItem.booking_mode === 'go_now' &&
+                      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+                  )}
+                  driverRingDurationSec={config?.driverRingDurationSec ?? 5}
+                  walletBalancePkr={earnings.availableBalancePkr}
+                  minRequiredWalletPkr={earnings.minRequiredWalletPkr}
+                  instantCommissionPct={earnings.instantCommissionPct}
+                  demandData={demandData}
+                  zones={config?.zones || []}
+                  bellSound={bellSound}
+                  onChangeBellSound={(next) => {
+                    setBellSound(next);
+                    saveRideBellSound(next, 'partner');
+                    if (next === 'muted') {
+                      stopRideBell();
+                    } else {
+                      playRideBell(next, 5000);
+                    }
+                  }}
+                  onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 5000)}
+                  incomingRideNotice={incomingRideNotice}
+                  onDismissIncomingNotice={() => setIncomingRideNotice(null)}
+                  onRefresh={loadAll}
+                  onGoToDocs={() => setTab('documents')}
+                  onGoToWallet={() => setTab('wallet')}
+                  onOpenScheduleTab={() => {
+                    setTripsInitialTab('schedule');
+                    setRidesSection('trips');
+                    setTab('trips');
+                  }}
+                  onOpenRoutesTab={() => setTab('routes')}
+                  onOpenVehicle={() => setTab('vehicle')}
+                  onOpenNotifications={() => setTab('notifications')}
+                  unreadNotifications={unreadCount}
+                  instantOptIn={profile.instant_booking_enabled !== 0}
+                  onToggleInstantOptIn={handleToggleInstantOptIn}
+                  onToggleOnline={handleToggleOnline}
+                  onChangeLang={onChangeLang}
+                  onLogout={handleLogout}
+                />
+              ) : (
+                <PartnerTripsView
+                  lang={lang}
+                  config={config}
+                  trips={safeTrips}
+                  chainedRide={chainedRide}
+                  onDeclineChainedRide={async (bookingId) => {
+                    try {
+                      await apiRequest(`/api/partner/chained-rides/${bookingId}/decline`, {
+                        method: 'POST',
+                        role: 'partner',
+                      });
+                      setChainedRide(null);
+                      await loadAll();
+                    } catch {
+                      setChainedRide(null);
+                    }
+                  }}
+                  initialTab={tripsInitialTab}
+                  gpsSharing={gpsSharing}
+                  onToggleGpsSharing={() => setGpsSharing((v) => !v)}
+                  onRefresh={loadAll}
+                />
+              )}
+            </div>
           )}
           {(tab === 'earnings' || tab === 'wallet') && (
             <PartnerFinanceView
@@ -2482,10 +2668,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 saveRideBellSound(next, 'partner');
               }}
               notifications={safeNotifications}
+              onMarkOneRead={async (id) => {
+                setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+              }}
+              onDeleteOne={async (id) => {
+                setNotifications((prev) => prev.filter((n) => n.id !== id));
+              }}
+              onClearAll={async () => {
+                setNotifications([]);
+              }}
               onMarkAllRead={async () => {
                 try {
                   await apiRequest('/api/partner/notifications/read', { method: 'POST', role: 'partner' });
-                  await loadAll();
+                  setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
                 } catch {
                   setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
                 }
@@ -2532,8 +2727,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors bg-white/95 backdrop-blur-md border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]">
         {(
           [
-            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: requests.length || undefined },
-            { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation },
+            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: instantRequestsCount || undefined },
+            { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: sharedRequestsCount || undefined },
             { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
             { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
             { kind: 'tab', id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
@@ -2569,7 +2764,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                if (item.id === 'trips') {
+                  setRidesSection('requests');
+                }
+                setTab(item.id);
+              }}
               className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
                 active
                   ? 'text-[#B8860B] font-extrabold'

@@ -19,6 +19,7 @@ import {
   Phone,
   RefreshCw,
   Save,
+  ScanLine,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -29,6 +30,7 @@ import {
 import fallbackSedanHeroImg from '../../assets/images/fleet_premium_1794584050155.jpg';
 import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_1794584048013.jpg';
 import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandMark';
+import { DocumentCameraScannerModal, type DocumentOcrResult } from '../../components/DocumentCameraScannerModal';
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import { formatFirebaseAuthError, useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -623,7 +625,7 @@ export const PartnerAuth: React.FC<{
               type="button"
               disabled={loading}
               onClick={handleGoogleSignIn}
-              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-60 cursor-pointer"
+              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-85 cursor-pointer"
             >
               <span className="flex items-center gap-3.5 sm:gap-4 min-w-0">
                 <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-[#D4A017]/50">
@@ -793,7 +795,7 @@ export const PartnerAuth: React.FC<{
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm disabled:opacity-60"
+                    className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm disabled:opacity-85"
                   >
                     {loading ? tr(lang, 'Verifying...', 'تصدیق ہو رہی ہے...') : tr(lang, 'Verify & Sign In', 'تصدیق کر کے سائن اِن کریں')}
                   </button>
@@ -1557,6 +1559,10 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   const [saving, setSaving] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [uploadingType, setUploadingType] = useState<string | null>(null);
+  const [scannerDoc, setScannerDoc] = useState<{
+    docType: PartnerDocument['doc_type'];
+    docLabel: string;
+  } | null>(null);
 
   const vehicleNameNorm = vehicleName.trim().toLowerCase();
   const isMehranVehicle = /mehran|مہران/.test(vehicleNameNorm);
@@ -1805,13 +1811,53 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     return { updatedUser, updatedProfile };
   };
 
-  const handleDocumentUpload = async (docType: PartnerDocument['doc_type'], file: File) => {
+  const applyOcrFieldsToForm = (docType: PartnerDocument['doc_type'], ocr: DocumentOcrResult | null) => {
+    if (!ocr) return;
+    if (ocr.fullName && (!fullName || docType === 'cnic_front')) setFullName(ocr.fullName);
+    if (ocr.fatherName) setFatherName(ocr.fatherName);
+    if (ocr.cnicNumber && ['cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back'].includes(docType)) {
+      setCnicNumber((prev) => (docType.startsWith('cnic') || !prev ? ocr.cnicNumber || prev : prev));
+    }
+    if (ocr.cnicIssueDate && ['cnic_front', 'cnic_back'].includes(docType)) {
+      setCnicIssueDate(ocr.cnicIssueDate);
+    }
+    if (ocr.cnicExpiry && ['cnic_front', 'cnic_back'].includes(docType)) {
+      setCnicExpiry(ocr.cnicExpiry);
+    }
+    if (ocr.licenceNumber && ['driving_licence', 'driving_licence_back'].includes(docType)) {
+      setLicenceNumber(ocr.licenceNumber);
+    }
+    if (ocr.licenceExpiry && ['driving_licence', 'driving_licence_back'].includes(docType)) {
+      setLicenceExpiry(ocr.licenceExpiry);
+    }
+    if (ocr.vehicleNumber && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+      setVehicleNumber(String(ocr.vehicleNumber).toUpperCase());
+    }
+    if (ocr.vehicleName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+      setVehicleName(ocr.vehicleName);
+      const enforced = enforceVehicleTierConstraints(vehicleCategoryId, ocr.vehicleName);
+      if (enforced) setVehicleCategoryId(enforced);
+    }
+    if (ocr.ownerName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+      setOwnerName(ocr.ownerName);
+    }
+    if (ocr.taxPaidStatus && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+      setTaxPaidStatus(ocr.taxPaidStatus);
+    }
+    if (ocr.taxDueDate && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+      setTaxDueDate(ocr.taxDueDate);
+    }
+  };
+
+  const persistDocumentPayload = async (
+    docType: PartnerDocument['doc_type'],
+    dataUrl: string,
+    fileName: string,
+    preScannedOcr?: DocumentOcrResult | null
+  ) => {
     setUploadingType(docType);
     try {
-      const { dataUrl, fileName } = await compressAndReadUploadFile(file, 1280, 0.82);
-
-      // Run AI OCR scan for BOTH sides of CNIC, Driving Licence, and Vehicle Registration Book
-      let ocr: any = null;
+      let ocr: DocumentOcrResult | null = preScannedOcr ?? null;
       const ocrSupportedTypes: PartnerDocument['doc_type'][] = [
         'cnic_front',
         'cnic_back',
@@ -1820,58 +1866,26 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         'vehicle_registration',
         'vehicle_registration_back',
       ];
-      if (ocrSupportedTypes.includes(docType)) {
+      if (!ocr && ocrSupportedTypes.includes(docType)) {
         try {
-          const res = await apiRequest<any>('/api/gemini/ocr', {
+          const res = await apiRequest<DocumentOcrResult>('/api/gemini/ocr', {
             method: 'POST',
             role: 'partner',
             body: { imageDataUrl: dataUrl, docType },
           });
           ocr = res;
-          if (ocr) {
-            if (ocr.fullName && (!fullName || docType === 'cnic_front')) setFullName(ocr.fullName);
-            if (ocr.fatherName) setFatherName(ocr.fatherName);
-            if (ocr.cnicNumber && ['cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back'].includes(docType)) {
-              setCnicNumber((prev) => (docType.startsWith('cnic') || !prev ? ocr.cnicNumber : prev));
-            }
-            if (ocr.cnicIssueDate && ['cnic_front', 'cnic_back'].includes(docType)) {
-              setCnicIssueDate(ocr.cnicIssueDate);
-            }
-            if (ocr.cnicExpiry && ['cnic_front', 'cnic_back'].includes(docType)) {
-              setCnicExpiry(ocr.cnicExpiry);
-            }
-            if (ocr.licenceNumber && ['driving_licence', 'driving_licence_back'].includes(docType)) {
-              setLicenceNumber(ocr.licenceNumber);
-            }
-            if (ocr.licenceExpiry && ['driving_licence', 'driving_licence_back'].includes(docType)) {
-              setLicenceExpiry(ocr.licenceExpiry);
-            }
-            if (ocr.vehicleNumber && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
-              setVehicleNumber(String(ocr.vehicleNumber).toUpperCase());
-            }
-            if (ocr.vehicleName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
-              setVehicleName(ocr.vehicleName);
-              const enforced = enforceVehicleTierConstraints(vehicleCategoryId, ocr.vehicleName);
-              if (enforced) setVehicleCategoryId(enforced);
-            }
-            if (ocr.ownerName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
-              setOwnerName(ocr.ownerName);
-            }
-            if (ocr.taxPaidStatus && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
-              setTaxPaidStatus(ocr.taxPaidStatus);
-            }
-            if (ocr.taxDueDate && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
-              setTaxDueDate(ocr.taxDueDate);
-            }
-            toast.success(
-              lang === 'ur'
-                ? 'ذہین AI نے دستاویز سکین کر کے نیچے فارم خود بخود بھر دیا ہے!'
-                : 'AI scanned your document and auto-filled the form below!'
-            );
-          }
         } catch {
           // OCR is optional when backend is unavailable
         }
+      }
+
+      if (ocr) {
+        applyOcrFieldsToForm(docType, ocr);
+        toast.success(
+          lang === 'ur'
+            ? 'ذہین AI نے دستاویز سکین کر کے نیچے فارم خود بخود بھر دیا ہے!'
+            : 'AI scanned your document and auto-filled the form below!'
+        );
       }
 
       const existing = getDoc(docType);
@@ -1963,6 +1977,17 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     } catch (err: any) {
       toast.error(err?.message || tr(lang, 'Upload failed. Please try again.', 'اپ لوڈ ناکام ہو گیا۔ براہِ کرم دوبارہ کوشش کریں۔'));
     } finally {
+      setUploadingType(null);
+    }
+  };
+
+  const handleDocumentUpload = async (docType: PartnerDocument['doc_type'], file: File) => {
+    setUploadingType(docType);
+    try {
+      const { dataUrl, fileName } = await compressAndReadUploadFile(file, 1280, 0.82);
+      await persistDocumentPayload(docType, dataUrl, fileName);
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Upload failed. Please try again.', 'اپ لوڈ ناکام ہو گیا۔ براہِ کرم دوبارہ کوشش کریں۔'));
       setUploadingType(null);
     }
   };
@@ -2245,7 +2270,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10]';
 
   return (
-    <div className="space-y-5 w-full max-w-3xl mx-auto pb-12">
+    <div className="space-y-5 w-full max-w-3xl mx-auto pb-24 md:pb-12">
       {/* Verification Status & Persistent ID Strip */}
       <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${statusTone}`}>
         <div className="flex items-start gap-3 min-w-0">
@@ -2428,36 +2453,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   {tr(lang, 'No Front Uploaded', 'فرنٹ اپ لوڈ نہیں')}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                  {uploadingType === 'cnic_front' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
-                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('cnic_front', f);
-                    }}
-                  />
-                </label>
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
-                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>{tr(lang, 'Gallery', 'گیلری')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('cnic_front', f);
-                    }}
-                  />
-                </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerDoc({ docType: 'cnic_front', docLabel: tr(lang, 'CNIC Front Copy', 'شناختی کارڈ فرنٹ') })}
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                >
+                  <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'cnic_front' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                    <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('cnic_front', f);
+                      }}
+                    />
+                  </label>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                    <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>{tr(lang, 'Gallery', 'گیلری')}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('cnic_front', f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -2472,36 +2507,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   {tr(lang, 'No Back Uploaded', 'بیک اپ لوڈ نہیں')}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                  {uploadingType === 'cnic_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
-                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('cnic_back', f);
-                    }}
-                  />
-                </label>
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
-                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>{tr(lang, 'Gallery', 'گیلری')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('cnic_back', f);
-                    }}
-                  />
-                </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerDoc({ docType: 'cnic_back', docLabel: tr(lang, 'CNIC Back Copy', 'شناختی کارڈ بیک') })}
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                >
+                  <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'cnic_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                    <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('cnic_back', f);
+                      }}
+                    />
+                  </label>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                    <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>{tr(lang, 'Gallery', 'گیلری')}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('cnic_back', f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -2623,36 +2668,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   {tr(lang, 'No Front Uploaded', 'فرنٹ اپ لوڈ نہیں')}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                  {uploadingType === 'driving_licence' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
-                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('driving_licence', f);
-                    }}
-                  />
-                </label>
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
-                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>{tr(lang, 'Gallery', 'گیلری')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('driving_licence', f);
-                    }}
-                  />
-                </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerDoc({ docType: 'driving_licence', docLabel: tr(lang, 'Licence Front Copy', 'لائسنس فرنٹ') })}
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                >
+                  <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'driving_licence' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                    <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('driving_licence', f);
+                      }}
+                    />
+                  </label>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                    <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>{tr(lang, 'Gallery', 'گیلری')}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('driving_licence', f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -2667,36 +2722,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   {tr(lang, 'No Back Uploaded', 'بیک اپ لوڈ نہیں')}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                  {uploadingType === 'driving_licence_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
-                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('driving_licence_back', f);
-                    }}
-                  />
-                </label>
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
-                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>{tr(lang, 'Gallery', 'گیلری')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('driving_licence_back', f);
-                    }}
-                  />
-                </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerDoc({ docType: 'driving_licence_back', docLabel: tr(lang, 'Licence Back Copy', 'لائسنس بیک') })}
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                >
+                  <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'driving_licence_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                    <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('driving_licence_back', f);
+                      }}
+                    />
+                  </label>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                    <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>{tr(lang, 'Gallery', 'گیلری')}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('driving_licence_back', f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -2789,36 +2854,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   {tr(lang, 'No Front Uploaded', 'فرنٹ اپ لوڈ نہیں')}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                  {uploadingType === 'vehicle_registration' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
-                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('vehicle_registration', f);
-                    }}
-                  />
-                </label>
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
-                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>{tr(lang, 'Gallery / PDF', 'گیلری')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('vehicle_registration', f);
-                    }}
-                  />
-                </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerDoc({ docType: 'vehicle_registration', docLabel: tr(lang, 'Registration Book Front', 'رجسٹریشن بک فرنٹ') })}
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                >
+                  <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'vehicle_registration' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                    <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('vehicle_registration', f);
+                      }}
+                    />
+                  </label>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                    <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>{tr(lang, 'Gallery / PDF', 'گیلری')}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('vehicle_registration', f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -2833,36 +2908,46 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   {tr(lang, 'No Back Uploaded', 'بیک اپ لوڈ نہیں')}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                  {uploadingType === 'vehicle_registration_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
-                  <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('vehicle_registration_back', f);
-                    }}
-                  />
-                </label>
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
-                  <Upload className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>{tr(lang, 'Gallery / PDF', 'گیلری')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleDocumentUpload('vehicle_registration_back', f);
-                    }}
-                  />
-                </label>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerDoc({ docType: 'vehicle_registration_back', docLabel: tr(lang, 'Registration Book Back', 'رجسٹریشن بک بیک') })}
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                >
+                  <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'vehicle_registration_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                    <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('vehicle_registration_back', f);
+                      }}
+                    />
+                  </label>
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white text-zinc-800 text-xs font-bold cursor-pointer border border-zinc-300 hover:bg-zinc-50">
+                    <Upload className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>{tr(lang, 'Gallery / PDF', 'گیلری')}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleDocumentUpload('vehicle_registration_back', f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -3288,6 +3373,19 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
         </form>
+      )}
+
+      {scannerDoc && (
+        <DocumentCameraScannerModal
+          open={Boolean(scannerDoc)}
+          docType={scannerDoc.docType}
+          docLabel={scannerDoc.docLabel}
+          lang={lang}
+          onClose={() => setScannerDoc(null)}
+          onComplete={async ({ fileName, fileDataUrl, ocrData }) => {
+            await persistDocumentPayload(scannerDoc.docType, fileDataUrl, fileName, ocrData);
+          }}
+        />
       )}
     </div>
   );

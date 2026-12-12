@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { tr, trBookingStatus, trPaymentStatus, trService } from '../i18n/translations';
+import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../i18n/translations';
 import type { Booking, Language } from '../types';
 import {
   buildBookingWhatsAppUrl,
@@ -32,17 +32,6 @@ interface InvoiceViewerModalProps {
   onClose: () => void;
 }
 
-function formatCleanCategory(rawName: string | undefined, lang: Language): string {
-  const clean = String(rawName || 'Economy').trim();
-  if (!clean.includes('·')) return clean;
-  const parts = clean
-    .split('·')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length <= 1) return clean;
-  return lang === 'ur' ? parts[1] || parts[0] : parts[0];
-}
-
 export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
   booking,
   viewerRole,
@@ -57,10 +46,10 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
   const fin = getInvoiceFinancialBreakdown(booking);
   const isPaid = String(booking.payment_status || '').toUpperCase() === 'PAID';
   const confirmedTxs = (booking.transactions || []).filter((t) => t.status === 'confirmed');
-  const categoryLabel = formatCleanCategory(booking.vehicle_category_name || booking.vehicle_category_id, lang);
+  const categoryLabel = formatVehicleLabel(booking.vehicle_category_name || booking.vehicle_category_id, lang);
   const issuedDate = (booking.created_at || new Date().toISOString()).slice(0, 10);
-  const pickupArea = extractShortAreaName(booking.pickup_address, tr(lang, 'Pickup Point', 'پِک اپ مقام'));
-  const dropoffArea = extractShortAreaName(booking.dropoff_address, tr(lang, 'Drop-off Point', 'ڈراپ آف مقام'));
+  const pickupArea = extractShortAreaName(booking.pickup_address, tr(lang, 'Pickup Point', 'پِک اپ مقام'), lang);
+  const dropoffArea = extractShortAreaName(booking.dropoff_address, tr(lang, 'Drop-off Point', 'ڈراپ آف مقام'), lang);
   const pickupGoogleUrl = getGoogleMapsPinUrl(booking.pickup_lat, booking.pickup_lng, booking.pickup_address);
   const dropoffGoogleUrl = getGoogleMapsPinUrl(booking.dropoff_lat, booking.dropoff_lng, booking.dropoff_address);
   const googleRouteUrl = getGoogleMapsRouteUrl(
@@ -341,7 +330,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                     {tr(lang, 'Distance & Duration', 'فاصلہ اور دورانیہ')}
                   </th>
                   <td dir="ltr" className="px-4 py-2.5 font-mono font-semibold text-[#0D0D10]">
-                    {booking.distance_km} km ({booking.duration_min} min est.)
+                    {booking.distance_km} {tr(lang, 'km', 'کلومیٹر')} ({booking.duration_min} {tr(lang, 'min', 'منٹ')})
                   </td>
                 </tr>
               </tbody>

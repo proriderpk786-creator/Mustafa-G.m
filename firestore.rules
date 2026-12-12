@@ -55,6 +55,10 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/available_rides/$(rideId));
     }
 
+    function parentDriverRouteExists(routeId) {
+      return exists(/databases/$(database)/documents/driver_routes/$(routeId));
+    }
+
     // =========================================================================
     // Validation Blueprints (Anti-Update-Gap: NO existing()/diff() inside!)
     // =========================================================================
@@ -412,6 +416,109 @@ service cloud.firestore {
         && (!('adminVerified' in data) || data.adminVerified is bool)
         && (!('note' in data) || (data.note is string && data.note.size() <= 200))
         && data.updatedByRole is string && data.updatedByRole in ['passenger', 'partner', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverRoute(data, expectedRouteId) {
+      return data.keys().hasAll([
+          'id', 'partnerId', 'partnerName', 'title',
+          'startAddress', 'startLat', 'startLng',
+          'endAddress', 'endLat', 'endLng',
+          'totalSeats', 'seats', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'partnerId', 'partnerName', 'partnerAvatarUrl', 'partnerVerificationStatus',
+          'title', 'serviceTypes', 'startAddress', 'startLat', 'startLng',
+          'endAddress', 'endLat', 'endLng',
+          'leaveHomeTime', 'pickupFirstTime', 'endArrivalTime',
+          'returnDepartureTime', 'returnArrivalTime',
+          'isRoundTrip', 'scheduleDays', 'packageDays',
+          'totalDistanceKm', 'estimatedDurationMin',
+          'vehicleCategoryId', 'vehicleName', 'vehicleNumber',
+          'totalSeats', 'ratePerKmPkr', 'stops', 'seats', 'routePolylineJson',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedRouteId
+        && isValidId(data.partnerId)
+        && data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 120
+        && (!('partnerAvatarUrl' in data) || data.partnerAvatarUrl == null || (data.partnerAvatarUrl is string && data.partnerAvatarUrl.size() <= 500))
+        && (!('partnerVerificationStatus' in data) || data.partnerVerificationStatus == null || (data.partnerVerificationStatus is string && data.partnerVerificationStatus.size() <= 40))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('serviceTypes' in data) || (
+          data.serviceTypes is list
+          && data.serviceTypes.size() >= 1
+          && data.serviceTypes.size() <= 3
+          && data.serviceTypes[0] is string
+        ))
+        && data.startAddress is string && data.startAddress.size() >= 1 && data.startAddress.size() <= 300
+        && data.startLat is number && data.startLat >= -90 && data.startLat <= 90
+        && data.startLng is number && data.startLng >= -180 && data.startLng <= 180
+        && data.endAddress is string && data.endAddress.size() >= 1 && data.endAddress.size() <= 300
+        && data.endLat is number && data.endLat >= -90 && data.endLat <= 90
+        && data.endLng is number && data.endLng >= -180 && data.endLng <= 180
+        && (!('leaveHomeTime' in data) || (data.leaveHomeTime is string && data.leaveHomeTime.size() <= 32))
+        && (!('pickupFirstTime' in data) || (data.pickupFirstTime is string && data.pickupFirstTime.size() <= 32))
+        && (!('endArrivalTime' in data) || (data.endArrivalTime is string && data.endArrivalTime.size() <= 32))
+        && (!('returnDepartureTime' in data) || (data.returnDepartureTime is string && data.returnDepartureTime.size() <= 32))
+        && (!('returnArrivalTime' in data) || (data.returnArrivalTime is string && data.returnArrivalTime.size() <= 32))
+        && (!('isRoundTrip' in data) || data.isRoundTrip is bool)
+        && (!('scheduleDays' in data) || (
+          data.scheduleDays is list
+          && data.scheduleDays.size() <= 7
+          && (data.scheduleDays.size() == 0 || data.scheduleDays[0] is string)
+        ))
+        && (!('packageDays' in data) || (data.packageDays is number && data.packageDays >= 1 && data.packageDays <= 31))
+        && (!('totalDistanceKm' in data) || (data.totalDistanceKm is number && data.totalDistanceKm >= 0 && data.totalDistanceKm <= 2000))
+        && (!('estimatedDurationMin' in data) || (data.estimatedDurationMin is number && data.estimatedDurationMin >= 0 && data.estimatedDurationMin <= 20000))
+        && (!('vehicleCategoryId' in data) || (data.vehicleCategoryId is string && data.vehicleCategoryId.size() <= 64))
+        && (!('vehicleName' in data) || (data.vehicleName is string && data.vehicleName.size() <= 120))
+        && (!('vehicleNumber' in data) || (data.vehicleNumber is string && data.vehicleNumber.size() <= 40))
+        && data.totalSeats is number && data.totalSeats >= 1 && data.totalSeats <= 28
+        && (!('ratePerKmPkr' in data) || (data.ratePerKmPkr is number && data.ratePerKmPkr >= 0 && data.ratePerKmPkr <= 10000))
+        && (!('stops' in data) || (data.stops is list && data.stops.size() <= 12 && (data.stops.size() == 0 || data.stops[0] is map)))
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 28 && data.seats[0] is map
+        && (!('routePolylineJson' in data) || (data.routePolylineJson is string && data.routePolylineJson.size() <= 16000))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRouteSeatBooking(data, expectedRouteId, expectedBookingId) {
+      return data.keys().hasAll([
+          'id', 'routeId', 'partnerId', 'passengerId', 'passengerName',
+          'passengerGender', 'seatNumbers', 'totalFarePkr', 'companyPaidPkr',
+          'driverRemainingPkr', 'paymentPlan', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'routeId', 'partnerId', 'passengerId', 'passengerName', 'passengerPhone',
+          'passengerGender', 'seatNumbers', 'serviceType',
+          'pickupAddress', 'dropoffAddress', 'matchedPickupStop', 'matchedDropoffStop',
+          'pickupEta', 'dropoffEta', 'totalFarePkr', 'companyPaidPkr', 'driverRemainingPkr',
+          'paymentPlan', 'paymentMethod', 'tidRef', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedBookingId
+        && isValidId(data.routeId) && data.routeId.size() <= 64 && data.routeId == expectedRouteId
+        && isValidId(data.partnerId)
+        && isValidId(data.passengerId)
+        && data.passengerName is string && data.passengerName.size() >= 1 && data.passengerName.size() <= 120
+        && (!('passengerPhone' in data) || data.passengerPhone == null || (data.passengerPhone is string && data.passengerPhone.size() <= 32))
+        && data.passengerGender is string && data.passengerGender in ['ladies', 'gents']
+        && data.seatNumbers is list && data.seatNumbers.size() >= 1 && data.seatNumbers.size() <= 28 && data.seatNumbers[0] is number
+        && (!('serviceType' in data) || (data.serviceType is string && data.serviceType in ['pick_and_drop', 'ride_sharing', 'fuel_sharing']))
+        && (!('pickupAddress' in data) || (data.pickupAddress is string && data.pickupAddress.size() <= 300))
+        && (!('dropoffAddress' in data) || (data.dropoffAddress is string && data.dropoffAddress.size() <= 300))
+        && (!('matchedPickupStop' in data) || (data.matchedPickupStop is string && data.matchedPickupStop.size() <= 300))
+        && (!('matchedDropoffStop' in data) || (data.matchedDropoffStop is string && data.matchedDropoffStop.size() <= 300))
+        && (!('pickupEta' in data) || (data.pickupEta is string && data.pickupEta.size() <= 32))
+        && (!('dropoffEta' in data) || (data.dropoffEta is string && data.dropoffEta.size() <= 32))
+        && data.totalFarePkr is number && data.totalFarePkr >= 0 && data.totalFarePkr <= 10000000
+        && data.companyPaidPkr is number && data.companyPaidPkr >= 0 && data.companyPaidPkr <= 10000000
+        && data.driverRemainingPkr is number && data.driverRemainingPkr >= 0 && data.driverRemainingPkr <= 10000000
+        && data.paymentPlan is string && data.paymentPlan in ['company_10pct', 'full_wallet']
+        && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod in ['wallet', 'jazzcash', 'easypaisa', 'bank_transfer']))
+        && (!('tidRef' in data) || (data.tidRef is string && data.tidRef.size() <= 80))
+        && data.status is string && data.status in ['confirmed', 'cancelled', 'completed']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -926,6 +1033,72 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(partnerId) && (isOwner(partnerId) || isAdmin());
+    }
+
+    // Driver Registered Daily Routes (Real-time cross-device sync for Pick & Drop, Ride Sharing, Fuel Sharing)
+    match /driver_routes/{routeId} {
+      allow get: if isValidId(routeId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(routeId)
+        && isVerifiedUser()
+        && isValidDriverRoute(incoming(), routeId)
+        && (incoming().partnerId == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(routeId)
+        && isVerifiedUser()
+        && isValidDriverRoute(incoming(), routeId)
+        && incoming().id == existing().id
+        && incoming().partnerId == existing().partnerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || existing().partnerId == request.auth.uid
+          || (
+            existing().isActive == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['seats', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(routeId) && isVerifiedUser() && (existing().partnerId == request.auth.uid || isAdmin());
+
+      match /seat_bookings/{seatBookingId} {
+        allow get: if isValidId(routeId) && isValidId(seatBookingId) && isVerifiedUser() && (
+          existing().passengerId == request.auth.uid ||
+          existing().partnerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isVerifiedUser() && (
+          existing().passengerId == request.auth.uid ||
+          existing().partnerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isValidId(routeId) && isValidId(seatBookingId)
+          && isVerifiedUser()
+          && isValidRouteSeatBooking(incoming(), routeId, seatBookingId)
+          && parentDriverRouteExists(routeId)
+          && incoming().passengerId == request.auth.uid
+          && incoming().partnerId == get(/databases/$(database)/documents/driver_routes/$(routeId)).data.partnerId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(routeId) && isValidId(seatBookingId)
+          && isVerifiedUser()
+          && isValidRouteSeatBooking(incoming(), routeId, seatBookingId)
+          && incoming().id == existing().id
+          && incoming().routeId == existing().routeId
+          && incoming().passengerId == existing().passengerId
+          && incoming().partnerId == existing().partnerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || (
+              (existing().partnerId == request.auth.uid || existing().passengerId == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(routeId) && isValidId(seatBookingId) && isAdmin();
+      }
     }
   }
 }

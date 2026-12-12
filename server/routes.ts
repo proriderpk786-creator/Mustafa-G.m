@@ -734,7 +734,7 @@ export function registerAppRoutes(app: Express) {
         ratePerKm: Number(getSetting('schedule_rate_per_km', '38')),
       },
       themeConfig: {
-        themeId: getSetting('app_theme', 'obsidian-gold'),
+        themeId: getSetting('app_theme', 'classic-ivory'),
         homeLayout: getSetting('home_layout', 'sovereign'),
         authLayout: getSetting('auth_layout', 'hero-sheet'),
         forceGlobal: getSetting('theme_force_global', '0') === '1',
@@ -747,6 +747,8 @@ export function registerAppRoutes(app: Express) {
         } catch {
           parsed = {};
         }
+        const hexOr = (val: unknown, fallback: string) =>
+          typeof val === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(val.trim()) ? val.trim() : fallback;
         return {
           aiAssistantEnabled: parsed.aiAssistantEnabled !== false,
           aiPassengerEnabled: parsed.aiPassengerEnabled !== false,
@@ -762,6 +764,14 @@ export function registerAppRoutes(app: Express) {
           authShowFacebookComingSoon: Boolean(parsed.authShowFacebookComingSoon),
           authShowComingSoonFooter: Boolean(parsed.authShowComingSoonFooter),
           authShowHeroBannerText: Boolean(parsed.authShowHeroBannerText),
+          screenBgColor: hexOr(parsed.screenBgColor, '#FFFFFF'),
+          cardBgColor: hexOr(parsed.cardBgColor, '#FFFFFF'),
+          primaryBtnBgColor: hexOr(parsed.primaryBtnBgColor, '#0D0D10'),
+          primaryBtnTextColor: hexOr(parsed.primaryBtnTextColor, '#FFFFFF'),
+          secondaryBtnBgColor: hexOr(parsed.secondaryBtnBgColor, '#FFFFFF'),
+          secondaryBtnTextColor: hexOr(parsed.secondaryBtnTextColor, '#0D0D10'),
+          maleAcceptColor: hexOr(parsed.maleAcceptColor, '#2563EB'),
+          femaleAcceptColor: hexOr(parsed.femaleAcceptColor, '#EC4899'),
         };
       })(),
       fleet,
@@ -3348,6 +3358,11 @@ export function registerAppRoutes(app: Express) {
     res.json({ ok: true });
   });
 
+  app.post('/api/passenger/notifications/:id/read', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ? AND role = ?').run(req.params.id, req.auth!.sub, 'passenger');
+    res.json({ ok: true });
+  });
+
   app.delete('/api/passenger/notifications/:id', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
     db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ? AND role = ?').run(req.params.id, req.auth!.sub, 'passenger');
     res.json({ ok: true });
@@ -5643,6 +5658,21 @@ export function registerAppRoutes(app: Express) {
     res.json({ ok: true });
   });
 
+  app.post('/api/partner/notifications/:id/read', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ? AND role = ?').run(req.params.id, req.auth!.sub, 'partner');
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/partner/notifications/:id', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ? AND role = ?').run(req.params.id, req.auth!.sub, 'partner');
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/partner/notifications', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    db.prepare('DELETE FROM notifications WHERE user_id = ? AND role = ?').run(req.auth!.sub, 'partner');
+    res.json({ ok: true });
+  });
+
   app.get('/api/partner/support', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     const tickets = db
       .prepare('SELECT * FROM support_tickets WHERE user_id = ? AND role = ? ORDER BY created_at DESC')
@@ -5705,23 +5735,31 @@ Return a valid JSON object with EXACTLY the following keys:
 }
 If a field is not present in this specific image, return empty string "" for that field.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
-        contents: [
-          {
-            inlineData: {
-              mimeType,
-              data: base64Data,
+      const runOcrModel = (modelName: string) =>
+        ai.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              inlineData: {
+                mimeType,
+                data: base64Data,
+              },
             },
+            {
+              text: prompt,
+            },
+          ],
+          config: {
+            responseMimeType: 'application/json',
           },
-          {
-            text: prompt,
-          },
-        ],
-        config: {
-          responseMimeType: 'application/json',
-        },
-      });
+        });
+
+      let response;
+      try {
+        response = await runOcrModel('gemini-3.1-flash-lite');
+      } catch {
+        response = await runOcrModel('gemini-2.5-flash');
+      }
 
       const text = response.text || '{}';
       let parsed = {};
@@ -6806,6 +6844,7 @@ If a field is not present in this specific image, return empty string "" for tha
       vehicle_category_id: row.vehicle_category_id,
       vehicle_name: row.vehicle_name || 'Verified Car',
       vehicle_number: row.vehicle_number || '',
+      vehicle_photo_url: row.vehicle_photo_url || null,
       total_seats: Number(row.total_seats || seats.length || 4),
       rate_per_km_pkr: Number(row.rate_per_km_pkr || 25),
       route_polyline: safeParseJson<Array<[number, number]>>(row.route_polyline_json, []),
@@ -7038,7 +7077,10 @@ If a field is not present in this specific image, return empty string "" for tha
     const rows = db
       .prepare(`
         SELECT r.*, u.full_name AS partner_name, u.phone AS partner_phone, u.whatsapp AS partner_whatsapp,
-               pp.avatar_url AS partner_avatar_url, pp.verification_status AS partner_verification_status
+               pp.avatar_url AS partner_avatar_url, pp.verification_status AS partner_verification_status,
+               (SELECT pd.file_data_url FROM partner_documents pd
+                WHERE pd.partner_id = r.partner_id AND pd.doc_type = 'vehicle_photo'
+                ORDER BY pd.uploaded_at DESC LIMIT 1) AS vehicle_photo_url
         FROM driver_routes r
         JOIN users u ON u.id = r.partner_id
         LEFT JOIN partner_profiles pp ON pp.user_id = r.partner_id
@@ -7384,6 +7426,9 @@ If a field is not present in this specific image, return empty string "" for tha
       .prepare(`
         SELECT r.*, u.full_name AS partner_name,
                pp.avatar_url AS partner_avatar_url, pp.verification_status AS partner_verification_status,
+               (SELECT pd.file_data_url FROM partner_documents pd
+                WHERE pd.partner_id = r.partner_id AND pd.doc_type = 'vehicle_photo'
+                ORDER BY pd.uploaded_at DESC LIMIT 1) AS vehicle_photo_url,
                fc.slug AS fleet_slug, fc.per_km_min_pkr, fc.per_km_max_pkr,
                (SELECT AVG(br.rating) FROM booking_ratings br WHERE br.partner_id = r.partner_id) AS partner_avg_rating,
                (SELECT COUNT(*) FROM bookings bk WHERE bk.partner_id = r.partner_id AND bk.status = 'completed') AS partner_completed_trips
