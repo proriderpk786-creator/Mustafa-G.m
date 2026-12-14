@@ -93,27 +93,27 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
   ];
 
   // Semantic surface & typography classes tuned for crisp Light (White) & Dark parity
-  const headingColor = isDark ? 'text-white' : 'text-[#0D0D10]';
+  const headingColor = isDark ? 'text-white' : 'text-ds-text';
   const bodyColor = isDark ? 'text-zinc-200' : 'text-zinc-700';
   const mutedColor = isDark ? 'text-zinc-400' : 'text-zinc-600';
-  const kickerColor = isDark ? 'text-[#F4C430]' : 'text-[#9A6E08]';
+  const kickerColor = isDark ? 'text-ds-gold-bright' : 'text-ds-gold-dark';
   const cardBase = isDark
-    ? 'bg-[#131419] border border-[#D4A017]/30 text-white'
-    : 'bg-white border border-zinc-200 text-[#0D0D10] shadow-[0_1px_3px_rgba(13,13,16,0.04)]';
+    ? 'bg-ds-obsidian-soft border border-ds-gold/30 text-white'
+    : 'bg-white border border-zinc-200 text-ds-text shadow-[0_1px_3px_rgba(13,13,16,0.04)]';
 
   return (
     <div
       dir={isUr ? 'rtl' : 'ltr'}
-      className={`min-h-screen flex flex-col transition-colors duration-200 selection:bg-[#F4C430] selection:text-[#0D0D10] ${
-        isDark ? 'bg-[#08080B] text-white' : 'bg-white text-[#0D0D10]'
+      className={`min-h-screen flex flex-col transition-colors duration-200 selection:bg-ds-gold-bright selection:text-ds-text ${
+        isDark ? 'bg-ds-obsidian-deep text-white' : 'bg-white text-ds-text'
       }`}
     >
       {/* Top Navigation Bar (Strict Mobile Fit, Zero Clipping) */}
       <header
         className={`sticky top-0 z-30 backdrop-blur-md border-b transition-colors ${
           isDark
-            ? 'bg-[#0D0D10]/95 border-[#D4A017]/30 text-white'
-            : 'bg-white/95 border-zinc-200 text-[#0D0D10] shadow-[0_1px_4px_rgba(13,13,16,0.04)]'
+            ? 'bg-ds-obsidian/95 border-ds-gold/30 text-white'
+            : 'bg-white/95 border-zinc-200 text-ds-text shadow-[0_1px_4px_rgba(13,13,16,0.04)]'
         }`}
       >
         <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-6">
@@ -127,13 +127,13 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
 
           <nav
             className={`hidden lg:flex items-center gap-6 text-sm font-extrabold ${
-              isDark ? 'text-zinc-200' : 'text-[#0D0D10]'
+              isDark ? 'text-zinc-200' : 'text-ds-text'
             }`}
           >
             <a
               href="#services"
               className={`transition-colors whitespace-nowrap shrink-0 underline-offset-8 hover:underline ${
-                isDark ? 'hover:text-[#F4C430]' : 'hover:text-[#9A6E08]'
+                isDark ? 'hover:text-ds-gold-bright' : 'hover:text-ds-gold-dark'
               }`}
             >
               {tr(lang, 'Services', 'سہولیات')}
@@ -141,7 +141,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <a
               href="#packages"
               className={`transition-colors whitespace-nowrap shrink-0 underline-offset-8 hover:underline ${
-                isDark ? 'hover:text-[#F4C430]' : 'hover:text-[#9A6E08]'
+                isDark ? 'hover:text-ds-gold-bright' : 'hover:text-ds-gold-dark'
               }`}
             >
               {tr(lang, 'Packages', 'پیکیجز')}
@@ -149,7 +149,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <a
               href="#fleet"
               className={`transition-colors whitespace-nowrap shrink-0 underline-offset-8 hover:underline ${
-                isDark ? 'hover:text-[#F4C430]' : 'hover:text-[#9A6E08]'
+                isDark ? 'hover:text-ds-gold-bright' : 'hover:text-ds-gold-dark'
               }`}
             >
               {tr(lang, 'Fleet', 'گاڑیاں')}
@@ -158,7 +158,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
               type="button"
               onClick={() => onNavigate('/about')}
               className={`transition-colors whitespace-nowrap shrink-0 underline-offset-8 hover:underline ${
-                isDark ? 'hover:text-[#F4C430]' : 'hover:text-[#9A6E08]'
+                isDark ? 'hover:text-ds-gold-bright' : 'hover:text-ds-gold-dark'
               }`}
             >
               {tr(lang, 'About', 'ہمارے بارے میں')}
@@ -167,7 +167,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
               type="button"
               onClick={() => onNavigate('/privacy')}
               className={`transition-colors whitespace-nowrap shrink-0 underline-offset-8 hover:underline ${
-                isDark ? 'hover:text-[#F4C430]' : 'hover:text-[#9A6E08]'
+                isDark ? 'hover:text-ds-gold-bright' : 'hover:text-ds-gold-dark'
               }`}
             >
               {tr(lang, 'Privacy', 'پرائیویسی')}
@@ -181,10 +181,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/passenger')}
-              className={`pr-no-recolor px-2 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[10.5px] sm:text-xs font-extrabold transition-all whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[38px] ${
+              className={`pr-no-recolor px-2 sm:px-4 py-1.5 sm:py-2 rounded-xl text-ds-2xs sm:text-xs font-extrabold transition-all whitespace-nowrap shrink-0 min-h-ds-touch-xs sm:min-h-ds-touch-sm ${
                 isDark
-                  ? 'bg-gradient-to-r from-[#F4C430] to-[#B8860B] text-[#0D0D10] shadow-lg hover:brightness-105'
-                  : 'bg-[#0D0D10] text-white hover:bg-zinc-800 shadow-sm'
+                  ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold-deep text-ds-text shadow-lg hover:brightness-105'
+                  : 'bg-ds-obsidian text-white hover:bg-zinc-800 shadow-sm'
               }`}
             >
               {tr(lang, 'Book a Ride', 'سواری بُک کریں')}
@@ -197,7 +197,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       <section
         className={`relative border-b overflow-hidden transition-colors ${
           isDark
-            ? 'border-[#D4A017]/25 bg-gradient-to-b from-[#0D0D10] via-[#111218] to-[#08080B]'
+            ? 'border-ds-gold/25 bg-gradient-to-b from-ds-obsidian via-[#111218] to-ds-obsidian-deep'
             : 'border-zinc-200 bg-gradient-to-b from-[#FFFDF9] to-white'
         }`}
       >
@@ -213,7 +213,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
             {/* Editorial Text & Action Column */}
             <div className="lg:col-span-6 flex flex-col justify-center space-y-4 sm:space-y-5">
-              <p className={`text-[11px] sm:text-xs font-extrabold tracking-[0.14em] uppercase ${kickerColor}`}>
+              <p className={`text-ds-micro sm:text-xs font-extrabold tracking-[0.14em] uppercase ${kickerColor}`}>
                 {tr(
                   lang,
                   'Pakistan Smart Mobility · Islamabad · Lahore · Karachi',
@@ -245,23 +245,23 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('/passenger')}
-                  className={`pr-no-recolor inline-flex items-center gap-2 px-5 sm:px-6 py-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A017] ${
+                  className={`pr-no-recolor inline-flex items-center gap-2 px-5 sm:px-6 py-3 rounded-xl text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap min-h-ds-touch focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ds-gold ${
                     isDark
-                      ? 'bg-gradient-to-r from-[#F4C430] to-[#B8860B] text-[#0D0D10] shadow-lg hover:brightness-105'
-                      : 'bg-[#0D0D10] text-white hover:bg-zinc-800 shadow-sm'
+                      ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold-deep text-ds-text shadow-lg hover:brightness-105'
+                      : 'bg-ds-obsidian text-white hover:bg-zinc-800 shadow-sm'
                   }`}
                 >
                   {tr(lang, 'Book a Ride', 'سواری بُک کریں')}
-                  <ArrowRight className={`w-4 h-4 ${isDark ? '' : 'text-[#F4C430]'} ${isUr ? 'rotate-180' : ''}`} />
+                  <ArrowRight className={`w-4 h-4 ${isDark ? '' : 'text-ds-gold-bright'} ${isUr ? 'rotate-180' : ''}`} />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onNavigate('/partner')}
-                  className={`pr-no-recolor inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition-all whitespace-nowrap min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A017] ${
+                  className={`pr-no-recolor inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition-all whitespace-nowrap min-h-ds-touch focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ds-gold ${
                     isDark
-                      ? 'bg-[#16171F] text-white border-[#D4A017]/75 hover:border-[#F4C430] hover:bg-[#1E202B]'
-                      : 'bg-white text-[#0D0D10] border-[#0D0D10] hover:bg-zinc-50'
+                      ? 'bg-ds-obsidian-soft text-white border-ds-gold/75 hover:border-ds-gold-bright hover:bg-[#1E202B]'
+                      : 'bg-white text-ds-text border-ds-obsidian hover:bg-zinc-50'
                   }`}
                 >
                   {tr(lang, 'Become a Pro Partner', 'پرو پارٹنر بنیں')}
@@ -271,13 +271,13 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                   <button
                     type="button"
                     onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'))}
-                    className={`pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition-all whitespace-nowrap min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A017] ${
+                    className={`pr-no-recolor inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition-all whitespace-nowrap min-h-ds-touch focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ds-gold ${
                       isDark
-                        ? 'bg-[#1A160B] border-[#D4A017]/60 text-[#F4C430] hover:bg-[#D4A017]/15'
-                        : 'bg-[#FFFDF5] border-[#D4A017] text-[#0D0D10] hover:bg-amber-50'
+                        ? 'bg-[#1A160B] border-ds-gold/60 text-ds-gold-bright hover:bg-ds-gold/15'
+                        : 'bg-ds-surface-warm border-ds-gold text-ds-text hover:bg-amber-50'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
+                    <Sparkles className="w-3.5 h-3.5 text-ds-gold" />
                     {tr(lang, 'AI Help', 'اے آئی مدد')}
                   </button>
                 )}
@@ -287,9 +287,9 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             {/* Clean Unobstructed Vehicle Showcase Column */}
             <div className="lg:col-span-6 flex">
               <div
-                className={`hero-image-container relative w-full aspect-[16/10] lg:aspect-auto lg:h-full lg:min-h-[380px] rounded-3xl overflow-hidden flex items-center justify-center ${
+                className={`hero-image-container relative w-full aspect-[16/10] lg:aspect-auto lg:h-full lg:min-h-[23.75rem] rounded-3xl overflow-hidden flex items-center justify-center ${
                   isDark
-                    ? 'border-2 border-[#D4A017]/50 bg-[#0D0D10] shadow-2xl'
+                    ? 'border-2 border-ds-gold/50 bg-ds-obsidian shadow-2xl'
                     : 'border border-zinc-200 bg-zinc-100 shadow-lg'
                 }`}
               >
@@ -307,9 +307,9 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                     decoding="async"
                   />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#18181B] via-[#0D0D10] to-[#1F1A0C] p-6">
-                    <CarFront className="w-14 h-14 text-[#F4C430]" />
-                    <span className="font-display text-sm font-bold text-[#F4C430]">PRO RIDER AI</span>
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#18181B] via-ds-obsidian to-[#1F1A0C] p-6">
+                    <CarFront className="w-14 h-14 text-ds-gold-bright" />
+                    <span className="font-display text-sm font-bold text-ds-gold-bright">PRO RIDER AI</span>
                   </div>
                 )}
               </div>
@@ -344,14 +344,14 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                 key={stat.val}
                 className={`rounded-2xl p-4 sm:p-5 border transition-colors ${
                   isDark
-                    ? 'bg-[#131419] border-[#D4A017]/25 text-white'
-                    : 'bg-[#F8F8FA] border-zinc-200 text-[#0D0D10]'
+                    ? 'bg-ds-obsidian-soft border-ds-gold/25 text-white'
+                    : 'bg-ds-canvas-soft border-zinc-200 text-ds-text'
                 }`}
               >
                 <div className={`font-display text-lg sm:text-2xl font-extrabold tabular-nums ${headingColor}`}>
                   {stat.val}
                 </div>
-                <p className={`text-[11px] sm:text-xs font-semibold mt-1 leading-snug ${mutedColor}`}>
+                <p className={`text-ds-micro sm:text-xs font-semibold mt-1 leading-snug ${mutedColor}`}>
                   {stat.sub}
                 </p>
               </div>
@@ -363,7 +363,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       {/* Services */}
       <section
         id="services"
-        className={`w-full py-14 sm:py-16 transition-colors ${isDark ? 'bg-[#08080B]' : 'bg-white'}`}
+        className={`w-full py-14 sm:py-16 transition-colors ${isDark ? 'bg-ds-obsidian-deep' : 'bg-white'}`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="max-w-2xl space-y-2.5">
@@ -390,7 +390,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <div className={`rounded-2xl p-6 sm:p-7 space-y-3.5 transition-colors ${cardBase}`}>
               <div
                 className={`w-11 h-11 rounded-xl flex items-center justify-center ${
-                  isDark ? 'bg-[#1D1F27] text-[#F4C430] border border-[#D4A017]/30' : 'bg-[#0D0D10] text-[#F4C430]'
+                  isDark ? 'bg-ds-obsidian-elevated text-ds-gold-bright border border-ds-gold/30' : 'bg-ds-obsidian text-ds-gold-bright'
                 }`}
               >
                 <MapPin className="w-5 h-5" />
@@ -410,7 +410,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <div className={`rounded-2xl p-6 sm:p-7 space-y-3.5 transition-colors ${cardBase}`}>
               <div
                 className={`w-11 h-11 rounded-xl flex items-center justify-center ${
-                  isDark ? 'bg-[#1D1F27] text-[#F4C430] border border-[#D4A017]/30' : 'bg-[#0D0D10] text-[#F4C430]'
+                  isDark ? 'bg-ds-obsidian-elevated text-ds-gold-bright border border-ds-gold/30' : 'bg-ds-obsidian text-ds-gold-bright'
                 }`}
               >
                 <Users className="w-5 h-5" />
@@ -430,7 +430,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <div className={`rounded-2xl p-6 sm:p-7 space-y-3.5 transition-colors ${cardBase}`}>
               <div
                 className={`w-11 h-11 rounded-xl flex items-center justify-center ${
-                  isDark ? 'bg-[#1D1F27] text-[#F4C430] border border-[#D4A017]/30' : 'bg-[#0D0D10] text-[#F4C430]'
+                  isDark ? 'bg-ds-obsidian-elevated text-ds-gold-bright border border-ds-gold/30' : 'bg-ds-obsidian text-ds-gold-bright'
                 }`}
               >
                 <Fuel className="w-5 h-5" />
@@ -455,15 +455,15 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
         id="how-it-works"
         className={`w-full py-14 sm:py-16 border-y transition-colors ${
           isDark
-            ? 'bg-[#0D0D10] border-[#D4A017]/25 text-white'
-            : 'bg-[#F4F5F7] border-zinc-200 text-[#0D0D10]'
+            ? 'bg-ds-obsidian border-ds-gold/25 text-white'
+            : 'bg-[#F4F5F7] border-zinc-200 text-ds-text'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
           <div
             className={`rounded-2xl p-6 sm:p-8 space-y-5 ${
               isDark
-                ? 'bg-[#14151B] border border-[#D4A017]/25'
+                ? 'bg-[#14151B] border border-ds-gold/25'
                 : 'bg-white border border-zinc-200 shadow-[0_1px_3px_rgba(13,13,16,0.04)]'
             }`}
           >
@@ -500,10 +500,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/passenger')}
-              className={`pr-no-recolor mt-2 inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold transition-colors min-h-[42px] ${
+              className={`pr-no-recolor mt-2 inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold transition-colors min-h-ds-touch ${
                 isDark
-                  ? 'bg-[#D4A017] text-[#0D0D10] hover:bg-[#EAB308]'
-                  : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+                  ? 'bg-ds-gold text-ds-text hover:bg-ds-gold-soft'
+                  : 'bg-ds-obsidian text-white hover:bg-zinc-800'
               }`}
             >
               {tr(lang, 'Book a Ride Now', 'ابھی سواری بُک کریں')}
@@ -514,7 +514,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
           <div
             className={`rounded-2xl p-6 sm:p-8 space-y-5 ${
               isDark
-                ? 'bg-[#14151B] border border-[#D4A017]/25'
+                ? 'bg-[#14151B] border border-ds-gold/25'
                 : 'bg-white border border-zinc-200 shadow-[0_1px_3px_rgba(13,13,16,0.04)]'
             }`}
           >
@@ -551,10 +551,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/partner')}
-              className={`pr-no-recolor mt-2 inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold transition-colors min-h-[42px] ${
+              className={`pr-no-recolor mt-2 inline-flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-extrabold transition-colors min-h-ds-touch ${
                 isDark
-                  ? 'border border-[#D4A017] text-[#F4C430] hover:bg-[#D4A017] hover:text-[#0D0D10]'
-                  : 'border-2 border-[#0D0D10] text-[#0D0D10] bg-white hover:bg-[#0D0D10] hover:text-white'
+                  ? 'border border-ds-gold text-ds-gold-bright hover:bg-ds-gold hover:text-ds-text'
+                  : 'border-2 border-ds-obsidian text-ds-text bg-white hover:bg-ds-obsidian hover:text-white'
               }`}
             >
               {tr(lang, 'Pro Partner Login / Register', 'پرو پارٹنر لاگ ان / رجسٹریشن')}
@@ -567,7 +567,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       {/* Monthly Packages */}
       <section
         id="packages"
-        className={`w-full py-14 sm:py-16 transition-colors ${isDark ? 'bg-[#08080B]' : 'bg-white'}`}
+        className={`w-full py-14 sm:py-16 transition-colors ${isDark ? 'bg-ds-obsidian-deep' : 'bg-white'}`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -587,7 +587,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
               type="button"
               onClick={() => onNavigate('/passenger')}
               className={`text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                isDark ? 'text-[#F4C430] hover:text-white' : 'text-[#0D0D10] hover:text-[#9A6E08]'
+                isDark ? 'text-ds-gold-bright hover:text-white' : 'text-ds-text hover:text-ds-gold-dark'
               }`}
             >
               {tr(lang, 'Schedule a Monthly Package', 'ماہانہ پیکیج بُک کریں')}
@@ -620,7 +620,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                 >
                   <span
                     className={`font-mono text-xl font-extrabold tabular-nums ${
-                      isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'
+                      isDark ? 'text-ds-gold-bright' : 'text-ds-text'
                     }`}
                   >
                     Rs. {pkg.base_monthly_pkr.toLocaleString()}
@@ -636,10 +636,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                       }
                       onNavigate('/passenger');
                     }}
-                    className={`pr-no-recolor px-4 py-2.5 rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap min-h-[38px] ${
+                    className={`pr-no-recolor px-4 py-2.5 rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap min-h-ds-touch-sm ${
                       isDark
-                        ? 'bg-[#D4A017] text-[#0D0D10] hover:bg-[#EAB308]'
-                        : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+                        ? 'bg-ds-gold text-ds-text hover:bg-ds-gold-soft'
+                        : 'bg-ds-obsidian text-white hover:bg-zinc-800'
                     }`}
                   >
                     {tr(lang, 'Select Plan', 'منتخب کریں')}
@@ -655,7 +655,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       <section
         id="fleet"
         className={`w-full border-y py-14 sm:py-16 transition-colors ${
-          isDark ? 'bg-[#0D0D10] border-[#D4A017]/20' : 'bg-[#F4F5F7] border-zinc-200'
+          isDark ? 'bg-ds-obsidian border-ds-gold/20' : 'bg-[#F4F5F7] border-zinc-200'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
@@ -695,7 +695,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                     </span>
                     <span
                       className={`font-mono font-extrabold tabular-nums ${
-                        isDark ? 'text-[#F4C430]' : 'text-[#0D0D10]'
+                        isDark ? 'text-ds-gold-bright' : 'text-ds-text'
                       }`}
                     >
                       Rs. {f.per_km_min_pkr}–{f.per_km_max_pkr}/km
@@ -708,7 +708,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       </section>
 
       {/* Safety, Business Partnerships & FAQ */}
-      <section className={`w-full py-14 sm:py-16 transition-colors ${isDark ? 'bg-[#08080B]' : 'bg-white'}`}>
+      <section className={`w-full py-14 sm:py-16 transition-colors ${isDark ? 'bg-ds-obsidian-deep' : 'bg-white'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10">
           <div className="lg:col-span-5 space-y-6">
             <div className={`rounded-2xl p-6 sm:p-7 space-y-3.5 ${cardBase}`}>
@@ -753,8 +753,8 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <div
               className={`rounded-2xl p-6 sm:p-7 space-y-3.5 transition-colors ${
                 isDark
-                  ? 'bg-[#16140D] border border-[#D4A017]/45 text-white'
-                  : 'bg-[#FFFDF7] border border-[#D4A017]/55 text-[#0D0D10] shadow-[0_1px_3px_rgba(13,13,16,0.04)]'
+                  ? 'bg-[#16140D] border border-ds-gold/45 text-white'
+                  : 'bg-ds-surface-warm border border-ds-gold/55 text-ds-text shadow-[0_1px_3px_rgba(13,13,16,0.04)]'
               }`}
             >
               <Building2 className={`w-6 h-6 ${kickerColor}`} />
@@ -790,7 +790,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <div
               className={`rounded-2xl overflow-hidden border divide-y ${
                 isDark
-                  ? 'bg-[#131419] border-[#D4A017]/25 divide-zinc-800'
+                  ? 'bg-ds-obsidian-soft border-ds-gold/25 divide-zinc-800'
                   : 'bg-white border-zinc-200 divide-zinc-200 shadow-[0_1px_3px_rgba(13,13,16,0.04)]'
               }`}
             >
@@ -799,8 +799,8 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                   <button
                     type="button"
                     onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
-                    className={`w-full px-5 py-4 text-start flex items-center justify-between gap-4 font-bold text-sm sm:text-[15px] transition-colors ${
-                      isDark ? 'text-white hover:bg-[#1B1D24]' : 'text-[#0D0D10] hover:bg-zinc-50'
+                    className={`w-full px-5 py-4 text-start flex items-center justify-between gap-4 font-bold text-sm sm:text-ds-body transition-colors ${
+                      isDark ? 'text-white hover:bg-ds-obsidian-elevated' : 'text-ds-text hover:bg-zinc-50'
                     }`}
                   >
                     <span className={isUr ? 'leading-relaxed' : ''}>{item.q}</span>
@@ -824,7 +824,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       <section
         id="contact"
         className={`w-full border-t py-14 sm:py-16 transition-colors ${
-          isDark ? 'bg-[#0D0D10] border-[#D4A017]/20' : 'bg-[#F4F5F7] border-zinc-200'
+          isDark ? 'bg-ds-obsidian border-ds-gold/20' : 'bg-[#F4F5F7] border-zinc-200'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 gap-10 items-center">
@@ -852,7 +852,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                 target="_blank"
                 rel="noreferrer"
                 className={`inline-flex items-center gap-2 font-mono font-extrabold transition-colors ${
-                  isDark ? 'text-white hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'
+                  isDark ? 'text-white hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'
                 }`}
               >
                 <PhoneCall className={`w-4 h-4 ${kickerColor}`} />
@@ -880,10 +880,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
                 placeholder={tr(lang, 'Full Name', 'مکمل نام')}
-                className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#D4A017]/35 ${
+                className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ds-gold/35 ${
                   isDark
-                    ? 'bg-[#1B1D24] border-zinc-700 text-white placeholder:text-zinc-400 focus:border-[#F4C430]'
-                    : 'bg-white border-zinc-300 text-[#0D0D10] placeholder:text-zinc-500 focus:border-[#0D0D10]'
+                    ? 'bg-ds-obsidian-elevated border-zinc-700 text-white placeholder:text-zinc-400 focus:border-ds-gold-bright'
+                    : 'bg-white border-zinc-300 text-ds-text placeholder:text-zinc-500 focus:border-ds-obsidian'
                 }`}
               />
               <input
@@ -891,10 +891,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 placeholder={tr(lang, 'Mobile / WhatsApp (03...)', 'موبائل / واٹس ایپ نمبر')}
-                className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#D4A017]/35 ${
+                className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ds-gold/35 ${
                   isDark
-                    ? 'bg-[#1B1D24] border-zinc-700 text-white placeholder:text-zinc-400 focus:border-[#F4C430]'
-                    : 'bg-white border-zinc-300 text-[#0D0D10] placeholder:text-zinc-500 focus:border-[#0D0D10]'
+                    ? 'bg-ds-obsidian-elevated border-zinc-700 text-white placeholder:text-zinc-400 focus:border-ds-gold-bright'
+                    : 'bg-white border-zinc-300 text-ds-text placeholder:text-zinc-500 focus:border-ds-obsidian'
                 }`}
               />
             </div>
@@ -904,10 +904,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
               value={contactMessage}
               onChange={(e) => setContactMessage(e.target.value)}
               placeholder={tr(lang, 'How can our mobility team help?', 'ہم آپ کی کیا مدد کر سکتے ہیں؟')}
-              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#D4A017]/35 ${
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ds-gold/35 ${
                 isDark
-                  ? 'bg-[#1B1D24] border-zinc-700 text-white placeholder:text-zinc-400 focus:border-[#F4C430]'
-                  : 'bg-white border-zinc-300 text-[#0D0D10] placeholder:text-zinc-500 focus:border-[#0D0D10]'
+                  ? 'bg-ds-obsidian-elevated border-zinc-700 text-white placeholder:text-zinc-400 focus:border-ds-gold-bright'
+                  : 'bg-white border-zinc-300 text-ds-text placeholder:text-zinc-500 focus:border-ds-obsidian'
               }`}
             />
             {contactSent ? (
@@ -935,10 +935,10 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             ) : (
               <button
                 type="submit"
-                className={`pr-no-recolor px-5 py-3 rounded-xl text-xs font-extrabold transition-colors min-h-[42px] ${
+                className={`pr-no-recolor px-5 py-3 rounded-xl text-xs font-extrabold transition-colors min-h-ds-touch ${
                   isDark
-                    ? 'bg-[#D4A017] text-[#0D0D10] hover:bg-[#EAB308]'
-                    : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+                    ? 'bg-ds-gold text-ds-text hover:bg-ds-gold-soft'
+                    : 'bg-ds-obsidian text-white hover:bg-zinc-800'
                 }`}
               >
                 {tr(lang, 'Submit Inquiry', 'پیغام ارسال کریں')}
@@ -952,7 +952,7 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
       <footer
         className={`w-full border-t py-8 transition-colors ${
           isDark
-            ? 'bg-[#08080B] border-[#D4A017]/20 text-zinc-400'
+            ? 'bg-ds-obsidian-deep border-ds-gold/20 text-zinc-400'
             : 'bg-white border-zinc-200 text-zinc-700'
         }`}
       >
@@ -967,42 +967,42 @@ export const PublicWebsitePage: React.FC<PublicWebsitePageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/about')}
-              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+              className={isDark ? 'hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'}
             >
               {tr(lang, 'About Us', 'ہمارے بارے میں')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/privacy')}
-              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+              className={isDark ? 'hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'}
             >
               {tr(lang, 'Privacy & Policy', 'پرائیویسی اور پالیسی')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/delete-account')}
-              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+              className={isDark ? 'hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'}
             >
               {tr(lang, 'Delete Account', 'اکاؤنٹ ڈیلیٹ کریں')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/passenger')}
-              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+              className={isDark ? 'hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'}
             >
               {tr(lang, 'Passenger Portal', 'مسافر پورٹل')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/partner')}
-              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+              className={isDark ? 'hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'}
             >
               {tr(lang, 'Pro Partner Portal', 'پرو پارٹنر پورٹل')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className={isDark ? 'hover:text-[#F4C430]' : 'text-[#0D0D10] hover:text-[#9A6E08]'}
+              className={isDark ? 'hover:text-ds-gold-bright' : 'text-ds-text hover:text-ds-gold-dark'}
             >
               {tr(lang, 'Home', 'ہوم')}
             </button>

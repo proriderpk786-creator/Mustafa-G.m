@@ -75,16 +75,16 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [submittedRef, setSubmittedRef] = useState<{ id: string; days: number } | null>(null);
 
-  const headingColor = isDark ? 'text-white' : 'text-[#0D0D10]';
+  const headingColor = isDark ? 'text-white' : 'text-ds-text';
   const bodyColor = isDark ? 'text-zinc-200' : 'text-zinc-800';
   const mutedColor = isDark ? 'text-zinc-400' : 'text-zinc-600';
-  const kickerColor = isDark ? 'text-[#F4C430]' : 'text-[#8C6200]';
+  const kickerColor = isDark ? 'text-ds-gold-bright' : 'text-[#8C6200]';
   const cardBase = isDark
-    ? 'bg-[#131419] border border-[#D4A017]/35 text-white'
-    : 'bg-white border border-zinc-200 text-[#0D0D10] shadow-sm';
+    ? 'bg-ds-obsidian-soft border border-ds-gold/35 text-white'
+    : 'bg-white border border-zinc-200 text-ds-text shadow-sm';
   const inputCls = isDark
-    ? 'w-full px-3.5 py-2.5 rounded-xl border border-zinc-700 bg-[#1B1D26] text-white text-sm focus:border-[#F4C430] focus:outline-none'
-    : 'w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 bg-white text-[#0D0D10] text-sm focus:border-[#D4A017] focus:outline-none';
+    ? 'w-full px-3.5 py-2.5 rounded-xl border border-zinc-700 bg-ds-obsidian-elevated text-white text-sm focus:border-ds-gold-bright focus:outline-none'
+    : 'w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 bg-white text-ds-text text-sm focus:border-ds-gold focus:outline-none';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,15 +152,15 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
     <div
       dir={isUr ? 'rtl' : 'ltr'}
       className={`min-h-screen flex flex-col transition-colors duration-200 ${
-        isDark ? 'bg-[#08080B] text-white' : 'bg-[#F8F8FA] text-[#0D0D10]'
+        isDark ? 'bg-ds-obsidian-deep text-white' : 'bg-ds-canvas-soft text-ds-text'
       }`}
     >
       {/* Top Navbar */}
       <header
         className={`sticky top-0 z-30 backdrop-blur-md border-b ${
           isDark
-            ? 'bg-[#0D0D10]/95 border-[#D4A017]/30 text-white'
-            : 'bg-white/95 border-zinc-200 text-[#0D0D10]'
+            ? 'bg-ds-obsidian/95 border-ds-gold/30 text-white'
+            : 'bg-white/95 border-zinc-200 text-ds-text'
         }`}
       >
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
@@ -170,8 +170,8 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
               onClick={() => onNavigate('/privacy')}
               className={`p-2 rounded-xl border transition-colors ${
                 isDark
-                  ? 'border-zinc-700 text-zinc-200 hover:border-[#D4A017]'
-                  : 'border-zinc-200 text-[#0D0D10] hover:bg-zinc-100'
+                  ? 'border-zinc-700 text-zinc-200 hover:border-ds-gold'
+                  : 'border-zinc-200 text-ds-text hover:bg-zinc-100'
               }`}
               aria-label={tr(lang, 'Back to Privacy Policy', 'پرائیویسی پر واپس جائیں')}
             >
@@ -271,7 +271,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
                 <h2 className={`font-display text-xl sm:text-2xl font-extrabold ${headingColor}`}>
                   {tr(lang, 'Account Deletion Request Submitted', 'اکاؤنٹ ڈیلیٹ کرنے کی درخواست موصول ہو گئی')}
                 </h2>
-                <p className="font-mono text-sm font-black text-[#D4A017]">
+                <p className="font-mono text-sm font-black text-ds-gold">
                   {tr(lang, 'Reference ID:', 'ریفرنس آئی ڈی:')} {submittedRef.id}
                 </p>
               </div>
@@ -286,7 +286,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('/')}
-                  className="px-5 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-extrabold cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-extrabold cursor-pointer"
                 >
                   {tr(lang, 'Return Home', 'ہوم پر واپس جائیں')}
                 </button>
@@ -298,7 +298,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
                     setReason('');
                   }}
                   className={`px-5 py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                    isDark ? 'border-zinc-700 text-zinc-200' : 'border-zinc-300 text-[#0D0D10]'
+                    isDark ? 'border-zinc-700 text-zinc-200' : 'border-zinc-300 text-ds-text'
                   }`}
                 >
                   {tr(lang, 'Submit Another Request', 'ایک اور درخواست دیں')}
@@ -343,10 +343,10 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
                       onClick={() => setRole(opt.id)}
                       className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer ${
                         role === opt.id
-                          ? 'bg-[#D4A017] border-[#D4A017] text-[#0D0D10]'
+                          ? 'bg-ds-gold border-ds-gold text-ds-text'
                           : isDark
-                          ? 'bg-[#1B1D26] border-zinc-700 text-zinc-200 hover:border-[#D4A017]'
-                          : 'bg-zinc-50 border-zinc-200 text-[#0D0D10] hover:border-[#D4A017]'
+                          ? 'bg-ds-obsidian-elevated border-zinc-700 text-zinc-200 hover:border-ds-gold'
+                          : 'bg-zinc-50 border-zinc-200 text-ds-text hover:border-ds-gold'
                       }`}
                     >
                       {opt.label}
@@ -358,7 +358,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-bold mb-1.5">
-                    <UserIcon className="w-3.5 h-3.5 text-[#D4A017]" />
+                    <UserIcon className="w-3.5 h-3.5 text-ds-gold" />
                     <span>{tr(lang, 'Full Name *', 'مکمل نام *')}</span>
                   </label>
                   <input
@@ -373,7 +373,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
 
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-bold mb-1.5">
-                    <Phone className="w-3.5 h-3.5 text-[#D4A017]" />
+                    <Phone className="w-3.5 h-3.5 text-ds-gold" />
                     <span>{tr(lang, 'Registered Phone Number', 'رجسٹرڈ فون نمبر')}</span>
                   </label>
                   <input
@@ -388,7 +388,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
 
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-bold mb-1.5">
-                  <Mail className="w-3.5 h-3.5 text-[#D4A017]" />
+                  <Mail className="w-3.5 h-3.5 text-ds-gold" />
                   <span>{tr(lang, 'Registered Email Address', 'رجسٹرڈ ای میل ایڈریس')}</span>
                 </label>
                 <input
@@ -440,7 +440,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-ds-touch-md px-5 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 <ShieldAlert className="w-4 h-4" />
                 <span>
@@ -465,7 +465,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
                 href="https://wa.me/923125007782"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-extrabold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ds-gold text-ds-text text-xs font-extrabold"
               >
                 <PhoneCall className="w-3.5 h-3.5" />
                 03125007782
@@ -474,7 +474,7 @@ export const AccountDeletionPage: React.FC<AccountDeletionPageProps> = ({
                 type="button"
                 onClick={() => onNavigate('/privacy')}
                 className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                  isDark ? 'border-zinc-700 text-zinc-200' : 'border-zinc-300 text-[#0D0D10]'
+                  isDark ? 'border-zinc-700 text-zinc-200' : 'border-zinc-300 text-ds-text'
                 }`}
               >
                 {tr(lang, 'Privacy Policy', 'پرائیویسی پالیسی')}

@@ -1,11 +1,25 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const resolvedMapsKey = (
+    env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    env.GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    env.MAPS_API_KEY ||
+    process.env.MAPS_API_KEY ||
+    ''
+  ).trim();
+
   return {
+    define: {
+      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(resolvedMapsKey),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -47,7 +61,7 @@ export default defineConfig(() => {
           ],
         },
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/pmg_3_88102afb.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         devOptions: {
@@ -64,7 +78,7 @@ export default defineConfig(() => {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/react-dom/') || id.includes('/react/')) return 'react-vendor';
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'firebase-vendor';
-            if (id.includes('/@vis.gl/react-google-maps/') || id.includes('/leaflet/')) return 'maps-vendor';
+            if (id.includes('/@vis.gl/react-google-maps/')) return 'maps-vendor';
             if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'motion-vendor';
             if (id.includes('/jspdf/')) return 'pdf-vendor';
             return undefined;
@@ -88,7 +102,6 @@ export default defineConfig(() => {
         'lucide-react',
         'motion/react',
         'd3',
-        'leaflet',
         'jspdf',
         'firebase/app',
         'firebase/auth',

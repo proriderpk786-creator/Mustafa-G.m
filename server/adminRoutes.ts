@@ -890,14 +890,38 @@ function logAdminAudit(
       return;
     }
 
+    const hasPartnerUpdate = Object.prototype.hasOwnProperty.call(b, 'partner_id');
+    const requestedPartnerId = hasPartnerUpdate
+      ? (b.partner_id === null || b.partner_id === '' ? null : String(b.partner_id).trim())
+      : undefined;
+
+    let resolvedPartner: any = null;
+    if (requestedPartnerId) {
+      resolvedPartner = db.prepare(`
+        SELECT u.id, u.full_name, u.phone, p.vehicle_name, p.vehicle_number
+        FROM users u
+        LEFT JOIN partner_profiles p ON p.user_id = u.id
+        WHERE u.id = ?
+        LIMIT 1
+      `).get(requestedPartnerId) as any;
+    }
+
+    const nextStatus = b.status || existing.status;
+    const isReactivating =
+      b.status &&
+      ['searching', 'negotiating', 'confirmed', 'driver_on_the_way', 'arrived', 'in_progress'].includes(b.status) &&
+      ['completed', 'cancelled'].includes(existing.status);
+
     db.transaction(() => {
       db.prepare(`
         UPDATE bookings
         SET status = COALESCE(?, status),
             payment_status = COALESCE(?, payment_status),
             notes = COALESCE(?, notes),
+            partner_id = CASE WHEN ? = 1 THEN ? ELSE partner_id END,
             confirmed_at = CASE WHEN ? = 'confirmed' AND confirmed_at IS NULL THEN datetime('now') ELSE confirmed_at END,
-            cancelled_at = CASE WHEN ? = 'cancelled' AND cancelled_at IS NULL THEN datetime('now') ELSE cancelled_at END,
+            cancelled_at = CASE WHEN ? = 'cancelled' AND cancelled_at IS NULL THEN datetime('now') WHEN ? = 1 THEN NULL ELSE cancelled_at END,
+            completed_at = CASE WHEN ? = 1 THEN NULL ELSE completed_at END,
             chained_partner_id = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_partner_id END,
             chained_after_booking_id = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_after_booking_id END,
             chained_score = CASE WHEN ? = 'cancelled' THEN NULL ELSE chained_score END,
@@ -908,8 +932,12 @@ function logAdminAudit(
         b.status ?? null,
         b.payment_status ?? null,
         b.notes ?? null,
+        hasPartnerUpdate ? 1 : 0,
+        requestedPartnerId ?? null,
         b.status ?? null,
         b.status ?? null,
+        isReactivating ? 1 : 0,
+        isReactivating ? 1 : 0,
         b.status ?? null,
         b.status ?? null,
         b.status ?? null,
@@ -930,12 +958,39 @@ function logAdminAudit(
       }
     })();
 
-    const nextStatus = b.status || existing.status;
+    const finalPartnerId = hasPartnerUpdate ? requestedPartnerId : existing.partner_id;
     if (existing.partner_id) {
       refreshPartnerBusyState(existing.partner_id);
     }
-    if (b.status && b.status !== existing.status) {
-      if (nextStatus === 'confirmed') {
+    if (finalPartnerId && finalPartnerId !== existing.partner_id) {
+      refreshPartnerBusyState(finalPartnerId);
+    }
+
+    const partnerChanged = hasPartnerUpdate && requestedPartnerId !== existing.partner_id;
+    if ((b.status && b.status !== existing.status) || partnerChanged) {
+      if (partnerChanged && finalPartnerId) {
+        const captainName = resolvedPartner?.full_name || b.partner_name || 'Pro Captain';
+        db.prepare(`
+          INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+          VALUES (?, ?, 'passenger', 'Booking Updates', ?, ?, ?)
+        `).run(
+          genId('NTF'),
+          existing.passenger_id,
+          `Captain Assigned · ${existing.id}`,
+          `${captainName} has been assigned to your ride by Admin.`,
+          existing.id
+        );
+        db.prepare(`
+          INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+          VALUES (?, ?, 'partner', 'Ride Requests', ?, ?, ?)
+        `).run(
+          genId('NTF'),
+          finalPartnerId,
+          `Ride Assigned by Admin · ${existing.id}`,
+          `You have been assigned to ride ${existing.id}. Open Active Trips to view details.`,
+          existing.id
+        );
+      } else if (b.status && b.status !== existing.status && nextStatus === 'confirmed') {
         db.prepare(`
           INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
           VALUES (?, ?, 'passenger', 'Booking Updates', ?, ?, ?)
@@ -947,20 +1002,35 @@ function logAdminAudit(
           existing.id
         );
       }
+
       emitToUser(existing.passenger_id, 'passenger', 'booking:updated', {
         bookingId: existing.id,
         status: nextStatus,
+        partnerId: finalPartnerId,
       });
       if (existing.partner_id) {
         emitToUser(existing.partner_id, 'partner', 'booking:updated', {
           bookingId: existing.id,
           status: nextStatus,
+          partnerId: finalPartnerId,
+        });
+      }
+      if (finalPartnerId && finalPartnerId !== existing.partner_id) {
+        emitToUser(finalPartnerId, 'partner', 'booking:updated', {
+          bookingId: existing.id,
+          status: nextStatus,
+          partnerId: finalPartnerId,
         });
       }
     }
 
-    logAdminAudit(req, 'UPDATE_BOOKING', 'success', `Updated booking ${req.params.id} (Status: ${b.status || 'unchanged'})`);
-    res.json({ updated: true });
+    logAdminAudit(
+      req,
+      'UPDATE_BOOKING',
+      'success',
+      `Updated booking ${req.params.id} (Status: ${b.status || 'unchanged'}${partnerChanged ? `, Captain: ${finalPartnerId || 'Unassigned'}` : ''})`
+    );
+    res.json({ updated: true, status: nextStatus, partner_id: finalPartnerId });
   });
 
   app.post('/api/admin/bookings/:id/record-escrow-deposit', requireRole('admin'), (req: AuthedRequest, res: Response) => {
@@ -1187,25 +1257,40 @@ function logAdminAudit(
   app.put('/api/admin/theme', requireRole('admin'), (req: AuthedRequest, res: Response) => {
     const { themeId, homeLayout, authLayout, forceGlobal, uiControls } = req.body || {};
     const validThemes = new Set(['classic-ivory', 'obsidian-gold', 'royal-navy', 'pearl-marble', 'sovereign-noir']);
-    const validHomeLayouts = new Set(['classic', 'sovereign', 'editorial', 'executive']);
-    const validAuthLayouts = new Set(['hero-sheet', 'classic-card', 'split-showcase']);
+    const validHomeLayouts = new Set(['onboarding', 'classic', 'sovereign', 'editorial', 'executive']);
+    const validAuthLayouts = new Set(['onboarding-carousel', 'hero-sheet', 'classic-card', 'split-showcase']);
 
     const nextTheme = validThemes.has(themeId) ? String(themeId) : 'classic-ivory';
-    const nextHome = validHomeLayouts.has(homeLayout) ? String(homeLayout) : 'classic';
-    const nextAuth = validAuthLayouts.has(authLayout) ? String(authLayout) : 'hero-sheet';
+    const nextHome = validHomeLayouts.has(homeLayout) ? String(homeLayout) : 'onboarding';
+    const nextAuth = validAuthLayouts.has(authLayout) ? String(authLayout) : 'onboarding-carousel';
     const nextForce = forceGlobal ? '1' : '0';
     const updatedAt = Date.now();
 
     let sanitizedUiControls: Record<string, unknown> | null = null;
     if (uiControls && typeof uiControls === 'object') {
-      const raw = uiControls as Record<string, any>;
+      let existingControls: Record<string, any> = {};
+      try {
+        const existingRow = db
+          .prepare('SELECT value FROM platform_settings WHERE key = ?')
+          .get('ui_controls_json') as { value?: string } | undefined;
+        if (existingRow?.value) {
+          existingControls = JSON.parse(existingRow.value) || {};
+        }
+      } catch {
+        existingControls = {};
+      }
+      const raw = { ...existingControls, ...(uiControls as Record<string, any>) };
       const hexOr = (val: unknown, fallback: string) =>
         typeof val === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(val.trim()) ? val.trim() : fallback;
+      const pickEnum = <T extends string>(val: unknown, allowed: readonly T[], fallback: T): T =>
+        typeof val === 'string' && (allowed as readonly string[]).includes(val) ? (val as T) : fallback;
+
       sanitizedUiControls = {
         aiAssistantEnabled: raw.aiAssistantEnabled !== false,
         aiPassengerEnabled: raw.aiPassengerEnabled !== false,
         aiPartnerEnabled: raw.aiPartnerEnabled !== false,
         welcomeHeroStyle: raw.welcomeHeroStyle === 'poster' ? 'poster' : 'simple',
+        heroWelcomePortalEnabled: Boolean(raw.heroWelcomePortalEnabled),
         welcomeHeroImageUrl: typeof raw.welcomeHeroImageUrl === 'string' ? raw.welcomeHeroImageUrl.trim().slice(0, 2_000_000) : '',
         heroShowOverlayText: Boolean(raw.heroShowOverlayText),
         heroShowServiceTiles: Boolean(raw.heroShowServiceTiles),
@@ -1224,6 +1309,47 @@ function logAdminAudit(
         secondaryBtnTextColor: hexOr(raw.secondaryBtnTextColor, '#0D0D10'),
         maleAcceptColor: hexOr(raw.maleAcceptColor, '#2563EB'),
         femaleAcceptColor: hexOr(raw.femaleAcceptColor, '#EC4899'),
+        layoutOverridesEnabled: raw.layoutOverridesEnabled !== false,
+        masterLayoutPack: pickEnum(
+          raw.masterLayoutPack,
+          ['classic_current', 'gold_studio_pro', 'obsidian_digital', 'compact_grid'] as const,
+          'classic_current'
+        ),
+        passengerHomeModeLayout: pickEnum(
+          raw.passengerHomeModeLayout,
+          ['classic', 'center_hero_steps', 'curved_podium'] as const,
+          'classic'
+        ),
+        fleetStepLayout: pickEnum(
+          raw.fleetStepLayout,
+          ['classic', 'carousel_arc', 'studio_lineup', 'hero_grid_4'] as const,
+          'classic'
+        ),
+        timePickerLayout: pickEnum(
+          raw.timePickerLayout,
+          ['dual_scroll', 'auto_voice', 'classic'] as const,
+          'auto_voice'
+        ),
+        calendarLayout: pickEnum(
+          raw.calendarLayout,
+          ['dark_gold_grid', 'classic'] as const,
+          'dark_gold_grid'
+        ),
+        tripTypeLayout: pickEnum(
+          raw.tripTypeLayout,
+          ['dark_gold_glow', 'classic'] as const,
+          'dark_gold_glow'
+        ),
+        driverSurfaceStyle: pickEnum(
+          raw.driverSurfaceStyle,
+          ['default', 'obsidian_gold', 'studio_clean'] as const,
+          'default'
+        ),
+        profileHeaderStyle: pickEnum(
+          raw.profileHeaderStyle,
+          ['midnight_banner', 'classic'] as const,
+          'midnight_banner'
+        ),
       };
     }
 

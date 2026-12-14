@@ -58,7 +58,7 @@ export const AnimatedStatusBadge: React.FC<{
       : bucket === 'active'
       ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
       : bucket === 'completed'
-      ? 'bg-zinc-900 text-[#F4C430] border border-[#D4A017]/60'
+      ? 'bg-zinc-900 text-ds-gold-bright border border-ds-gold/60'
       : 'bg-red-100 text-red-700 border border-red-200';
 
   const dotColor =
@@ -67,7 +67,7 @@ export const AnimatedStatusBadge: React.FC<{
       : bucket === 'active'
       ? 'bg-emerald-500'
       : bucket === 'completed'
-      ? 'bg-[#F4C430]'
+      ? 'bg-ds-gold-bright'
       : 'bg-red-500';
 
   return (
@@ -78,7 +78,7 @@ export const AnimatedStatusBadge: React.FC<{
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 5, scale: 0.9 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${badgeTone} ${className}`}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-ds-2xs font-bold uppercase ${badgeTone} ${className}`}
       >
         <span className="relative flex h-1.5 w-1.5 shrink-0">
           {(bucket === 'pending' || bucket === 'active') && (
@@ -128,7 +128,7 @@ export const BookingStateShiftBanner: React.FC<{
             event.toStage === 'active'
               ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
               : event.toStage === 'completed'
-              ? 'bg-[#0D0D10] border-[#D4A017] text-white'
+              ? 'bg-ds-obsidian border-ds-gold text-white'
               : event.toStage === 'cancelled'
               ? 'bg-red-50 border-red-200 text-red-900'
               : 'bg-amber-50 border-amber-300 text-amber-950'
@@ -140,10 +140,10 @@ export const BookingStateShiftBanner: React.FC<{
                 event.toStage === 'active'
                   ? 'bg-emerald-600 text-white'
                   : event.toStage === 'completed'
-                  ? 'bg-[#F4C430] text-[#0D0D10]'
+                  ? 'bg-ds-gold-bright text-ds-text'
                   : event.toStage === 'cancelled'
                   ? 'bg-red-600 text-white'
-                  : 'bg-amber-400 text-[#0D0D10]'
+                  : 'bg-amber-400 text-ds-text'
               }`}
             >
               {event.toStage === 'active' ? (
@@ -164,7 +164,7 @@ export const BookingStateShiftBanner: React.FC<{
                 <span>{stageLabel(event.toStage)}</span>
               </div>
               <p
-                className={`text-[11px] mt-0.5 ${
+                className={`text-ds-micro mt-0.5 ${
                   event.toStage === 'completed' ? 'text-zinc-300' : 'opacity-85'
                 }`}
               >
@@ -196,10 +196,10 @@ export const BookingStateShiftBanner: React.FC<{
                 onClick={() => onAction(event.toStage)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                   event.toStage === 'completed'
-                    ? 'bg-[#F4C430] text-[#0D0D10] hover:bg-[#E5B520]'
+                    ? 'bg-ds-gold-bright text-ds-text hover:bg-ds-gold-soft'
                     : event.toStage === 'active'
                     ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                    : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+                    : 'bg-ds-obsidian text-white hover:bg-zinc-800'
                 }`}
               >
                 {tr(lang, `Open ${stageLabel(event.toStage)}`, `${stageLabel(event.toStage)} دیکھیں`)}

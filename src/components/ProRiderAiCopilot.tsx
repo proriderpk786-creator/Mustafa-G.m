@@ -281,12 +281,21 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     }
   }, [isAiEnabledForPersona]);
 
+  const startLiveVoiceRef = useRef<() => Promise<void> | void>(() => {});
+
   useEffect(() => {
     const onOpen = () => {
       if (isAiEnabledForPersona) setOpen(true);
     };
+    const onToggleVoice = () => {
+      if (isAiEnabledForPersona) void startLiveVoiceRef.current();
+    };
     window.addEventListener('open-prorider-ai-copilot', onOpen);
-    return () => window.removeEventListener('open-prorider-ai-copilot', onOpen);
+    window.addEventListener('toggle-prorider-live-voice', onToggleVoice);
+    return () => {
+      window.removeEventListener('open-prorider-ai-copilot', onOpen);
+      window.removeEventListener('toggle-prorider-live-voice', onToggleVoice);
+    };
   }, [isAiEnabledForPersona]);
 
   const stopPlaybackQueue = () => {
@@ -599,6 +608,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       stopLiveVoice();
     }
   };
+  startLiveVoiceRef.current = startLiveVoice;
 
   const handleLoadThread = async (threadId: string) => {
     setActiveThreadId(threadId);
@@ -945,7 +955,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           } z-[45] w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-transform active:scale-95 cursor-pointer ${
             voiceError
               ? 'bg-red-600 border-2 border-white text-white'
-              : 'bg-[#0D0D10] border-2 border-[#F4C430] text-[#F4C430]'
+              : 'bg-ds-obsidian border-2 border-ds-gold-bright text-ds-gold-bright'
           }`}
         >
           {voiceState === 'live' && (
@@ -955,7 +965,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             />
           )}
           {voiceState === 'connecting' ? (
-            <Loader2 className="w-6 h-6 animate-spin text-[#F4C430]" />
+            <Loader2 className="w-6 h-6 animate-spin text-ds-gold-bright" />
           ) : voiceError ? (
             <Mic className="w-6 h-6 text-white" />
           ) : (
@@ -981,12 +991,12 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           }
           className={`fixed bottom-20 sm:bottom-6 ${lang === 'ur' ? 'left-3.5 sm:left-6' : 'right-3.5 sm:right-6'} z-40 ${
             showFloatingOnMobile ? 'inline-flex' : 'hidden md:inline-flex'
-          } items-center gap-2 min-h-[46px] px-3.5 rounded-full border-2 shadow-[0_10px_28px_rgba(0,0,0,0.42)] transition-all active:scale-95 cursor-pointer ${
+          } items-center gap-2 min-h-ds-touch-md px-3.5 rounded-full border-2 shadow-[0_10px_28px_rgba(0,0,0,0.42)] transition-all active:scale-95 cursor-pointer ${
             voiceState === 'live'
               ? 'bg-red-600 text-white border-white animate-pulse'
               : voiceState === 'connecting'
-              ? 'bg-[#D4A017] text-[#0D0D10] border-white'
-              : 'bg-[#0D0D10] text-[#F4C430] border-[#D4A017] hover:scale-105'
+              ? 'bg-ds-gold text-ds-text border-white'
+              : 'bg-ds-obsidian text-ds-gold-bright border-ds-gold hover:scale-105'
           }`}
         >
           {voiceState === 'connecting' ? (
@@ -994,7 +1004,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           ) : voiceState === 'live' ? (
             <PhoneOff className="w-4.5 h-4.5 shrink-0" />
           ) : (
-            <Mic className="w-4.5 h-4.5 text-[#F4C430] shrink-0" />
+            <Mic className="w-4.5 h-4.5 text-ds-gold-bright shrink-0" />
           )}
           <span className="text-xs font-extrabold tracking-wide whitespace-nowrap">
             {voiceState === 'live'
@@ -1015,21 +1025,21 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           <div
             className={`pr-preserve-light w-full max-w-md h-full flex flex-col shadow-2xl border-l ${
               isDark
-                ? 'bg-[#0F1015] border-[#D4A017]/35 text-white'
-                : 'bg-white border-zinc-200 text-[#0D0D10]'
+                ? 'bg-[#0F1015] border-ds-gold/35 text-white'
+                : 'bg-white border-zinc-200 text-ds-text'
             }`}
           >
             {/* Header */}
-            <div className="bg-[#0D0D10] text-white px-5 py-4 flex items-center justify-between border-b border-[#D4A017]/30 shrink-0">
+            <div className="bg-ds-obsidian text-white px-5 py-4 flex items-center justify-between border-b border-ds-gold/30 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#D4A017] text-[#0D0D10] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-ds-gold text-ds-text flex items-center justify-center shrink-0">
                   <Bot className="w-5 h-5" />
                 </div>
                 <div>
                   <h2 className="font-display text-sm font-bold leading-tight text-white">
                     {tr(lang, 'PRO RIDER AI Copilot', 'پرو رائیڈر اے آئی کوپائلٹ')}
                   </h2>
-                  <p className="text-[11px] text-[#F4C430] font-mono">
+                  <p className="text-ds-micro text-ds-gold-bright font-mono">
                     {persona === 'partner'
                       ? tr(lang, 'Pro Partner Assistant', 'پرو پارٹنر اسسٹنٹ')
                       : tr(lang, 'Maps · Search · Live Voice', 'میپس · سرچ · لائیو وائس')}
@@ -1070,10 +1080,10 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 className={`pr-no-recolor flex-1 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors border ${
                   activeTab === 'chat'
                     ? isDark
-                      ? 'bg-[#D4A017] text-[#0D0D10] border-[#F4C430]'
-                      : 'bg-[#0D0D10] text-white border-[#0D0D10]'
+                      ? 'bg-ds-gold text-ds-text border-ds-gold-bright'
+                      : 'bg-ds-obsidian text-white border-ds-obsidian'
                     : isDark
-                    ? 'bg-[#1B1D26] text-zinc-200 border-zinc-700 hover:border-zinc-500'
+                    ? 'bg-ds-obsidian-elevated text-zinc-200 border-zinc-700 hover:border-zinc-500'
                     : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
                 }`}
               >
@@ -1085,9 +1095,9 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 onClick={() => setActiveTab('voice')}
                 className={`pr-no-recolor flex-1 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors border ${
                   activeTab === 'voice'
-                    ? 'bg-[#D4A017] text-[#0D0D10] border-[#F4C430]'
+                    ? 'bg-ds-gold text-ds-text border-ds-gold-bright'
                     : isDark
-                    ? 'bg-[#1B1D26] text-zinc-200 border-zinc-700 hover:border-zinc-500'
+                    ? 'bg-ds-obsidian-elevated text-zinc-200 border-zinc-700 hover:border-zinc-500'
                     : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
                 }`}
               >
@@ -1100,11 +1110,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               <div
                 className={`px-4 py-3 border-b max-h-48 overflow-y-auto space-y-1.5 ${
                   isDark
-                    ? 'bg-[#1B180E] border-[#D4A017]/35 text-amber-200'
+                    ? 'bg-[#1B180E] border-ds-gold/35 text-amber-200'
                     : 'bg-amber-50 border-amber-200 text-amber-900'
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] font-bold">
+                <div className="flex items-center justify-between text-ds-micro font-bold">
                   <span>{tr(lang, 'Saved Cloud Conversations', 'محفوظ کلاؤڈ گفتگو')} ({firebaseUser.email})</span>
                   <button
                     type="button"
@@ -1124,13 +1134,13 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                     onClick={() => handleLoadThread(t.id)}
                     className={`w-full text-left px-2.5 py-2 rounded-lg border text-xs ${
                       isDark
-                        ? 'bg-[#131419] border-zinc-700 hover:border-[#D4A017] text-white'
-                        : 'bg-white border-amber-200 hover:border-[#D4A017] text-[#0D0D10]'
+                        ? 'bg-ds-obsidian-soft border-zinc-700 hover:border-ds-gold text-white'
+                        : 'bg-white border-amber-200 hover:border-ds-gold text-ds-text'
                     }`}
                   >
                     <p className="font-bold truncate">{t.title}</p>
                     {t.lastMessagePreview && (
-                      <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      <p className={`text-ds-micro truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                         {t.lastMessagePreview}
                       </p>
                     )}
@@ -1147,7 +1157,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                     isDark ? 'bg-[#111218] border-zinc-800' : 'bg-white border-zinc-100'
                   }`}
                 >
-                  <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                  <div className="grid grid-cols-3 gap-1.5 text-ds-micro font-bold">
                     <button
                       type="button"
                       onClick={() => {
@@ -1157,10 +1167,10 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                       className={`pr-no-recolor py-1.5 rounded-lg inline-flex items-center justify-center gap-1 border transition-colors ${
                         toolMode === 'chat'
                           ? isDark
-                            ? 'bg-[#D4A017] text-[#0D0D10] border-[#F4C430]'
-                            : 'bg-[#0D0D10] text-white border-[#0D0D10]'
+                            ? 'bg-ds-gold text-ds-text border-ds-gold-bright'
+                            : 'bg-ds-obsidian text-white border-ds-obsidian'
                           : isDark
-                          ? 'bg-[#1B1D26] text-zinc-200 border-zinc-700 hover:border-zinc-500'
+                          ? 'bg-ds-obsidian-elevated text-zinc-200 border-zinc-700 hover:border-zinc-500'
                           : 'bg-white text-zinc-700 border-zinc-200'
                       }`}
                     >
@@ -1177,7 +1187,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         toolMode === 'maps'
                           ? 'bg-emerald-600 text-white border-emerald-500'
                           : isDark
-                          ? 'bg-[#1B1D26] text-zinc-200 border-zinc-700 hover:border-emerald-500'
+                          ? 'bg-ds-obsidian-elevated text-zinc-200 border-zinc-700 hover:border-emerald-500'
                           : 'bg-white text-zinc-700 border-zinc-200'
                       }`}
                     >
@@ -1194,7 +1204,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         toolMode === 'search'
                           ? 'bg-blue-600 text-white border-blue-500'
                           : isDark
-                          ? 'bg-[#1B1D26] text-zinc-200 border-zinc-700 hover:border-blue-500'
+                          ? 'bg-ds-obsidian-elevated text-zinc-200 border-zinc-700 hover:border-blue-500'
                           : 'bg-white text-zinc-700 border-zinc-200'
                       }`}
                     >
@@ -1204,7 +1214,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                   </div>
 
                   {toolMode === 'chat' && (
-                    <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex items-center justify-between text-ds-micro">
                       <span className={`font-semibold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                         {tr(lang, 'Reasoning Mode:', 'جوابی انداز:')}
                       </span>
@@ -1221,11 +1231,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                             className={`pr-no-recolor px-2.5 py-1 rounded-md capitalize font-bold transition-colors ${
                               depth === d
                                 ? isDark
-                                  ? 'bg-[#D4A017] text-[#0D0D10]'
-                                  : 'bg-white text-[#0D0D10] shadow-xs'
+                                  ? 'bg-ds-gold text-ds-text'
+                                  : 'bg-white text-ds-text shadow-xs'
                                 : isDark
                                 ? 'text-zinc-300 hover:text-white'
-                                : 'text-zinc-600 hover:text-[#0D0D10]'
+                                : 'text-zinc-600 hover:text-ds-text'
                             }`}
                           >
                             {d === 'fast'
@@ -1244,7 +1254,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 <div
                   ref={scrollRef}
                   className={`flex-1 overflow-y-auto p-4 space-y-3 ${
-                    isDark ? 'bg-[#09090C]' : 'bg-[#F8F8FA]'
+                    isDark ? 'bg-ds-obsidian-deep' : 'bg-ds-canvas-soft'
                   }`}
                 >
                   {messages.map((m) => (
@@ -1254,7 +1264,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                           {m.executedActions.map((act, aIdx) => (
                             <span
                               key={`${m.id}-act-${aIdx}`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#D4A017]/20 border border-[#D4A017]/50 text-[#D4A017] text-[10px] font-bold"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-ds-gold/20 border border-ds-gold/50 text-ds-gold text-ds-2xs font-bold"
                             >
                               ⚡ {act}
                             </span>
@@ -1266,11 +1276,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                           m.sender === 'user'
                             ? isDark
-                              ? 'bg-[#D4A017] text-[#0D0D10] font-semibold shadow-sm'
-                              : 'bg-[#0D0D10] text-white font-medium'
+                              ? 'bg-ds-gold text-ds-text font-semibold shadow-sm'
+                              : 'bg-ds-obsidian text-white font-medium'
                             : isDark
-                            ? 'bg-[#161822] border border-[#D4A017]/30 text-zinc-100 shadow-xs'
-                            : 'bg-white border border-zinc-200 text-[#0D0D10] shadow-xs'
+                            ? 'bg-[#161822] border border-ds-gold/30 text-zinc-100 shadow-xs'
+                            : 'bg-white border border-zinc-200 text-ds-text shadow-xs'
                         }`}
                       >
                         {m.text}
@@ -1285,14 +1295,14 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                                   'chat'
                                 );
                               }}
-                              className="px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] font-extrabold text-[11px] hover:brightness-105 cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg bg-ds-gold text-ds-text font-extrabold text-ds-micro hover:brightness-105 cursor-pointer"
                             >
                               {tr(lang, 'Confirm & Book Now', 'ابھی کنفرم اور بُک کریں')}
                             </button>
                             <button
                               type="button"
                               onClick={() => setOpen(false)}
-                              className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-lg border text-ds-micro font-bold cursor-pointer ${
                                 isDark ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'border-zinc-300 text-zinc-800 hover:bg-zinc-50'
                               }`}
                             >
@@ -1306,7 +1316,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                       {m.places && m.places.length > 0 && (
                         <div className="mt-2 w-[88%] space-y-1.5">
                           <p
-                            className={`text-[10px] font-bold uppercase tracking-wider ${
+                            className={`text-ds-2xs font-bold uppercase tracking-wider ${
                               isDark ? 'text-emerald-400' : 'text-emerald-800'
                             }`}
                           >
@@ -1321,7 +1331,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                               className={`block rounded-xl border p-2.5 text-xs transition-colors ${
                                 isDark
                                   ? 'bg-[#121B17] border-emerald-700/60 hover:border-emerald-400 text-white'
-                                  : 'bg-white border-emerald-200 hover:border-emerald-500 text-[#0D0D10]'
+                                  : 'bg-white border-emerald-200 hover:border-emerald-500 text-ds-text'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2 font-bold">
@@ -1332,7 +1342,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                                 <ExternalLink className={`w-3 h-3 shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`} />
                               </div>
                               {pl.reviewSnippets && pl.reviewSnippets.length > 0 && (
-                                <p className={`mt-1 text-[11px] line-clamp-2 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                                <p className={`mt-1 text-ds-micro line-clamp-2 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                                   “{pl.reviewSnippets[0]}”
                                 </p>
                               )}
@@ -1345,7 +1355,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                       {m.sources && m.sources.length > 0 && (
                         <div className="mt-2 w-[88%] space-y-1">
                           <p
-                            className={`text-[10px] font-bold uppercase tracking-wider ${
+                            className={`text-ds-2xs font-bold uppercase tracking-wider ${
                               isDark ? 'text-sky-400' : 'text-blue-800'
                             }`}
                           >
@@ -1358,13 +1368,13 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                                 href={src.uri}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium max-w-full transition-colors ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ds-micro font-medium max-w-full transition-colors ${
                                   isDark
                                     ? 'bg-[#131A26] border-blue-700/60 hover:border-sky-400 text-sky-300'
                                     : 'bg-white border-blue-200 hover:border-blue-500 text-blue-900'
                                 }`}
                               >
-                                <span className="truncate max-w-[190px]">{src.title}</span>
+                                <span className="truncate max-w-[11.875rem]">{src.title}</span>
                                 <ExternalLink className="w-3 h-3 shrink-0" />
                               </a>
                             ))}
@@ -1375,7 +1385,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                   ))}
                   {sending && (
                     <div className={`flex items-center gap-2 text-xs font-medium px-2 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" />
                       {tr(lang, 'Thinking...', 'جواب تیار کیا جا رہا ہے...')}
                     </div>
                   )}
@@ -1402,10 +1412,10 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         'chat'
                       );
                     }}
-                    className={`pr-no-recolor px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap border disabled:opacity-50 transition-colors ${
+                    className={`pr-no-recolor px-3 py-1.5 rounded-lg text-ds-micro font-bold whitespace-nowrap border disabled:opacity-50 transition-colors ${
                       isDark
-                        ? 'bg-[#1D180C] text-[#F4C430] border-[#D4A017]/60 hover:bg-[#D4A017]/20'
-                        : 'bg-[#0D0D10] text-[#F4C430] border-[#0D0D10] hover:bg-zinc-900'
+                        ? 'bg-[#1D180C] text-ds-gold-bright border-ds-gold/60 hover:bg-ds-gold/20'
+                        : 'bg-ds-obsidian text-ds-gold-bright border-ds-obsidian hover:bg-zinc-900'
                     }`}
                   >
                     {tr(lang, 'Compare Services', 'سروسز کا موازنہ')}
@@ -1431,7 +1441,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         'chat'
                       );
                     }}
-                    className={`pr-no-recolor px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap border disabled:opacity-50 transition-colors ${
+                    className={`pr-no-recolor px-3 py-1.5 rounded-lg text-ds-micro font-bold whitespace-nowrap border disabled:opacity-50 transition-colors ${
                       isDark
                         ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/70 hover:bg-emerald-900/70'
                         : 'bg-emerald-50 text-emerald-950 border-emerald-300 hover:bg-emerald-100'
@@ -1456,7 +1466,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         'chat'
                       );
                     }}
-                    className={`pr-no-recolor px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap border disabled:opacity-50 transition-colors ${
+                    className={`pr-no-recolor px-3 py-1.5 rounded-lg text-ds-micro font-bold whitespace-nowrap border disabled:opacity-50 transition-colors ${
                       isDark
                         ? 'bg-amber-950/80 text-amber-200 border-amber-700/70 hover:bg-amber-900/70'
                         : 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100'
@@ -1468,7 +1478,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
                 {chatError && (
                   <div
-                    className={`px-4 py-2 text-[11px] font-semibold border-t flex items-center justify-between gap-2 ${
+                    className={`px-4 py-2 text-ds-micro font-semibold border-t flex items-center justify-between gap-2 ${
                       isDark
                         ? 'bg-red-950/80 text-red-200 border-red-800'
                         : 'bg-red-50 text-red-800 border-red-200'
@@ -1482,7 +1492,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                           setToolMode('chat');
                           setChatError(null);
                         }}
-                        className="pr-no-recolor px-2 py-1 rounded bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-[10px] font-bold whitespace-nowrap shrink-0"
+                        className="pr-no-recolor px-2 py-1 rounded bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-ds-2xs font-bold whitespace-nowrap shrink-0"
                       >
                         {tr(lang, 'Use AI Chat', 'اے آئی چیٹ استعمال کریں')}
                       </button>
@@ -1521,17 +1531,17 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         ? tr(lang, 'Ask live traffic/fuel via Google Search...', 'گوگل سرچ سے ٹریفک یا پیٹرول ریٹ پوچھیں...')
                         : tr(lang, 'Ask PRO RIDER AI anything...', 'پرو رائیڈر اے آئی سے کچھ بھی پوچھیں...')
                     }
-                    className={`flex-1 px-3 py-2 rounded-xl border text-xs font-medium focus:outline-none focus:border-[#D4A017] ${
+                    className={`flex-1 px-3 py-2 rounded-xl border text-xs font-medium focus:outline-none focus:border-ds-gold ${
                       isDark
-                        ? 'bg-[#1B1D26] border-zinc-700 text-white placeholder:text-zinc-400'
-                        : 'bg-white border-zinc-300 text-[#0D0D10] placeholder:text-zinc-500'
+                        ? 'bg-ds-obsidian-elevated border-zinc-700 text-white placeholder:text-zinc-400'
+                        : 'bg-white border-zinc-300 text-ds-text placeholder:text-zinc-500'
                     }`}
                   />
                   <button
                     type="submit"
                     disabled={sending || !input.trim()}
                     aria-label={tr(lang, 'Send message', 'پیغام بھیجیں')}
-                    className="pr-no-recolor p-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] hover:bg-[#EAB308] disabled:opacity-40 shrink-0"
+                    className="pr-no-recolor p-2.5 rounded-xl bg-ds-gold text-ds-text hover:bg-ds-gold-soft disabled:opacity-40 shrink-0"
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -1541,23 +1551,23 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               /* LIVE VOICE CONVERSATION TAB (Gemini Live API) */
               <div
                 className={`flex-1 flex flex-col justify-between p-5 transition-colors ${
-                  isDark ? 'bg-[#09090C] text-white' : 'bg-[#F8F8FA] text-[#0D0D10]'
+                  isDark ? 'bg-ds-obsidian-deep text-white' : 'bg-ds-canvas-soft text-ds-text'
                 }`}
               >
                 <div className="space-y-4">
                   <div
                     className={`rounded-2xl border p-6 text-center space-y-3 ${
-                      isDark ? 'bg-[#16171C] border-zinc-800' : 'bg-white border-zinc-200 shadow-xs'
+                      isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200 shadow-xs'
                     }`}
                   >
                     <div
                       className={`w-16 h-16 rounded-2xl mx-auto flex items-center justify-center transition-all ${
                         voiceState === 'live'
-                          ? 'bg-[#D4A017] text-[#0D0D10] shadow-lg shadow-[#D4A017]/30 animate-pulse'
+                          ? 'bg-ds-gold text-ds-text shadow-lg shadow-[#D4A017]/30 animate-pulse'
                           : voiceState === 'connecting'
                           ? isDark
-                            ? 'bg-amber-900/60 text-[#D4A017]'
-                            : 'bg-amber-100 text-[#9A6E08]'
+                            ? 'bg-amber-900/60 text-ds-gold'
+                            : 'bg-amber-100 text-ds-gold-dark'
                           : isDark
                           ? 'bg-zinc-900 text-zinc-300 border border-zinc-700'
                           : 'bg-zinc-100 text-zinc-700 border border-zinc-200'
@@ -1566,7 +1576,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                       <Volume2 className="w-8 h-8" />
                     </div>
                     <div>
-                      <h3 className={`font-display text-lg font-bold ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                      <h3 className={`font-display text-lg font-bold ${isDark ? 'text-white' : 'text-ds-text'}`}>
                         {voiceState === 'live'
                           ? tr(lang, 'Live Voice Connected', 'لائیو وائس کال منسلک ہے')
                           : voiceState === 'connecting'
@@ -1588,8 +1598,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         voiceState === 'live' || voiceState === 'connecting'
                           ? 'bg-red-600 text-white hover:bg-red-700'
                           : isDark
-                          ? 'bg-[#D4A017] text-[#0D0D10] hover:bg-[#EAB308]'
-                          : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+                          ? 'bg-ds-gold text-ds-text hover:bg-ds-gold-soft'
+                          : 'bg-ds-obsidian text-white hover:bg-zinc-800'
                       }`}
                     >
                       {voiceState === 'live' || voiceState === 'connecting' ? (
@@ -1618,11 +1628,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
                   <div
                     className={`rounded-2xl border p-4 h-64 overflow-y-auto space-y-2.5 ${
-                      isDark ? 'bg-[#16171C] border-zinc-800' : 'bg-white border-zinc-200 shadow-xs'
+                      isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200 shadow-xs'
                     }`}
                   >
                     <p
-                      className={`text-[10px] font-bold uppercase tracking-widest ${
+                      className={`text-ds-2xs font-bold uppercase tracking-widest ${
                         isDark ? 'text-zinc-400' : 'text-zinc-500'
                       }`}
                     >
@@ -1641,7 +1651,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         cap.speaker === 'Action' ? (
                           <div key={cap.id} className="py-0.5">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-ds-2xs font-bold uppercase tracking-wider border ${
                                 isDark
                                   ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
                                   : 'bg-emerald-50 border-emerald-300 text-emerald-800'
@@ -1659,12 +1669,12 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                                   ? isDark
                                     ? 'text-zinc-400 font-bold'
                                     : 'text-zinc-600 font-bold'
-                                  : 'text-[#D4A017] font-bold'
+                                  : 'text-ds-gold font-bold'
                               }
                             >
                               {cap.speaker === 'You' ? tr(lang, 'You', 'آپ') : tr(lang, 'PRO RIDER AI', 'پرو رائیڈر اے آئی')}:{' '}
                             </span>
-                            <span className={isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}>{cap.text}</span>
+                            <span className={isDark ? 'text-zinc-100' : 'text-ds-text'}>{cap.text}</span>
                           </div>
                         )
                       )
@@ -1687,8 +1697,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         }}
                         className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors ${
                           isDark
-                            ? 'bg-zinc-900 border-[#D4A017]/50 text-[#F4C430] hover:bg-zinc-800'
-                            : 'bg-white border-[#D4A017]/60 text-[#0D0D10] hover:bg-amber-50'
+                            ? 'bg-zinc-900 border-ds-gold/50 text-ds-gold-bright hover:bg-zinc-800'
+                            : 'bg-white border-ds-gold/60 text-ds-text hover:bg-amber-50'
                         }`}
                       >
                         {tr(lang, 'Book Daily Ride', 'روزانہ کی رائیڈ بُک کریں')}
@@ -1706,7 +1716,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-semibold transition-colors ${
                           isDark
                             ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
-                            : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
+                            : 'bg-white border-zinc-300 text-ds-text hover:bg-zinc-100'
                         }`}
                       >
                         {tr(lang, 'Ride Status / Package', 'رائیڈ اسٹیٹس / پیکیج')}
@@ -1726,8 +1736,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         }}
                         className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors ${
                           isDark
-                            ? 'bg-zinc-900 border-[#D4A017]/50 text-[#F4C430] hover:bg-zinc-800'
-                            : 'bg-white border-[#D4A017]/60 text-[#0D0D10] hover:bg-amber-50'
+                            ? 'bg-zinc-900 border-ds-gold/50 text-ds-gold-bright hover:bg-zinc-800'
+                            : 'bg-white border-ds-gold/60 text-ds-text hover:bg-amber-50'
                         }`}
                       >
                         {tr(lang, 'Read Open Rides', 'نئی رائیڈز سنیں')}
@@ -1745,7 +1755,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         className={`pr-no-recolor py-2.5 px-3 rounded-xl border text-xs font-semibold transition-colors ${
                           isDark
                             ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
-                            : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
+                            : 'bg-white border-zinc-300 text-ds-text hover:bg-zinc-100'
                         }`}
                       >
                         {tr(lang, 'Active Trip Status', 'موجودہ رائیڈ اسٹیٹس')}
@@ -1765,7 +1775,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                       className={`pr-no-recolor w-full py-2.5 rounded-xl border text-xs font-semibold transition-colors ${
                         isDark
                           ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:text-white'
-                          : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-100'
+                          : 'bg-white border-zinc-300 text-ds-text hover:bg-zinc-100'
                       }`}
                     >
                       {tr(lang, 'Ask Quick Spoken Tip', 'فوری صوتی مشورہ سنیں')}

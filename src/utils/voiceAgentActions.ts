@@ -324,7 +324,112 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 73.1621,
   },
   {
-    keywords: ['gulberg', 'گلبرگ'],
+    keywords: ['gulshanabad', 'gulshan abad', 'gulshan-e-abad', 'گلشن آباد'],
+    searchHint: 'Gulshanabad Adiala Road Rawalpindi',
+    label: 'Gulshanabad, Rawalpindi',
+    lat: 33.5416,
+    lng: 73.0638,
+  },
+  {
+    keywords: ['gulberg greens', 'gulberg green', 'gulberg islamabad', 'گلبرگ گرین', 'گلبرگ گرینز'],
+    searchHint: 'Gulberg Greens Islamabad Expressway Islamabad',
+    label: 'Gulberg Greens, Islamabad',
+    lat: 33.6063,
+    lng: 73.1628,
+  },
+  {
+    keywords: ['ghauri town', 'ghouri town', 'غوری ٹاؤن'],
+    searchHint: 'Ghauri Town Islamabad',
+    label: 'Ghauri Town, Islamabad',
+    lat: 33.6386,
+    lng: 73.1198,
+  },
+  {
+    keywords: ['barakahu', 'bhara kahu', 'bara kahu', 'بارہ کہو'],
+    searchHint: 'Bhara Kahu Murree Road Islamabad',
+    label: 'Bhara Kahu, Islamabad',
+    lat: 33.7437,
+    lng: 73.1757,
+  },
+  {
+    keywords: ['pwd', 'pwd housing', 'پی ڈبلیو ڈی'],
+    searchHint: 'PWD Housing Society Islamabad',
+    label: 'PWD Housing Society, Islamabad',
+    lat: 33.5707,
+    lng: 73.1449,
+  },
+  {
+    keywords: ['soan garden', 'سوان گارڈن'],
+    searchHint: 'Soan Garden Islamabad',
+    label: 'Soan Garden, Islamabad',
+    lat: 33.5625,
+    lng: 73.1516,
+  },
+  {
+    keywords: ['korang town', 'کورنگ ٹاؤن'],
+    searchHint: 'Korang Town Islamabad',
+    label: 'Korang Town, Islamabad',
+    lat: 33.5698,
+    lng: 73.1337,
+  },
+  {
+    keywords: ['adiala road', 'adyala road', 'ادیالہ روڈ'],
+    searchHint: 'Adiala Road Rawalpindi',
+    label: 'Adiala Road, Rawalpindi',
+    lat: 33.5515,
+    lng: 73.0468,
+  },
+  {
+    keywords: ['khanna pul', 'khana pul', 'کھنہ پل'],
+    searchHint: 'Khanna Pul Rawalpindi',
+    label: 'Khanna Pul, Rawalpindi / Islamabad',
+    lat: 33.6317,
+    lng: 73.1095,
+  },
+  {
+    keywords: ['b-17', 'b17', 'multi gardens', 'بی 17'],
+    searchHint: 'Multi Gardens B-17 Islamabad',
+    label: 'Multi Gardens B-17, Islamabad',
+    lat: 33.6881,
+    lng: 72.8266,
+  },
+  {
+    keywords: ['park view city', 'park view', 'پارک ویو'],
+    searchHint: 'Park View City Islamabad',
+    label: 'Park View City, Islamabad',
+    lat: 33.7044,
+    lng: 73.2266,
+  },
+  {
+    keywords: ['chak shahzad', 'چک شہزاد'],
+    searchHint: 'Chak Shahzad Islamabad',
+    label: 'Chak Shahzad, Islamabad',
+    lat: 33.6695,
+    lng: 73.1566,
+  },
+  {
+    keywords: ['tramri', 'tramri chowk', 'ترامڑی'],
+    searchHint: 'Tramri Chowk Islamabad',
+    label: 'Tramri Chowk, Islamabad',
+    lat: 33.6531,
+    lng: 73.1714,
+  },
+  {
+    keywords: ['top city', 'top city-1', 'ٹاپ سٹی'],
+    searchHint: 'Top City-1 Islamabad',
+    label: 'Top City-1, Islamabad',
+    lat: 33.5776,
+    lng: 72.8851,
+  },
+  {
+    keywords: ['g-15', 'g15', 'جی 15'],
+    searchHint: 'G-15 Islamabad',
+    label: 'Sector G-15, Islamabad',
+    lat: 33.6311,
+    lng: 72.9277,
+  },
+  {
+    keywords: ['gulberg lahore', 'gulberg iii', 'gulberg 3', 'gulberg ii', 'gulberg 2', 'گلبرگ لاہور'],
     searchHint: 'Gulberg III Main Boulevard Lahore',
     label: 'Gulberg III Main Boulevard, Lahore',
     lat: 31.5102,
@@ -338,14 +443,14 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 74.2728,
   },
   {
-    keywords: ['model town', 'ماڈل ٹاؤن'],
+    keywords: ['model town lahore', 'ماڈل ٹاؤن لاہور'],
     searchHint: 'Model Town Lahore',
     label: 'Model Town, Lahore',
     lat: 31.4805,
     lng: 74.3239,
   },
   {
-    keywords: ['liberty', 'لبرٹی'],
+    keywords: ['liberty market', 'liberty lahore', 'لبرٹی مارکیٹ'],
     searchHint: 'Liberty Market Gulberg Lahore',
     label: 'Liberty Market, Gulberg III, Lahore',
     lat: 31.5117,
@@ -359,7 +464,7 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 67.0299,
   },
   {
-    keywords: ['gulshan', 'گلشن اقبال', 'gulshan-e-iqbal'],
+    keywords: ['gulshan-e-iqbal', 'gulshan e iqbal', 'gulshan karachi', 'گلشن اقبال'],
     searchHint: 'Gulshan-e-Iqbal Karachi',
     label: 'Gulshan-e-Iqbal, Karachi',
     lat: 24.918,
@@ -571,32 +676,66 @@ export async function resolvePakistanPlaceQuery(
     }
   }
 
-  // Check well-known Pakistan landmarks/sectors first so Urdu & shorthand queries (e.g. F-10, بلیو ایریا) resolve cleanly
-  const landmarkMatch = KNOWN_PK_LANDMARKS.find((lm) =>
-    lm.keywords.some((kw) => lower.includes(kw.toLowerCase()))
-  );
+  const isInsidePakistan = (lat: number, lng: number) =>
+    isValidFiniteCoord(lat, lng) && lat >= 23.5 && lat <= 37.3 && lng >= 60.8 && lng <= 77.6;
+
+  // Detect explicit city mention so Islamabad/Rawalpindi queries NEVER jump to Karachi/Lahore
+  const mentionedCities: string[] = [];
+  if (/rawalpindi|pindi|راولپنڈی|پنڈی/i.test(lower)) mentionedCities.push('rawalpindi', 'islamabad');
+  if (/islamabad|isb|اسلام آباد/i.test(lower)) mentionedCities.push('islamabad', 'rawalpindi');
+  if (/lahore|lhr|لاہور/i.test(lower)) mentionedCities.push('lahore');
+  if (/karachi|khi|کراچی/i.test(lower)) mentionedCities.push('karachi');
+  if (/peshawar|پشاور/i.test(lower)) mentionedCities.push('peshawar');
+  if (/multan|ملتان/i.test(lower)) mentionedCities.push('multan');
+  if (/faisalabad|فیصل آباد/i.test(lower)) mentionedCities.push('faisalabad');
+
+  // Check well-known Pakistan landmarks/sectors using longest-keyword-first matching + city consistency
+  let landmarkMatch: (typeof KNOWN_PK_LANDMARKS)[number] | undefined;
+  let bestKwLen = 0;
+  for (const lm of KNOWN_PK_LANDMARKS) {
+    if (mentionedCities.length > 0) {
+      const lmLabelLower = `${lm.label} ${lm.searchHint}`.toLowerCase();
+      if (!mentionedCities.some((c) => lmLabelLower.includes(c))) {
+        continue;
+      }
+    }
+    for (const kw of lm.keywords) {
+      const kwLower = kw.toLowerCase();
+      if (lower.includes(kwLower) && kwLower.length > bestKwLen) {
+        bestKwLen = kwLower.length;
+        landmarkMatch = lm;
+      }
+    }
+  }
 
   // If the query is very close to a known landmark or contains Urdu script, use searchHint for Nominatim or return exact landmark
-  const searchQuery = landmarkMatch ? landmarkMatch.searchHint : q;
+  const searchQuery = landmarkMatch ? landmarkMatch.searchHint : `${q}${mentionedCities.length === 0 ? ', Pakistan' : ''}`;
 
   try {
     const baseUrl = getApiBaseUrl();
     const biasParams =
-      fallbackGps && isValidFiniteCoord(fallbackGps.lat, fallbackGps.lng)
+      fallbackGps && isInsidePakistan(fallbackGps.lat, fallbackGps.lng)
         ? `&lat=${fallbackGps.lat}&lng=${fallbackGps.lng}`
-        : '';
+        : '&lat=33.6844&lng=73.0479';
     const res = await fetch(
       `${baseUrl}/api/map/search?q=${encodeURIComponent(searchQuery)}${biasParams}`,
       { signal: AbortSignal.timeout(3500) }
     );
     if (res.ok) {
       const json = (await res.json()) as { results?: Array<{ label: string; lat: number; lng: number }> };
-      const results = Array.isArray(json?.results) ? json.results : [];
+      const rawResults = Array.isArray(json?.results) ? json.results : [];
+      const results = rawResults.filter((r) => isInsidePakistan(r.lat, r.lng));
       if (results.length > 0) {
-        let best = results[0];
-        if (fallbackGps && isValidFiniteCoord(fallbackGps.lat, fallbackGps.lng) && results.length > 1) {
-          // Prefer a matching result within the user's metro radius (<= 60km) when disambiguating common names like Saddar/Model Town
-          const sorted = [...results].sort(
+        let candidates = results;
+        if (mentionedCities.length > 0) {
+          const cityFiltered = results.filter((r) =>
+            mentionedCities.some((c) => String(r.label || '').toLowerCase().includes(c))
+          );
+          if (cityFiltered.length > 0) candidates = cityFiltered;
+        }
+        let best = candidates[0];
+        if (fallbackGps && isInsidePakistan(fallbackGps.lat, fallbackGps.lng) && candidates.length > 1) {
+          const sorted = [...candidates].sort(
             (a, b) =>
               haversineDistanceKm(fallbackGps.lat, fallbackGps.lng, a.lat, a.lng) -
               haversineDistanceKm(fallbackGps.lat, fallbackGps.lng, b.lat, b.lng)
@@ -605,7 +744,7 @@ export async function resolvePakistanPlaceQuery(
             best = sorted[0];
           }
         }
-        if (best && isValidFiniteCoord(best.lat, best.lng)) {
+        if (best && isInsidePakistan(best.lat, best.lng)) {
           return {
             label: landmarkMatch ? landmarkMatch.label : String(best.label).split(',').slice(0, 4).join(',').trim(),
             lat: best.lat,
@@ -666,28 +805,7 @@ export async function fetchRoadRoute(pickup: MapPoint, dropoff: MapPoint): Promi
       }
     }
   } catch {
-    // Fallback to direct OSRM query below
-  }
-
-  try {
-    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${pickup.lng},${pickup.lat};${dropoff.lng},${dropoff.lat}?overview=full&geometries=geojson`;
-    const osrmRes = await fetch(osrmUrl, { signal: AbortSignal.timeout(4500) });
-    if (osrmRes.ok) {
-      const osrmJson = await osrmRes.json();
-      const first = osrmJson?.routes?.[0];
-      if (first) {
-        const coords = Array.isArray(first.geometry?.coordinates)
-          ? first.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng] as [number, number])
-          : fallbackRoute.coordinates;
-        return {
-          distanceKm: Math.max(1, Math.round((first.distance / 1000) * 10) / 10),
-          durationMin: Math.max(3, Math.round(first.duration / 60)),
-          coordinates: coords,
-        };
-      }
-    }
-  } catch {
-    // Use fallback Haversine estimate
+    // Use fallback Haversine estimate when backend route proxy is offline
   }
 
   return fallbackRoute;

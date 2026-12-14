@@ -33,15 +33,15 @@ export const InContextPermissionModal: React.FC<InContextPermissionModalProps> =
   const getIcon = () => {
     switch (config.key) {
       case 'location':
-        return <MapPin className="w-6 h-6 text-[#D4A017]" />;
+        return <MapPin className="w-6 h-6 text-ds-gold" />;
       case 'notifications':
-        return <Bell className="w-6 h-6 text-[#D4A017]" />;
+        return <Bell className="w-6 h-6 text-ds-gold" />;
       case 'camera':
-        return <Camera className="w-6 h-6 text-[#D4A017]" />;
+        return <Camera className="w-6 h-6 text-ds-gold" />;
       case 'microphone':
-        return <Mic className="w-6 h-6 text-[#D4A017]" />;
+        return <Mic className="w-6 h-6 text-ds-gold" />;
       default:
-        return <ShieldCheck className="w-6 h-6 text-[#D4A017]" />;
+        return <ShieldCheck className="w-6 h-6 text-ds-gold" />;
     }
   };
 
@@ -69,7 +69,7 @@ export const InContextPermissionModal: React.FC<InContextPermissionModalProps> =
         </div>
 
         <div className="space-y-1.5">
-          <h3 className="font-display text-lg font-bold text-[#0D0D10] leading-snug">
+          <h3 className="font-display text-lg font-bold text-ds-text leading-snug">
             {lang === 'ur' ? config.titleUr : config.titleEn}
           </h3>
           <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
@@ -84,7 +84,7 @@ export const InContextPermissionModal: React.FC<InContextPermissionModalProps> =
               config.onConfirm();
               onClose();
             }}
-            className="flex-1 py-3 px-4 rounded-xl bg-[#D4A017] hover:bg-[#E5B520] text-[#0D0D10] font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
+            className="flex-1 py-3 px-4 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
           >
             {lang === 'ur'
               ? config.confirmLabelUr || 'اجازت دیں (Allow)'

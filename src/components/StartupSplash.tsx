@@ -74,20 +74,20 @@ export const StartupSplash: React.FC<{ lang?: Language }> = ({ lang = 'en' }) =>
               className="mt-5"
             >
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                PRO RIDER <span className="text-[#F4C430]">AI</span>
+                PRO RIDER <span className="text-ds-gold-bright">AI</span>
               </h1>
-              <p className="mt-1.5 text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase text-[#D4A017]">
+              <p className="mt-1.5 text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase text-ds-gold">
                 {tr(lang, 'Travel with Trust', 'اعتماد کے ساتھ سفر کریں')}
               </p>
             </motion.div>
 
             {/* Sleek 1.5s gold loading bar */}
-            <div className="mt-7 w-40 h-1 rounded-full bg-zinc-900 overflow-hidden border border-[#D4A017]/25">
+            <div className="mt-7 w-40 h-1 rounded-full bg-zinc-900 overflow-hidden border border-ds-gold/25">
               <motion.div
                 initial={{ width: '0%' }}
                 animate={{ width: '100%' }}
                 transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full rounded-full bg-gradient-to-r from-[#B8860B] via-[#F4C430] to-[#FFF2B2]"
+                className="h-full rounded-full bg-gradient-to-r from-ds-gold-deep via-ds-gold-bright to-[#FFF2B2]"
               />
             </div>
           </motion.div>

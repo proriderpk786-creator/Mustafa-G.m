@@ -22,6 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { StationaryMapPin } from '../../components/StationaryMapPin';
 import { StreetMap } from '../../components/StreetMap';
 import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
@@ -45,6 +46,12 @@ import {
   triggerExternalUrl,
 } from '../../utils/bookingExpiry';
 import { enableInAppNotifications } from '../../utils/permissions';
+import {
+  calculateGoNowEstimate,
+  getGoNowMinFareFloor,
+  getGoNowOfferBounds,
+  getGoNowRatePerKm,
+} from '../../utils/instantFarePricing';
 import { AnimatedStatusBadge } from '../../components/BookingMotion';
 import {
   matchFleetCategory,
@@ -363,24 +370,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     (async () => {
       setRouteLoading(true);
       try {
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${pickup.lng},${pickup.lat};${dropoff.lng},${dropoff.lat}?overview=full&geometries=geojson`;
-        const res = await fetch(osrmUrl);
-        if (res.ok) {
-          const data = await res.json();
-          const first = data?.routes?.[0];
-          if (!cancelled && first) {
-            const coords = Array.isArray(first.geometry?.coordinates)
-              ? first.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng] as [number, number])
-              : [
-                  [pickup.lat, pickup.lng] as [number, number],
-                  [dropoff.lat, dropoff.lng] as [number, number],
-                ];
-            setRoute({
-              distanceKm: Math.max(1, Math.round((first.distance / 1000) * 10) / 10),
-              durationMin: Math.max(3, Math.round(first.duration / 60)),
-              coordinates: coords,
-            });
-          }
+        const res = await apiRequest<RouteResult>(
+          `/api/map/route?fromLat=${pickup.lat}&fromLng=${pickup.lng}&toLat=${dropoff.lat}&toLng=${dropoff.lng}`
+        );
+        if (!cancelled && res?.distanceKm && Array.isArray(res.coordinates) && res.coordinates.length >= 2) {
+          setRoute({
+            distanceKm: Math.max(1, Math.round(res.distanceKm * 10) / 10),
+            durationMin: Math.max(3, Math.round(res.durationMin)),
+            coordinates: res.coordinates,
+          });
         }
       } catch {}
       if (!cancelled) setRouteLoading(false);
@@ -399,23 +397,24 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     return vehiclesList.find((v) => v.id === selectedVehicleId) || vehiclesList[0] || null;
   }, [vehiclesList, selectedVehicleId]);
 
-  // Recommended fare calculation
+  // Recommended fare & category floor calculation
   const recommendedFare = useMemo(() => {
     const dist = route?.distanceKm || 5.0;
-    let base = 250;
-    if (selectedVehicle?.slug.includes('bike')) base = 120;
-    else if (selectedVehicle?.slug.includes('rickshaw')) base = 180;
-    else if (selectedVehicle?.slug.includes('comfort')) base = 550;
-    else if (selectedVehicle?.slug.includes('suv')) base = 850;
-    else base = 350;
-    return Math.round(base + dist * 55);
+    return calculateGoNowEstimate(selectedVehicle, dist);
   }, [route?.distanceKm, selectedVehicle]);
 
+  const { minFare: minInstantFare, maxFare: maxInstantFare } = useMemo(() => {
+    return getGoNowOfferBounds(
+      selectedVehicle,
+      recommendedFare,
+      (config?.goNowMinOfferPct ?? 80) / 100,
+      (config?.goNowMaxOfferPct ?? 135) / 100
+    );
+  }, [selectedVehicle, recommendedFare, config?.goNowMinOfferPct, config?.goNowMaxOfferPct]);
+
   useEffect(() => {
-    if (offeredFare === 450 || offeredFare === 250) {
-      setOfferedFare(recommendedFare);
-    }
-  }, [recommendedFare]);
+    setOfferedFare(recommendedFare);
+  }, [selectedVehicleId, recommendedFare]);
 
   // Map center change handler for drag-to-pin
   const handleMapCenterChange = (target: 'pickup' | 'dropoff', lat: number, lng: number) => {
@@ -508,8 +507,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       commission_pkr: Math.round(offeredFare * 0.15),
       commission_pct: 15,
       driver_payout_pkr: Math.round(offeredFare * 0.85),
-      base_fare_pkr: 0,
-      rate_per_km_pkr: 55,
+      base_fare_pkr: getGoNowMinFareFloor(selectedVehicle),
+      rate_per_km_pkr: getGoNowRatePerKm(selectedVehicle),
       payment_status: 'UNPAID',
       created_at: new Date().toISOString(),
     };
@@ -586,7 +585,9 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         : matchFleetCategory(vehiclesList, detail.vehiclePreference || 'economy');
       if (matched) setSelectedVehicleId(matched.id);
     } else if (detail.action === 'set_offer_fare' && Number(detail.farePkr) > 0) {
-      setOfferedFare(Math.max(100, Math.round(Number(detail.farePkr))));
+      setOfferedFare(
+        Math.min(maxInstantFare, Math.max(minInstantFare, Math.round(Number(detail.farePkr))))
+      );
     } else if (detail.action === 'open_cancel_modal' && activeBooking) {
       setCancelModalOpen(true);
     }
@@ -707,10 +708,10 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   };
 
   return (
-    <div className={`flex-1 flex flex-col w-full h-full relative ${isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}>
+    <div className={`flex-1 flex flex-col w-full h-full relative ${isDark ? 'bg-ds-obsidian-deep text-white' : 'bg-ds-surface-warm text-ds-text'}`}>
       {/* TOP HEADER BAR */}
       <div className={`px-4 py-3 border-b flex items-center justify-between gap-3 z-30 shrink-0 ${
-        isDark ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white' : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+        isDark ? 'bg-ds-obsidian border-ds-gold/30 text-white' : 'bg-white border-ds-border-warm text-ds-text'
       }`}>
         <div className="flex items-center gap-3">
           <button
@@ -721,19 +722,19 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
               else onBackToServices();
             }}
             className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-              isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200 hover:border-[#D4A017]' : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+              isDark ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-200 hover:border-ds-gold' : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
             }`}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
             <div className="flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-[#F4C430] fill-[#F4C430]" />
-              <span className="font-display font-extrabold text-sm sm:text-base tracking-wide text-[#F4C430]">
+              <Zap className="w-4 h-4 text-ds-gold-bright fill-ds-gold-bright" />
+              <span className="font-display font-extrabold text-sm sm:text-base tracking-wide text-ds-gold-bright">
                 {tr(lang, 'INDRAIVE INSTANT BOOKING', 'انڈرائیو انسٹنٹ بکنگ')}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-ds-micro text-zinc-400">
               {instantStep === 'pickup_select' && tr(lang, 'Step 1: Set pickup location', 'مرحلہ 1: پِک اپ مقام طے کریں')}
               {instantStep === 'dropoff_select' && tr(lang, 'Step 2: Set drop-off location', 'مرحلہ 2: منزل کا مقام طے کریں')}
               {instantStep === 'fare_offer' && tr(lang, 'Step 3: Offer your fare', 'مرحلہ 3: اپنا کرایہ آفر کریں')}
@@ -745,14 +746,14 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         <button
           type="button"
           onClick={() => onGoToBookings('pending')}
-          className="px-3 py-1.5 rounded-xl bg-[#F4C430] text-[#0D0D10] text-xs font-bold shadow-xs"
+          className="px-3 py-1.5 rounded-xl bg-ds-gold-bright text-ds-text text-xs font-bold shadow-xs"
         >
           {tr(lang, 'Bookings', 'بُکنگز')}
         </button>
       </div>
 
       {/* FULL-SCREEN MAP & IN-DRIVE INTERACTIVE BOTTOM SHEET */}
-      <div className="relative flex-1 flex flex-col min-h-[420px]">
+      <div className="relative flex-1 flex flex-col min-h-[26.25rem]">
         <div className="absolute inset-0">
           <StreetMap
             center={
@@ -845,30 +846,16 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
           />
         </div>
 
-        {/* Centered Map Pin (Green for pickup, Red for drop-off) */}
+        {/* Compact, Stylish, Strictly Stationary Center Pin */}
         {(instantStep === 'pickup_select' || instantStep === 'dropoff_select') && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-            <div className="relative flex flex-col items-center -translate-y-4">
-              <div
-                className={`flex flex-col items-center transition-transform duration-150 ${
-                  isMapPinMoving ? '-translate-y-2.5 scale-110' : 'translate-y-0 scale-100'
-                }`}
-              >
-                <div
-                  className={`w-9 h-9 rounded-full border-[3px] border-white flex items-center justify-center shadow-lg ${
-                    instantStep === 'pickup_select' ? 'bg-[#F4C430] text-[#0D0D10]' : 'bg-red-600 text-white'
-                  }`}
-                >
-                  <MapPin className="w-4 h-4" />
-                </div>
-                <div className={`w-0.5 h-3.5 rounded-full -mt-0.5 ${instantStep === 'pickup_select' ? 'bg-[#0D0D10]' : 'bg-red-700'}`} />
-              </div>
-            </div>
-          </div>
+          <StationaryMapPin
+            variant={instantStep === 'pickup_select' ? 'pickup' : 'dropoff'}
+            glyph={instantStep === 'pickup_select' ? 'A' : 'B'}
+          />
         )}
 
         {/* Top Floating Helper Badge */}
-        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-[#0D0D10]/85 text-white text-xs font-semibold shadow backdrop-blur whitespace-nowrap">
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-ds-obsidian/85 text-white text-xs font-semibold shadow backdrop-blur whitespace-nowrap">
           {instantStep === 'pickup_select' && tr(lang, 'Move map to place Pickup Pin (A)', 'پِک اپ پن (A) لگانے کے لیے نقشہ گھمائیں')}
           {instantStep === 'dropoff_select' && tr(lang, 'Move map to place Drop-off Pin (B)', 'منزل کا پن (B) لگانے کے لیے نقشہ گھمائیں')}
           {instantStep === 'fare_offer' && tr(lang, 'Review route & offer your desired fare', 'روٹ چیک کریں اور اپنا من پسند کرایہ آفر کریں')}
@@ -878,40 +865,40 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
         {/* BOTTOM SHEET: IN-DRIVE STYLE WORKFLOW */}
         <div className="absolute bottom-0 inset-x-0 z-30 p-3 sm:p-5">
-          <div className={`rounded-3xl border shadow-2xl p-4 sm:p-6 space-y-4 backdrop-blur-md ${
-            isDark ? 'bg-[#121217]/95 border-[#D4A017]/40 text-white' : 'bg-white/95 border-[#E5DECD] text-[#0D0D10]'
-          }`}>
+          <div className="rounded-ds-3xl border border-ds-border bg-ds-surface/95 text-ds-text shadow-2xl p-4 sm:p-5 space-y-4 backdrop-blur-md">
             {/* 1. PICKUP SELECT STEP */}
             {instantStep === 'pickup_select' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-[#F4C430] text-[#0D0D10] font-mono font-bold text-xs flex items-center justify-center">
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="w-7 h-7 rounded-full bg-ds-gold text-ds-ink font-mono font-bold text-ds-xs flex items-center justify-center">
                       A
                     </span>
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#F4C430]">
+                    <span className="text-ds-micro font-extrabold uppercase tracking-wider text-ds-gold">
                       {tr(lang, 'Pickup Location', 'پِک اپ کا مقام')}
                     </span>
                   </div>
-                  <LocationAutocomplete
-                    compactBar
-                    placeholder={tr(lang, 'Search pickup area...', 'پِک اپ مقام تلاش کریں...')}
-                    value={pickup}
-                    pinColor="green"
-                    onSelect={(pt) => pt && setPickup(pt)}
-                  />
+                  <div className="flex-1 min-w-0">
+                    <LocationAutocomplete
+                      compactBar
+                      placeholder={tr(lang, 'Search pickup area...', 'پِک اپ مقام تلاش کریں...')}
+                      value={pickup}
+                      pinColor="green"
+                      onSelect={(pt) => pt && setPickup(pt)}
+                    />
+                  </div>
                 </div>
-                <div className={`p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
-                  isDark ? 'bg-[#181820] border-zinc-800 text-white' : 'bg-[#FAF7F0] border-[#E5DECD] text-[#0D0D10]'
-                }`}>
+                <div className="p-3.5 rounded-ds-2xl border border-ds-border bg-ds-surface-alt text-ds-xs font-semibold text-ds-text flex items-center justify-between gap-2">
                   <span className="truncate">{pickup?.label || 'Faizabad Interchange'}</span>
-                  <span className="font-mono text-[10px] text-[#F4C430] shrink-0">GPS Ready</span>
+                  <span className="font-mono text-ds-2xs font-bold text-ds-gold-deep dark:text-ds-gold-bright shrink-0">
+                    GPS Ready
+                  </span>
                 </div>
                 <button
                   type="button"
                   disabled={!pickup}
                   onClick={() => setInstantStep('dropoff_select')}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-sm shadow-md"
+                  className="pr-no-3d pr-no-recolor pr-on-accent w-full min-h-ds-cta px-5 py-3 rounded-ds-xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink border border-ds-gold-deep/40 font-extrabold text-ds-sm sm:text-ds-base shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55"
                 >
                   {tr(lang, 'Confirm Pickup & Set Destination →', 'پِک اپ کنفرم کریں اور منزل طے کریں →')}
                 </button>
@@ -920,39 +907,39 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
             {/* 2. DROPOFF SELECT STEP */}
             {instantStep === 'dropoff_select' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-red-600 text-white font-mono font-bold text-xs flex items-center justify-center">
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="w-7 h-7 rounded-full bg-ds-danger text-white font-mono font-bold text-ds-xs flex items-center justify-center">
                       B
                     </span>
-                    <span className="text-xs font-bold uppercase tracking-wider text-red-400">
+                    <span className="text-ds-micro font-extrabold uppercase tracking-wider text-ds-danger">
                       {tr(lang, 'Drop-off Location', 'منزل کا مقام')}
                     </span>
                   </div>
-                  <LocationAutocomplete
-                    compactBar
-                    placeholder={tr(lang, 'Search drop-off destination...', 'منزل تلاش کریں...')}
-                    value={dropoff}
-                    pinColor="red"
-                    onSelect={(pt) => pt && setDropoff(pt)}
-                  />
+                  <div className="flex-1 min-w-0">
+                    <LocationAutocomplete
+                      compactBar
+                      placeholder={tr(lang, 'Search drop-off destination...', 'منزل تلاش کریں...')}
+                      value={dropoff}
+                      pinColor="red"
+                      onSelect={(pt) => pt && setDropoff(pt)}
+                    />
+                  </div>
                 </div>
-                <div className={`p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
-                  isDark ? 'bg-[#181820] border-zinc-800 text-white' : 'bg-[#FAF7F0] border-[#E5DECD] text-[#0D0D10]'
-                }`}>
-                  <span className="truncate">{dropoff?.label || tr(lang, 'Tap map or search destination', 'نقشے پر منزل منتخب کریں')}</span>
-                  <span className="font-mono text-[10px] text-red-400 shrink-0">
+                <div className="p-3.5 rounded-ds-2xl border border-ds-border bg-ds-surface-alt text-ds-xs font-semibold text-ds-text flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {dropoff?.label || tr(lang, 'Tap map or search destination', 'نقشے پر منزل منتخب کریں')}
+                  </span>
+                  <span className="font-mono text-ds-2xs font-bold text-ds-danger shrink-0 tabular-nums">
                     {route ? `${route.distanceKm} km` : '-- km'}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setInstantStep('pickup_select')}
-                    className={`py-3 rounded-2xl border font-bold text-xs ${
-                      isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200' : 'border-zinc-300 bg-white text-zinc-800'
-                    }`}
+                    className="pr-no-3d min-h-ds-cta px-4 py-3 rounded-ds-xl border border-ds-border-strong bg-ds-surface-alt hover:bg-ds-surface-warm text-ds-text font-bold text-ds-xs sm:text-ds-sm transition-colors"
                   >
                     {tr(lang, '← Back to Pickup', '← پِک اپ پر واپس')}
                   </button>
@@ -960,47 +947,28 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     type="button"
                     disabled={!dropoff}
                     onClick={() => setInstantStep('fare_offer')}
-                    className="py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shadow-md disabled:opacity-50"
+                    className="pr-no-3d pr-no-recolor min-h-ds-cta px-4 py-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white border border-blue-700/60 font-extrabold text-ds-xs sm:text-ds-sm shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55"
                   >
-                    {tr(lang, 'Set Fare & Find Driver →', 'کرایه طے کریں اور ڈرائیور ڈھونڈیں →')}
+                    {tr(lang, 'Confirm Route & Fare →', 'روٹ اور کرایہ کنفرم کریں →')}
                   </button>
                 </div>
               </div>
             )}
 
-            {/* 3. FARE OFFER STEP (InDrive Exact Bidding & Fare Counter UI) */}
+            {/* 3. FARE OFFER STEP (Vehicle Selector + Single Cohesive Final Fare Card) */}
             {instantStep === 'fare_offer' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b pb-2.5 border-zinc-700/50">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#F4C430]">
-                      {tr(lang, 'Route Distance', 'سفر کا فاصلہ')}
-                    </span>
-                    <p className="font-mono font-bold text-sm">
-                      {route?.distanceKm || 5.0} km · ~{route?.durationMin || 15} min
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      {tr(lang, 'Recommended Fare', 'تجویز کردہ کرایہ')}
-                    </span>
-                    <p className="font-mono font-bold text-sm text-[#F4C430]">Rs {recommendedFare}</p>
-                  </div>
-                </div>
-
-                {/* Vehicle Class Selector */}
+                {/* Vehicle Class Selector (Clean tiles without embedded prices) */}
                 <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
                   {vehiclesList.map((v) => (
                     <button
                       key={v.id}
                       type="button"
                       onClick={() => setSelectedVehicleId(v.id)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border shrink-0 transition-all ${
+                      className={`pr-no-3d min-h-ds-touch-sm px-3.5 py-2 rounded-ds-xl text-ds-xs font-bold border-2 shrink-0 transition-colors ${
                         selectedVehicleId === v.id
-                          ? 'bg-[#F4C430] text-[#0D0D10] border-[#B8860B] shadow-xs'
-                          : isDark
-                          ? 'bg-[#181820] text-zinc-300 border-zinc-800'
-                          : 'bg-white text-zinc-700 border-zinc-200'
+                          ? 'bg-ds-surface-gold text-ds-text border-ds-gold'
+                          : 'bg-ds-surface-alt text-ds-text-muted border-ds-border hover:border-ds-border-strong'
                       }`}
                     >
                       {v.name}
@@ -1008,54 +976,75 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   ))}
                 </div>
 
-                {/* InDrive Fare Counter / Adjuster */}
-                <div className={`p-4 rounded-2xl border text-center space-y-2 ${
-                  isDark ? 'bg-[#181820] border-[#D4A017]/40' : 'bg-[#FAF7F0] border-[#D4A017]/50'
-                }`}>
-                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 block">
-                    {tr(lang, 'Propose Your Fare (PKR)', 'اپنی مرضی کا کرایہ آفر کریں (روپے)')}
-                  </span>
-                  <div className="flex items-center justify-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setOfferedFare((f) => Math.max(100, f - 50))}
-                      className="w-11 h-11 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 flex items-center justify-center font-bold"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <span className="font-display text-3xl font-black text-[#F4C430] tabular-nums">
-                      Rs {offeredFare.toLocaleString()}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setOfferedFare((f) => f + 50)}
-                      className="w-11 h-11 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 flex items-center justify-center font-bold"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
+                {/* Single Clean Cohesive Fare Summary & Offer Card */}
+                <div className="rounded-ds-2xl border border-ds-border bg-ds-surface-alt overflow-hidden divide-y divide-ds-border">
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="block text-ds-2xs font-bold uppercase tracking-wider text-ds-text-muted">
+                        {tr(lang, 'Route Distance', 'سفر کا فاصلہ')}
+                      </span>
+                      <p className="font-mono font-bold text-ds-sm text-ds-text tabular-nums mt-0.5">
+                        {route?.distanceKm || 5.0} km · ~{route?.durationMin || 15} min
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-ds-2xs font-bold uppercase tracking-wider text-ds-text-muted">
+                        {tr(lang, 'Recommended Fare', 'تجویز کردہ کرایہ')}
+                      </span>
+                      <p className="font-mono font-extrabold text-ds-sm text-ds-gold-deep dark:text-ds-gold-bright tabular-nums mt-0.5">
+                        Rs {recommendedFare.toLocaleString()}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[10px] text-zinc-400">
-                    {tr(lang, 'Drivers nearby will see your proposed fare instantly.', 'قریبی ڈرائیورز آپ کا آفر کردہ کرایہ فوراً دیکھ لیں گے۔')}
-                  </p>
+
+                  <div className="p-4 bg-ds-surface text-center space-y-2.5">
+                    <span className="text-ds-micro font-extrabold uppercase tracking-wider text-ds-text-muted block">
+                      {tr(lang, 'Propose Your Fare (PKR)', 'اپنی مرضی کا کرایہ آفر کریں (روپے)')}
+                    </span>
+                    <div className="flex items-center justify-center gap-4">
+                      <button
+                        type="button"
+                        disabled={offeredFare <= minInstantFare}
+                        onClick={() => setOfferedFare((f) => Math.max(minInstantFare, f - 50))}
+                        aria-label="Decrease fare"
+                        className="pr-no-3d w-11 h-11 rounded-ds-xl bg-ds-surface-alt text-ds-text border border-ds-border-strong hover:border-ds-gold flex items-center justify-center font-bold disabled:opacity-40 transition-colors"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="font-display text-ds-2xl sm:text-ds-3xl font-black text-ds-gold-deep dark:text-ds-gold-bright tabular-nums min-w-[7.5rem]">
+                        Rs {offeredFare.toLocaleString()}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={offeredFare >= maxInstantFare}
+                        onClick={() => setOfferedFare((f) => Math.min(maxInstantFare, f + 50))}
+                        aria-label="Increase fare"
+                        className="pr-no-3d w-11 h-11 rounded-ds-xl bg-ds-surface-alt text-ds-text border border-ds-border-strong hover:border-ds-gold flex items-center justify-center font-bold disabled:opacity-40 transition-colors"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className="text-ds-2xs text-ds-text-muted">
+                      {tr(lang, 'Drivers nearby will see your proposed fare instantly.', 'قریبی ڈرائیورز آپ کا آفر کردہ کرایہ فوراً دیکھ لیں گے۔')}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setInstantStep('dropoff_select')}
-                    className={`py-3.5 rounded-2xl border font-bold text-xs ${
-                      isDark ? 'border-zinc-700 bg-[#181820] text-zinc-200' : 'border-zinc-300 bg-white text-zinc-800'
-                    }`}
+                    className="pr-no-3d min-h-ds-cta px-4 py-3 rounded-ds-xl border border-ds-border-strong bg-ds-surface-alt hover:bg-ds-surface-warm text-ds-text font-bold text-ds-xs sm:text-ds-sm transition-colors"
                   >
                     {tr(lang, '← Edit Route', '← روٹ تبدیل کریں')}
                   </button>
                   <button
                     type="button"
                     onClick={handleFindDriver}
-                    className="py-3.5 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shadow-lg flex items-center justify-center gap-2"
+                    className="pr-no-3d pr-no-recolor min-h-ds-cta px-4 py-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white border border-blue-700/60 font-extrabold text-ds-xs sm:text-ds-sm shadow-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
                   >
-                    <Zap className="w-4 h-4 fill-[#0D0D10]" />
-                    {tr(lang, 'Find Driver Now (ڈرائیور تلاش کریں)', 'Find Driver Now')}
+                    <Zap className="w-4 h-4 shrink-0" />
+                    <span>{tr(lang, 'Find Driver Now', 'ڈرائیور تلاش کریں')}</span>
                   </button>
                 </div>
               </div>
@@ -1068,21 +1057,21 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[#F4C430]/20 border border-[#F4C430] flex items-center justify-center animate-spin shrink-0">
-                      <Loader2 className="w-5 h-5 text-[#F4C430]" />
+                    <div className="w-10 h-10 rounded-full bg-ds-gold-bright/20 border border-ds-gold-bright flex items-center justify-center animate-spin shrink-0">
+                      <Loader2 className="w-5 h-5 text-ds-gold-bright" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-display font-bold text-sm sm:text-base text-[#F4C430]">
+                        <h3 className="font-display font-bold text-sm sm:text-base text-ds-gold-bright">
                           {tr(lang, 'Searching for Pro Partners...', 'پرو پارٹنرز کی تلاش جاری ہے...')}
                         </h3>
                         {instantWindow.active && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#F4C430]/15 border border-[#D4A017]/60 text-[#F4C430] font-mono text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-ds-gold-bright/15 border border-ds-gold/60 text-ds-gold-bright font-mono text-ds-2xs font-bold">
                             {instantWindow.label}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-zinc-400">
+                      <p className="text-ds-micro text-zinc-400">
                         {tr(lang, `Your offered fare: Rs ${offeredFare} · 5m live radar`, `آپ کا آفر کردہ کرایہ: Rs ${offeredFare} · 5 منٹ لائیو ریڈار`)}
                       </p>
                     </div>
@@ -1106,21 +1095,21 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                 {instantWindow.active && (
                   <div className="w-full h-1.5 rounded-full bg-zinc-800/80 overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-[#D4A017] to-[#F4C430] transition-all duration-700"
+                      className="h-full bg-gradient-to-r from-ds-gold to-ds-gold-bright transition-all duration-700"
                       style={{ width: `${Math.max(4, instantWindow.progressPct)}%` }}
                     />
                   </div>
                 )}
 
                 {/* Incoming Driver Bids / Offers List */}
-                <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#D4A017]">
+                <div className="space-y-2.5 max-h-[17.5rem] overflow-y-auto pr-1">
+                  <p className="text-ds-micro font-bold uppercase tracking-wider text-ds-gold">
                     {tr(lang, 'Incoming Driver Offers & Bids', 'ڈرائیورز کی آنے والی آفرز')}
                   </p>
 
                   {realPendingOffers.length === 0 ? (
                     <div className={`p-4 rounded-2xl border text-center space-y-2 ${
-                      isDark ? 'bg-[#181820] border-zinc-800 text-zinc-400' : 'bg-[#FAF7F0] border-zinc-200 text-zinc-600'
+                      isDark ? 'bg-ds-obsidian-elevated border-zinc-800 text-zinc-400' : 'bg-ds-surface-warm border-zinc-200 text-zinc-600'
                     }`}>
                       <p className="text-xs font-semibold">
                         {tr(
@@ -1129,7 +1118,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                           'قریبی تصدیق شدہ کیپٹنز کو رائیڈ بھیج دی گئی ہے۔ کیپٹنز کی اصل آفرز یہاں فوراً ظاہر ہوں گی۔'
                         )}
                       </p>
-                      <div className="w-6 h-6 border-2 border-[#F4C430] border-t-transparent rounded-full animate-spin mx-auto" />
+                      <div className="w-6 h-6 border-2 border-ds-gold-bright border-t-transparent rounded-full animate-spin mx-auto" />
                     </div>
                   ) : (
                     realPendingOffers.map((offer: any) => {
@@ -1145,8 +1134,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                           key={offer.id}
                           className={`p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
                             isDark
-                              ? 'bg-[#181820] border-[#D4A017]/60 hover:border-[#F4C430]'
-                              : 'bg-white border-[#D4A017]/70 shadow-sm'
+                              ? 'bg-ds-obsidian-elevated border-ds-gold/60 hover:border-ds-gold-bright'
+                              : 'bg-white border-ds-gold/70 shadow-sm'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -1154,33 +1143,33 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                               <img
                                 src={selfieUrl}
                                 alt={partnerName}
-                                className="w-12 h-12 rounded-full object-cover border-2 border-[#F4C430] shrink-0"
+                                className="w-12 h-12 rounded-full object-cover border-2 border-ds-gold-bright shrink-0"
                               />
                             ) : (
-                              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-black text-base flex items-center justify-center border-2 border-[#F4C430] shrink-0">
+                              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-ds-gold to-ds-gold-bright text-ds-text font-black text-base flex items-center justify-center border-2 border-ds-gold-bright shrink-0">
                                 {partnerName.charAt(0).toUpperCase()}
                               </div>
                             )}
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                                <span className={`font-bold text-xs truncate ${isDark ? 'text-white' : 'text-ds-text'}`}>
                                   {partnerName}
                                 </span>
-                                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                                <span className="inline-flex items-center gap-0.5 text-ds-2xs font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">
                                   <Star className="w-3 h-3 fill-amber-500" /> {rating}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-zinc-400 truncate">
+                              <p className="text-ds-micro text-zinc-400 truncate">
                                 {vehName} {vehPlate ? <>· <span className="font-mono text-zinc-300">{vehPlate}</span></> : null}
                               </p>
                               {offer.message ? (
-                                <p className="text-[10px] text-emerald-500 truncate mt-0.5">{offer.message}</p>
+                                <p className="text-ds-2xs text-emerald-500 truncate mt-0.5">{offer.message}</p>
                               ) : null}
                             </div>
                           </div>
 
                           <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                            <span className="font-display font-black text-base text-[#F4C430] block tabular-nums">
+                            <span className="font-display font-black text-base text-ds-gold-bright block tabular-nums">
                               Rs {offerFare.toLocaleString()}
                             </span>
                             <div className="flex items-center gap-1.5">
@@ -1188,7 +1177,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                                 type="button"
                                 disabled={busyOffer}
                                 onClick={() => handleDeclineDriverOffer(offer.id)}
-                                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold disabled:opacity-50 ${
+                                className={`px-2.5 py-1.5 rounded-xl border text-ds-micro font-bold disabled:opacity-50 ${
                                   isDark ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800' : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
                                 }`}
                               >
@@ -1198,7 +1187,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                                 type="button"
                                 disabled={busyOffer}
                                 onClick={() => handleAcceptDriverOffer(offer)}
-                                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs shadow-xs hover:brightness-110 disabled:opacity-50"
+                                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-ds-gold to-ds-gold-bright text-ds-text font-extrabold text-xs shadow-xs hover:brightness-110 disabled:opacity-50"
                               >
                                 {busyOffer ? tr(lang, 'Confirming...', 'تصدیق...') : tr(lang, 'ACCEPT', 'قبول کریں')}
                               </button>
@@ -1286,7 +1275,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                       {isFinished ? (
                         <CheckCircle2
                           className={`w-5 h-5 shrink-0 ${
-                            activeBooking.status === 'completed' ? 'text-[#F4C430]' : 'text-red-400'
+                            activeBooking.status === 'completed' ? 'text-ds-gold-bright' : 'text-red-400'
                           }`}
                         />
                       ) : (
@@ -1296,7 +1285,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         <h3
                           className={`font-display font-bold text-sm sm:text-base ${
                             activeBooking.status === 'completed'
-                              ? 'text-[#F4C430]'
+                              ? 'text-ds-gold-bright'
                               : activeBooking.status === 'cancelled'
                               ? 'text-red-400'
                               : 'text-emerald-400'
@@ -1312,8 +1301,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                             ? tr(lang, 'Captain Arrived at Pickup!', 'کیپٹن پِک اپ مقام پر پہنچ گیا ہے!')
                             : tr(lang, 'Captain is On The Way!', 'کیپٹن آپ کی طرف آ رہا ہے!')}
                         </h3>
-                        <p className="text-[11px] text-zinc-400 font-mono">
-                          {activeBooking.id} · <span className="text-[#F4C430] font-bold">Rs. {Number(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}</span>
+                        <p className="text-ds-micro text-zinc-400 font-mono">
+                          {activeBooking.id} · <span className="text-ds-gold-bright font-bold">Rs. {Number(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}</span>
                         </p>
                       </div>
                     </div>
@@ -1324,11 +1313,11 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
                   {/* Driver & Vehicle Details Card (Masked In-App Call & Chat/Voice) */}
                   <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
-                    isDark ? 'bg-[#181820] border-zinc-700/60' : 'bg-[#FAF7F0] border-zinc-200'
+                    isDark ? 'bg-ds-obsidian-elevated border-zinc-700/60' : 'bg-ds-surface-warm border-zinc-200'
                   }`}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-14 h-14 rounded-2xl bg-zinc-800 border-2 border-[#D4A017] overflow-hidden flex items-center justify-center text-white shrink-0 font-bold shadow-md">
+                        <div className="w-14 h-14 rounded-2xl bg-zinc-800 border-2 border-ds-gold overflow-hidden flex items-center justify-center text-white shrink-0 font-bold shadow-md">
                           {activeBooking.partner_selfie_url ? (
                             <img
                               src={activeBooking.partner_selfie_url}
@@ -1336,15 +1325,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <User className="w-7 h-7 text-[#F4C430]" />
+                            <User className="w-7 h-7 text-ds-gold-bright" />
                           )}
                         </div>
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5">
-                            <h4 className={`font-display font-bold text-sm truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                            <h4 className={`font-display font-bold text-sm truncate ${isDark ? 'text-white' : 'text-ds-text'}`}>
                               {activeBooking.partner_name || 'Pro Captain'}
                             </h4>
-                            <span className="text-xs text-[#F4C430] inline-flex items-center gap-0.5 shrink-0">
+                            <span className="text-xs text-ds-gold-bright inline-flex items-center gap-0.5 shrink-0">
                               <Star className="w-3 h-3 fill-current" /> 4.9
                             </span>
                           </div>
@@ -1353,16 +1342,16 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                               {activeBooking.partner_vehicle_name || activeBooking.vehicle_category_name || 'Toyota Corolla'}
                             </span>
                             {activeBooking.partner_vehicle_number && (
-                              <span className="px-2 py-0.5 rounded-md bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 font-mono text-[11px] font-black tracking-wider">
+                              <span className="px-2 py-0.5 rounded-md bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 font-mono text-ds-micro font-black tracking-wider">
                                 {activeBooking.partner_vehicle_number}
                               </span>
                             )}
                           </div>
-                          <p className="text-[10px] font-mono text-emerald-500 font-bold flex items-center gap-1">
+                          <p className="text-ds-2xs font-mono text-emerald-500 font-bold flex items-center gap-1">
                             <ShieldCheck className="w-3 h-3 shrink-0" />
                             <span>{maskedCaptainContact}</span>
                           </p>
-                          <p className="text-[11px] text-emerald-400 font-bold">
+                          <p className="text-ds-micro text-emerald-400 font-bold">
                             {activeBooking.status === 'completed'
                               ? tr(lang, 'Thank you for riding with Pro Rider AI', 'پرو رائیڈر کے ساتھ سفر کرنے کا شکریہ')
                               : activeBooking.status === 'cancelled'
@@ -1376,10 +1365,10 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="text-[10px] uppercase font-bold text-zinc-400 block">
+                        <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">
                           {tr(lang, 'Fare', 'کرایہ')}
                         </span>
-                        <span className="font-mono text-base font-black text-[#F4C430] tabular-nums">
+                        <span className="font-mono text-base font-black text-ds-gold-bright tabular-nums">
                           Rs. {Number(activeBooking.agreed_fare_pkr || activeBooking.proposed_fare_pkr).toLocaleString()}
                         </span>
                       </div>
@@ -1390,7 +1379,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         <button
                           type="button"
                           onClick={() => setSecureCommTarget({ booking: activeBooking, tab: 'call' })}
-                          className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
+                          className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
                         >
                           <Phone className="w-3.5 h-3.5" />
                           <span className="truncate">{tr(lang, 'Masked Call', 'محفوظ کال')}</span>
@@ -1398,7 +1387,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         <button
                           type="button"
                           onClick={() => setSecureCommTarget({ booking: activeBooking, tab: 'chat' })}
-                          className="py-2 px-2.5 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
+                          className="py-2 px-2.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span className="truncate">{tr(lang, 'Chat / Voice', 'چیٹ / وائس')}</span>
@@ -1407,7 +1396,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                           type="button"
                           disabled={safetyChecking}
                           onClick={() => void handleTriggerSafetyShield()}
-                          className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-[11px] inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform disabled:opacity-60"
+                          className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform disabled:opacity-60"
                         >
                           {safetyChecking ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1420,7 +1409,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     )}
 
                     {safetyFeedback && (
-                      <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-[11px] text-rose-200">
+                      <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-ds-micro text-rose-200">
                         {safetyFeedback.message}
                       </div>
                     )}
@@ -1428,13 +1417,13 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
                   {/* Pickup & Dropoff Strip */}
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#14141A] border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                      <span className="text-emerald-400 font-bold block text-[10px] uppercase">Pickup</span>
-                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{activeBooking.pickup_address}</span>
+                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                      <span className="text-emerald-400 font-bold block text-ds-2xs uppercase">Pickup</span>
+                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-ds-text'}`}>{activeBooking.pickup_address}</span>
                     </div>
-                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#14141A] border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                      <span className="text-red-400 font-bold block text-[10px] uppercase">Drop-off</span>
-                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>{activeBooking.dropoff_address}</span>
+                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                      <span className="text-red-400 font-bold block text-ds-2xs uppercase">Drop-off</span>
+                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-ds-text'}`}>{activeBooking.dropoff_address}</span>
                     </div>
                   </div>
 
@@ -1458,7 +1447,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     <button
                       type="button"
                       onClick={() => onGoToBookings('active')}
-                      className="py-3.5 rounded-xl bg-[#F4C430] hover:bg-[#E5B520] text-[#0D0D10] font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-transform"
+                      className="py-3.5 rounded-xl bg-ds-gold-bright hover:bg-ds-gold-soft text-ds-text font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-transform"
                     >
                       {tr(lang, 'View My Rides', 'میری رائیڈز دیکھیں')}
                     </button>
@@ -1485,16 +1474,16 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         <div className="fixed inset-0 z-[9995] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div
             className={`w-full max-w-md rounded-3xl border p-6 space-y-5 shadow-2xl ${
-              isDark ? 'bg-[#121217] border-[#D4A017]/50 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+              isDark ? 'bg-ds-obsidian-soft border-ds-gold/50 text-white' : 'bg-white border-zinc-200 text-ds-text'
             }`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0 shadow-md">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-ds-gold-bright to-ds-gold-deep text-ds-text flex items-center justify-center shrink-0 shadow-md">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-500 block">
+                  <span className="text-ds-2xs font-mono font-bold uppercase tracking-wider text-emerald-500 block">
                     {tr(lang, 'Trip Completed', 'سفر مکمل ہو گیا')}
                   </span>
                   <h3 className="font-display text-lg font-extrabold truncate">
@@ -1513,7 +1502,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             </div>
 
             <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
-              isDark ? 'bg-[#181820] border-zinc-800' : 'bg-[#FAF7F0] border-[#E5DECD]'
+              isDark ? 'bg-ds-obsidian-elevated border-zinc-800' : 'bg-ds-surface-warm border-ds-border-warm'
             }`}>
               <div className="min-w-0">
                 <p className="font-bold text-sm truncate">
@@ -1524,7 +1513,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   {completionRatingBooking.partner_vehicle_number ? ` · ${completionRatingBooking.partner_vehicle_number}` : ''}
                 </p>
               </div>
-              <span className="font-display font-black text-base text-[#D4A017] shrink-0 tabular-nums">
+              <span className="font-display font-black text-base text-ds-gold shrink-0 tabular-nums">
                 Rs. {Number(completionRatingBooking.agreed_fare_pkr || completionRatingBooking.total_bill_pkr || 0).toLocaleString()}
               </span>
             </div>
@@ -1545,7 +1534,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     <Star
                       className={`w-9 h-9 transition-colors ${
                         value <= completionRatingStars
-                          ? 'text-[#F4C430] fill-[#F4C430]'
+                          ? 'text-ds-gold-bright fill-ds-gold-bright'
                           : isDark
                           ? 'text-zinc-700'
                           : 'text-zinc-300'
@@ -1561,8 +1550,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
               value={completionRatingComment}
               onChange={(e) => setCompletionRatingComment(e.target.value)}
               placeholder={tr(lang, 'Optional feedback for your Captain...', 'کیپٹن کے لیے کوئی رائے (اختیاری)...')}
-              className={`w-full rounded-xl border px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#D4A017] ${
-                isDark ? 'bg-[#181820] border-zinc-800 text-white placeholder:text-zinc-500' : 'bg-white border-zinc-200 text-[#0D0D10]'
+              className={`w-full rounded-xl border px-3.5 py-2.5 text-xs focus:outline-none focus:border-ds-gold ${
+                isDark ? 'bg-ds-obsidian-elevated border-zinc-800 text-white placeholder:text-zinc-500' : 'bg-white border-zinc-200 text-ds-text'
               }`}
             />
 
@@ -1581,7 +1570,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                 type="button"
                 disabled={submittingCompletionRating}
                 onClick={handleSubmitCompletionRating}
-                className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-extrabold text-xs shadow-lg flex items-center justify-center gap-1.5 disabled:opacity-60"
+                className="col-span-2 py-3 rounded-xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text font-extrabold text-xs shadow-lg flex items-center justify-center gap-1.5 disabled:opacity-60"
               >
                 {submittingCompletionRating && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{tr(lang, 'Submit Rating', 'ریٹنگ جمع کروائیں')}</span>

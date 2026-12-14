@@ -33,6 +33,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Sun,
   Trash2,
   TrendingUp,
@@ -47,6 +48,12 @@ import {
 import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
 import { DocumentCameraScannerModal, type DocumentOcrResult } from '../../components/DocumentCameraScannerModal';
 import { DriverQrStickerModal } from '../../components/DriverQrStickerModal';
+import {
+  ProfileHubQuickRows,
+  SwitchModeCard,
+  UnifiedSettingsHub,
+  type HubSection,
+} from '../../components/UnifiedSettingsHub';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -237,7 +244,7 @@ export const PartnerFinanceView: React.FC<{
     <div className="space-y-5 max-w-2xl mx-auto w-full min-w-0 pb-24 md:pb-8">
       {/* Top Header */}
       <div className="flex items-center justify-between gap-3 pt-1">
-        <h2 className={`font-display text-2xl font-bold tracking-tight ${isDark ? 'text-zinc-100' : 'text-[#0D0D10]'}`}>
+        <h2 className={`font-display text-2xl font-bold tracking-tight ${isDark ? 'text-zinc-100' : 'text-ds-text'}`}>
           {mode === 'earnings' ? tr(lang, 'Earnings', 'آمدنی') : tr(lang, 'Wallet', 'والیٹ')}
         </h2>
         <button
@@ -253,25 +260,25 @@ export const PartnerFinanceView: React.FC<{
           }}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
             isDark
-              ? 'bg-[#15151A] border border-zinc-800 text-zinc-300 hover:text-white hover:border-[#D4A017]/40'
+              ? 'bg-ds-obsidian-soft border border-zinc-800 text-zinc-300 hover:text-white hover:border-ds-gold/40'
               : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-2xs'
           }`}
         >
-          <Download className="w-3.5 h-3.5 text-[#D4A017]" />
+          <Download className="w-3.5 h-3.5 text-ds-gold" />
           <span>{tr(lang, 'PDF Statement', 'اسٹیٹمنٹ پی ڈی ایف')}</span>
         </button>
       </div>
 
       {/* Available Balance Card (Obsidian & Gold Luxury — Matching Passenger Wallet) */}
-      <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#1A1713] via-[#121110] to-[#0A0A0C] border border-[#D4A017]/35 shadow-xl text-white relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-48 h-48 bg-[#D4A017]/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#1A1713] via-[#121110] to-[#0A0A0C] border border-ds-gold/35 shadow-xl text-white relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-48 h-48 bg-ds-gold/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="relative space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs uppercase tracking-widest text-[#D4AF37]/80 font-medium">
               {tr(lang, 'Available Balance', 'دستیاب بیلنس')}
             </span>
-            <div className="w-6 h-6 rounded-md border border-[#D4A017]/30 flex items-center justify-center text-[10px] font-serif text-[#D4A017]">
+            <div className="w-6 h-6 rounded-md border border-ds-gold/30 flex items-center justify-center text-ds-2xs font-serif text-ds-gold">
               PR
             </div>
           </div>
@@ -280,15 +287,15 @@ export const PartnerFinanceView: React.FC<{
             <div className="font-display text-4xl sm:text-5xl font-black text-white tracking-tight tabular-nums">
               Rs. {earnings.availableBalancePkr.toLocaleString()}
             </div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#D4A017]/15 border border-[#D4A017]/30 text-[#F4C430]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F4C430]" />
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-ds-2xs font-semibold bg-ds-gold/15 border border-ds-gold/30 text-ds-gold-bright">
+              <span className="w-1.5 h-1.5 rounded-full bg-ds-gold-bright" />
               <span>PRO RIDER · {tr(lang, 'Driver Mode', 'ڈرائیور موڈ')}</span>
             </div>
           </div>
 
           <div className="border-t border-zinc-800/80 pt-3 grid grid-cols-3 gap-2 text-center">
             <div>
-              <div className="text-[10px] text-zinc-400">
+              <div className="text-ds-2xs text-zinc-400">
                 {tr(lang, 'Gross Fares', 'کل کرایہ')}
               </div>
               <div className="font-mono text-xs sm:text-sm font-bold text-zinc-200 mt-0.5 tabular-nums">
@@ -296,7 +303,7 @@ export const PartnerFinanceView: React.FC<{
               </div>
             </div>
             <div className="border-x border-zinc-800/80">
-              <div className="text-[10px] text-zinc-400">
+              <div className="text-ds-2xs text-zinc-400">
                 {tr(lang, 'Commission', 'کمیشن')}
               </div>
               <div className="font-mono text-xs sm:text-sm font-bold text-amber-400 mt-0.5 tabular-nums">
@@ -304,7 +311,7 @@ export const PartnerFinanceView: React.FC<{
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-zinc-400">
+              <div className="text-ds-2xs text-zinc-400">
                 {tr(lang, 'Net Earnings', 'خالص آمدنی')}
               </div>
               <div className="font-mono text-xs sm:text-sm font-bold text-emerald-400 mt-0.5 tabular-nums">
@@ -327,11 +334,11 @@ export const PartnerFinanceView: React.FC<{
             onClick={() => setShowTopupModal(true)}
             className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
               isDark
-                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
-                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+                ? 'bg-ds-obsidian-soft border-zinc-800/80 hover:border-ds-gold/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-ds-gold text-zinc-900 shadow-2xs'
             }`}
           >
-            <div className="w-11 h-11 rounded-2xl bg-[#D4A017]/15 border border-[#D4A017]/30 flex items-center justify-center text-[#D4A017]">
+            <div className="w-11 h-11 rounded-2xl bg-ds-gold/15 border border-ds-gold/30 flex items-center justify-center text-ds-gold">
               <Plus className="w-5 h-5" />
             </div>
             <span className="text-xs font-bold">{tr(lang, 'Add Money', 'رقم شامل')}</span>
@@ -343,12 +350,12 @@ export const PartnerFinanceView: React.FC<{
             onClick={() => setShowWithdrawModal(true)}
             className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
               isDark
-                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
-                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+                ? 'bg-ds-obsidian-soft border-zinc-800/80 hover:border-ds-gold/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-ds-gold text-zinc-900 shadow-2xs'
             }`}
           >
             <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${
-              isDark ? 'bg-zinc-800/80 border-zinc-700/80 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-[#0D0D10]'
+              isDark ? 'bg-zinc-800/80 border-zinc-700/80 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-ds-text'
             }`}>
               <ArrowUp className="w-5 h-5" />
             </div>
@@ -364,12 +371,12 @@ export const PartnerFinanceView: React.FC<{
             }}
             className={`p-3.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all active:scale-[0.98] ${
               isDark
-                ? 'bg-[#121217] border-zinc-800/80 hover:border-[#D4A017]/50 text-zinc-100 shadow-sm'
-                : 'bg-white border-zinc-200 hover:border-[#D4A017] text-zinc-900 shadow-2xs'
+                ? 'bg-ds-obsidian-soft border-zinc-800/80 hover:border-ds-gold/50 text-zinc-100 shadow-sm'
+                : 'bg-white border-zinc-200 hover:border-ds-gold text-zinc-900 shadow-2xs'
             }`}
           >
             <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${
-              isDark ? 'bg-zinc-800/80 border-zinc-700/80 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-[#0D0D10]'
+              isDark ? 'bg-zinc-800/80 border-zinc-700/80 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-ds-text'
             }`}>
               <Clock className="w-5 h-5" />
             </div>
@@ -403,7 +410,7 @@ export const PartnerFinanceView: React.FC<{
             <button
               type="button"
               onClick={() => setShowAllTxs((v) => !v)}
-              className="text-xs text-[#D4A017] font-semibold hover:underline"
+              className="text-xs text-ds-gold font-semibold hover:underline"
             >
               {showAllTxs ? tr(lang, 'Show less', 'کم دیکھیں') : tr(lang, 'View all', 'سب دیکھیں')}
             </button>
@@ -413,7 +420,7 @@ export const PartnerFinanceView: React.FC<{
         <div
           className={`rounded-2xl border divide-y overflow-hidden ${
             isDark
-              ? 'bg-[#121217] border-zinc-800/80 divide-zinc-800/60'
+              ? 'bg-ds-obsidian-soft border-zinc-800/80 divide-zinc-800/60'
               : 'bg-white border-zinc-200 divide-zinc-100 shadow-xs'
           }`}
         >
@@ -445,7 +452,7 @@ export const PartnerFinanceView: React.FC<{
                       <div className={`text-xs font-bold truncate ${isDark ? 'text-zinc-200' : 'text-zinc-900'}`}>
                         {tx.description || (isCredit ? tr(lang, 'Wallet Credit', 'والیٹ کریڈٹ') : tr(lang, 'Commission / Payout', 'کمیشن / ادائیگی'))}
                       </div>
-                      <div className="text-[10px] text-zinc-500 truncate">
+                      <div className="text-ds-2xs text-zinc-500 truncate">
                         {(tx.payment_method || tx.type || 'WALLET').toUpperCase()} · {tx.tx_ref}
                       </div>
                     </div>
@@ -459,7 +466,7 @@ export const PartnerFinanceView: React.FC<{
                     >
                       {isCredit ? '+' : '-'} Rs. {Number(tx.amount_pkr).toLocaleString()}
                     </div>
-                    <div className="text-[10px] text-zinc-500 capitalize">{statusLabel}</div>
+                    <div className="text-ds-2xs text-zinc-500 capitalize">{statusLabel}</div>
                   </div>
                 </div>
               );
@@ -479,7 +486,7 @@ export const PartnerFinanceView: React.FC<{
       <button
         type="button"
         onClick={() => setShowTopupModal(true)}
-        className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/15 active:scale-[0.98] transition-transform"
+        className="w-full h-12 rounded-2xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/15 active:scale-[0.98] transition-transform"
       >
         <Plus className="w-4 h-4 text-black stroke-[3]" />
         <span>{tr(lang, 'Add Funds to Wallet', 'والیٹ میں رقم شامل کریں')}</span>
@@ -495,12 +502,12 @@ export const PartnerFinanceView: React.FC<{
               exit={{ opacity: 0, y: 100 }}
               transition={{ duration: 0.25 }}
               className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto ${
-                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+                isDark ? 'bg-ds-obsidian-soft border-ds-gold/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
               }`}
             >
               <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#D4A017]/20 flex items-center justify-center text-[#D4A017]">
+                  <div className="w-8 h-8 rounded-full bg-ds-gold/20 flex items-center justify-center text-ds-gold">
                     <WalletIcon className="w-4 h-4" />
                   </div>
                   <h3 className="font-display font-bold text-base">
@@ -536,7 +543,7 @@ export const PartnerFinanceView: React.FC<{
                         onClick={() => setTopupAmount(String(amt))}
                         className={`py-2 rounded-xl border text-xs font-mono font-bold transition-colors ${
                           Number(topupAmount) === amt
-                            ? 'bg-[#E5B83B] border-[#E5B83B] text-black shadow-sm'
+                            ? 'bg-ds-gold-soft border-ds-gold-soft text-black shadow-sm'
                             : isDark
                             ? 'bg-zinc-800/80 border-zinc-700 text-zinc-300'
                             : 'bg-zinc-100 border-zinc-200 text-zinc-700'
@@ -585,8 +592,8 @@ export const PartnerFinanceView: React.FC<{
                 </div>
 
                 {/* Official Payment Account Badge */}
-                <div className="rounded-xl bg-[#1A1813] border border-[#D4A017]/40 px-3.5 py-2.5 text-xs text-amber-200 space-y-1">
-                  <div className="font-bold text-[#E5B83B]">
+                <div className="rounded-xl bg-[#1A1813] border border-ds-gold/40 px-3.5 py-2.5 text-xs text-amber-200 space-y-1">
+                  <div className="font-bold text-ds-gold-soft">
                     {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
                   </div>
                   <div className="font-mono text-xs">
@@ -644,7 +651,7 @@ export const PartnerFinanceView: React.FC<{
                         isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-300' : 'bg-zinc-50 border-zinc-300 text-zinc-700'
                       }`}
                     >
-                      <ImagePlus className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />
+                      <ImagePlus className="w-3.5 h-3.5 text-ds-gold shrink-0" />
                       <span className="truncate">
                         {proofFileName || tr(lang, 'Upload Slip', 'رسید اپلوڈ کریں')}
                       </span>
@@ -655,7 +662,7 @@ export const PartnerFinanceView: React.FC<{
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md disabled:opacity-50"
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-black font-extrabold text-xs shadow-md disabled:opacity-50"
                 >
                   {busy
                     ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
@@ -677,12 +684,12 @@ export const PartnerFinanceView: React.FC<{
               exit={{ opacity: 0, y: 100 }}
               transition={{ duration: 0.25 }}
               className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto ${
-                isDark ? 'bg-[#121217] border-[#D4A017]/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+                isDark ? 'bg-ds-obsidian-soft border-ds-gold/40 text-white' : 'bg-white border-zinc-200 text-zinc-900'
               }`}
             >
               <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#D4A017]/20 flex items-center justify-center text-[#D4A017]">
+                  <div className="w-8 h-8 rounded-full bg-ds-gold/20 flex items-center justify-center text-ds-gold">
                     <Landmark className="w-4 h-4" />
                   </div>
                   <h3 className="font-display font-bold text-base">
@@ -771,7 +778,7 @@ export const PartnerFinanceView: React.FC<{
                 <button
                   type="submit"
                   disabled={busy || earnings.availableBalancePkr < 500}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-black font-extrabold text-xs shadow-md disabled:opacity-50"
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-black font-extrabold text-xs shadow-md disabled:opacity-50"
                 >
                   {busy
                     ? tr(lang, 'Submitting...', 'درخواست بھیجی جا رہی ہے...')
@@ -849,7 +856,8 @@ export const PartnerProfileView: React.FC<{
   onLogout,
 }) => {
   const { firebaseUser, syncPartnerDocument } = useFirebase();
-  const { themeId, setThemeId, isDark } = useTheme();
+  const { themeId, setThemeId, isDark, layoutConfig } = useTheme();
+  const useMidnightBanner = layoutConfig?.profileHeaderStyle !== 'classic';
   const toast = useToast();
   const [scannerDocType, setScannerDocType] = useState<PartnerDocument['doc_type'] | null>(null);
 
@@ -885,6 +893,7 @@ export const PartnerProfileView: React.FC<{
   );
 
   const [editingOpen, setEditingOpen] = useState(false);
+  const [hubSection, setHubSection] = useState<HubSection>('none');
   const [subScreen, setSubScreen] = useState<
     | 'main'
     | 'edit_profile'
@@ -1211,8 +1220,62 @@ export const PartnerProfileView: React.FC<{
   const isApproved = profile.verification_status === 'approved';
   const cleanPhone = /^[GER]-/i.test(user.phone || '') ? '' : user.phone || '';
 
+  const unifiedShellClass = isDark
+    ? 'bg-ds-obsidian-soft border-zinc-800/90 divide-zinc-800/70 text-white shadow-xl'
+    : 'bg-white border-zinc-200/90 divide-zinc-100 text-ds-text shadow-sm';
+  const rowHoverClass = isDark ? 'hover:bg-zinc-800/45 text-zinc-100' : 'hover:bg-zinc-50 text-ds-text';
+  const rowIconBoxClass =
+    'w-10 h-10 rounded-2xl bg-ds-gold/12 border border-ds-gold/25 text-ds-gold flex items-center justify-center shrink-0';
+  const primaryBtnClass =
+    'pr-theme-btn w-full min-h-[46px] px-4 py-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 disabled:opacity-50';
+  const secondaryBtnClass = `min-h-[44px] px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
+    isDark
+      ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-200 hover:border-ds-gold/60'
+      : 'border-zinc-200 bg-zinc-50 text-ds-text hover:border-ds-gold/60'
+  }`;
+  const dangerBtnClass =
+    'pr-theme-danger-btn w-full min-h-[46px] px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2';
+  const inputClass = `w-full px-3.5 py-2.5 rounded-2xl border text-sm transition-colors focus:outline-none focus:border-ds-gold ${
+    isDark
+      ? 'bg-ds-obsidian-elevated border-zinc-700 text-white placeholder:text-zinc-500'
+      : 'bg-zinc-50 border-zinc-200 text-ds-text placeholder:text-zinc-400'
+  }`;
+  const infoPanelClass = `p-4 rounded-2xl border ${
+    isDark
+      ? 'bg-ds-obsidian-elevated border-zinc-800 text-zinc-200'
+      : 'bg-zinc-50 border-zinc-200 text-ds-text'
+  }`;
+
+  const renderSubScreenHeader = (title: string) => (
+    <div className="px-5 py-4 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-3.5 min-w-0">
+        <button
+          type="button"
+          onClick={() => setSubScreen('main')}
+          aria-label={tr(lang, 'Back to Profile', 'پروفائل پر واپس')}
+          className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 transition-colors ${
+            isDark
+              ? 'bg-ds-obsidian-elevated border-zinc-700 text-zinc-200 hover:border-ds-gold/60'
+              : 'bg-zinc-50 border-zinc-200 text-zinc-800 hover:border-ds-gold/60'
+          }`}
+        >
+          <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+        </button>
+        <div className="min-w-0">
+          <h2 className="font-display text-lg sm:text-xl font-black tracking-tight truncate">{title}</h2>
+          <p className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {tr(lang, 'Pro Partner Preferences & Account', 'پرو پارٹنر ترجیحات اور اکاؤنٹ')}
+          </p>
+        </div>
+      </div>
+      <span className="px-2.5 py-1 rounded-full bg-ds-gold/12 border border-ds-gold/30 text-ds-gold font-mono text-ds-2xs font-bold shrink-0">
+        {tr(lang, 'Pro Partner', 'پرو پارٹنر')}
+      </span>
+    </div>
+  );
+
   return (
-    <div className="space-y-6 max-w-lg mx-auto pb-24 md:pb-8 w-full min-w-0">
+    <div className="max-w-2xl mx-auto pb-24 md:pb-8 w-full min-w-0">
       {/* Hidden File Inputs */}
       <input
         ref={selfieInputRef}
@@ -1259,619 +1322,786 @@ export const PartnerProfileView: React.FC<{
         }}
       />
 
-      {/* Compact Horizontal Boxed Profile Header */}
-      <div className={`rounded-3xl border border-[#D4A017]/40 p-4 sm:p-5 shadow-xs space-y-3 ${
-        isDark ? 'bg-[#14141A] text-white' : 'bg-white text-[#0D0D10]'
-      }`}>
-        <div className="flex items-center gap-4">
-          <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0">
-            <div className="w-full h-full rounded-2xl p-1 border-2 border-[#D4A017] bg-gradient-to-br from-zinc-900 to-black shadow-md overflow-hidden flex items-center justify-center">
-              {resolvedAvatar ? (
-                <img src={resolvedAvatar} alt={fullName || user.full_name} className="w-full h-full rounded-xl object-cover" />
-              ) : (
-                <div className="w-full h-full rounded-xl bg-[#16161D] flex items-center justify-center text-xl font-serif font-black text-[#E5B83B]">
-                  {initials}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => selfieInputRef.current?.click()}
-              title={tr(lang, 'Update Photo', 'تصویر بدلیں')}
-              className="pr-no-recolor absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] flex items-center justify-center shadow-sm"
-            >
-              <Camera className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className={`font-display text-base sm:text-lg font-black truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-                  {fullName || user.full_name}
-                </span>
-                <CheckCircle2 className={`w-4 h-4 shrink-0 ${isApproved ? 'text-[#D4A017] fill-[#D4A017]/20' : 'text-zinc-400'}`} />
-              </div>
-              <div className="px-2 py-0.5 rounded-full bg-[#FFF8E1] border border-[#D4A017]/50 text-[#9E730B] font-mono text-[10px] font-extrabold shrink-0">
-                ★ {profile.avg_rating ? profile.avg_rating.toFixed(1) : '4.5'}
-              </div>
-            </div>
-
-            <div className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-              {profile.vehicle_name || tr(lang, 'Verified Sedan Partner', 'تصدیق شدہ سیڈان پارٹنر')} · {profile.vehicle_number || tr(lang, 'Registered', 'رجسٹرڈ')}
-            </div>
-
-            <div className={`text-[10px] flex items-center gap-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-              <span>{city}</span>
-              <span>·</span>
-              <span className={isApproved ? 'text-emerald-500 font-bold' : 'text-[#D4A017] font-bold'}>
-                {isApproved ? tr(lang, 'Verified Pro', 'ویریفائیڈ پرو') : tr(lang, 'Pending Review', 'زیر جائزہ')}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className={`border-t pt-3 flex items-center justify-between gap-2 text-xs ${isDark ? 'border-white/10' : 'border-[#E5DECD]'}`}>
-          <CaptainTierProgressBar
-            completedTrips={profile.completed_trips_count ?? tripsCount}
-            avgRating={profile.avg_rating ?? null}
-            ratingCount={profile.rating_count ?? 0}
-            precomputed={profile.captain_tier ?? null}
-            lang={lang}
-            className="flex-1"
-          />
-          <button
-            type="button"
-            onClick={() => void handleTogglePublish()}
-            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border shrink-0 transition-colors ${
-              profilePublished
-                ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
-                : 'border-[#D4A017]/50 bg-[#FFF8E1] text-[#9E730B]'
-            }`}
-          >
-            {profilePublished ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Private', 'پرائیویٹ')}
-          </button>
-        </div>
-      </div>
-
-      {/* Full-Screen Drill-Down Sub-Page OR Categorized Main Menu */}
+      {/* Unified Drill-Down Sub-Page OR Hub OR Single Unified Profile Container */}
       {subScreen !== 'main' ? (
-        <div className={`space-y-6 w-full ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
-          {/* Top Header with Back Button */}
-          <div className={`sticky top-0 z-30 flex items-center justify-between p-4 border-b backdrop-blur-md ${
-            isDark ? 'bg-[#121217]/95 border-white/10' : 'bg-white/95 border-[#E5DECD]'
-          }`}>
-            <div className="flex items-center gap-3">
+        <div className={`rounded-3xl border divide-y overflow-hidden ${unifiedShellClass}`}>
+          {renderSubScreenHeader(
+            subScreen === 'instant_booking'
+              ? tr(lang, 'Instant Booking Settings', 'انسٹنٹ بکنگ سیٹنگز')
+              : subScreen === 'ride_sharing'
+              ? tr(lang, 'Ride Sharing Settings', 'رائیڈ شیئرنگ سیٹنگز')
+              : subScreen === 'fuel_sharing'
+              ? tr(lang, 'Fuel Sharing Settings', 'فیول شیئرنگ سیٹنگز')
+              : subScreen === 'privacy'
+              ? tr(lang, 'Privacy & Route Visibility', 'پرائیویسی اور روٹ ویزیبلٹی')
+              : subScreen === 'ai_toggle'
+              ? tr(lang, 'AI Copilot & Suggestions', 'اے آئی کوپائلٹ اور تجاویز')
+              : subScreen === 'system_toggle'
+              ? tr(lang, 'System Status & Dispatcher', 'سسٹم اسٹیٹس اور ڈسپیچر')
+              : subScreen === 'themes'
+              ? tr(lang, 'App Themes', 'ایپ تھیمز')
+              : subScreen === 'effects'
+              ? tr(lang, 'Sound & Vibration Effects', 'ساؤنڈ اور وائبریشن ایفیکٹس')
+              : subScreen === 'mapping_settings'
+              ? tr(lang, 'Mapping & GPS Settings', 'میپنگ اور جی پی ایس سیٹنگز')
+              : subScreen === 'want_rides'
+              ? tr(lang, 'Which Ride I Want', 'پسندیدہ رائیڈز')
+              : subScreen === 'dont_want_rides'
+              ? tr(lang, 'Which Ride I Don’t Want', 'ناپسندیدہ / بلاکڈ رائیڈز')
+              : subScreen === 'my_car'
+              ? tr(lang, 'My Car Details', 'میری گاڑی اور رجسٹریشن')
+              : subScreen === 'documents'
+              ? tr(lang, 'My Documentation Vault', 'میری دستاویزات اور سی این آئی سی')
+              : subScreen === 'about'
+              ? tr(lang, 'About PRO RIDER AI', 'پرو رائڈر اے آئی کے بارے میں')
+              : subScreen === 'delete_account'
+              ? tr(lang, 'Delete Account', 'اکاؤنٹ حذف کریں')
+              : tr(lang, 'Edit Profile Details', 'پروفائل کی تفصیلات ایڈٹ کریں')
+          )}
+
+          {subScreen === 'instant_booking' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Zap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Instant Booking & Auto-Accept', 'انسٹنٹ بکنگ اور خودکار قبولیت')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Configure automatic passenger matching for instant rides.', 'فوری رائیڈز کے لیے مسافروں کی خودکار میچنگ سیٹ کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={infoPanelClass}>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'Enable Instant Auto-Accept', 'انسٹنٹ آٹو ایکسیپٹ فعال کریں')}</span>
+                  <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                </label>
+              </div>
               <button
                 type="button"
-                onClick={() => setSubScreen('main')}
-                className={`p-2 rounded-xl border transition-colors ${
-                  isDark ? 'border-white/15 bg-white/5 hover:bg-white/10' : 'border-[#E5DECD] bg-white hover:bg-zinc-100'
-                }`}
+                onClick={() => {
+                  toast.success(tr(lang, 'Instant booking settings saved.', 'انسٹنٹ بکنگ سیٹنگز محفوظ ہو گئیں۔'));
+                  setSubScreen('main');
+                }}
+                className={primaryBtnClass}
               >
-                <ArrowLeft className={`w-5 h-5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                {tr(lang, 'Save Settings', 'سیٹنگز محفوظ کریں')}
               </button>
-              <h2 className="font-display font-black text-base sm:text-lg">
-                {subScreen === 'instant_booking' && tr(lang, 'Instant Booking Settings', 'انسٹنٹ بکنگ سیٹنگز')}
-                {subScreen === 'ride_sharing' && tr(lang, 'Ride Sharing Settings', 'رائیڈ شیئرنگ سیٹنگز')}
-                {subScreen === 'fuel_sharing' && tr(lang, 'Fuel Sharing Settings', 'فول شیئرنگ سیٹنگز')}
-                {subScreen === 'privacy' && tr(lang, 'Privacy & Route Visibility', 'پرائیویسی اور روٹ ویزیبلٹی')}
-                {subScreen === 'ai_toggle' && tr(lang, 'AI Copilot & Suggestions', 'اے آئی کوپائلٹ اور تجاویز')}
-                {subScreen === 'system_toggle' && tr(lang, 'System Status & Dispatcher', 'سسٹم اسٹیٹس اور ڈسپیچر')}
-                {subScreen === 'themes' && tr(lang, 'App Themes (Light / Dark / Gold)', 'ایپ تھیمز')}
-                {subScreen === 'effects' && tr(lang, 'Sound & Vibration Effects', 'ساؤنڈ اور وائبریشن ایفیکٹس')}
-                {subScreen === 'mapping_settings' && tr(lang, 'Mapping & GPS Settings', 'میپنگ اور جی پی ایس سیٹنگز')}
-                {subScreen === 'want_rides' && tr(lang, 'Which Ride I Want (Preferences)', 'پسندیدہ رائیڈز')}
-                {subScreen === 'dont_want_rides' && tr(lang, 'Which Ride I Don’t Want (Blocked)', 'ناپسندیدہ / بلاکڈ رائیڈز')}
-                {subScreen === 'my_car' && tr(lang, 'My Car Details & Registration', 'میری گاڑی اور رجسٹریشن')}
-                {subScreen === 'documents' && tr(lang, 'My Documentation & CNIC Vault', 'میری دستاویزات اور سی N IC')}
-                {subScreen === 'about' && tr(lang, 'About PRO RIDER AI', 'پرو رائڈر اے آئی کے بارے میں')}
-                {subScreen === 'delete_account' && tr(lang, 'Delete Account Confirmation', 'اکاؤنٹ حذف کرنے کی تصدیق')}
-                {subScreen === 'edit_profile' && tr(lang, 'Edit Profile Details', 'پروفائل کی تفصیلات ایڈٹ کریں')}
-              </h2>
             </div>
-            <span className="text-xs font-mono text-[#D4A017] font-bold">Pro Partner</span>
-          </div>
+          )}
 
-          {/* Sub-Screen Content Body */}
-          <div className="p-4 sm:p-5 space-y-4">
-            {subScreen === 'instant_booking' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Zap className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Instant Booking & Auto-Accept', 'انسٹنٹ بکنگ اور خودکار قبولیت')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Configure automatic passenger matching for instant rides.', 'فوری رائیڈز کے لیے مسافروں کی خودکار میچنگ سیٹ کریں۔')}</p>
-                  </div>
+          {subScreen === 'ride_sharing' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Users className="w-5 h-5" />
                 </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'Enable Instant Auto-Accept', 'انسٹنٹ آٹو ایکسیپٹ فعال کریں')}</span>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Ride Sharing Mode', 'رائیڈ شیئرنگ موڈ')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Allow multiple passengers to share seats on your route.', 'ایک ہی روٹ پر متعدد مسافروں کو نشستیں شیئر کرنے کی اجازت دیں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={infoPanelClass}>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'Accept Shared Rides (Multi-Passenger)', 'شیئرڈ رائیڈز قبول کریں')}</span>
+                  <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                </label>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  toast.success(tr(lang, 'Ride sharing preference updated.', 'رائیڈ شیئرنگ ترجیح اپڈیٹ ہو گئی۔'));
+                  setSubScreen('main');
+                }}
+                className={primaryBtnClass}
+              >
+                {tr(lang, 'Save Preference', 'ترجیح محفوظ کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'fuel_sharing' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Fuel className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Fuel Cost Split & Sharing', 'فیول کاسٹ اسپلٹ اور شیئرنگ')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Calculate exact fuel split per kilometer for long distance routes.', 'لمبے فاصلے کے روٹس کے لیے فی کلومیٹر فیول کا حساب کتاب کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={`${infoPanelClass} space-y-1`}>
+                <div className="text-xs font-bold">{tr(lang, 'Current Fuel Rate Calculation', 'موجودہ فیول ریٹ کیلکولیشن')}</div>
+                <div className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {tr(lang, 'Rs. 280 / Liter · 12 km/l average fuel economy', 'روپے 280 / لیٹر · 12 کلومیٹر فی لیٹر اوسط')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  toast.success(tr(lang, 'Fuel sharing settings saved.', 'فیول شیئرنگ سیٹنگز محفوظ ہو گئیں۔'));
+                  setSubScreen('main');
+                }}
+                className={primaryBtnClass}
+              >
+                {tr(lang, 'Save Fuel Settings', 'فیول سیٹنگز محفوظ کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'privacy' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Privacy & Route Visibility', 'پرائیویسی اور روٹ ویزیبلٹی')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Control who can view your profile, route schedule and contact details.', 'کنٹرول کریں کہ کون آپ کا پروفائل، روٹ اور رابطہ نمبر دیکھ سکتا ہے۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={infoPanelClass}>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'Public Profile Visibility', 'پبلک پروفائل ویزیبلٹی')}</span>
+                  <input
+                    type="checkbox"
+                    checked={profilePublished}
+                    onChange={() => void handleTogglePublish()}
+                    className="accent-[#D4A017] w-4 h-4"
+                  />
+                </label>
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Back to Profile', 'پروفائل پر واپس جائیں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'ai_toggle' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'AI Copilot & Suggestions', 'اے آئی کوپائلٹ اور تجاویز')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Enable autonomous AI demand predictions and smart route pricing.', 'خودکار اے آئی ڈیمانڈ پیشگوئی اور سمارٹ روٹ پرائسنگ فعال کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={infoPanelClass}>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'PRO RIDER AI Copilot Active', 'پرو رائڈر اے آئی کوپائلٹ فعال')}</span>
+                  <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                </label>
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Save & Close', 'محفوظ کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'system_toggle' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'System ON / OFF Status', 'سسٹم آن / آف اسٹیٹس')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Manage background GPS tracking and live dispatch status.', 'بیک گراؤنڈ جی پی ایس ٹریکنگ اور لائیو ڈسپیچ اسٹیٹس کا انتظام کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={infoPanelClass}>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'Captain Online Dispatcher', 'کیپٹن آن لائن ڈسپیچر')}</span>
+                  <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                </label>
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Confirm', 'تصدیق کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'themes' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Palette className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Themes & Appearance', 'تھیمز اور اپیئرنس')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Select your preferred visual theme for day or night driving.', 'دن یا رات کی ڈرائیونگ کے لیے اپنا پسندیدہ تھیم منتخب کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { id: 'classic-ivory', labelEn: 'Light', labelUr: 'لائٹ', Icon: Sun },
+                  { id: 'obsidian-gold', labelEn: 'Dark', labelUr: 'ڈارک', Icon: Moon },
+                  { id: 'pearl-marble', labelEn: 'Gold', labelUr: 'گولڈ', Icon: Sparkles },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setThemeId(t.id as any)}
+                    className={`py-3.5 px-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-2 transition-colors ${
+                      themeId === t.id
+                        ? 'bg-ds-gold/15 border-ds-gold text-ds-gold'
+                        : isDark
+                        ? 'bg-ds-obsidian-elevated border-zinc-700 text-zinc-200 hover:border-ds-gold/50'
+                        : 'bg-zinc-50 border-zinc-200 text-ds-text hover:border-ds-gold/50'
+                    }`}
+                  >
+                    <t.Icon className="w-5 h-5" />
+                    <span>{tr(lang, t.labelEn, t.labelUr)}</span>
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Done', 'مکمل')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'effects' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Sound & Vibration Effects', 'ساؤنڈ اور وائبریشن ایفیکٹس')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Customize ring tones and haptic alerts for new ride requests.', 'نئی رائیڈ کی درخواستوں کے لیے رنگ ٹونز اور الرٹس حسب ضرورت بنائیں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={`${infoPanelClass} space-y-3`}>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'Ride Bell Sound Alert', 'رائیڈ بیل ساؤنڈ الرٹ')}</span>
+                  <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                </label>
+                <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                  <span>{tr(lang, 'Haptic Vibration on Request', 'وائبریشن الرٹ')}</span>
+                  <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                </label>
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Save Settings', 'سیٹنگز محفوظ کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'mapping_settings' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Route className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Mapping & GPS Navigation', 'میپنگ اور جی پی ایس نیویگیشن')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Configure live GPS tracking frequency and route mapping provider.', 'لائیو جی پی ایس ٹریکنگ فریکوینسی اور روٹ میپنگ فراہم کنندہ سیٹ کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className={`${infoPanelClass} space-y-1`}>
+                <div className="text-xs font-bold">{tr(lang, 'Active GPS Provider: Google Maps API', 'ایکٹیو جی پی ایس پرووائڈر: گوگل میپس')}</div>
+                <div className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {tr(lang, 'High accuracy GPS polling is enabled for real-time tracking.', 'ریئل ٹائم ٹریکنگ کے لیے ہائی ایکوریسی جی پی ایس فعال ہے۔')}
+                </div>
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Save Mapping Settings', 'محفوظ کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'want_rides' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Which Ride I Want (Preferences)', 'پسندیدہ رائیڈز')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Select your preferred ride types, vehicle categories and routes.', 'اپنی پسندیدہ رائیڈ کی اقسام اور روٹس منتخب کریں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {[
+                  'Sedan Comfort (Rs. 250+ base)',
+                  'AC Economy Shared',
+                  'Long Distance Intercity (Islamabad - Lahore)',
+                  'Office Pick & Drop Monthly',
+                ].map((item, idx) => (
+                  <label
+                    key={idx}
+                    className={`flex items-center justify-between p-3.5 rounded-2xl border text-xs font-semibold cursor-pointer transition-colors ${
+                      isDark
+                        ? 'bg-ds-obsidian-elevated border-zinc-700 text-zinc-100'
+                        : 'bg-zinc-50 border-zinc-200 text-ds-text'
+                    }`}
+                  >
+                    <span>{item}</span>
                     <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
                   </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    toast.success(tr(lang, 'Instant booking settings saved.', 'انسٹنٹ بکنگ سیٹنگز محفوظ ہو گئیں۔'));
-                    setSubScreen('main');
-                  }}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Settings', 'سیٹنگز محفوظ کریں')}
-                </button>
+                ))}
               </div>
-            )}
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Save Preferences', 'ترجیحات محفوظ کریں')}
+              </button>
+            </div>
+          )}
 
-            {subScreen === 'ride_sharing' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Users className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Ride Sharing Mode', 'رائیڈ شیئرنگ موڈ')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Allow multiple passengers to share seats on your route.', 'ایک ہی روٹ پر متعدد مسافروں کو نشستیں شیئر کرنے کی اجازت دیں۔')}</p>
-                  </div>
+          {subScreen === 'dont_want_rides' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/12 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
+                  <X className="w-5 h-5" />
                 </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'Accept Shared Rides (Multi-Passenger)', 'شیئرڈ رائیڈز قبول کریں')}</span>
-                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'Which Ride I Don’t Want (Blocked)', 'ناپسندیدہ / بلاکڈ رائیڈز')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Block specific routes or passenger categories you wish to avoid.', 'مخصوص روٹس یا مسافروں کو بلاک کریں جن سے آپ گریز کرنا چاہتے ہیں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl border border-rose-500/35 bg-rose-500/8 text-xs text-rose-600 dark:text-rose-400">
+                <div className="font-bold">{tr(lang, 'No active ride filters applied', 'کوئی فلٹر فعال نہیں')}</div>
+              </div>
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Save Filters', 'فلٹرز محفوظ کریں')}
+              </button>
+            </div>
+          )}
+
+          {subScreen === 'my_car' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Car className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'My Car Details & Registration', 'میری گاڑی اور رجسٹریشن')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'View and update your registered vehicle information.', 'اپنی رجسٹرڈ گاڑی کی تفصیلات دیکھیں۔')}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className={`font-semibold block mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'Vehicle Model / Name', 'گاڑی کا ماڈل / نام')}
                   </label>
+                  <input
+                    type="text"
+                    defaultValue={profile.vehicle_name || 'Toyota Corolla Sedan'}
+                    className={inputClass}
+                  />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    toast.success(tr(lang, 'Ride sharing preference updated.', 'رائیڈ شیئرنگ ترجیح اپڈیٹ ہو گئی۔'));
-                    setSubScreen('main');
-                  }}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Preference', 'ترجیح محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'fuel_sharing' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Fuel className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Fuel Cost Split & Sharing', 'فول کاسٹ اسپلٹ اور شیئرنگ')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Calculate exact fuel split per kilometer for long distance routes.', 'لمبے فاصلے کے روٹس کے لیے فی کلومیٹر فیول کا حساب کتاب کریں۔')}</p>
-                  </div>
-                </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-2">
-                  <div className="text-xs font-bold">{tr(lang, 'Current Fuel Rate Calculation', 'موجودہ فیول ریٹ کیلکولیشن')}</div>
-                  <div className="text-xs text-zinc-500">{tr(lang, 'Rs. 280 / Liter · 12 km/l average fuel economy', 'روپے 280 / لیٹر · 12 کلومیٹر فی لیٹر اوسط')}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    toast.success(tr(lang, 'Fuel sharing settings saved.', 'فول شیئرنگ سیٹنگز محفوظ ہو گئیں۔'));
-                    setSubScreen('main');
-                  }}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Fuel Settings', 'فول سیٹنگز محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'privacy' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Lock className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Privacy & Route Visibility', 'پرائیویسی اور روٹ ویزیبلٹی')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Control who can view your profile, route schedule and contact details.', 'کنٹرول کریں کہ کون آپ کا پروفائل، روٹ اور رابطہ نمبر دیکھ سکتا ہے۔')}</p>
-                  </div>
-                </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'Public Profile Visibility', 'پبلک پروفائل ویزیبلٹی')}</span>
-                    <input
-                      type="checkbox"
-                      checked={profilePublished}
-                      onChange={(e) => void handleTogglePublish()}
-                      className="accent-[#D4A017] w-4 h-4"
-                    />
+                <div>
+                  <label className={`font-semibold block mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'Vehicle Registration Number', 'گاڑی کا نمبر')}
                   </label>
+                  <input
+                    type="text"
+                    defaultValue={profile.vehicle_number || 'ISB-786'}
+                    className={inputClass}
+                  />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Back to Profile', 'پروفائل پر واپس جائیں')}
-                </button>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  toast.success(tr(lang, 'Car details updated successfully.', 'گاڑی کی تفصیلات اپڈیٹ ہو گئیں۔'));
+                  setSubScreen('main');
+                }}
+                className={primaryBtnClass}
+              >
+                {tr(lang, 'Save Car Details', 'گاڑی کی تفصیلات محفوظ کریں')}
+              </button>
+            </div>
+          )}
 
-            {subScreen === 'ai_toggle' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Sparkles className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'AI Copilot & Suggestions', 'اے آئی کوپائلٹ اور تجاویز')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Enable autonomous AI demand predictions and smart route pricing.', 'خودکار اے آئی ڈیمانڈ پیشگوئی اور سمارٹ روٹ پرائسنگ فعال کریں۔')}</p>
-                  </div>
+          {subScreen === 'documents' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <FileText className="w-5 h-5" />
                 </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'PRO RIDER AI Copilot Active', 'پرو رائڈر اے آئی کوپائلٹ فعال')}</span>
-                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
-                  </label>
+                <div>
+                  <h3 className="font-bold text-sm">{tr(lang, 'My Documentation & CNIC Vault', 'میری دستاویزات اور سی این آئی سی')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'CNIC, Driving Licence, and vehicle documents verification vault.', 'شناختی کارڈ، ڈرائیونگ لائسنس اور گاڑی کے کاغذات۔')}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save & Close', 'محفوظ کریں')}
-                </button>
               </div>
-            )}
-
-            {subScreen === 'system_toggle' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'System ON / OFF Status', 'سسٹم آن / آف اسٹیٹس')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Manage background GPS tracking and live dispatch status.', 'بیک گراؤنڈ جی پی ایس ٹریکنگ اور لائیو ڈسپیچ اسٹیٹس کا انتظام کریں۔')}</p>
-                  </div>
-                </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'Captain Online Dispatcher', 'کیپٹن آن لائن ڈسپیچر')}</span>
-                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Confirm', 'تصدیق کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'themes' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Palette className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Themes & Appearance', 'تھیمز اور اپیئرنس')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Select your preferred visual theme for day or night driving.', 'دن یا رات کی ڈرائیونگ کے لیے اپنا پسندیدہ تھیم منتخب کریں۔')}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'classic-ivory', labelEn: 'Light', labelUr: 'لائٹ', Icon: Sun },
-                    { id: 'obsidian-gold', labelEn: 'Dark', labelUr: 'ڈارک', Icon: Moon },
-                    { id: 'pearl-marble', labelEn: 'Gold', labelUr: 'گولڈ', Icon: Sparkles },
-                  ].map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setThemeId(t.id as any)}
-                      className={`py-3 px-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-2 ${
-                        themeId === t.id ? 'bg-[#D4A017] border-[#D4A017] text-[#0D0D10]' : 'border-[#E5DECD] bg-white text-[#0D0D10]'
+              <div className="grid grid-cols-2 gap-3">
+                {DOC_SLOTS_ORDER.map((docType) => {
+                  const doc = documents.find((d) => d.doc_type === docType);
+                  const labelObj = DOC_FRIENDLY_LABELS[docType];
+                  const hasImg = Boolean(doc?.file_data_url);
+                  return (
+                    <div
+                      key={docType}
+                      className={`p-3 rounded-2xl border space-y-2 ${
+                        isDark ? 'bg-ds-obsidian-elevated border-zinc-800' : 'bg-zinc-50 border-zinc-200'
                       }`}
                     >
-                      <t.Icon className="w-5 h-5" />
-                      <span>{tr(lang, t.labelEn, t.labelUr)}</span>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Done', 'مکمل')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'effects' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Bell className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Sound & Vibration Effects', 'ساؤنڈ اور وائبریشن ایفیکٹس')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Customize ring tones and haptic alerts for new ride requests.', 'نئی رائیڈ کی درخواستوں کے لیے رنگ ٹونز اور الرٹس حسب ضرورت بنائیں۔')}</p>
-                  </div>
-                </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-3">
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'Ride Bell Sound Alert', 'رائیڈ بیل ساؤنڈ الرٹ')}</span>
-                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
-                  </label>
-                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-                    <span>{tr(lang, 'Haptic Vibration on Request', 'وائبریشن الرٹ')}</span>
-                    <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Settings', 'سیٹنگز محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'mapping_settings' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Route className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Mapping & GPS Navigation', 'میپنگ اور جی پی ایس نیویگیشن')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Configure live GPS tracking frequency and route mapping provider.', 'لائیو جی پی ایس ٹریکنگ فریکوینسی اور روٹ میپنگ فراہم کنندہ سیٹ کریں۔')}</p>
-                  </div>
-                </div>
-                <div className="p-4 rounded-2xl bg-[#FFF8E1]/40 border border-[#D4A017]/30 space-y-2">
-                  <div className="text-xs font-bold">{tr(lang, 'Active GPS Provider: Google Maps API', 'ایکٹیو جی پی ایس پرووائڈر: گوگل میپس')}</div>
-                  <div className="text-xs text-zinc-500">{tr(lang, 'High accuracy GPS polling is enabled for real-time tracking.', 'ریئل ٹائم ٹریکنگ کے لیے ہائی ایکوریسی جی پی ایس فعال ہے۔')}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Mapping Settings', 'محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'want_rides' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Which Ride I Want (Preferences)', 'پسندیدہ رائیڈز')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Select your preferred ride types, vehicle categories and routes.', 'اپنی پسندیدہ رائیڈ کی اقسام اور روٹس منتخب کریں۔')}</p>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  {['Sedan Comfort (Rs. 250+ base)', 'AC Economy Shared', 'Long Distance Intercity (Islamabad - Lahore)', 'Office Pick & Drop Monthly'].map((item, idx) => (
-                    <label key={idx} className="flex items-center justify-between p-3 rounded-2xl border bg-white border-[#E5DECD] text-xs font-semibold cursor-pointer">
-                      <span className="text-[#0D0D10]">{item}</span>
-                      <input type="checkbox" defaultChecked className="accent-[#D4A017] w-4 h-4" />
-                    </label>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Preferences', 'ترجیحات محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'dont_want_rides' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <X className="w-6 h-6 text-rose-500" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'Which Ride I Don’t Want (Blocked)', 'ناپسندیدہ / بلاکڈ رائیڈز')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Block specific routes or passenger categories you wish to avoid.', 'مخصوص روٹس یا مسافروں کو بلاک کریں جن سے آپ گریز کرنا چاہتے ہیں۔')}</p>
-                  </div>
-                </div>
-                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
-                  <div className="font-bold">{tr(lang, 'No active ride filters applied', 'کوئی فلٹر فعال نہیں')}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Filters', 'فلٹرز محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'my_car' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Car className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'My Car Details & Registration', 'میری گاڑی اور رجسٹریشن')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'View and update your registered vehicle information.', 'اپنی رجسٹرڈ گاڑی کی تفصیلات دیکھیں۔')}</p>
-                  </div>
-                </div>
-                <div className="space-y-3 text-xs">
-                  <div>
-                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'Vehicle Model / Name', 'گاڑی کا ماڈل / نام')}</label>
-                    <input
-                      type="text"
-                      defaultValue={profile.vehicle_name || 'Toyota Corolla Sedan'}
-                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'Vehicle Registration Number', 'گاڑی کا نمبر')}</label>
-                    <input
-                      type="text"
-                      defaultValue={profile.vehicle_number || 'ISB-786'}
-                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    toast.success(tr(lang, 'Car details updated successfully.', 'گاڑی کی تفصیلات اپڈیٹ ہو گئیں۔'));
-                    setSubScreen('main');
-                  }}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Save Car Details', 'گاڑی کی تفصیلات محفوظ کریں')}
-                </button>
-              </div>
-            )}
-
-            {subScreen === 'documents' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <FileText className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-sm">{tr(lang, 'My Documentation & CNIC Vault', 'میری دستاویزات اور سی این آئی سی')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'CNIC, Driving Licence, and vehicle documents verification vault.', 'شناختی کارڈ، ڈرائیونگ لائسنس اور گاڑی کے کاغذات۔')}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {DOC_SLOTS_ORDER.map((docType) => {
-                    const doc = documents.find((d) => d.doc_type === docType);
-                    const labelObj = DOC_FRIENDLY_LABELS[docType];
-                    const hasImg = Boolean(doc?.file_data_url);
-                    return (
-                      <div key={docType} className="p-3 rounded-2xl border bg-white border-[#E5DECD] space-y-2">
-                        <div className="text-xs font-bold truncate text-[#0D0D10]">{lang === 'ur' ? labelObj.ur : labelObj.en}</div>
-                        <div className="h-20 rounded-xl bg-zinc-100 overflow-hidden flex items-center justify-center">
-                          {hasImg ? <img src={doc!.file_data_url} alt="" className="w-full h-full object-cover" /> : <FileText className="w-6 h-6 text-zinc-400" />}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            pendingDocSlotRef.current = docType;
-                            docSlotInputRef.current?.click();
-                          }}
-                          className="w-full py-1.5 rounded-xl bg-[#FFF8E1] border border-[#D4A017]/40 text-[#9E730B] font-bold text-[10px]"
-                        >
-                          {hasImg ? tr(lang, 'Update Document', 'اپڈیٹ کریں') : tr(lang, 'Upload Now', 'اپ لوڈ کریں')}
-                        </button>
+                      <div className="text-xs font-bold truncate">{lang === 'ur' ? labelObj.ur : labelObj.en}</div>
+                      <div
+                        className={`h-20 rounded-xl overflow-hidden flex items-center justify-center ${
+                          isDark ? 'bg-ds-obsidian' : 'bg-zinc-200/70'
+                        }`}
+                      >
+                        {hasImg ? (
+                          <img src={doc!.file_data_url} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <FileText className="w-6 h-6 text-zinc-400" />
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Done', 'مکمل')}
-                </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pendingDocSlotRef.current = docType;
+                          docSlotInputRef.current?.click();
+                        }}
+                        className={`w-full py-2 rounded-xl border text-ds-2xs font-bold transition-colors ${
+                          isDark
+                            ? 'border-ds-gold/40 bg-ds-gold/12 text-ds-gold hover:bg-ds-gold/20'
+                            : 'border-ds-gold/40 bg-ds-gold/10 text-ds-gold-dark hover:bg-ds-gold/20'
+                        }`}
+                      >
+                        {hasImg ? tr(lang, 'Update Document', 'اپڈیٹ کریں') : tr(lang, 'Upload Now', 'اپ لوڈ کریں')}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            )}
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Done', 'مکمل')}
+              </button>
+            </div>
+          )}
 
-            {subScreen === 'about' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Info className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-display font-black text-base">{tr(lang, 'PRO RIDER AI v5.8', 'پرو رائڈر اے آئی v5.8')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Autonomous Ride-Sharing & Daily Commute Platform for Pakistan.', 'پاکستان کا خودکار رائیڈ شیئرنگ اور ڈیلی کموٹ پلیٹ فارم۔')}</p>
-                  </div>
+          {subScreen === 'about' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <Info className="w-5 h-5" />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSubScreen('main')}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Back to Profile', 'واپس جائیں')}
-                </button>
+                <div>
+                  <h3 className="font-display font-black text-base">{tr(lang, 'PRO RIDER AI v5.8', 'پرو رائڈر اے آئی v5.8')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Autonomous Ride-Sharing & Daily Commute Platform for Pakistan.', 'پاکستان کا خودکار رائیڈ شیئرنگ اور ڈیلی کموٹ پلیٹ فارم۔')}
+                  </p>
+                </div>
               </div>
-            )}
+              <button type="button" onClick={() => setSubScreen('main')} className={primaryBtnClass}>
+                {tr(lang, 'Back to Profile', 'واپس جائیں')}
+              </button>
+            </div>
+          )}
 
-            {subScreen === 'delete_account' && (
-              <div className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <Trash2 className="w-6 h-6 text-rose-500" />
-                  <div>
-                    <h3 className="font-bold text-base text-rose-600">{tr(lang, 'Delete Partner Account', 'پارٹنر اکاؤنٹ حذف کریں')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'This action is permanent and will remove your partner records.', 'یہ عمل مستقل ہے اور آپ کا ریکارڈ ہٹا دے گا۔')}</p>
-                  </div>
+          {subScreen === 'delete_account' && (
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/12 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.history.pushState({}, '', '/delete-account');
-                    window.dispatchEvent(new PopStateEvent('popstate'));
-                  }}
-                  className="w-full py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs shadow-md"
-                >
-                  {tr(lang, 'Proceed to Account Deletion Page', 'اکاؤنٹ ڈیلیشن پیج پر جائیں')}
-                </button>
+                <div>
+                  <h3 className="font-bold text-base text-rose-600 dark:text-rose-400">
+                    {tr(lang, 'Delete Partner Account', 'پارٹنر اکاؤنٹ حذف کریں')}
+                  </h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'This action is permanent and will remove your partner records.', 'یہ عمل مستقل ہے اور آپ کا ریکارڈ ہٹا دے گا۔')}
+                  </p>
+                </div>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  window.history.pushState({}, '', '/delete-account');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }}
+                className={dangerBtnClass}
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{tr(lang, 'Proceed to Account Deletion Page', 'اکاؤنٹ ڈیلیشن پیج پر جائیں')}</span>
+              </button>
+            </div>
+          )}
 
-            {subScreen === 'edit_profile' && (
-              <form onSubmit={handleSaveProfileDetails} className={`rounded-3xl border p-5 space-y-4 ${isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-[#E5DECD]'}`}>
-                <div className="flex items-center gap-3">
-                  <UserIcon className="w-6 h-6 text-[#D4A017]" />
-                  <div>
-                    <h3 className="font-bold text-base">{tr(lang, 'Edit Profile Details', 'پروفائل کی تفصیلات ایڈٹ کریں')}</h3>
-                    <p className="text-xs text-zinc-500">{tr(lang, 'Update your name, WhatsApp number, and operating city.', 'اپنا نام، واٹس ایپ نمبر اور شہر اپڈیٹ کریں۔')}</p>
-                  </div>
+          {subScreen === 'edit_profile' && (
+            <form onSubmit={handleSaveProfileDetails} className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className={rowIconBoxClass}>
+                  <UserIcon className="w-5 h-5" />
                 </div>
-                <div className="space-y-3 text-xs">
-                  <div>
-                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'Full Name', 'پورا نام')}</label>
-                    <input
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'WhatsApp Number', 'واٹس ایپ نمبر')}</label>
-                    <input
-                      type="text"
-                      value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value)}
-                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold block mb-1 text-zinc-500">{tr(lang, 'City / Operating Area', 'شہر / آپریٹنگ ایریا')}</label>
-                    <input
-                      type="text"
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full p-3 rounded-xl border bg-white border-[#E5DECD] text-[#0D0D10]"
-                    />
-                  </div>
+                <div>
+                  <h3 className="font-bold text-base">{tr(lang, 'Edit Profile Details', 'پروفائل کی تفصیلات ایڈٹ کریں')}</h3>
+                  <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    {tr(lang, 'Update your name, WhatsApp number, and operating city.', 'اپنا نام، واٹس ایپ نمبر اور شہر اپڈیٹ کریں۔')}
+                  </p>
                 </div>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full py-3 rounded-2xl bg-[#D4A017] text-[#0D0D10] font-bold text-xs shadow-md disabled:opacity-50"
-                >
-                  {saving ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Changes', 'تبدیلیاں محفوظ کریں')}
-                </button>
-              </form>
-            )}
-          </div>
+              </div>
+              <div className="space-y-3.5 text-xs">
+                <div>
+                  <label className={`font-semibold block mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'Full Name', 'پورا نام')}
+                  </label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className={inputClass}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={`font-semibold block mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'WhatsApp Number', 'واٹس ایپ نمبر')}
+                  </label>
+                  <input
+                    type="text"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={`font-semibold block mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'City / Operating Area', 'شہر / آپریٹنگ ایریا')}
+                  </label>
+                  <input
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <button type="submit" disabled={saving} className={primaryBtnClass}>
+                {saving ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Changes', 'تبدیلیاں محفوظ کریں')}
+              </button>
+            </form>
+          )}
         </div>
+      ) : hubSection !== 'none' ? (
+        <UnifiedSettingsHub
+          role="partner"
+          lang={lang}
+          activeSection={hubSection}
+          onChangeSection={setHubSection}
+          userName={fullName || user.full_name}
+          userEmail={user.email}
+          userPhone={whatsapp || user.phone}
+          userCity={city}
+          profilePublished={profilePublished}
+          onToggleProfilePublished={() => void handleTogglePublish()}
+          onChangeLang={onChangeLang}
+          onOpenEditProfile={() => setSubScreen('edit_profile')}
+          onOpenNotifications={onOpenNotifications}
+          onOpenSupport={onOpenSupport}
+        />
       ) : (
-        /* Categorized Main Menu Matching Reference Screenshot */
-        <div className="space-y-5">
-          {/* RIDES Section */}
-          <div className="space-y-2">
-            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-              {tr(lang, 'RIDES', 'رائیڈز')}
-            </h3>
-            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
-              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
+        /* Single Unified Driver Profile Container (Top to Bottom) */
+        <div className={`rounded-3xl border divide-y overflow-hidden ${unifiedShellClass}`}>
+          {/* Distinct Top Identity Header & Tier Progress */}
+          <div className={useMidnightBanner ? 'pr-profile-banner p-5 sm:p-6 space-y-4 text-white border-b' : 'p-5 sm:p-6 space-y-4'}>
+            <div className="flex items-center gap-4">
+              <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0">
+                <div
+                  className={
+                    useMidnightBanner
+                      ? 'w-full h-full rounded-full p-0.5 border-2 border-white/60 bg-white shadow-md overflow-hidden flex items-center justify-center'
+                      : 'w-full h-full rounded-2xl p-1 border-2 border-ds-gold bg-gradient-to-br from-zinc-900 to-black shadow-md overflow-hidden flex items-center justify-center'
+                  }
+                >
+                  {resolvedAvatar ? (
+                    <img
+                      src={resolvedAvatar}
+                      alt={fullName || user.full_name}
+                      className={`w-full h-full object-cover ${useMidnightBanner ? 'rounded-full' : 'rounded-xl'}`}
+                    />
+                  ) : (
+                    <div
+                      className={`w-full h-full flex items-center justify-center text-xl font-black ${
+                        useMidnightBanner
+                          ? 'rounded-full bg-white text-[#0B1F4D] font-display'
+                          : 'rounded-xl bg-ds-obsidian-soft font-serif text-ds-gold-soft'
+                      }`}
+                    >
+                      {initials}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => selfieInputRef.current?.click()}
+                  title={tr(lang, 'Update Photo', 'تصویر بدلیں')}
+                  className="pr-no-recolor absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-ds-obsidian text-ds-gold-bright border border-ds-gold flex items-center justify-center shadow-sm"
+                >
+                  <Camera className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className={`font-display text-base sm:text-lg font-black truncate ${
+                        useMidnightBanner ? 'text-white' : isDark ? 'text-white' : 'text-ds-text'
+                      }`}
+                    >
+                      {fullName || user.full_name}
+                    </span>
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        isApproved
+                          ? useMidnightBanner
+                            ? 'text-ds-gold-bright'
+                            : 'text-ds-gold fill-ds-gold/20'
+                          : useMidnightBanner
+                          ? 'text-white/60'
+                          : 'text-zinc-400'
+                      }`}
+                    />
+                  </div>
+                  <div
+                    className={`px-2.5 py-0.5 rounded-full font-mono text-ds-2xs font-extrabold shrink-0 border ${
+                      useMidnightBanner
+                        ? 'bg-white/12 border-amber-300/45 text-amber-200'
+                        : 'bg-ds-gold/12 border-ds-gold/35 text-ds-gold'
+                    }`}
+                  >
+                    ★ {profile.avg_rating ? profile.avg_rating.toFixed(1) : '4.5'}
+                  </div>
+                </div>
+
+                <div
+                  className={`text-ds-micro truncate ${
+                    useMidnightBanner ? 'text-white/85' : isDark ? 'text-zinc-400' : 'text-zinc-600'
+                  }`}
+                >
+                  {profile.vehicle_name || tr(lang, 'Verified Sedan Partner', 'تصدیق شدہ سیڈان پارٹنر')} ·{' '}
+                  {profile.vehicle_number || tr(lang, 'Registered', 'رجسٹرڈ')}
+                </div>
+
+                <div
+                  className={`text-ds-2xs flex items-center gap-2 ${
+                    useMidnightBanner ? 'text-white/80' : isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
+                >
+                  <span>{city}</span>
+                  <span>·</span>
+                  <span
+                    className={`font-bold ${
+                      isApproved
+                        ? useMidnightBanner
+                          ? 'text-sky-300'
+                          : 'text-ds-gold'
+                        : useMidnightBanner
+                        ? 'text-amber-200'
+                        : 'text-zinc-400'
+                    }`}
+                  >
+                    {isApproved ? tr(lang, 'Verified Pro', 'ویریفائیڈ پرو') : tr(lang, 'Pending Review', 'زیر جائزہ')}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={`border-t pt-3.5 flex items-center justify-between gap-3 text-xs ${
+                useMidnightBanner ? 'border-white/15' : isDark ? 'border-zinc-800/80' : 'border-zinc-100'
+              }`}
+            >
+              <CaptainTierProgressBar
+                completedTrips={profile.completed_trips_count ?? tripsCount}
+                avgRating={profile.avg_rating ?? null}
+                ratingCount={profile.rating_count ?? 0}
+                precomputed={profile.captain_tier ?? null}
+                lang={lang}
+                className="flex-1"
+              />
+              <button
+                type="button"
+                onClick={() => void handleTogglePublish()}
+                className={`px-3 py-1.5 rounded-2xl text-ds-2xs font-bold border shrink-0 transition-colors ${
+                  useMidnightBanner
+                    ? profilePublished
+                      ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
+                      : 'border-white/25 bg-white/12 text-white'
+                    : profilePublished
+                    ? 'border-ds-gold/50 bg-ds-gold/12 text-ds-gold'
+                    : isDark
+                    ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-300'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                }`}
+              >
+                {profilePublished ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Private', 'پرائیویٹ')}
+              </button>
+            </div>
+
+            {useMidnightBanner && (
+              <div className="rounded-2xl bg-black/25 border border-white/12 px-3 py-2 flex flex-wrap items-center justify-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-300/45 text-amber-200 text-[10px] font-extrabold uppercase tracking-wider">
+                  <CheckCircle2 className="w-3 h-3 text-amber-300" />
+                  {isApproved ? tr(lang, 'Verified Captain', 'تصدیق شدہ کیپٹن') : tr(lang, 'ID Check', 'تصدیقی عمل')}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-yellow-500/20 border border-yellow-300/45 text-yellow-100 text-[10px] font-extrabold uppercase tracking-wider">
+                  <Star className="w-3 h-3 fill-yellow-300 text-yellow-300" />
+                  {tr(lang, 'Top Partner', 'ٹاپ پارٹنر')}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-300/45 text-emerald-100 text-[10px] font-extrabold uppercase tracking-wider">
+                  <ShieldCheck className="w-3 h-3 text-emerald-300" />
+                  {tr(lang, 'Safe Drive', 'محفوظ ڈرائیو')}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Captain Profile Section */}
+          <div>
+            <div className={`px-5 py-2.5 text-ds-micro font-bold uppercase tracking-wider border-b ${
+              isDark ? 'bg-ds-obsidian/45 border-zinc-800/70 text-zinc-400' : 'bg-zinc-50/80 border-zinc-100 text-zinc-500'
             }`}>
+              {tr(lang, 'Captain Profile', 'کیپٹن پروفائل')}
+            </div>
+
+            <div className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}>
               <button
                 type="button"
-                onClick={() => setSubScreen('instant_booking')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+                onClick={() => setSubScreen('edit_profile')}
+                className={`w-full px-5 py-3.5 flex items-center justify-between text-start transition-colors min-h-[58px] ${rowHoverClass}`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Zap className="w-4 h-4 text-[#D4A017] shrink-0" />
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className={rowIconBoxClass}>
+                    <UserIcon className="w-4 h-4" />
+                  </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Instant Booking', 'انسٹنٹ بکنگ')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Instant Booking settings', 'اگلا صفحہ انسٹنٹ بکنگ سیٹنگز کھولتا ہے')}</div>
+                    <div className="text-sm font-bold">{tr(lang, 'Personal Information', 'ذاتی معلومات')}</div>
+                    <div className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {tr(lang, 'Name, WhatsApp number & operating city', 'نام، واٹس ایپ نمبر اور شہر')}
+                    </div>
                   </div>
                 </div>
                 <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -1879,14 +2109,19 @@ export const PartnerProfileView: React.FC<{
 
               <button
                 type="button"
-                onClick={() => setSubScreen('ride_sharing')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+                onClick={() => (onOpenVehicleTab ? onOpenVehicleTab() : setSubScreen('my_car'))}
+                className={`w-full px-5 py-3.5 flex items-center justify-between text-start transition-colors min-h-[58px] ${rowHoverClass}`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Users className="w-4 h-4 text-[#D4A017] shrink-0" />
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className={rowIconBoxClass}>
+                    <Car className="w-4 h-4" />
+                  </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Ride Sharing', 'رائیڈ شیئرنگ')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Ride Sharing on/off', 'اگلا صفحہ رائیڈ شیئرنگ آن/آف کھولتا ہے')}</div>
+                    <div className="text-sm font-bold">{tr(lang, 'My Vehicle', 'میری گاڑی')}</div>
+                    <div className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {profile.vehicle_name || tr(lang, 'Add vehicle model, plate & seats', 'گاڑی کا ماڈل، نمبر اور سیٹیں')}
+                      {profile.vehicle_number ? ` · ${profile.vehicle_number}` : ''}
+                    </div>
                   </div>
                 </div>
                 <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -1894,286 +2129,136 @@ export const PartnerProfileView: React.FC<{
 
               <button
                 type="button"
-                onClick={() => setSubScreen('fuel_sharing')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
+                onClick={() => (onOpenDocsTab ? onOpenDocsTab() : setSubScreen('documents'))}
+                className={`w-full px-5 py-3.5 flex items-center justify-between text-start transition-colors min-h-[58px] ${rowHoverClass}`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Fuel className="w-4 h-4 text-[#D4A017] shrink-0" />
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className={rowIconBoxClass}>
+                    <FileText className="w-4 h-4" />
+                  </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Fuel Sharing', 'فول شیئرنگ')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Fuel Sharing cost split', 'اگلا صفحہ فیول شیئرنگ کاسٹ اسپلٹ کھولتا ہے')}</div>
+                    <div className="text-sm font-bold">{tr(lang, 'My Documents', 'میری دستاویزات')}</div>
+                    <div className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {tr(lang, 'CNIC, Driving Licence, Vehicle Registration & Selfie', 'شناختی کارڈ، لائسنس، کاپی اور سیلفی')}
+                    </div>
                   </div>
                 </div>
                 <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
+
+              {onOpenRoutesTab && (
+                <button
+                  type="button"
+                  onClick={onOpenRoutesTab}
+                  className={`w-full px-5 py-3.5 flex items-center justify-between text-start transition-colors min-h-[58px] ${rowHoverClass}`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className={rowIconBoxClass}>
+                      <Route className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold">{tr(lang, 'My Routes', 'میرے روٹس')}</div>
+                      <div className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {tr(lang, 'Manage daily pickup, drop-off & seat plan', 'روزانہ پک اینڈ ڈراپ روٹس اور سیٹ پلان')}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  onClick={onOpenNotifications}
+                  className={`w-full px-5 py-3.5 flex items-center justify-between text-start transition-colors min-h-[58px] ${rowHoverClass}`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className={rowIconBoxClass}>
+                      <Bell className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold">{tr(lang, 'Notifications', 'نوٹیفکیشنز')}</div>
+                      <div className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {tr(lang, 'Ride alerts & captain announcements', 'رائیڈ الرٹس اور کیپٹن اعلانات')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {unreadNotifications > 0 && (
+                      <span className="font-mono text-ds-2xs font-bold px-2 py-0.5 rounded-full bg-rose-500 text-white">
+                        {unreadNotifications}
+                      </span>
+                    )}
+                    <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </div>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* PRIVACY & AI Section */}
-          <div className="space-y-2">
-            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-              {tr(lang, 'PRIVACY & AI', 'پرائیویسی اور اے آئی')}
-            </h3>
-            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
-              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
+          {/* Preferences, Help & About (Embedded Inside Same Container) */}
+          <div>
+            <div className={`px-5 py-2.5 text-ds-micro font-bold uppercase tracking-wider border-b ${
+              isDark ? 'bg-ds-obsidian/45 border-zinc-800/70 text-zinc-400' : 'bg-zinc-50/80 border-zinc-100 text-zinc-500'
             }`}>
-              <button
-                type="button"
-                onClick={() => setSubScreen('privacy')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Lock className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Privacy', 'پرائیویسی')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Who can see my route', 'اگلا صفحہ روٹ ویزیبلٹی کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('ai_toggle')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Sparkles className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'AI ON OFF', 'اے آئی آن آف')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens AI suggestions on/off', 'اگلا صفحہ اے آئی تجاویز آن/آف کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('system_toggle')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <ShieldCheck className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'System ON OFF', 'سسٹم آن آف')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens System on/off', 'اگلا صفحہ سسٹم آن/آف کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
+              {tr(lang, 'Preferences & Support', 'ترجیحات اور سپورٹ')}
             </div>
+
+            <ProfileHubQuickRows
+              embedded
+              lang={lang}
+              isDark={isDark}
+              onOpenSettings={() => setHubSection('settings')}
+              onOpenHelp={() => setHubSection('help')}
+              onOpenAbout={() => setHubSection('about')}
+            />
           </div>
 
-          {/* APP Section */}
-          <div className="space-y-2">
-            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-              {tr(lang, 'APP', 'ایپ')}
-            </h3>
-            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
-              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
-            }`}>
-              <button
-                type="button"
-                onClick={() => setSubScreen('themes')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Palette className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Themes', 'تھیمز')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Light Dark Gold themes', 'اگلا صفحہ لائٹ ڈارک گولڈ تھیمز کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('effects')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Bell className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Effects', 'ایفیکٹس')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Sound Vibration effects', 'اگلا صفحہ ساؤنڈ اور وائبریشن ایفیکٹس کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('mapping_settings')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Route className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Mapping Settings', 'میپنگ سیٹنگز')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Map GPS settings', 'اگلا صفحہ میپ جی پی ایس سیٹنگز کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('want_rides')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Which Ride I Want', 'پسندیدہ رائیڈز')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Ride preferences', 'اگلا صفحہ رائیڈ ترجیحات کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('dont_want_rides')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <X className="w-4 h-4 text-rose-500 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Which Ride I Don’t Want', 'ناپسندیدہ رائیڈز')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Blocked rides', 'اگلا صفحہ بلاکڈ رائیڈز کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
+          {/* Bottom Action Footer: Switch to Passenger + Log Out Side by Side */}
+          <div className="p-4 sm:p-5 grid grid-cols-2 gap-2.5">
+            <SwitchModeCard role="partner" lang={lang} variant="footer" />
+            <button
+              type="button"
+              onClick={onLogout}
+              className="pr-theme-danger-btn w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="truncate">{tr(lang, 'Log Out', 'لاگ آؤٹ کریں')}</span>
+            </button>
           </div>
-
-          {/* MY ACCOUNT Section */}
-          <div className="space-y-2">
-            <h3 className={`text-xs font-black uppercase tracking-wider px-2 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-              {tr(lang, 'MY ACCOUNT', 'مائی اکاؤنٹ')}
-            </h3>
-            <div className={`rounded-3xl border divide-y overflow-hidden shadow-sm ${
-              isDark ? 'bg-[#14141A] border-white/15 divide-white/10 text-white' : 'bg-white border-[#E5DECD] divide-[#E5DECD]/60 text-[#0D0D10]'
-            }`}>
-              <button
-                type="button"
-                onClick={() => setSubScreen('my_car')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Car className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'My Car', 'میری گاڑی')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Car details edit', 'اگلا صفحہ گاڑی کی تفصیلات ایڈٹ کرتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('documents')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileText className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'My Documentation', 'میری دستاویزات')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens CNIC License documents', 'اگلا صفحہ سی این آئی سی اور لائسنس ڈاکومেন্টস کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('about')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-[#FFF8E1]/50 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Info className="w-4 h-4 text-[#D4A017] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'About', 'تعارف')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens About app', 'اگلا صفحہ ایپ کی معلومات کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubScreen('delete_account')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-red-500/10 transition-colors text-rose-600"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Trash2 className="w-4 h-4 text-rose-500 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold">{tr(lang, 'Delete My Account', 'اکاؤنٹ حذف کریں')}</div>
-                    <div className="text-[10px] text-zinc-500">{tr(lang, 'Next opens Delete account confirm', 'اگلا صفحہ اکاؤنٹ ڈیلیشن کنفرمیشن کھولتا ہے')}</div>
-                  </div>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-rose-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          {/* Prominent Edit Profile Button at Bottom */}
-          <button
-            type="button"
-            onClick={() => setSubScreen('edit_profile')}
-            className="w-full py-4 rounded-3xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] font-display font-black text-sm tracking-wider shadow-md hover:bg-black transition-colors"
-          >
-            {tr(lang, 'Edit Profile', 'پروفائل ایڈٹ کریں')}
-          </button>
-
-          {/* Logout Button */}
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full py-3.5 rounded-3xl border border-red-500/35 bg-red-500/10 text-red-500 font-bold text-xs flex items-center justify-center gap-2 hover:bg-red-500/20 transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>{tr(lang, 'Log Out of Partner Account', 'پارٹنر اکاؤنٹ سے لاگ آؤٹ کریں')}</span>
-          </button>
         </div>
       )}
 
       {/* Modal 1: Compact Driver Documents & Media Mini-Cards Vault */}
       {docsModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className={`w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
-            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/45 text-[#0D0D10]'
+          <div className={`w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col divide-y ${
+            isDark ? 'bg-ds-obsidian-soft border-zinc-800 divide-zinc-800 text-white' : 'bg-white border-zinc-200 divide-zinc-100 text-ds-text'
           }`}>
-            {/* Header */}
-            <div className={`px-5 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 ${
-              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
-            }`}>
+            <div className="px-5 py-4 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-sm sm:text-base truncate">
                   {tr(lang, 'Driver Documents & Media', 'ڈرائیور دستاویزات اور تصاویر')}
                 </h3>
-                <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                <p className={`text-ds-micro ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                   {uploadedDocsCount}/6 {tr(lang, 'Uploaded', 'اپ لوڈ شدہ')} · {approvedDocsCount}{' '}
                   {tr(lang, 'Approved', 'منظور شدہ')}
                 </p>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(true)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors ${
-                    isDark ? 'border-white/15 bg-[#22222C] text-white hover:border-[#D4A017]' : 'border-[#E5DECD] bg-white text-[#0D0D10] hover:border-[#D4A017]'
-                  }`}
+                  className={secondaryBtnClass}
                 >
-                  <Eye className="w-3 h-3 text-[#D4A017]" />
+                  <Eye className="w-3.5 h-3.5 text-ds-gold" />
                   <span>{tr(lang, 'Preview', 'پریویو')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setDocsModalOpen(false)}
-                  className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
+                  className={`p-2 rounded-2xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-100 text-zinc-600'}`}
                   aria-label="Close"
                 >
                   <X className="w-4 h-4" />
@@ -2181,11 +2266,10 @@ export const PartnerProfileView: React.FC<{
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5 flex-1 min-h-0 overflow-y-auto">
-              {/* Verification Documents Small Mini-Box Grid */}
+            <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5 flex-1 min-h-0 overflow-y-auto">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4A017]">
+                  <span className="text-ds-micro font-bold uppercase tracking-wider text-ds-gold">
                     {tr(lang, 'Verification Cards (Tap to Open)', 'تصدیقی ڈبے (تفصیل کے لیے دبائیں)')}
                   </span>
                   {onOpenDocsTab && (
@@ -2195,7 +2279,7 @@ export const PartnerProfileView: React.FC<{
                         setDocsModalOpen(false);
                         onOpenDocsTab();
                       }}
-                      className="text-[11px] font-bold text-[#D4A017] hover:underline"
+                      className="text-ds-micro font-bold text-ds-gold hover:underline"
                     >
                       {tr(lang, 'Full Wizard →', 'مکمل فارم ←')}
                     </button>
@@ -2215,9 +2299,15 @@ export const PartnerProfileView: React.FC<{
                         key={docType}
                         type="button"
                         onClick={() => setActiveDocType(docType)}
-                        className="group rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] bg-white border-[#E5DECD] hover:border-[#D4A017] shadow-2xs"
+                        className={`group rounded-2xl border p-2 text-start flex flex-col gap-1.5 transition-all active:scale-[0.97] ${
+                          isDark
+                            ? 'bg-ds-obsidian-elevated border-zinc-800 hover:border-ds-gold/60'
+                            : 'bg-zinc-50 border-zinc-200 hover:border-ds-gold/60'
+                        }`}
                       >
-                        <div className="relative w-full h-16 sm:h-20 rounded-xl overflow-hidden flex items-center justify-center bg-[#FAF6EC]">
+                        <div className={`relative w-full h-16 sm:h-20 rounded-xl overflow-hidden flex items-center justify-center ${
+                          isDark ? 'bg-ds-obsidian' : 'bg-zinc-200/70'
+                        }`}>
                           {hasImg ? (
                             <img
                               src={doc!.file_data_url}
@@ -2225,47 +2315,39 @@ export const PartnerProfileView: React.FC<{
                               className={`w-full h-full object-cover ${!isPublic ? 'opacity-80' : ''}`}
                             />
                           ) : (
-                            <FileText className="w-6 h-6 text-[#D4A017]/60" />
+                            <FileText className="w-6 h-6 text-ds-gold/60" />
                           )}
 
-                          {/* Tiny corner status dot */}
                           <span
                             className={`absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-white/80 ${
                               !hasImg
                                 ? 'bg-zinc-400'
                                 : doc?.status === 'approved'
-                                ? 'bg-emerald-500'
+                                ? 'bg-ds-gold'
                                 : doc?.status === 'rejected'
                                 ? 'bg-rose-500'
-                                : 'bg-[#F4C430]'
+                                : 'bg-ds-gold-bright'
                             }`}
                           />
 
-                          {/* Tiny lock/eye indicator */}
                           {hasImg && (
-                            <span
-                              className={`absolute top-1 right-1 p-1 rounded-md backdrop-blur ${
-                                isPublic ? 'bg-emerald-700/90 text-white' : 'bg-[#0D0D10]/85 text-[#F4C430]'
-                              }`}
-                            >
+                            <span className="absolute top-1 right-1 p-1 rounded-md backdrop-blur bg-ds-obsidian/85 text-ds-gold-bright">
                               {isPublic ? <Eye className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
                             </span>
                           )}
                         </div>
 
                         <div className="px-0.5 min-w-0">
-                          <p className="text-[11px] font-bold truncate text-[#0D0D10]">
+                          <p className="text-ds-micro font-bold truncate">
                             {lang === 'ur' ? labelObj.ur : labelObj.en}
                           </p>
                           <p
-                            className={`text-[9.5px] font-mono font-semibold truncate ${
+                            className={`text-ds-3xs font-mono font-semibold truncate ${
                               !hasImg
                                 ? 'text-zinc-500'
-                                : doc?.status === 'approved'
-                                ? 'text-emerald-500'
                                 : doc?.status === 'rejected'
                                 ? 'text-rose-500'
-                                : 'text-[#D4A017]'
+                                : 'text-ds-gold'
                             }`}
                           >
                             {isBusy
@@ -2283,17 +2365,20 @@ export const PartnerProfileView: React.FC<{
                 </div>
               </div>
 
-              {/* Showcase Cover & Extra Photos Mini-Box Grid */}
-              <div className="space-y-2.5 pt-2 border-t border-[#E5DECD]">
+              <div className={`space-y-2.5 pt-3 border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#9E730B]">
+                  <span className="text-ds-micro font-bold uppercase tracking-wider text-ds-gold">
                     {tr(lang, 'Cover & Showcase Photos', 'کور اور اضافی ڈسپلے تصاویر')}
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleTogglePublish()}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold ${
-                      profilePublished ? 'bg-emerald-100 text-emerald-700' : 'bg-[#FFF8E1] text-[#9E730B]'
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-2xl border text-ds-2xs font-bold transition-colors ${
+                      profilePublished
+                        ? 'border-ds-gold/50 bg-ds-gold/12 text-ds-gold'
+                        : isDark
+                        ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-300'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                     }`}
                   >
                     {profilePublished ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
@@ -2302,64 +2387,63 @@ export const PartnerProfileView: React.FC<{
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5">
-                  {/* Cover Photo Mini Card */}
                   <button
                     type="button"
                     onClick={() => setActiveMediaBox({ kind: 'cover' })}
-                    className="rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] bg-white border-[#E5DECD] hover:border-[#D4A017]"
+                    className={`rounded-2xl border p-2 text-start flex flex-col gap-1.5 transition-all active:scale-[0.97] ${
+                      isDark
+                        ? 'bg-ds-obsidian-elevated border-zinc-800 hover:border-ds-gold/60'
+                        : 'bg-zinc-50 border-zinc-200 hover:border-ds-gold/60'
+                    }`}
                   >
-                    <div className="relative w-full h-16 rounded-xl overflow-hidden flex items-center justify-center bg-[#FAF6EC]">
+                    <div className={`relative w-full h-16 rounded-xl overflow-hidden flex items-center justify-center ${
+                      isDark ? 'bg-ds-obsidian' : 'bg-zinc-200/70'
+                    }`}>
                       {resolvedCover ? (
                         <img src={resolvedCover} alt="Cover" className="w-full h-full object-cover" />
                       ) : (
-                        <Sparkles className="w-5 h-5 text-[#D4A017]/60" />
+                        <Sparkles className="w-5 h-5 text-ds-gold/60" />
                       )}
-                      <span
-                        className={`absolute top-1 right-1 p-1 rounded-md ${
-                          coverIsPublic ? 'bg-emerald-700/90 text-white' : 'bg-[#0D0D10]/85 text-[#F4C430]'
-                        }`}
-                      >
+                      <span className="absolute top-1 right-1 p-1 rounded-md bg-ds-obsidian/85 text-ds-gold-bright">
                         {coverIsPublic ? <Eye className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
                       </span>
                     </div>
-                    <p className="text-[11px] font-bold truncate px-0.5 text-[#0D0D10]">
+                    <p className="text-ds-micro font-bold truncate px-0.5">
                       {tr(lang, 'Cover Banner', 'کور فوٹو')}
                     </p>
                   </button>
 
-                  {/* Gallery Mini Cards */}
                   {gallery.map((item) => (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => setActiveMediaBox({ kind: 'gallery', item })}
-                      className="rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all active:scale-[0.97] bg-white border-[#E5DECD] hover:border-[#D4A017]"
+                      className={`rounded-2xl border p-2 text-start flex flex-col gap-1.5 transition-all active:scale-[0.97] ${
+                        isDark
+                          ? 'bg-ds-obsidian-elevated border-zinc-800 hover:border-ds-gold/60'
+                          : 'bg-zinc-50 border-zinc-200 hover:border-ds-gold/60'
+                      }`}
                     >
-                      <div className="relative w-full h-16 rounded-xl overflow-hidden bg-[#FAF6EC]">
+                      <div className={`relative w-full h-16 rounded-xl overflow-hidden ${isDark ? 'bg-ds-obsidian' : 'bg-zinc-200/70'}`}>
                         <img src={item.url} alt={item.caption} className="w-full h-full object-cover" />
-                        <span
-                          className={`absolute top-1 right-1 p-1 rounded-md ${
-                            item.is_public === 1 ? 'bg-emerald-700/90 text-white' : 'bg-[#0D0D10]/85 text-[#F4C430]'
-                          }`}
-                        >
+                        <span className="absolute top-1 right-1 p-1 rounded-md bg-ds-obsidian/85 text-ds-gold-bright">
                           {item.is_public === 1 ? <Eye className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
                         </span>
                       </div>
-                      <p className="text-[11px] font-bold truncate px-0.5 text-[#0D0D10]">
+                      <p className="text-ds-micro font-bold truncate px-0.5">
                         {item.caption || tr(lang, 'Photo', 'تصویر')}
                       </p>
                     </button>
                   ))}
 
-                  {/* Compact + Add Photo Mini Card */}
                   <button
                     type="button"
                     disabled={Boolean(busySlot)}
                     onClick={() => galleryInputRef.current?.click()}
-                    className="rounded-2xl border border-dashed p-2 flex flex-col items-center justify-center gap-1.5 min-h-[96px] transition-colors border-[#D4A017]/60 bg-[#FFF8E1] text-[#9E730B] hover:bg-[#FDEFC3]"
+                    className="rounded-2xl border border-dashed border-ds-gold/50 bg-ds-gold/10 hover:bg-ds-gold/15 text-ds-gold p-2 flex flex-col items-center justify-center gap-1.5 min-h-[6rem] transition-colors"
                   >
                     <Plus className="w-5 h-5" />
-                    <span className="text-[11px] font-bold">
+                    <span className="text-ds-micro font-bold">
                       {busySlot === 'gallery' ? '...' : tr(lang, 'Add Photo', 'تصویر شامل')}
                     </span>
                   </button>
@@ -2370,28 +2454,24 @@ export const PartnerProfileView: React.FC<{
         </div>
       )}
 
-      {/* Modal 2: Focused Verification Document Box View (Opens when tapping any small card!) */}
+      {/* Modal 2: Focused Verification Document Box View */}
       {activeDocType && activeDocMeta && (
-        <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
-            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/50 text-[#0D0D10]'
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col divide-y ${
+            isDark ? 'bg-ds-obsidian-soft border-zinc-800 divide-zinc-800 text-white' : 'bg-white border-zinc-200 divide-zinc-100 text-ds-text'
           }`}>
-            <div className={`px-5 py-3.5 border-b flex items-center justify-between shrink-0 ${
-              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
-            }`}>
+            <div className="px-5 py-4 flex items-center justify-between shrink-0">
               <div>
                 <h4 className="font-display font-bold text-sm sm:text-base">
                   {lang === 'ur' ? activeDocMeta.ur : activeDocMeta.en}
                 </h4>
                 <span
-                  className={`text-[10px] font-mono font-bold uppercase ${
+                  className={`text-ds-2xs font-mono font-bold uppercase ${
                     !activeDocRecord?.file_data_url
                       ? 'text-zinc-500'
-                      : activeDocRecord.status === 'approved'
-                      ? 'text-emerald-500'
                       : activeDocRecord.status === 'rejected'
                       ? 'text-rose-500'
-                      : 'text-[#D4A017]'
+                      : 'text-ds-gold'
                   }`}
                 >
                   {!activeDocRecord?.file_data_url
@@ -2402,14 +2482,16 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveDocType(null)}
-                className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
+                className={`p-2 rounded-2xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-100 text-zinc-600'}`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 flex-1 min-h-0 overflow-y-auto">
-              <div className="w-full h-56 rounded-2xl border overflow-hidden flex items-center justify-center bg-[#FAF6EC] border-[#E5DECD]">
+              <div className={`w-full h-56 rounded-2xl border overflow-hidden flex items-center justify-center ${
+                isDark ? 'bg-ds-obsidian-elevated border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+              }`}>
                 {activeDocRecord?.file_data_url ? (
                   <img
                     src={activeDocRecord.file_data_url}
@@ -2418,8 +2500,8 @@ export const PartnerProfileView: React.FC<{
                   />
                 ) : (
                   <div className="text-center space-y-2 p-6">
-                    <ImagePlus className="w-10 h-10 text-[#D4A017]/70 mx-auto" />
-                    <p className="text-xs text-zinc-600">
+                    <ImagePlus className="w-10 h-10 text-ds-gold/70 mx-auto" />
+                    <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                       {tr(lang, 'Tap Upload below to add this document photo.', 'نیچے اپ لوڈ بٹن دبا کر دستاویز کی تصویر شامل کریں۔')}
                     </p>
                   </div>
@@ -2427,7 +2509,7 @@ export const PartnerProfileView: React.FC<{
               </div>
 
               {activeDocRecord?.review_notes && (
-                <div className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <div className="rounded-2xl border border-ds-gold/40 bg-ds-gold/10 px-3.5 py-2.5 text-xs text-ds-gold">
                   {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {activeDocRecord.review_notes}
                 </div>
               )}
@@ -2436,9 +2518,9 @@ export const PartnerProfileView: React.FC<{
                 type="button"
                 disabled={busySlot === activeDocType}
                 onClick={() => setScannerDocType(activeDocType)}
-                className="pr-no-recolor w-full py-2.5 px-3 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-2 hover:bg-zinc-900"
+                className={`w-full ${secondaryBtnClass}`}
               >
-                <ScanLine className="w-4 h-4 shrink-0" />
+                <ScanLine className="w-4 h-4 text-ds-gold shrink-0" />
                 <span>{tr(lang, 'Smart Camera Scan & OCR Auto-Fill', 'کیمرہ اسکین اور آٹو فارم پُر کریں')}</span>
               </button>
 
@@ -2450,7 +2532,7 @@ export const PartnerProfileView: React.FC<{
                     pendingDocSlotRef.current = activeDocType;
                     docSlotInputRef.current?.click();
                   }}
-                  className="pr-no-recolor py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-1.5"
+                  className={primaryBtnClass}
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>
@@ -2466,13 +2548,9 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => void onToggleDocVisibility?.(activeDocType, activeDocRecord.is_public !== 1)}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
-                      activeDocRecord.is_public === 1
-                        ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
-                        : 'border-[#E5DECD] bg-[#FAF6EC] text-[#0D0D10]'
-                    }`}
+                    className={secondaryBtnClass}
                   >
-                    {activeDocRecord.is_public === 1 ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    {activeDocRecord.is_public === 1 ? <Eye className="w-3.5 h-3.5 text-ds-gold" /> : <EyeOff className="w-3.5 h-3.5" />}
                     <span>
                       {activeDocRecord.is_public === 1
                         ? tr(lang, 'Public', 'پبلک آن')
@@ -2487,16 +2565,12 @@ export const PartnerProfileView: React.FC<{
                       setDocsModalOpen(false);
                       onOpenDocsTab();
                     }}
-                    className="py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 border-[#E5DECD] text-[#0D0D10] hover:bg-[#FFF8E1]"
+                    className={secondaryBtnClass}
                   >
                     <span>{tr(lang, 'Open Form', 'فارم کھولیں')}</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setActiveDocType(null)}
-                    className="py-2.5 px-3 rounded-xl border text-xs font-bold border-[#E5DECD] text-zinc-700"
-                  >
+                  <button type="button" onClick={() => setActiveDocType(null)} className={secondaryBtnClass}>
                     {tr(lang, 'Close', 'بند کریں')}
                   </button>
                 )}
@@ -2508,13 +2582,11 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 3: Focused Cover / Gallery Photo Box View */}
       {activeMediaBox && (
-        <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
-            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/50 text-[#0D0D10]'
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col divide-y ${
+            isDark ? 'bg-ds-obsidian-soft border-zinc-800 divide-zinc-800 text-white' : 'bg-white border-zinc-200 divide-zinc-100 text-ds-text'
           }`}>
-            <div className={`px-5 py-3.5 border-b flex items-center justify-between shrink-0 ${
-              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
-            }`}>
+            <div className="px-5 py-4 flex items-center justify-between shrink-0">
               <h4 className="font-display font-bold text-sm truncate">
                 {activeMediaBox.kind === 'cover'
                   ? tr(lang, 'Profile Cover Banner', 'پروفائل کور فوٹو')
@@ -2523,18 +2595,20 @@ export const PartnerProfileView: React.FC<{
               <button
                 type="button"
                 onClick={() => setActiveMediaBox(null)}
-                className={`p-1.5 rounded-xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
+                className={`p-2 rounded-2xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-100 text-zinc-600'}`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 flex-1 min-h-0 overflow-y-auto">
-              <div className="w-full h-52 rounded-2xl border overflow-hidden flex items-center justify-center bg-[#FAF6EC] border-[#E5DECD]">
+              <div className={`w-full h-52 rounded-2xl border overflow-hidden flex items-center justify-center ${
+                isDark ? 'bg-ds-obsidian-elevated border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+              }`}>
                 {activeMediaBox.kind === 'cover' ? (
                   resolvedCover ? (
                     <img src={resolvedCover} alt="Cover" className="w-full h-full object-contain" />
                   ) : (
-                    <Sparkles className="w-10 h-10 text-[#D4A017]/60" />
+                    <Sparkles className="w-10 h-10 text-ds-gold/60" />
                   )
                 ) : (
                   <img src={activeMediaBox.item.url} alt={activeMediaBox.item.caption} className="w-full h-full object-contain" />
@@ -2546,7 +2620,7 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => coverInputRef.current?.click()}
-                    className="pr-no-recolor py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-1.5"
+                    className={primaryBtnClass}
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>{tr(lang, 'Change Cover', 'کور تبدیل کریں')}</span>
@@ -2558,11 +2632,9 @@ export const PartnerProfileView: React.FC<{
                       setCoverIsPublic(next);
                       await persistShowcase({ coverIsPublic: next });
                     }}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
-                      coverIsPublic ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700' : 'border-[#D4A017]/40 bg-[#FFF8E1] text-[#9E730B]'
-                    }`}
+                    className={secondaryBtnClass}
                   >
-                    {coverIsPublic ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    {coverIsPublic ? <Eye className="w-3.5 h-3.5 text-ds-gold" /> : <EyeOff className="w-3.5 h-3.5" />}
                     <span>{coverIsPublic ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Locked', 'بند')}</span>
                   </button>
                 </div>
@@ -2571,13 +2643,9 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => void toggleGalleryVisibility(activeMediaBox.item.id)}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
-                      activeMediaBox.item.is_public === 1
-                        ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700'
-                        : 'border-[#D4A017]/40 bg-[#FFF8E1] text-[#9E730B]'
-                    }`}
+                    className={secondaryBtnClass}
                   >
-                    {activeMediaBox.item.is_public === 1 ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    {activeMediaBox.item.is_public === 1 ? <Eye className="w-3.5 h-3.5 text-ds-gold" /> : <EyeOff className="w-3.5 h-3.5" />}
                     <span>
                       {activeMediaBox.item.is_public === 1 ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Admin Only', 'صرف ایڈمن')}
                     </span>
@@ -2585,7 +2653,7 @@ export const PartnerProfileView: React.FC<{
                   <button
                     type="button"
                     onClick={() => void removeGalleryItem(activeMediaBox.item.id)}
-                    className="py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-600 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-rose-100"
+                    className={dangerBtnClass}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>{tr(lang, 'Delete', 'حذف کریں')}</span>
@@ -2599,112 +2667,106 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 4: Edit Profile & Showcase Info Modal */}
       {editingOpen && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleSaveProfileDetails}
-            className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto shadow-2xl ${
-              isDark ? 'border-white/15 bg-[#121217] text-white' : 'border-[#D4A017]/40 bg-white text-[#0D0D10]'
+            className={`w-full max-w-lg rounded-t-3xl sm:rounded-3xl border overflow-hidden divide-y max-h-[90dvh] flex flex-col shadow-2xl ${
+              isDark ? 'border-zinc-800 divide-zinc-800 bg-ds-obsidian-soft text-white' : 'border-zinc-200 divide-zinc-100 bg-white text-ds-text'
             }`}
           >
-            <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-white/10' : 'border-[#E5DECD]'}`}>
+            <div className="px-5 py-4 flex items-center justify-between shrink-0">
               <h3 className="font-display font-bold text-base">
                 {tr(lang, 'Edit Personal & Partner Info', 'ذاتی اور پارٹنر معلومات ایڈٹ کریں')}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingOpen(false)}
-                className={isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-[#0D0D10]'}
+                className={`p-2 rounded-2xl ${isDark ? 'text-zinc-400 hover:bg-white/10 hover:text-white' : 'text-zinc-500 hover:bg-zinc-100 hover:text-ds-text'}`}
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'Full Name', 'پورا نام')}
+                  </label>
+                  <input
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'Handle (@username)', 'ہینڈل (@username)')}
+                  </label>
+                  <input
+                    value={handle}
+                    onChange={(e) => setHandle(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ''))}
+                    placeholder="asif.pro"
+                    className={`${inputClass} font-mono`}
+                  />
+                </div>
+              </div>
               <div>
-                <label className="block text-xs font-semibold mb-1 text-zinc-600">
-                  {tr(lang, 'Full Name', 'پورا نام')}
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                  {tr(lang, 'Profile Bio / Tagline', 'پروفائل تعارف')}
                 </label>
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
+                <textarea
+                  rows={2}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  className={inputClass}
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1 text-zinc-600">
-                  {tr(lang, 'Handle (@username)', 'ہینڈل (@username)')}
-                </label>
-                <input
-                  value={handle}
-                  onChange={(e) => setHandle(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ''))}
-                  placeholder="asif.pro"
-                  className="w-full px-3 py-2.5 rounded-xl border text-sm font-mono bg-white border-[#E5DECD] text-[#0D0D10]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'WhatsApp', 'واٹس ایپ')}
+                  </label>
+                  <input
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'City', 'شہر')}
+                  </label>
+                  <select
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="Islamabad">{tr(lang, 'Islamabad', 'اسلام آباد')}</option>
+                    <option value="Rawalpindi">{tr(lang, 'Rawalpindi', 'راولپنڈی')}</option>
+                    <option value="Lahore">{tr(lang, 'Lahore', 'لاہور')}</option>
+                    <option value="Karachi">{tr(lang, 'Karachi', 'کراچی')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                    {tr(lang, 'Operating Area', 'سروس کا علاقہ')}
+                  </label>
+                  <input
+                    value={operatingArea}
+                    onChange={(e) => setOperatingArea(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
               </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1 text-zinc-600">
-                {tr(lang, 'Profile Bio / Tagline', 'پروفائل تعارف')}
-              </label>
-              <textarea
-                rows={2}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1 text-zinc-600">
-                  {tr(lang, 'WhatsApp', 'واٹس ایپ')}
-                </label>
-                <input
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
-                />
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" onClick={() => setEditingOpen(false)} className={secondaryBtnClass}>
+                  {tr(lang, 'Cancel', 'منسوخ')}
+                </button>
+                <button type="submit" disabled={saving} className={primaryBtnClass}>
+                  {saving ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Changes', 'محفوظ کریں')}
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1 text-zinc-600">
-                  {tr(lang, 'City', 'شہر')}
-                </label>
-                <select
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
-                >
-                  <option value="Islamabad">{tr(lang, 'Islamabad', 'اسلام آباد')}</option>
-                  <option value="Rawalpindi">{tr(lang, 'Rawalpindi', 'راولپنڈی')}</option>
-                  <option value="Lahore">{tr(lang, 'Lahore', 'لاہور')}</option>
-                  <option value="Karachi">{tr(lang, 'Karachi', 'کراچی')}</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1 text-zinc-600">
-                  {tr(lang, 'Operating Area', 'سروس کا علاقہ')}
-                </label>
-                <input
-                  value={operatingArea}
-                  onChange={(e) => setOperatingArea(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white border-[#E5DECD] text-[#0D0D10]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingOpen(false)}
-                className="px-4 py-2.5 rounded-xl border text-xs font-semibold border-[#E5DECD] text-zinc-700 hover:bg-zinc-50"
-              >
-                {tr(lang, 'Cancel', 'منسوخ')}
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="pr-no-recolor px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold hover:brightness-105"
-              >
-                {saving ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Changes', 'محفوظ کریں')}
-              </button>
             </div>
           </form>
         </div>
@@ -2712,20 +2774,20 @@ export const PartnerProfileView: React.FC<{
 
       {/* Modal 5: Passenger Public View Preview Modal */}
       {previewOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto shadow-2xl border pb-[max(1rem,env(safe-area-inset-bottom))] ${
-            isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/40 text-[#0D0D10]'
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className={`rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-2xl border divide-y pb-[max(1.25rem,env(safe-area-inset-bottom))] ${
+            isDark ? 'bg-ds-obsidian-soft border-zinc-800 divide-zinc-800 text-white' : 'bg-white border-zinc-200 divide-zinc-100 text-ds-text'
           }`}>
-            <div className={`px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 ${
-              isDark ? 'bg-[#181820] border-white/10' : 'bg-[#FFF8E1] border-[#E5DECD]'
+            <div className={`px-5 py-4 flex items-center justify-between sticky top-0 z-10 ${
+              isDark ? 'bg-ds-obsidian-soft' : 'bg-white'
             }`}>
-              <span className={`font-display font-bold text-sm ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+              <span className="font-display font-bold text-sm">
                 {tr(lang, 'Passenger Public View Preview', 'مسافر کو نظر آنے والی پروفائل')}
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
-                className={`p-1.5 rounded-lg ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-200/70 text-zinc-600'}`}
+                className={`p-2 rounded-2xl ${isDark ? 'hover:bg-white/10 text-zinc-400 hover:text-white' : 'hover:bg-zinc-100 text-zinc-600'}`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2733,11 +2795,11 @@ export const PartnerProfileView: React.FC<{
 
             {!profilePublished ? (
               <div className="p-8 text-center space-y-3">
-                <Lock className="w-10 h-10 text-[#D4A017] mx-auto" />
-                <h4 className="font-display font-bold text-lg text-[#0D0D10]">
+                <Lock className="w-10 h-10 text-ds-gold mx-auto" />
+                <h4 className="font-display font-bold text-lg">
                   {tr(lang, 'Profile Is Currently Private', 'پروفائل پرائیویٹ ہے')}
                 </h4>
-                <p className="text-xs leading-relaxed text-zinc-600">
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                   {tr(
                     lang,
                     'Only you and Super Admin can see your photos right now. Enable "Public" to display selected photos to Passengers.',
@@ -2747,7 +2809,7 @@ export const PartnerProfileView: React.FC<{
               </div>
             ) : (
               <div className="pb-6">
-                <div className="relative h-36 bg-[#0D0D10]">
+                <div className="relative h-36 bg-ds-obsidian">
                   {resolvedCover && coverIsPublic ? (
                     <img src={resolvedCover} alt="Public Cover" className="w-full h-full object-cover" />
                   ) : (
@@ -2757,24 +2819,24 @@ export const PartnerProfileView: React.FC<{
                   )}
                 </div>
                 <div className="px-5 -mt-10">
-                  <div className="w-20 h-20 rounded-full border-4 border-white bg-[#0D0D10] overflow-hidden flex items-center justify-center shadow">
+                  <div className="w-20 h-20 rounded-full border-4 border-white bg-ds-obsidian overflow-hidden flex items-center justify-center shadow">
                     {resolvedAvatar && avatarIsPublic ? (
                       <img src={resolvedAvatar} alt={fullName} className="w-full h-full object-cover" />
                     ) : (
-                      <UserCheck className="w-7 h-7 text-[#D4A017]" />
+                      <UserCheck className="w-7 h-7 text-ds-gold" />
                     )}
                   </div>
-                  <h4 className="font-display font-bold text-lg mt-2 text-[#0D0D10]">{fullName}</h4>
-                  <p className="text-xs font-mono text-zinc-500">@{handle || defaultHandle}</p>
-                  {bio && <p className="text-xs mt-1 text-zinc-600">{bio}</p>}
+                  <h4 className="font-display font-bold text-lg mt-2">{fullName}</h4>
+                  <p className={`text-xs font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>@{handle || defaultHandle}</p>
+                  {bio && <p className={`text-xs mt-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>{bio}</p>}
 
                   <div className="mt-4 space-y-2">
-                    <p className="text-xs font-bold text-[#0D0D10]">
+                    <p className="text-xs font-bold">
                       {tr(lang, 'Visible Public Photos', 'پبلک ڈسپلے تصاویر')}
                     </p>
                     {gallery.filter((g) => g.is_public === 1).length === 0 &&
                     documents.filter((d) => d.is_public === 1).length === 0 ? (
-                      <p className="text-xs text-zinc-500">
+                      <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                         {tr(
                           lang,
                           'No public photos enabled yet. Sensitive ID docs stay hidden unless unlocked.',
@@ -2790,7 +2852,7 @@ export const PartnerProfileView: React.FC<{
                               key={g.id}
                               src={g.url}
                               alt={g.caption}
-                              className="w-full h-24 object-cover rounded-xl border border-[#E5DECD]"
+                              className={`w-full h-24 object-cover rounded-xl border ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}
                             />
                           ))}
                         {documents
@@ -2800,7 +2862,7 @@ export const PartnerProfileView: React.FC<{
                               key={d.id}
                               src={d.file_data_url}
                               alt={d.doc_type}
-                              className="w-full h-24 object-cover rounded-xl border border-[#E5DECD]"
+                              className={`w-full h-24 object-cover rounded-xl border ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}
                             />
                           ))}
                       </div>
@@ -2812,6 +2874,7 @@ export const PartnerProfileView: React.FC<{
           </div>
         </div>
       )}
+
 
       {qrModalOpen && (
         <DriverQrStickerModal

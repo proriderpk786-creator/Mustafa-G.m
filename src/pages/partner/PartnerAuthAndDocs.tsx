@@ -30,6 +30,7 @@ import {
 import fallbackSedanHeroImg from '../../assets/images/fleet_premium_1794584050155.jpg';
 import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_1794584048013.jpg';
 import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandMark';
+import { OnboardingAuthShell } from '../../components/OnboardingAuthShell';
 import { DocumentCameraScannerModal, type DocumentOcrResult } from '../../components/DocumentCameraScannerModal';
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import { formatFirebaseAuthError, useFirebase } from '../../contexts/FirebaseContext';
@@ -326,6 +327,35 @@ export const PartnerAuth: React.FC<{
     };
   }, [redirectAuthUser]);
 
+  // Unified Google Login Bridge: when a signed-in Passenger switches to Driver Mode from Profile, seamlessly activate Driver session
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    let switchedIntent = false;
+    try {
+      if (sessionStorage.getItem('pr_mode_switch_intent') === 'partner') {
+        switchedIntent = true;
+        sessionStorage.removeItem('pr_mode_switch_intent');
+      }
+    } catch {
+      switchedIntent = false;
+    }
+    if (!switchedIntent) return;
+    let active = true;
+    setLoading(true);
+    firebaseUser
+      .getIdToken()
+      .then((tk) => (active ? finalizePartnerSession(tk, firebaseUser) : undefined))
+      .catch((err) => {
+        if (active) setError(formatFirebaseAuthError(err, 'Google'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+
   const handleGoogleSignIn = async () => {
     setError(null);
     setInfo(null);
@@ -541,27 +571,27 @@ export const PartnerAuth: React.FC<{
   };
 
   const inputCls = isDark
-    ? 'border-zinc-700 bg-[#181820] text-white placeholder:text-zinc-500 focus:border-[#D4A017] focus:outline-none'
-    : 'border-[#E5DECD] bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
+    ? 'border-zinc-700 bg-ds-obsidian-elevated text-white placeholder:text-zinc-500 focus:border-ds-gold focus:outline-none'
+    : 'border-ds-border-warm bg-white text-ds-text placeholder:text-zinc-400 focus:border-ds-gold focus:outline-none';
   const labelCls = isDark ? 'text-zinc-300' : 'text-zinc-700';
 
   const AuthCardBody = (
     <div
       className={`w-full border p-6 sm:p-8 shadow-xl space-y-5 ${
-        isDark ? 'border-[#D4A017]/35 bg-[#121217] text-white' : 'border-[#D4A017]/40 bg-white text-[#0D0D10]'
+        isDark ? 'border-ds-gold/35 bg-ds-obsidian-soft text-white' : 'border-ds-gold/40 bg-white text-ds-text'
       } ${
-        authLayout === 'hero-sheet' ? 'rounded-t-[32px] sm:rounded-3xl' : 'rounded-3xl'
+        authLayout === 'hero-sheet' ? 'rounded-t-[2rem] sm:rounded-3xl' : 'rounded-3xl'
       }`}
     >
       {authLayout === 'hero-sheet' && (
-        <div className="w-12 h-1.5 rounded-full bg-[#D4A017]/50 mx-auto sm:hidden -mt-2" />
+        <div className="w-12 h-1.5 rounded-full bg-ds-gold/50 mx-auto sm:hidden -mt-2" />
       )}
 
       <div className="text-center sm:text-start">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#D4A017]">
+        <p className="text-xs font-bold uppercase tracking-widest text-ds-gold">
           {tr(lang, 'Pro Partner Portal', 'پرو پارٹنر پورٹل')}
         </p>
-        <h1 className={`font-serif text-2xl font-bold mt-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+        <h1 className={`font-serif text-2xl font-bold mt-1 ${isDark ? 'text-white' : 'text-ds-text'}`}>
           {mode === 'login'
             ? tr(lang, 'Pro Partner Sign In', 'پرو پارٹنر سائن ان')
             : mode === 'register'
@@ -581,7 +611,7 @@ export const PartnerAuth: React.FC<{
         <div className="space-y-4">
           <div
             className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-semibold ${
-              isDark ? 'bg-[#181820] border-[#D4A017]/25' : 'bg-[#FAF7F0] border-[#D4A017]/30'
+              isDark ? 'bg-ds-obsidian-elevated border-ds-gold/25' : 'bg-ds-surface-warm border-ds-gold/30'
             }`}
           >
             <button
@@ -591,12 +621,12 @@ export const PartnerAuth: React.FC<{
                 setError(null);
                 setInfo(null);
               }}
-              className={`min-h-[42px] py-2 rounded-lg transition-colors whitespace-nowrap ${
+              className={`min-h-ds-touch py-2 rounded-lg transition-colors whitespace-nowrap ${
                 mode === 'login'
                   ? 'pr-gold-cta font-bold'
                   : isDark
                   ? 'text-zinc-300 hover:text-white'
-                  : 'text-zinc-600 hover:text-[#0D0D10]'
+                  : 'text-zinc-600 hover:text-ds-text'
               }`}
             >
               {tr(lang, 'Login', 'لاگ اِن')}
@@ -608,12 +638,12 @@ export const PartnerAuth: React.FC<{
                 setError(null);
                 setInfo(null);
               }}
-              className={`min-h-[42px] py-2 rounded-lg transition-colors whitespace-nowrap ${
+              className={`min-h-ds-touch py-2 rounded-lg transition-colors whitespace-nowrap ${
                 mode === 'register'
                   ? 'pr-gold-cta font-bold'
                   : isDark
                   ? 'text-zinc-300 hover:text-white'
-                  : 'text-zinc-600 hover:text-[#0D0D10]'
+                  : 'text-zinc-600 hover:text-ds-text'
               }`}
             >
               {tr(lang, 'Register', 'رجسٹر')}
@@ -625,10 +655,10 @@ export const PartnerAuth: React.FC<{
               type="button"
               disabled={loading}
               onClick={handleGoogleSignIn}
-              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-85 cursor-pointer"
+              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[4.625rem] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-ds-gold bg-ds-obsidian hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-85 cursor-pointer"
             >
               <span className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-[#D4A017]/50">
+                <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-ds-gold/50">
                   <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24" aria-hidden="true">
                     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z" />
                     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.19v3.15C3.17 21.32 7.22 24 12 24z" />
@@ -640,13 +670,13 @@ export const PartnerAuth: React.FC<{
                   <span className="block font-display text-lg sm:text-xl font-black tracking-wide uppercase text-white leading-tight">
                     {tr(lang, 'SIGN IN WITH GOOGLE', 'گوگل کے ساتھ سائن اِن کریں')}
                   </span>
-                  <span className="block text-xs sm:text-sm font-bold text-[#F4C430] leading-tight mt-0.5 truncate">
+                  <span className="block text-xs sm:text-sm font-bold text-ds-gold-bright leading-tight mt-0.5 truncate">
                     {tr(lang, 'One-Tap Google Account Login', 'گوگل اکاؤنٹ کے ذریعے فوری رسائی')}
                   </span>
                 </span>
               </span>
               <ArrowRight
-                className={`w-6 h-6 text-[#F4C430] shrink-0 transition-transform ${
+                className={`w-6 h-6 text-ds-gold-bright shrink-0 transition-transform ${
                   lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
                 }`}
               />
@@ -665,7 +695,7 @@ export const PartnerAuth: React.FC<{
                   )
                 )
               }
-              className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#1877F2]/40 bg-[#1877F2]/10 hover:bg-[#1877F2]/15 text-[#1877F2] font-bold text-xs flex items-center justify-between gap-3 cursor-pointer"
+              className="w-full min-h-ds-touch-md px-4 py-2.5 rounded-2xl border border-[#1877F2]/40 bg-[#1877F2]/10 hover:bg-[#1877F2]/15 text-[#1877F2] font-bold text-xs flex items-center justify-between gap-3 cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#1877F2] text-white font-black text-sm flex items-center justify-center shrink-0">
@@ -673,7 +703,7 @@ export const PartnerAuth: React.FC<{
                 </span>
                 <span>{tr(lang, 'Continue with Facebook', 'فیس بک کے ساتھ جاری رکھیں')}</span>
               </span>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#1877F2]/15">
+              <span className="text-ds-2xs font-bold uppercase px-2 py-0.5 rounded-full bg-[#1877F2]/15">
                 {tr(lang, 'Coming Soon', 'جلد آ رہا ہے')}
               </span>
             </button>
@@ -686,8 +716,8 @@ export const PartnerAuth: React.FC<{
                   <div className={`w-full border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`} />
                 </div>
                 <span
-                  className={`relative px-3 text-[11px] font-bold uppercase tracking-wider ${
-                    isDark ? 'bg-[#121217] text-zinc-400' : 'bg-white text-zinc-500'
+                  className={`relative px-3 text-ds-micro font-bold uppercase tracking-wider ${
+                    isDark ? 'bg-ds-obsidian-soft text-zinc-400' : 'bg-white text-zinc-500'
                   }`}
                 >
                   {tr(lang, 'Or sign in with', 'یا بذریعہ ای میل / فون')}
@@ -696,7 +726,7 @@ export const PartnerAuth: React.FC<{
 
               <div
                 className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-bold ${
-                  isDark ? 'bg-[#181820] border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+                  isDark ? 'bg-ds-obsidian-elevated border-zinc-800' : 'bg-zinc-100 border-zinc-200'
                 }`}
               >
                 <button
@@ -706,9 +736,9 @@ export const PartnerAuth: React.FC<{
                     setError(null);
                     setInfo(null);
                   }}
-                  className={`min-h-[42px] py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`min-h-ds-touch py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     authType === 'email'
-                      ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs pr-no-recolor'
+                      ? 'bg-ds-obsidian text-ds-gold-bright shadow-xs pr-no-recolor'
                       : isDark
                       ? 'text-zinc-300 hover:text-white'
                       : 'text-zinc-700 hover:text-black'
@@ -725,9 +755,9 @@ export const PartnerAuth: React.FC<{
                     setError(null);
                     setInfo(null);
                   }}
-                  className={`min-h-[42px] py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`min-h-ds-touch py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     authType === 'phone'
-                      ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs pr-no-recolor'
+                      ? 'bg-ds-obsidian text-ds-gold-bright shadow-xs pr-no-recolor'
                       : isDark
                       ? 'text-zinc-300 hover:text-white'
                       : 'text-zinc-700 hover:text-black'
@@ -755,7 +785,7 @@ export const PartnerAuth: React.FC<{
                       value={otpPhone}
                       onChange={(e) => setOtpPhone(e.target.value)}
                       className={`w-full px-3 py-3 rounded-xl border font-mono text-sm font-bold ${
-                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-[#0D0D10]'
+                        isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-ds-text'
                       }`}
                     />
                   </div>
@@ -773,7 +803,7 @@ export const PartnerAuth: React.FC<{
                     <button
                       type="button"
                       onClick={() => setPhoneStep('enter_phone')}
-                      className="text-xs font-bold text-[#B8860B] underline"
+                      className="text-xs font-bold text-ds-gold-deep underline"
                     >
                       {tr(lang, 'Edit', 'تبدیل')}
                     </button>
@@ -789,7 +819,7 @@ export const PartnerAuth: React.FC<{
                       placeholder="------"
                       value={otpCodeInput}
                       onChange={(e) => setOtpCodeInput(e.target.value)}
-                      className="w-full px-4 py-3.5 rounded-xl border border-zinc-300 font-mono text-center tracking-widest text-lg font-bold bg-white text-[#0D0D10]"
+                      className="w-full px-4 py-3.5 rounded-xl border border-zinc-300 font-mono text-center tracking-widest text-lg font-bold bg-white text-ds-text"
                     />
                   </div>
                   <button
@@ -812,9 +842,9 @@ export const PartnerAuth: React.FC<{
       {emailVerificationPending ? (
         <div className="space-y-4 text-xs text-center">
           <div className={`p-4 rounded-xl border space-y-2 ${
-            isDark ? 'bg-[#18150D] border-[#D4A017]/40' : 'bg-amber-50 border-amber-200'
+            isDark ? 'bg-[#18150D] border-ds-gold/40' : 'bg-amber-50 border-amber-200'
           }`}>
-            <p className={`font-bold text-sm ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+            <p className={`font-bold text-sm ${isDark ? 'text-white' : 'text-ds-text'}`}>
               {tr(lang, 'Verify Partner Email', 'ڈرائیور ای میل کی تصدیق کریں')}
             </p>
             <p className={isDark ? 'text-zinc-300' : 'text-zinc-600'}>
@@ -903,7 +933,7 @@ export const PartnerAuth: React.FC<{
                 setInfo(tr(lang, 'Verification email resent!', 'تصدیقی ای میل دوبارہ بھیج دی گئی۔'))
               )
             }
-            className="text-[#D4A017] hover:underline font-semibold"
+            className="text-ds-gold hover:underline font-semibold"
           >
             {tr(lang, 'Resend Verification Email', 'تصدیقی ای میل دوبارہ بھیجیں')}
           </button>
@@ -916,7 +946,7 @@ export const PartnerAuth: React.FC<{
                 {tr(lang, 'Full Name (as per CNIC)', 'مکمل نام (شناختی کارڈ کے مطابق)')}
               </label>
               <div className="relative">
-                <UserIcon className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+                <UserIcon className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
                 <input
                   required
                   value={fullName}
@@ -933,7 +963,7 @@ export const PartnerAuth: React.FC<{
               {tr(lang, 'Email Address', 'ای میل ایڈریس')}
             </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+              <Mail className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
               <input
                 required
                 type="email"
@@ -1021,8 +1051,8 @@ export const PartnerAuth: React.FC<{
                       type="button"
                       onClick={() => setVehiclePickerOpen((prev) => !prev)}
                       aria-expanded={vehiclePickerOpen}
-                      className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-sm flex items-center justify-between gap-2.5 transition-colors ${inputCls} ${
-                        vehiclePickerOpen ? 'border-[#D4A017] ring-1 ring-[#D4A017]/30' : ''
+                      className={`w-full min-h-ds-touch-md px-3 py-2 rounded-xl border text-sm flex items-center justify-between gap-2.5 transition-colors ${inputCls} ${
+                        vehiclePickerOpen ? 'border-ds-gold ring-1 ring-ds-gold/30' : ''
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
@@ -1043,7 +1073,7 @@ export const PartnerAuth: React.FC<{
                           {formatSeats(selectedFleet.seating_capacity)}
                         </span>
                         <ChevronDown
-                          className={`w-4 h-4 text-[#D4A017] transition-transform duration-200 ${
+                          className={`w-4 h-4 text-ds-gold transition-transform duration-200 ${
                             vehiclePickerOpen ? 'rotate-180' : ''
                           }`}
                         />
@@ -1054,13 +1084,13 @@ export const PartnerAuth: React.FC<{
                       <div
                         className={`mt-2 rounded-2xl border p-2.5 shadow-lg ${
                           isDark
-                            ? 'bg-[#17171F] border-[#D4A017]/35 text-white'
-                            : 'bg-[#FFFDF8] border-[#D4A017]/40 text-[#0D0D10]'
+                            ? 'bg-[#17171F] border-ds-gold/35 text-white'
+                            : 'bg-ds-surface-warm border-ds-gold/40 text-ds-text'
                         }`}
                       >
                         <div
                           className={`flex items-center justify-between px-1 pb-2 mb-2 border-b ${
-                            isDark ? 'border-zinc-800' : 'border-[#E5DECD]/80'
+                            isDark ? 'border-zinc-800' : 'border-ds-border-warm/80'
                           }`}
                         >
                           <span className="text-xs font-bold">
@@ -1070,10 +1100,10 @@ export const PartnerAuth: React.FC<{
                             type="button"
                             onClick={() => setVehiclePickerOpen(false)}
                             aria-label={tr(lang, 'Close vehicle picker', 'بند کریں')}
-                            className={`min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center transition-colors ${
+                            className={`min-h-ds-touch-xs min-w-[2rem] rounded-lg flex items-center justify-center transition-colors ${
                               isDark
                                 ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
-                                : 'text-zinc-500 hover:bg-zinc-100 hover:text-[#0D0D10]'
+                                : 'text-zinc-500 hover:bg-zinc-100 hover:text-ds-text'
                             }`}
                           >
                             <X className="w-4 h-4" />
@@ -1091,14 +1121,14 @@ export const PartnerAuth: React.FC<{
                                   setVehicleCategoryId(f.id);
                                   setVehiclePickerOpen(false);
                                 }}
-                                className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-start flex items-center gap-2 transition-colors ${
+                                className={`min-h-ds-touch-md px-2.5 py-2 rounded-xl border text-start flex items-center gap-2 transition-colors ${
                                   active
                                     ? isDark
-                                      ? 'border-[#D4A017] bg-[#D4A017]/15 text-white'
-                                      : 'border-[#D4A017] bg-[#D4A017]/12 text-[#0D0D10]'
+                                      ? 'border-ds-gold bg-ds-gold/15 text-white'
+                                      : 'border-ds-gold bg-ds-gold/12 text-ds-text'
                                     : isDark
                                     ? 'border-zinc-800 bg-[#1E1E28] hover:border-zinc-700 text-zinc-200'
-                                    : 'border-[#E5DECD] bg-white hover:border-[#D4A017]/50 text-[#0D0D10]'
+                                    : 'border-ds-border-warm bg-white hover:border-ds-gold/50 text-ds-text'
                                 }`}
                               >
                                 <VehicleImage
@@ -1112,14 +1142,14 @@ export const PartnerAuth: React.FC<{
                                     {label}
                                   </div>
                                   <div
-                                    className={`text-[10px] tabular-nums leading-tight mt-0.5 ${
+                                    className={`text-ds-2xs tabular-nums leading-tight mt-0.5 ${
                                       isDark ? 'text-zinc-400' : 'text-zinc-500'
                                     }`}
                                   >
                                     {formatSeats(f.seating_capacity)}
                                   </div>
                                 </div>
-                                {active && <Check className="w-3.5 h-3.5 text-[#D4A017] shrink-0" />}
+                                {active && <Check className="w-3.5 h-3.5 text-ds-gold shrink-0" />}
                               </button>
                             );
                           })}
@@ -1139,13 +1169,13 @@ export const PartnerAuth: React.FC<{
                 <button
                   type="button"
                   onClick={() => setMode('forgot')}
-                  className="text-[11px] font-semibold text-[#D4A017] hover:underline"
+                  className="text-ds-micro font-semibold text-ds-gold hover:underline"
                 >
                   {tr(lang, 'Forgot Password?', 'پاس ورڈ بھول گئے؟')}
                 </button>
               </div>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+                <Lock className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
                 <input
                   required
                   type={showPassword ? 'text' : 'password'}
@@ -1159,7 +1189,7 @@ export const PartnerAuth: React.FC<{
                   type="button"
                   onClick={() => setShowPassword((s) => !s)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute end-3 top-2.5 text-zinc-400 hover:text-[#D4A017]"
+                  className="absolute end-3 top-2.5 text-zinc-400 hover:text-ds-gold"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -1186,7 +1216,7 @@ export const PartnerAuth: React.FC<{
               <button
                 type="button"
                 onClick={() => setMode('login')}
-                className={`text-xs font-semibold ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-[#0D0D10]'}`}
+                className={`text-xs font-semibold ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-ds-text'}`}
               >
                 {tr(lang, '← Back to Login', '← واپس لاگ ان پر جائیں')}
               </button>
@@ -1197,7 +1227,7 @@ export const PartnerAuth: React.FC<{
 
       {uiControls.authShowComingSoonFooter && (
         <div className="pt-3 border-t border-zinc-200/80 text-center space-y-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+          <p className="text-ds-2xs font-bold uppercase tracking-widest text-zinc-400">
             {tr(lang, 'FACEBOOK & VOICE AUTH · COMING SOON', 'فیس بک اور مزید فیچرز جلد آ رہے ہیں')}
           </p>
           <div className="flex items-center justify-center gap-3">
@@ -1227,16 +1257,141 @@ export const PartnerAuth: React.FC<{
     </div>
   );
 
+  if (authLayout === 'onboarding-carousel' || authLayout === 'editorial-cream') {
+    return (
+      <OnboardingAuthShell
+        variant={authLayout}
+        role="partner"
+        lang={lang}
+        onChangeLang={onChangeLang}
+        onBackWelcome={onBackWelcome}
+        loading={loading}
+        error={error}
+        info={info}
+        onClearMessages={() => {
+          setError(null);
+          setInfo(null);
+        }}
+        onSwitchRole={(nextRole) => {
+          if (nextRole === 'passenger') {
+            window.history.pushState({}, '', '/passenger');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          }
+        }}
+        phoneStep={phoneStep}
+        otpPhone={otpPhone}
+        otpCodeInput={otpCodeInput}
+        onChangeOtpPhone={setOtpPhone}
+        onChangeOtpCode={setOtpCodeInput}
+        onResetPhoneStep={() => setPhoneStep('enter_phone')}
+        onSendOtp={handlePartnerSendOtp}
+        onVerifyOtp={handlePartnerVerifyOtp}
+        onGoogleSignIn={handleGoogleSignIn}
+        mode={mode}
+        onChangeMode={setMode}
+        email={email}
+        onChangeEmail={setEmail}
+        password={password}
+        onChangePassword={setPassword}
+        fullName={fullName}
+        onChangeFullName={setFullName}
+        phone={phone}
+        onChangePhone={setPhone}
+        whatsapp={whatsapp}
+        onChangeWhatsapp={setWhatsapp}
+        city={city}
+        onChangeCity={setCity}
+        operatingArea={operatingArea}
+        onChangeOperatingArea={setOperatingArea}
+        vehicleCategoryId={vehicleCategoryId}
+        onChangeVehicleCategoryId={setVehicleCategoryId}
+        onSubmitEmail={handleSubmit}
+        emailVerificationPending={emailVerificationPending}
+        onCancelEmailVerification={() => {
+          setEmailVerificationPending(false);
+          setError(null);
+        }}
+        onCheckEmailVerified={async () => {
+          setLoading(true);
+          try {
+            const reloaded = await reloadFirebaseUser('partner', city, lang);
+            if (!reloaded || !reloaded.emailVerified) {
+              setError(tr(lang, 'Email is not verified yet. Check your inbox and click the link first.', 'ای میل ابھی تصدیق نہیں ہوئی۔'));
+              return;
+            }
+            await finalizePartnerSession(reloaded.idToken, reloaded.user, fullName);
+          } catch (err: any) {
+            setError(formatFirebaseAuthError(err, 'Email Verification'));
+          } finally {
+            setLoading(false);
+          }
+        }}
+        onSkipEmailVerification={() => {
+          const localUid = firebaseUser?.uid || `PRT_FB_${Date.now()}`;
+          const localUser: User = {
+            id: localUid,
+            role: 'partner',
+            full_name: fullName.trim() || firebaseUser?.displayName || email.split('@')[0] || 'Pro Partner',
+            phone: phone.trim() || '',
+            whatsapp: whatsapp.trim() || phone.trim() || '',
+            email: email.trim() || firebaseUser?.email || `${localUid}@prorider.pk`,
+            city,
+            operating_area: operatingArea || 'City Center',
+            phone_verified: 1,
+            status: 'active',
+            created_at: new Date().toISOString(),
+            ...(firebaseUser ? { firebase_uid: firebaseUser.uid } : {}),
+          };
+          const localProfile: PartnerProfile = {
+            user_id: localUid,
+            verification_status: 'incomplete',
+            cnic_number: '',
+            cnic_expiry: '',
+            licence_number: '',
+            licence_expiry: '',
+            vehicle_category_id: vehicleCategoryId,
+            vehicle_name: '',
+            vehicle_number: '',
+            seating_capacity: vehicleCategoryId === 'fleet-van-7' ? 7 : 4,
+            fuel_type: 'Petrol',
+            operating_city: city,
+            service_eligibility: ['pick_and_drop'],
+            is_online: 0,
+            current_lat: null,
+            current_lng: null,
+            last_location_at: null,
+            admin_notes: '',
+          };
+          const token = `pr_partner_bypass_${Date.now()}`;
+          setRoleToken('partner', token, localUid);
+          setStoredRoleUser('partner', localUser, localUid);
+          try {
+            localStorage.setItem(`pr_profile_partner_${localUid}`, JSON.stringify(localProfile));
+          } catch {}
+          onAuthenticated(token, localUser, localProfile);
+        }}
+        onResendEmailVerification={() =>
+          void resendFirebaseEmailVerification().then(() =>
+            setInfo(tr(lang, 'Verification email resent!', 'تصدیقی ای میل دوبارہ بھیج دی گئی۔'))
+          )
+        }
+        showGoogleButton={uiControls.authShowGoogle}
+        showEmailButton={uiControls.authShowEmail}
+        showPhoneOtp={uiControls.authShowPhoneOtp}
+      />
+    );
+  }
+
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
       className={`min-h-screen w-full max-w-full overflow-x-clip flex flex-col transition-colors ${
-        isDark ? 'bg-[#09090C] text-white' : 'bg-[#FBF9F5] text-[#0D0D10]'
+        isDark ? 'bg-ds-obsidian-deep text-white' : 'bg-ds-surface-warm text-ds-text'
       }`}
     >
       <header
         className={`border-b px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 w-full sticky top-0 z-30 backdrop-blur-md ${
-          isDark ? 'border-[#D4A017]/20 bg-[#09090C]/90' : 'border-[#E5DECD] bg-[#FBF9F5]/95'
+          isDark ? 'border-ds-gold/20 bg-ds-obsidian-deep/90' : 'border-ds-border-warm bg-ds-surface-warm/95'
         }`}
       >
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -1265,7 +1420,7 @@ export const PartnerAuth: React.FC<{
       {authLayout === 'hero-sheet' && (
         <main className="flex-1 flex flex-col items-center">
           <div className="w-full max-w-2xl mx-auto px-0 sm:px-4 sm:pt-4">
-            <div className="relative h-44 sm:h-52 w-full overflow-hidden sm:rounded-3xl bg-[#0D0D10] border-b sm:border border-[#D4A017]/40">
+            <div className="relative h-44 sm:h-52 w-full overflow-hidden sm:rounded-3xl bg-ds-obsidian border-b sm:border border-ds-gold/40">
               <img
                 src={uiControls.welcomeHeroImageUrl?.trim() || heroMobilityImg}
                 alt="PRO PARTNER"
@@ -1281,7 +1436,7 @@ export const PartnerAuth: React.FC<{
               />
               {uiControls.authShowHeroBannerText && (
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-5">
-                  <span className="text-[11px] font-bold text-[#F4C430] uppercase tracking-widest">
+                  <span className="text-ds-micro font-bold text-ds-gold-bright uppercase tracking-widest">
                     PRO RIDER AI
                   </span>
                   <h2 className="font-display text-xl sm:text-2xl font-bold !text-white">
@@ -1301,7 +1456,7 @@ export const PartnerAuth: React.FC<{
       {authLayout === 'split-showcase' && (
         <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="hidden lg:flex lg:col-span-6 flex-col space-y-5">
-            <div className="pr-preserve-light relative rounded-3xl overflow-hidden border border-[#D4A017]/50 h-[460px] bg-[#0D0D10] shadow-2xl">
+            <div className="pr-preserve-light relative rounded-3xl overflow-hidden border border-ds-gold/50 h-[28.75rem] bg-ds-obsidian shadow-2xl">
               <img
                 src={heroMobilityImg}
                 alt="PRO RIDER AI Partner Showcase"
@@ -1316,7 +1471,7 @@ export const PartnerAuth: React.FC<{
                 loading="eager"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent flex flex-col justify-end p-8">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F4C430] uppercase tracking-widest">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-ds-gold-bright uppercase tracking-widest">
                   <ShieldCheck className="w-4 h-4" />
                   {tr(lang, 'Partner Excellence', 'پرو پارٹنر نیٹ ورک')}
                 </span>
@@ -2252,11 +2407,11 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     { num: 6, titleEn: 'Review & Submit', titleUr: 'جائزہ اور سبمٹ' },
   ];
 
-  const cardSurface = 'border-[#D4A017]/35 bg-white text-[#0D0D10]';
-  const subSurface = 'border-[#E6DAC0] bg-[#FAF7F2]';
+  const cardSurface = 'border-ds-gold/35 bg-white text-ds-text';
+  const subSurface = 'border-ds-border-warm bg-ds-surface-warm';
   const inputSurface =
-    'border-[#D4A017]/40 bg-white text-[#0D0D10] placeholder:text-zinc-400 focus:border-[#D4A017] focus:outline-none';
-  const labelTone = 'text-[#0D0D10]';
+    'border-ds-gold/40 bg-white text-ds-text placeholder:text-zinc-400 focus:border-ds-gold focus:outline-none';
+  const labelTone = 'text-ds-text';
   const mutedTone = 'text-zinc-600';
   const urBodyClass = lang === 'ur' ? 'leading-[2.0]' : '';
 
@@ -2264,27 +2419,27 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     effectiveVerificationStatus === 'approved'
       ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
       : effectiveVerificationStatus === 'under_review'
-      ? 'bg-[#FFF8E1] border-[#D4A017]/60 text-[#5C4100]'
+      ? 'bg-ds-surface-gold border-ds-gold/60 text-[#5C4100]'
       : effectiveVerificationStatus === 'rejected' || effectiveVerificationStatus === 'suspended'
       ? 'bg-rose-50 border-rose-300 text-rose-950'
-      : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10]';
+      : 'bg-ds-surface-warm border-ds-gold/40 text-ds-text';
 
   return (
     <div className="space-y-5 w-full max-w-3xl mx-auto pb-24 md:pb-12">
       {/* Verification Status & Persistent ID Strip */}
       <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${statusTone}`}>
         <div className="flex items-start gap-3 min-w-0">
-          <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-[#D4A017]" />
+          <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-ds-gold" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider">
                 {tr(lang, 'Account Status:', 'اکاؤنٹ اسٹیٹس:')} {trVerificationStatus(lang, effectiveVerificationStatus)}
               </span>
-              <span className="px-2 py-0.5 rounded-full border bg-white border-[#D4A017]/40 font-mono text-[10px] font-bold text-[#8C6504]">
+              <span className="px-2 py-0.5 rounded-full border bg-white border-ds-gold/40 font-mono text-ds-2xs font-bold text-ds-gold-dark">
                 ID: {user?.email || partnerId.slice(0, 14)}
               </span>
             </div>
-            <p className={`text-[11px] mt-1 opacity-90 ${urBodyClass}`}>
+            <p className={`text-ds-micro mt-1 opacity-90 ${urBodyClass}`}>
               {effectiveVerificationStatus === 'approved'
                 ? tr(lang, 'Your Pro Partner verification is approved (100% Verified). You can go Online and accept rides.', 'آپ کی پرو پارٹنر تصدیق مکمل ہو چکی ہے۔ اب آپ آن لائن جا کر سواریاں قبول کر سکتے ہیں۔')
                 : effectiveVerificationStatus === 'under_review'
@@ -2292,13 +2447,13 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 : tr(lang, 'All details & photos you add stay permanently saved to your Partner ID across sessions.', 'آپ جو بھی نمبر یا تصویر ایک بار محفوظ کریں گے وہ آپ کی آئی ڈی میں مستقل محفوظ رہے گی۔')}
             </p>
             {profile.admin_notes && (
-              <p className="text-[11px] font-bold mt-1.5 px-2.5 py-1 rounded-lg border bg-white/85 border-[#D4A017]/30 text-[#0D0D10]">
+              <p className="text-ds-micro font-bold mt-1.5 px-2.5 py-1 rounded-lg border bg-white/85 border-ds-gold/30 text-ds-text">
                 {tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')} {profile.admin_notes}
               </p>
             )}
           </div>
         </div>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg border bg-white border-emerald-300 text-emerald-800 shrink-0">
+        <span className="text-ds-micro font-bold px-2.5 py-1 rounded-lg border bg-white border-emerald-300 text-emerald-800 shrink-0">
           {tr(lang, 'Auto-Saved', 'خودکار محفوظ')} ✓
         </span>
       </div>
@@ -2307,21 +2462,21 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       <div className={`rounded-2xl border p-5 space-y-4 shadow-sm ${cardSurface}`}>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#B8860B]">
+            <span className="text-ds-micro font-bold uppercase tracking-wider text-ds-gold-deep">
               {tr(lang, `Step ${step} of ${totalSteps}`, `مرحلہ ${step} از ${totalSteps}`)}
             </span>
-            <h2 className="font-display text-lg font-bold text-[#0D0D10]">
+            <h2 className="font-display text-lg font-bold text-ds-text">
               {lang === 'ur' ? stepTitles[step - 1].titleUr : stepTitles[step - 1].titleEn}
             </h2>
           </div>
-          <span className="px-3 py-1 rounded-full border bg-[#FFF8E1] border-[#D4A017]/60 text-[#8C6504] font-mono text-xs font-bold">
+          <span className="px-3 py-1 rounded-full border bg-ds-surface-gold border-ds-gold/60 text-ds-gold-dark font-mono text-xs font-bold">
             {realCompletionPct}% {tr(lang, 'Ready', 'مکمل')}
           </span>
         </div>
 
         <div className="w-full h-2.5 rounded-full overflow-hidden bg-[#F1E8CF]">
           <div
-            className="bg-gradient-to-r from-[#D4A017] to-[#F4C430] h-full transition-all duration-300"
+            className="bg-gradient-to-r from-ds-gold to-ds-gold-bright h-full transition-all duration-300"
             style={{ width: `${Math.max(8, realCompletionPct)}%` }}
           />
         </div>
@@ -2334,12 +2489,12 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 key={st.num}
                 type="button"
                 onClick={() => setStep(st.num)}
-                className={`text-[10px] font-bold py-1.5 px-1.5 rounded-lg border text-center truncate transition-all ${
+                className={`text-ds-2xs font-bold py-1.5 px-1.5 rounded-lg border text-center truncate transition-all ${
                   step === st.num
-                    ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10] ring-1 ring-[#D4A017]'
+                    ? 'border-ds-gold bg-[#FFF4CC] text-ds-text ring-1 ring-ds-gold'
                     : done
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                    : 'border-[#E6DAC0] bg-[#FAF7F2] text-zinc-600 hover:border-[#D4A017]'
+                    : 'border-ds-border-warm bg-ds-surface-warm text-zinc-600 hover:border-ds-gold'
                 }`}
               >
                 {done ? '✓ ' : `${st.num}. `}
@@ -2355,7 +2510,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <div className={`rounded-2xl border p-6 space-y-5 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
-              <Camera className="w-5 h-5 text-[#D4A017]" />
+              <Camera className="w-5 h-5 text-ds-gold" />
               {tr(lang, '1. Pro Partner Live Selfie / Profile Photo', '1. پرو پارٹنر لائیو سیلفی یا پروفائل تصویر')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
@@ -2369,7 +2524,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
           <div className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-2xl space-y-4 ${subSurface}`}>
             {getDoc('profile_photo')?.file_data_url ? (
-              <div className="relative w-36 h-36 rounded-2xl overflow-hidden border-2 border-[#D4A017] shadow-md">
+              <div className="relative w-36 h-36 rounded-2xl overflow-hidden border-2 border-ds-gold shadow-md">
                 <img src={getDoc('profile_photo')?.file_data_url} alt="Selfie" className="w-full h-full object-cover" />
               </div>
             ) : (
@@ -2379,8 +2534,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             )}
 
             <div className="flex flex-wrap gap-2 justify-center">
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D0D10] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
-                {uploadingType === 'profile_photo' ? <Loader2 className="w-4 h-4 animate-spin text-[#D4A017]" /> : <Camera className="w-4 h-4 text-[#F4C430]" />}
+              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ds-obsidian text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
+                {uploadingType === 'profile_photo' ? <Loader2 className="w-4 h-4 animate-spin text-ds-gold" /> : <Camera className="w-4 h-4 text-ds-gold-bright" />}
                 <span>{tr(lang, 'Take Live Selfie', 'لائیو سیلفی لیں')}</span>
                 <input
                   type="file"
@@ -2415,7 +2570,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-amber-400 shadow-sm"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
             >
               <span>{tr(lang, 'Continue to CNIC', 'شناختی کارڈ پر جائیں')}</span>
               <ChevronRight className="w-4 h-4" />
@@ -2429,7 +2584,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <div className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
-              <FileCheck2 className="w-5 h-5 text-[#D4A017]" />
+              <FileCheck2 className="w-5 h-5 text-ds-gold" />
               {tr(lang, '2. CNIC Front & Back (AI Auto-Scan)', '2. شناختی کارڈ فرنٹ اور بیک (خودکار اسکین)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
@@ -2457,14 +2612,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setScannerDoc({ docType: 'cnic_front', docLabel: tr(lang, 'CNIC Front Copy', 'شناختی کارڈ فرنٹ') })}
-                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
                 >
                   <ScanLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                    {uploadingType === 'cnic_front' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ds-obsidian text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'cnic_front' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" /> : <Camera className="w-3.5 h-3.5 text-ds-gold-bright" />}
                     <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
                     <input
                       type="file"
@@ -2511,14 +2666,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setScannerDoc({ docType: 'cnic_back', docLabel: tr(lang, 'CNIC Back Copy', 'شناختی کارڈ بیک') })}
-                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
                 >
                   <ScanLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                    {uploadingType === 'cnic_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ds-obsidian text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'cnic_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" /> : <Camera className="w-3.5 h-3.5 text-ds-gold-bright" />}
                     <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
                     <input
                       type="file"
@@ -2551,9 +2706,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
-            <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
-              <Sparkles className="w-4 h-4 text-[#D4A017]" />
+          <div className="p-4 rounded-xl border space-y-3 border-ds-gold/50 bg-ds-surface-gold">
+            <div className="text-xs font-bold flex items-center gap-1.5 text-ds-gold-dark">
+              <Sparkles className="w-4 h-4 text-ds-gold" />
               {tr(lang, 'Auto-Scanned CNIC Form (Auto-Filled from Photo):', 'شناختی کارڈ فارم (تصویر سے خودکار بھرا گیا):')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -2621,15 +2776,15 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 type="button"
                 disabled={savingDraft}
                 onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-zinc-300 text-xs font-bold hover:border-[#D4A017]"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-zinc-300 text-xs font-bold hover:border-ds-gold"
               >
-                {savingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#D4A017]" />}
+                {savingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-ds-gold" />}
                 <span>{tr(lang, 'Save Draft', 'محفوظ کریں')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStep(3)}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-amber-400 shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
               >
                 <span>{tr(lang, 'Continue to Licence', 'لائسنس پر جائیں')}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -2644,7 +2799,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <div className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
-              <FileCheck2 className="w-5 h-5 text-[#D4A017]" />
+              <FileCheck2 className="w-5 h-5 text-ds-gold" />
               {tr(lang, '3. Driving Licence Front & Back (AI Auto-Scan)', '3. ڈرائیونگ لائسنس فرنٹ اور بیک (خودکار اسکین)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
@@ -2672,14 +2827,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setScannerDoc({ docType: 'driving_licence', docLabel: tr(lang, 'Licence Front Copy', 'لائسنس فرنٹ') })}
-                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
                 >
                   <ScanLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                    {uploadingType === 'driving_licence' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ds-obsidian text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'driving_licence' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" /> : <Camera className="w-3.5 h-3.5 text-ds-gold-bright" />}
                     <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
                     <input
                       type="file"
@@ -2726,14 +2881,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setScannerDoc({ docType: 'driving_licence_back', docLabel: tr(lang, 'Licence Back Copy', 'لائسنس بیک') })}
-                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
                 >
                   <ScanLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                    {uploadingType === 'driving_licence_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ds-obsidian text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'driving_licence_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" /> : <Camera className="w-3.5 h-3.5 text-ds-gold-bright" />}
                     <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
                     <input
                       type="file"
@@ -2766,9 +2921,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
-            <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
-              <Sparkles className="w-4 h-4 text-[#D4A017]" />
+          <div className="p-4 rounded-xl border space-y-3 border-ds-gold/50 bg-ds-surface-gold">
+            <div className="text-xs font-bold flex items-center gap-1.5 text-ds-gold-dark">
+              <Sparkles className="w-4 h-4 text-ds-gold" />
               {tr(lang, 'Auto-Scanned Licence Form:', 'ڈرائیونگ لائسنس فارم (خودکار بھرا گیا):')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -2807,15 +2962,15 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 type="button"
                 disabled={savingDraft}
                 onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-zinc-300 text-xs font-bold hover:border-[#D4A017]"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-zinc-300 text-xs font-bold hover:border-ds-gold"
               >
-                {savingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#D4A017]" />}
+                {savingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-ds-gold" />}
                 <span>{tr(lang, 'Save Draft', 'محفوظ کریں')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStep(4)}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-amber-400 shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
               >
                 <span>{tr(lang, 'Continue to Vehicle Book', 'گاڑی کی بک پر جائیں')}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -2830,7 +2985,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <div className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
-              <CarFront className="w-5 h-5 text-[#D4A017]" />
+              <CarFront className="w-5 h-5 text-ds-gold" />
               {tr(lang, '4. Vehicle Registration Book Front & Back (AI Auto-Scan)', '4. گاڑی کی رجسٹریشن بک فرنٹ اور بیک (خودکار اسکین)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
@@ -2858,14 +3013,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setScannerDoc({ docType: 'vehicle_registration', docLabel: tr(lang, 'Registration Book Front', 'رجسٹریشن بک فرنٹ') })}
-                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
                 >
                   <ScanLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                    {uploadingType === 'vehicle_registration' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ds-obsidian text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'vehicle_registration' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" /> : <Camera className="w-3.5 h-3.5 text-ds-gold-bright" />}
                     <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
                     <input
                       type="file"
@@ -2912,14 +3067,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setScannerDoc({ docType: 'vehicle_registration_back', docLabel: tr(lang, 'Registration Book Back', 'رجسٹریشن بک بیک') })}
-                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
+                  className="pr-no-recolor w-full py-2 px-3 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-zinc-900"
                 >
                   <ScanLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, 'Smart Camera Scan & Auto-Fill', 'کیمرہ اسکین اور آٹو پُر')}</span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0D0D10] text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
-                    {uploadingType === 'vehicle_registration_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4A017]" /> : <Camera className="w-3.5 h-3.5 text-[#F4C430]" />}
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ds-obsidian text-white text-xs font-bold cursor-pointer border border-zinc-700 hover:bg-zinc-800">
+                    {uploadingType === 'vehicle_registration_back' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-ds-gold" /> : <Camera className="w-3.5 h-3.5 text-ds-gold-bright" />}
                     <span>{tr(lang, 'Camera', 'کیمرہ')}</span>
                     <input
                       type="file"
@@ -2952,9 +3107,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div className="p-4 rounded-xl border space-y-3 border-[#D4A017]/50 bg-[#FFF9E6]">
-            <div className="text-xs font-bold flex items-center gap-1.5 text-[#8C6504]">
-              <Sparkles className="w-4 h-4 text-[#D4A017]" />
+          <div className="p-4 rounded-xl border space-y-3 border-ds-gold/50 bg-ds-surface-gold">
+            <div className="text-xs font-bold flex items-center gap-1.5 text-ds-gold-dark">
+              <Sparkles className="w-4 h-4 text-ds-gold" />
               {tr(lang, 'Auto-Scanned Vehicle Book Form:', 'رجسٹریشن بک فارم (خودکار بھرا گیا):')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -3019,7 +3174,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </div>
             </div>
             {(isMehranVehicle || isAltoVehicle) && (
-              <div className="rounded-lg border border-amber-400 bg-amber-100/70 px-3 py-2 text-[11px] font-bold text-amber-900">
+              <div className="rounded-lg border border-amber-400 bg-amber-100/70 px-3 py-2 text-ds-micro font-bold text-amber-900">
                 {isMehranVehicle
                   ? tr(
                       lang,
@@ -3049,15 +3204,15 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 type="button"
                 disabled={savingDraft}
                 onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-zinc-300 text-xs font-bold hover:border-[#D4A017]"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-zinc-300 text-xs font-bold hover:border-ds-gold"
               >
-                {savingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#D4A017]" />}
+                {savingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-ds-gold" />}
                 <span>{tr(lang, 'Save Draft', 'محفوظ کریں')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStep(5)}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-amber-400 shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
               >
                 <span>{tr(lang, 'Continue to Vehicle Photos', 'گاڑی کی تصاویر پر جائیں')}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -3072,7 +3227,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <div className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
-              <CarFront className="w-5 h-5 text-[#D4A017]" />
+              <CarFront className="w-5 h-5 text-ds-gold" />
               {tr(lang, '5. Vehicle Exterior Photo (with Number Plate)', '5. گاڑی کی بیرونی تصویر (نمبر پلیٹ سمیت)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
@@ -3096,8 +3251,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             )}
 
             <div className="flex flex-wrap gap-2 justify-center">
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D0D10] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
-                {uploadingType === 'vehicle_photo' ? <Loader2 className="w-4 h-4 animate-spin text-[#D4A017]" /> : <Camera className="w-4 h-4 text-[#F4C430]" />}
+              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ds-obsidian text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
+                {uploadingType === 'vehicle_photo' ? <Loader2 className="w-4 h-4 animate-spin text-ds-gold" /> : <Camera className="w-4 h-4 text-ds-gold-bright" />}
                 <span>{tr(lang, 'Take Vehicle Photo', 'گاڑی کی تصویر لیں')}</span>
                 <input
                   type="file"
@@ -3140,7 +3295,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             <button
               type="button"
               onClick={() => setStep(6)}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-amber-400 shadow-sm"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
             >
               <span>{tr(lang, 'Continue to Review & Submit', 'جائزہ اور حتمی سبمٹ پر جائیں')}</span>
               <ChevronRight className="w-4 h-4" />
@@ -3154,7 +3309,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <form onSubmit={handleFinalSubmit} className={`rounded-2xl border p-6 space-y-6 shadow-sm ${cardSurface}`}>
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-[#D4A017]" />
+              <CheckCircle2 className="w-5 h-5 text-ds-gold" />
               {tr(lang, '6. Basic Information & Final Submission', '6. بنیادی معلومات اور حتمی سبمشن')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
@@ -3188,7 +3343,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 className={`w-full px-3 py-2.5 rounded-xl border font-mono ${inputSurface}`}
               />
               {phone && phoneDigits.length < 10 && (
-                <p className="text-[11px] text-amber-600 font-semibold mt-1 flex items-center gap-1">
+                <p className="text-ds-micro text-amber-600 font-semibold mt-1 flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   {tr(lang, 'Enter full 11-digit mobile number (e.g. 03001234567)', 'مکمل 11 ہندسوں کا نمبر درج کریں (مثال: 03001234567)')}
                 </p>
@@ -3205,7 +3360,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 className={`w-full px-3 py-2.5 rounded-xl border font-mono ${inputSurface}`}
               />
               {referencePhone && refDigits.length < 10 && (
-                <p className="text-[11px] text-amber-600 font-semibold mt-1 flex items-center gap-1">
+                <p className="text-ds-micro text-amber-600 font-semibold mt-1 flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   {tr(lang, 'Enter complete 11-digit reference number', 'مکمل 11 ہندسوں کا حوالہ نمبر درج کریں')}
                 </p>
@@ -3231,7 +3386,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               {tr(lang, 'Select Vehicle Category (including Van · 7-seater)', 'گاڑی کی کیٹگری منتخب کریں')}
             </label>
             {(isMehranVehicle || isAltoVehicle) && (
-              <div className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
+              <div className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-ds-micro font-bold text-amber-900">
                 {isMehranVehicle
                   ? tr(
                       lang,
@@ -3270,14 +3425,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                       blockedForVehicle
                         ? 'opacity-40 cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'
                         : active
-                        ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10] ring-1 ring-[#D4A017]'
-                        : 'border-[#E6DAC0] bg-white text-[#0D0D10] hover:border-[#D4A017]'
+                        ? 'border-ds-gold bg-[#FFF4CC] text-ds-text ring-1 ring-ds-gold'
+                        : 'border-ds-border-warm bg-white text-ds-text hover:border-ds-gold'
                     }`}
                   >
                     <VehicleImage src={f.image_url} alt={f.name} categorySlug={f.slug} className="w-12 h-9 rounded-lg border shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-bold truncate">{formatVehicleLabel(f.name, lang)}</div>
-                      <div className={`text-[10px] font-mono ${mutedTone}`}>{f.seating_capacity} seats</div>
+                      <div className="text-ds-micro font-bold truncate">{formatVehicleLabel(f.name, lang)}</div>
+                      <div className={`text-ds-2xs font-mono ${mutedTone}`}>{f.seating_capacity} seats</div>
                     </div>
                   </button>
                 );
@@ -3296,7 +3451,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   <label
                     key={id}
                     className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer ${
-                      checked ? 'border-[#D4A017] bg-[#FFF4CC] text-[#0D0D10]' : 'border-[#E6DAC0] bg-white text-[#0D0D10]'
+                      checked ? 'border-ds-gold bg-[#FFF4CC] text-ds-text' : 'border-ds-border-warm bg-white text-ds-text'
                     }`}
                   >
                     <input
@@ -3320,7 +3475,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               <span className={`text-xs font-bold ${labelTone}`}>
                 {tr(lang, 'Application Readiness Summary', 'درخواست کی تیاری کا جائزہ')}
               </span>
-              <span className="text-[11px] font-mono font-bold text-[#8C6504]">
+              <span className="text-ds-micro font-mono font-bold text-ds-gold-dark">
                 {completedChecksCount}/{readinessItems.length} {tr(lang, 'Ready', 'مکمل')}
               </span>
             </div>
@@ -3330,10 +3485,10 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   key={item.step}
                   type="button"
                   onClick={() => setStep(item.step)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left text-[11px] font-semibold transition-colors ${
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left text-ds-micro font-semibold transition-colors ${
                     item.done
                       ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                      : 'border-[#D4A017]/50 bg-[#FFF8E1] text-[#8C6504] hover:bg-[#FFF0BD]'
+                      : 'border-ds-gold/50 bg-ds-surface-gold text-ds-gold-dark hover:bg-[#FFF0BD]'
                   }`}
                 >
                   <span className="shrink-0">{item.done ? '✓' : '•'}</span>
@@ -3357,9 +3512,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                 type="button"
                 disabled={savingDraft}
                 onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-zinc-300 text-xs font-bold hover:border-[#D4A017]"
+                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-zinc-300 text-xs font-bold hover:border-ds-gold"
               >
-                {savingDraft ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-[#D4A017]" />}
+                {savingDraft ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-ds-gold" />}
                 <span>{tr(lang, 'Save Changes', 'محفوظ کریں')}</span>
               </button>
               <button

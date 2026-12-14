@@ -58,37 +58,37 @@ export const CaptainTierProgressBar: React.FC<CaptainTierProgressBarProps> = ({
       } ${
         isDark
           ? 'bg-zinc-900/70 border-zinc-800 text-zinc-100'
-          : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+          : 'bg-zinc-50 border-zinc-200 text-ds-text'
       } ${className}`}
     >
       {/* Top Tier Badge + Rating + Trips */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-1.5">
           <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${tierInfo.badgeClasses}`}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-ds-2xs font-extrabold uppercase tracking-wider border ${tierInfo.badgeClasses}`}
           >
             <Award className="w-3 h-3" />
             {getTierDisplayLabel(tierInfo, lang)}
           </span>
           {!compact && (
-            <span className={`text-[10px] font-semibold inline-flex items-center gap-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+            <span className={`text-ds-2xs font-semibold inline-flex items-center gap-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               <TrendingUp className="w-3 h-3 text-emerald-500" />
               {lang === 'ur' ? tierInfo.priorityNoteUr : tierInfo.priorityNoteEn}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-bold">
+        <div className="flex items-center gap-2 text-ds-micro font-bold">
           <span className="inline-flex items-center gap-0.5 text-amber-600">
             <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
             <span dir="ltr">{ratingText}</span>
             {Number(ratingCount || 0) > 0 && (
-              <span className={`text-[10px] font-normal ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              <span className={`text-ds-2xs font-normal ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                 ({ratingCount})
               </span>
             )}
           </span>
-          <span className={`text-[10px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          <span className={`text-ds-2xs font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
             {trips} {tr(lang, 'trips', 'سفر')}
           </span>
         </div>
@@ -114,7 +114,7 @@ export const CaptainTierProgressBar: React.FC<CaptainTierProgressBarProps> = ({
       </div>
 
       {/* Four Milestone Markers */}
-      <div className="mt-1.5 flex items-center justify-between gap-1 text-[9px] font-bold uppercase tracking-wide" dir="ltr">
+      <div className="mt-1.5 flex items-center justify-between gap-1 text-ds-3xs font-bold uppercase tracking-wide" dir="ltr">
         {MILESTONES.map((m) => {
           const reached = tierInfo.progressPct >= m.threshold;
           const isCurrent = tierInfo.tier === m.id;
@@ -125,7 +125,7 @@ export const CaptainTierProgressBar: React.FC<CaptainTierProgressBarProps> = ({
                 isCurrent
                   ? isDark
                     ? 'text-amber-300 font-extrabold'
-                    : 'text-[#9A6E08] font-extrabold'
+                    : 'text-ds-gold-dark font-extrabold'
                   : reached
                   ? isDark
                     ? 'text-zinc-300'

@@ -320,8 +320,8 @@ export const GoogleSheetsSyncPanel: React.FC<{
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0D0D10] flex items-center gap-2">
-            <FileSpreadsheet className="w-6 h-6 text-[#D4A017]" />
+          <h1 className="font-display text-2xl font-bold text-ds-text flex items-center gap-2">
+            <FileSpreadsheet className="w-6 h-6 text-ds-gold" />
             {tr(lang, 'Google Sheets Live Sync', 'گوگل شیٹس لائیو سنک')}
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
@@ -369,7 +369,7 @@ export const GoogleSheetsSyncPanel: React.FC<{
               href={successInfo.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-700 text-white text-ds-micro font-bold hover:bg-emerald-800"
             >
               <span>{tr(lang, 'Open Sheet', 'شیٹ کھولیں')}</span>
               <ExternalLink className="w-3 h-3" />
@@ -380,11 +380,11 @@ export const GoogleSheetsSyncPanel: React.FC<{
 
       {needsAuth || !accessToken ? (
         <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#FAF6EC] border border-[#D4A017]/60 flex items-center justify-center mx-auto">
-            <FileSpreadsheet className="w-7 h-7 text-[#9E730B]" />
+          <div className="w-14 h-14 rounded-2xl bg-ds-surface-warm border border-ds-gold/60 flex items-center justify-center mx-auto">
+            <FileSpreadsheet className="w-7 h-7 text-ds-gold-dark" />
           </div>
           <div className="space-y-1 max-w-md mx-auto">
-            <h2 className="font-display text-lg font-bold text-[#0D0D10]">
+            <h2 className="font-display text-lg font-bold text-ds-text">
               {tr(lang, 'Connect Google Account for Sheets', 'گوگل شیٹس کے لیے گوگل اکاؤنٹ جوڑیں')}
             </h2>
             <p className="text-xs text-zinc-600">
@@ -424,7 +424,7 @@ export const GoogleSheetsSyncPanel: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Export / Sync Controls */}
           <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
-            <h2 className="font-display text-base font-bold text-[#0D0D10]">
+            <h2 className="font-display text-base font-bold text-ds-text">
               {tr(lang, 'Export Operations Data', 'آپریشنز ڈیٹا ایکسپورٹ کریں')}
             </h2>
 
@@ -444,8 +444,8 @@ export const GoogleSheetsSyncPanel: React.FC<{
                     onClick={() => setDataset(opt.id)}
                     className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all ${
                       dataset === opt.id
-                        ? 'bg-[#0D0D10] border-[#D4A017] text-[#F4C430]'
-                        : 'bg-zinc-50 border-zinc-200 text-[#0D0D10] hover:bg-zinc-100'
+                        ? 'bg-ds-obsidian border-ds-gold text-ds-gold-bright'
+                        : 'bg-zinc-50 border-zinc-200 text-ds-text hover:bg-zinc-100'
                     }`}
                   >
                     {tr(lang, opt.en, opt.ur)}
@@ -469,7 +469,7 @@ export const GoogleSheetsSyncPanel: React.FC<{
                   type="button"
                   disabled={busy}
                   onClick={requestCreateSpreadsheet}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308] shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-ds-gold-soft shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   {tr(lang, 'Create & Export', 'بنائیں')}
@@ -486,7 +486,7 @@ export const GoogleSheetsSyncPanel: React.FC<{
                   type="button"
                   disabled={busy}
                   onClick={requestUpdateSelectedTab}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-xs font-bold flex items-center justify-center gap-2 hover:bg-zinc-900"
+                  className="w-full py-2.5 px-4 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 text-xs font-bold flex items-center justify-center gap-2 hover:bg-zinc-900"
                 >
                   <UploadCloud className="w-4 h-4" />
                   <span>
@@ -504,8 +504,8 @@ export const GoogleSheetsSyncPanel: React.FC<{
           {/* Drive Spreadsheets Browser & Tab Preview */}
           <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-[#0D0D10] flex items-center gap-2">
-                <FolderOpen className="w-4 h-4 text-[#9E730B]" />
+              <h2 className="font-display text-base font-bold text-ds-text flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-ds-gold-dark" />
                 {tr(lang, 'Your Google Spreadsheets', 'آپ کی گوگل اسپریڈ شیٹس')}
               </h2>
               <button
@@ -544,9 +544,9 @@ export const GoogleSheetsSyncPanel: React.FC<{
                         key={tabName}
                         type="button"
                         onClick={() => setSelectedTab(tabName)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        className={`px-2.5 py-1 rounded-full text-ds-micro font-bold border ${
                           selectedTab === tabName
-                            ? 'bg-[#0D0D10] text-[#F4C430] border-[#D4A017]'
+                            ? 'bg-ds-obsidian text-ds-gold-bright border-ds-gold'
                             : 'bg-zinc-50 text-zinc-700 border-zinc-200'
                         }`}
                       >
@@ -558,12 +558,12 @@ export const GoogleSheetsSyncPanel: React.FC<{
 
                 {previewRows.length > 0 && (
                   <div className="rounded-xl border border-zinc-200 overflow-x-auto max-h-60">
-                    <table className="w-full text-left text-[11px]">
+                    <table className="w-full text-left text-ds-micro">
                       <tbody>
                         {previewRows.slice(0, 12).map((row, idx) => (
                           <tr
                             key={idx}
-                            className={idx === 0 ? 'bg-zinc-100 font-bold text-[#0D0D10]' : 'border-t border-zinc-100'}
+                            className={idx === 0 ? 'bg-zinc-100 font-bold text-ds-text' : 'border-t border-zinc-100'}
                           >
                             {row.slice(0, 8).map((cell, cIdx) => (
                               <td key={cIdx} className="px-2.5 py-1.5 whitespace-nowrap">
@@ -592,12 +592,12 @@ export const GoogleSheetsSyncPanel: React.FC<{
                   <AlertTriangle className="w-5 h-5 text-amber-700" />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-bold text-[#0D0D10]">
+                  <h3 className="font-display text-base font-bold text-ds-text">
                     {pendingConfirm.kind === 'create'
                       ? tr(lang, 'Confirm New Google Sheet', 'نئی گوگل شیٹ کی تصدیق کریں')
                       : tr(lang, 'Confirm Google Sheet Update', 'گوگل شیٹ اپ ڈیٹ کی تصدیق کریں')}
                   </h3>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="text-ds-micro text-zinc-500">
                     {tr(lang, 'Review changes before writing to Google Sheets', 'گوگل شیٹ میں لکھنے سے پہلے تفصیل چیک کریں')}
                   </p>
                 </div>
@@ -614,20 +614,20 @@ export const GoogleSheetsSyncPanel: React.FC<{
             <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-3.5 text-xs space-y-1.5">
               <div>
                 <span className="text-zinc-500">{tr(lang, 'Spreadsheet:', 'شیٹ کا نام:')}</span>{' '}
-                <strong className="text-[#0D0D10]">{pendingConfirm.title}</strong>
+                <strong className="text-ds-text">{pendingConfirm.title}</strong>
               </div>
               <div>
                 <span className="text-zinc-500">{tr(lang, 'Tab Name:', 'ٹیب کا نام:')}</span>{' '}
-                <strong className="text-[#0D0D10]">{pendingConfirm.tabName}</strong>
+                <strong className="text-ds-text">{pendingConfirm.tabName}</strong>
               </div>
               <div>
                 <span className="text-zinc-500">{tr(lang, 'Rows Affected:', 'کل ریکارڈز:')}</span>{' '}
-                <strong className="text-[#0D0D10]">
+                <strong className="text-ds-text">
                   {Math.max(0, pendingConfirm.rows.length - 1)} data row(s) (+1 header row)
                 </strong>
               </div>
               {pendingConfirm.kind === 'update' && (
-                <p className="text-[11px] text-amber-800 font-semibold pt-1">
+                <p className="text-ds-micro text-amber-800 font-semibold pt-1">
                   {tr(
                     lang,
                     'This will replace existing contents in the selected sheet tab.',
@@ -648,7 +648,7 @@ export const GoogleSheetsSyncPanel: React.FC<{
               <button
                 type="button"
                 onClick={executeConfirmedMutation}
-                className="py-2.5 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-bold hover:bg-zinc-900"
+                className="py-2.5 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold text-xs font-bold hover:bg-zinc-900"
               >
                 {tr(lang, 'Confirm & Sync', 'تصدیق کریں')}
               </button>

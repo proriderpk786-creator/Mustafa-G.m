@@ -1,6 +1,21 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_UI_CONTROLS } from '../config/defaultConfig';
-import type { AppThemeId, AuthLayoutId, HomeLayoutId, Language, PublicConfig, UiControlsConfig } from '../types';
+import { THEME_TOKENS, UI_SCALE_SPECS, type AppUiScale } from '../styles/designTokens';
+import type {
+  AppThemeId,
+  AuthLayoutId,
+  CalendarLayoutId,
+  DriverSurfaceStyleId,
+  FleetStepLayoutId,
+  HomeLayoutId,
+  Language,
+  MasterLayoutPackId,
+  PassengerHomeModeLayoutId,
+  PublicConfig,
+  TimePickerLayoutId,
+  TripTypeLayoutId,
+  UiControlsConfig,
+} from '../types';
 
 export interface ThemeMeta {
   id: AppThemeId;
@@ -26,8 +41,8 @@ export interface LayoutMeta<T extends string> {
 export const APP_THEMES: ThemeMeta[] = [
   {
     id: 'classic-ivory',
-    nameEn: 'Pure White & Black',
-    nameUr: 'خالص سفید اور سیاہ',
+    nameEn: '#1 Pure White & Black',
+    nameUr: '#1 خالص سفید اور سیاہ',
     descEn: 'Pure white screen & raised white cards with crisp black buttons',
     descUr: 'خالص سفید اسکرین، سفید کارڈز اور سیاہ بٹن',
     isDark: false,
@@ -38,20 +53,44 @@ export const APP_THEMES: ThemeMeta[] = [
   },
   {
     id: 'obsidian-gold',
-    nameEn: 'Obsidian Gold Luxury',
-    nameUr: 'اوبسیڈین بلیک گولڈ',
-    descEn: 'Deep charcoal dark mode with metallic champagne gold CTAs',
-    descUr: 'گہرا سیاہ لگژری ڈارک موڈ اور سنہری بٹن',
+    nameEn: '#2 Obsidian & Royal Gold',
+    nameUr: '#2 اوبسیڈین بلیک گولڈ',
+    descEn: 'Pitch-black luxury dark mode with radiant metallic gold edges & CTAs',
+    descUr: 'گہرا سیاہ لگژری ڈارک موڈ، سنہری بارڈرز اور چمکتے گولڈ بٹن',
     isDark: true,
-    bgHex: '#09090C',
-    surfaceHex: '#131419',
+    bgHex: '#07080B',
+    surfaceHex: '#111318',
+    accentHex: '#E5BC46',
+    textHex: '#FFFFFF',
+  },
+  {
+    id: 'emerald-noir',
+    nameEn: '#3 Emerald Noir & Gold',
+    nameUr: '#3 ایمرالڈ نوائر اور گولڈ',
+    descEn: 'Deep forest emerald obsidian with vivid green CTAs & champagne gold fares',
+    descUr: 'گہرا زمرد سبز نائٹ تھیم، سبز بٹن اور سنہری کرایہ ہائی لائٹ',
+    isDark: true,
+    bgHex: '#06130D',
+    surfaceHex: '#0C1D15',
+    accentHex: '#18C964',
+    textHex: '#F4FAF6',
+  },
+  {
+    id: 'frosted-glass',
+    nameEn: '#4 Frosted Pearl Glass',
+    nameUr: '#4 فروسٹڈ پرل گلاس',
+    descEn: 'Airy translucent frosted silver glass cards with warm gold action buttons',
+    descUr: 'شفاف شیشے جیسے سلور گلاس کارڈز اور سنہری ایکشن بٹن',
+    isDark: false,
+    bgHex: '#E4E9F0',
+    surfaceHex: '#F8FAFC',
     accentHex: '#E5B83B',
-    textHex: '#F8FAFC',
+    textHex: '#12161D',
   },
   {
     id: 'royal-navy',
-    nameEn: 'Royal Midnight Navy',
-    nameUr: 'رائل مڈنائٹ نیوی',
+    nameEn: '#5 Royal Midnight Navy',
+    nameUr: '#5 رائل مڈنائٹ نیوی',
     descEn: 'Sapphire midnight blue surfaces with golden highlights',
     descUr: 'شاہی نیوی بلیو تھیم اور سنہری بارڈر',
     isDark: true,
@@ -62,8 +101,8 @@ export const APP_THEMES: ThemeMeta[] = [
   },
   {
     id: 'pearl-marble',
-    nameEn: 'Pearl Marble Champagne',
-    nameUr: 'پرل ماربل شیمپین',
+    nameEn: '#6 Pearl Marble Champagne',
+    nameUr: '#6 پرل ماربل شیمپین',
     descEn: 'Warm pearl-cream marble palette with brushed gold ribbons',
     descUr: 'نرم موتی کریم ماربل اور برشڈ گولڈ اسٹائل',
     isDark: false,
@@ -74,8 +113,8 @@ export const APP_THEMES: ThemeMeta[] = [
   },
   {
     id: 'sovereign-noir',
-    nameEn: 'Sovereign Velvet Noir',
-    nameUr: 'ساورین ویلوٹ نوائر',
+    nameEn: '#7 Sovereign Velvet Noir',
+    nameUr: '#7 ساورین ویلوٹ نوائر',
     descEn: 'Warm velvet obsidian with radiant sovereign amber glow',
     descUr: 'ویلوٹ سیاہ تھیم چمکتے سنہری گلو کے ساتھ',
     isDark: true,
@@ -87,6 +126,13 @@ export const APP_THEMES: ThemeMeta[] = [
 ];
 
 export const HOME_LAYOUTS: LayoutMeta<HomeLayoutId>[] = [
+  {
+    id: 'onboarding',
+    nameEn: 'Auto-Carousel Onboarding (Default)',
+    nameUr: 'آٹو سلائیڈ آن بورڈنگ سائن اِن (ڈیفالٹ)',
+    descEn: '5-card auto-fading welcome carousel with Google, Email & WhatsApp pill buttons',
+    descUr: '5 آٹو بدلتی سلائیڈز اور گوگل، ای میل و واٹس ایپ بٹن والی مرکزی اسکرین',
+  },
   {
     id: 'classic',
     nameEn: 'Classic Split Hero',
@@ -119,11 +165,25 @@ export const HOME_LAYOUTS: LayoutMeta<HomeLayoutId>[] = [
 
 export const AUTH_LAYOUTS: LayoutMeta<AuthLayoutId>[] = [
   {
+    id: 'onboarding-carousel',
+    nameEn: '5-Slide Onboarding + Unified Sign-In',
+    nameUr: '5 سلائیڈ آن بورڈنگ + یونیفائیڈ سائن ان',
+    descEn: '5-card illustrated feature tour followed by Passenger / Driver unified sign-in',
+    descUr: '5 خوبصورت تعارفی سلائیڈز اور اس کے بعد مسافر / ڈرائیور یونیفائیڈ سائن ان',
+  },
+  {
     id: 'hero-sheet',
     nameEn: 'Luxury Hero Sheet',
     nameUr: 'لگژری ہیرو شیٹ',
     descEn: 'Scenic top banner with curved gold-trimmed sign-in sheet',
     descUr: 'اوپر تصویر اور نیچے گول کناروں والا جدید سائن ان کارڈ',
+  },
+  {
+    id: 'editorial-cream',
+    nameEn: 'Editorial Cream Direct Login',
+    nameUr: 'ایڈیٹوریل کریم ڈائریکٹ لاگ اِن',
+    descEn: 'Warm cream canvas with 2-slide ink-and-gold showcase & instant Google, Email, WhatsApp buttons',
+    descUr: 'خوبصورت کریم بیک گراؤنڈ، 2 سلائیڈز اور فوری گوگل، ای میل و واٹس ایپ لاگ اِن بٹنز',
   },
   {
     id: 'classic-card',
@@ -141,13 +201,28 @@ export const AUTH_LAYOUTS: LayoutMeta<AuthLayoutId>[] = [
   },
 ];
 
+export interface ResolvedLayoutConfig {
+  layoutOverridesEnabled: boolean;
+  masterLayoutPack: MasterLayoutPackId;
+  passengerHomeModeLayout: PassengerHomeModeLayoutId;
+  fleetStepLayout: FleetStepLayoutId;
+  timePickerLayout: TimePickerLayoutId;
+  calendarLayout: CalendarLayoutId;
+  tripTypeLayout: TripTypeLayoutId;
+  driverSurfaceStyle: DriverSurfaceStyleId;
+  profileHeaderStyle: 'midnight_banner' | 'classic';
+}
+
 interface ThemeContextValue {
   themeId: AppThemeId;
   themeMeta: ThemeMeta;
   isDark: boolean;
+  uiScale: AppUiScale;
+  uiScaleFactor: number;
   homeLayout: HomeLayoutId;
   authLayout: AuthLayoutId;
   uiControls: UiControlsConfig;
+  layoutConfig: ResolvedLayoutConfig;
   hasLocalOverride: boolean;
   adminDefaultConfig: {
     themeId: AppThemeId;
@@ -157,6 +232,7 @@ interface ThemeContextValue {
     updatedAt: number;
   };
   setThemeId: (id: AppThemeId) => void;
+  setUiScale: (scale: AppUiScale) => void;
   setHomeLayout: (id: HomeLayoutId) => void;
   setAuthLayout: (id: AuthLayoutId) => void;
   cycleTheme: () => void;
@@ -170,6 +246,28 @@ const LS_THEME = 'pr_user_theme';
 const LS_HOME = 'pr_user_home_layout';
 const LS_AUTH = 'pr_user_auth_layout';
 const LS_SYNC_TS = 'pr_user_theme_sync_ts';
+export const LS_UI_SCALE = 'prorider_ui_scale_v3';
+
+export type { AppUiScale };
+
+export function readSavedUiScale(): AppUiScale {
+  try {
+    const raw = localStorage.getItem(LS_UI_SCALE);
+    if (raw === 'small' || raw === 'normal' || raw === 'large') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'small';
+}
+
+export function applyGlobalUiScale(scale: AppUiScale): void {
+  const root = document.documentElement;
+  const spec = UI_SCALE_SPECS[scale] || UI_SCALE_SPECS.small;
+  root.setAttribute('data-ui-scale', spec.id);
+  root.style.setProperty('--ds-scale', String(spec.factor));
+  // Clear any legacy inline fontSize override so CSS calc(var(--ds-base-size) * var(--ds-scale)) & clamp() govern cleanly
+  root.style.removeProperty('font-size');
+}
 
 const isValidTheme = (v: unknown): v is AppThemeId =>
   typeof v === 'string' && APP_THEMES.some((t) => t.id === v);
@@ -184,29 +282,37 @@ export const ThemeProvider: React.FC<{
   config: PublicConfig;
   children: React.ReactNode;
 }> = ({ config, children }) => {
+  const adminThemeIdRaw = config.themeConfig?.themeId;
+  const adminHomeRaw = config.themeConfig?.homeLayout;
+  const adminAuthRaw = config.themeConfig?.authLayout;
+  const adminForceRaw = Boolean(config.themeConfig?.forceGlobal);
+  const adminUpdatedRaw = Number(config.themeConfig?.updatedAt || 0);
+
   const adminDefault = useMemo(
     () => ({
-      themeId: isValidTheme(config.themeConfig?.themeId) ? config.themeConfig!.themeId : 'classic-ivory',
-      homeLayout: isValidHome(config.themeConfig?.homeLayout) ? config.themeConfig!.homeLayout : 'sovereign',
-      authLayout: isValidAuth(config.themeConfig?.authLayout) ? config.themeConfig!.authLayout : 'hero-sheet',
-      forceGlobal: Boolean(config.themeConfig?.forceGlobal),
-      updatedAt: Number(config.themeConfig?.updatedAt || 0),
+      themeId: isValidTheme(adminThemeIdRaw) ? adminThemeIdRaw : 'classic-ivory',
+      homeLayout: isValidHome(adminHomeRaw) ? adminHomeRaw : 'onboarding',
+      authLayout: isValidAuth(adminAuthRaw) ? adminAuthRaw : 'onboarding-carousel',
+      forceGlobal: adminForceRaw,
+      updatedAt: adminUpdatedRaw,
     }),
-    [config.themeConfig]
+    [adminThemeIdRaw, adminHomeRaw, adminAuthRaw, adminForceRaw, adminUpdatedRaw]
   );
 
   const [themeId, setThemeState] = useState<AppThemeId>(() => {
     try {
       const saved = localStorage.getItem(LS_THEME);
-      return isValidTheme(saved) ? saved : 'classic-ivory';
+      return isValidTheme(saved) ? saved : adminDefault.themeId;
     } catch {
-      return 'classic-ivory';
+      return adminDefault.themeId;
     }
   });
 
   const [homeLayout, setHomeState] = useState<HomeLayoutId>(() => adminDefault.homeLayout);
 
   const [authLayout, setAuthState] = useState<AuthLayoutId>(() => adminDefault.authLayout);
+
+  const [uiScale, setUiScaleState] = useState<AppUiScale>(() => readSavedUiScale());
 
   const [hasLocalOverride, setHasLocalOverride] = useState<boolean>(() => {
     try {
@@ -216,25 +322,39 @@ export const ThemeProvider: React.FC<{
     }
   });
 
-  // Automatically propagate Admin Global Theme & Layout updates across sessions
+  const lastAppliedAdminSigRef = useRef<string>('');
+  const lastAppliedAdminTsRef = useRef<number>(0);
+
+  // Apply Admin default layout/theme ONLY when adminDefault signature/timestamp genuinely updates
   useEffect(() => {
+    const sig = `${adminDefault.themeId}|${adminDefault.homeLayout}|${adminDefault.authLayout}|${adminDefault.forceGlobal ? '1' : '0'}|${adminDefault.updatedAt}`;
+    if (sig === lastAppliedAdminSigRef.current) return;
+    if (adminDefault.updatedAt > 0 && adminDefault.updatedAt < lastAppliedAdminTsRef.current) {
+      return;
+    }
+    lastAppliedAdminSigRef.current = sig;
+    if (adminDefault.updatedAt > lastAppliedAdminTsRef.current) {
+      lastAppliedAdminTsRef.current = adminDefault.updatedAt;
+    }
+
     setHomeState(adminDefault.homeLayout);
     setAuthState(adminDefault.authLayout);
     try {
       localStorage.removeItem(LS_HOME);
       localStorage.removeItem(LS_AUTH);
+      const savedTheme = localStorage.getItem(LS_THEME);
+      const hasUserThemeChoice = isValidTheme(savedTheme);
       const localSyncTs = Number(localStorage.getItem(LS_SYNC_TS) || '0');
-      const hasOverride = Boolean(localStorage.getItem(LS_THEME));
-      if (adminDefault.forceGlobal || adminDefault.updatedAt > localSyncTs || !hasOverride) {
+      const shouldForceTheme =
+        adminDefault.forceGlobal && adminDefault.updatedAt > localSyncTs;
+      if (!hasUserThemeChoice || shouldForceTheme) {
+        if (shouldForceTheme) {
+          localStorage.removeItem(LS_THEME);
+        }
         setThemeState(adminDefault.themeId);
-        if (adminDefault.updatedAt > localSyncTs || adminDefault.forceGlobal) {
-          localStorage.setItem(LS_SYNC_TS, String(adminDefault.updatedAt || Date.now()));
-          if (adminDefault.forceGlobal) {
-            localStorage.removeItem(LS_THEME);
-            setHasLocalOverride(false);
-          } else {
-            localStorage.setItem(LS_THEME, adminDefault.themeId);
-          }
+        setHasLocalOverride(false);
+        if (adminDefault.updatedAt) {
+          localStorage.setItem(LS_SYNC_TS, String(adminDefault.updatedAt));
         }
       }
     } catch {
@@ -253,6 +373,17 @@ export const ThemeProvider: React.FC<{
     } catch {
       // ignore
     }
+  }, []);
+
+  const setUiScale = useCallback((scale: AppUiScale) => {
+    setUiScaleState(scale);
+    applyGlobalUiScale(scale);
+    try {
+      localStorage.setItem(LS_UI_SCALE, scale);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('pr-ui-scale-changed', { detail: { scale } }));
   }, []);
 
   const setHomeLayout = useCallback((id: HomeLayoutId) => {
@@ -286,6 +417,14 @@ export const ThemeProvider: React.FC<{
 
   const themeMeta = useMemo(() => APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[0], [themeId]);
 
+  const rawUiControlsJson = useMemo(() => {
+    try {
+      return JSON.stringify(config.uiControls || {});
+    } catch {
+      return '{}';
+    }
+  }, [config.uiControls]);
+
   const uiControls = useMemo<UiControlsConfig>(() => {
     const raw = config.uiControls;
     if (!raw) return DEFAULT_UI_CONTROLS;
@@ -294,6 +433,7 @@ export const ThemeProvider: React.FC<{
       aiPassengerEnabled: raw.aiPassengerEnabled !== false,
       aiPartnerEnabled: raw.aiPartnerEnabled !== false,
       welcomeHeroStyle: raw.welcomeHeroStyle === 'poster' ? 'poster' : 'simple',
+      heroWelcomePortalEnabled: raw.heroWelcomePortalEnabled === true,
       welcomeHeroImageUrl: typeof raw.welcomeHeroImageUrl === 'string' ? raw.welcomeHeroImageUrl : '',
       heroShowOverlayText: Boolean(raw.heroShowOverlayText),
       heroShowServiceTiles: Boolean(raw.heroShowServiceTiles),
@@ -312,39 +452,147 @@ export const ThemeProvider: React.FC<{
       secondaryBtnTextColor: typeof raw.secondaryBtnTextColor === 'string' && raw.secondaryBtnTextColor ? raw.secondaryBtnTextColor : DEFAULT_UI_CONTROLS.secondaryBtnTextColor,
       maleAcceptColor: typeof raw.maleAcceptColor === 'string' && raw.maleAcceptColor ? raw.maleAcceptColor : DEFAULT_UI_CONTROLS.maleAcceptColor,
       femaleAcceptColor: typeof raw.femaleAcceptColor === 'string' && raw.femaleAcceptColor ? raw.femaleAcceptColor : DEFAULT_UI_CONTROLS.femaleAcceptColor,
+      layoutOverridesEnabled: raw.layoutOverridesEnabled !== false,
+      masterLayoutPack:
+        raw.masterLayoutPack === 'gold_studio_pro' ||
+        raw.masterLayoutPack === 'obsidian_digital' ||
+        raw.masterLayoutPack === 'compact_grid'
+          ? raw.masterLayoutPack
+          : 'classic_current',
+      passengerHomeModeLayout:
+        raw.passengerHomeModeLayout === 'center_hero_steps' || raw.passengerHomeModeLayout === 'classic'
+          ? raw.passengerHomeModeLayout
+          : 'curved_podium',
+      fleetStepLayout:
+        raw.fleetStepLayout === 'carousel_arc' ||
+        raw.fleetStepLayout === 'studio_lineup' ||
+        raw.fleetStepLayout === 'hero_grid_4'
+          ? raw.fleetStepLayout
+          : 'classic',
+      timePickerLayout:
+        raw.timePickerLayout === 'dual_scroll' || raw.timePickerLayout === 'classic'
+          ? raw.timePickerLayout
+          : 'auto_voice',
+      calendarLayout: raw.calendarLayout === 'classic' ? 'classic' : 'dark_gold_grid',
+      tripTypeLayout: raw.tripTypeLayout === 'classic' ? 'classic' : 'dark_gold_glow',
+      driverSurfaceStyle:
+        raw.driverSurfaceStyle === 'obsidian_gold' || raw.driverSurfaceStyle === 'studio_clean'
+          ? raw.driverSurfaceStyle
+          : 'default',
+      profileHeaderStyle: raw.profileHeaderStyle === 'classic' ? 'classic' : 'midnight_banner',
     };
-  }, [config.uiControls]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawUiControlsJson]);
 
-  // Apply data-theme attribute & live CSS custom properties onto <html> and <body>
+  const layoutConfig = useMemo<ResolvedLayoutConfig>(() => {
+    const enabled = uiControls.layoutOverridesEnabled !== false;
+    if (!enabled) {
+      return {
+        layoutOverridesEnabled: false,
+        masterLayoutPack: uiControls.masterLayoutPack || 'classic_current',
+        passengerHomeModeLayout: 'classic',
+        fleetStepLayout: 'classic',
+        timePickerLayout: 'classic',
+        calendarLayout: 'classic',
+        tripTypeLayout: 'classic',
+        driverSurfaceStyle: 'default',
+        profileHeaderStyle: 'classic',
+      };
+    }
+    return {
+      layoutOverridesEnabled: true,
+      masterLayoutPack: uiControls.masterLayoutPack || 'gold_studio_pro',
+      passengerHomeModeLayout: uiControls.passengerHomeModeLayout || 'curved_podium',
+      fleetStepLayout: uiControls.fleetStepLayout || 'studio_lineup',
+      timePickerLayout: uiControls.timePickerLayout || 'classic',
+      calendarLayout: uiControls.calendarLayout || 'dark_gold_grid',
+      tripTypeLayout: uiControls.tripTypeLayout || 'dark_gold_glow',
+      driverSurfaceStyle: uiControls.driverSurfaceStyle || 'default',
+      profileHeaderStyle: uiControls.profileHeaderStyle || 'midnight_banner',
+    };
+  }, [uiControls]);
+
+  // Apply data-theme, .dark class & live Design System CSS tokens onto <html> and <body>
   useEffect(() => {
     const meta = APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[0];
+    const tokens = THEME_TOKENS[meta.id] || THEME_TOKENS['classic-ivory'];
     const root = document.documentElement;
     const effectiveBg =
       !meta.isDark && meta.id === 'classic-ivory' && uiControls.screenBgColor
         ? uiControls.screenBgColor
-        : meta.bgHex;
+        : tokens.bg;
     const effectiveSurface =
       !meta.isDark && meta.id === 'classic-ivory' && uiControls.cardBgColor
         ? uiControls.cardBgColor
-        : meta.surfaceHex;
+        : tokens.surface;
 
     root.setAttribute('data-theme', meta.id);
+    root.classList.toggle('dark', meta.isDark);
     root.style.colorScheme = meta.isDark ? 'dark' : 'light';
+
+    root.style.setProperty('--ds-bg', effectiveBg);
+    root.style.setProperty('--ds-surface', effectiveSurface);
+    root.style.setProperty('--ds-surface-alt', tokens.surfaceAlt);
+    root.style.setProperty('--ds-surface-elevated', tokens.surfaceElevated);
+    root.style.setProperty('--ds-surface-warm', tokens.surfaceWarm);
+    root.style.setProperty('--ds-surface-gold', tokens.surfaceGold);
+    root.style.setProperty('--ds-canvas-soft', tokens.canvasSoft);
+    root.style.setProperty('--ds-text', tokens.text);
+    root.style.setProperty('--ds-text-muted', tokens.textMuted);
+    root.style.setProperty('--ds-border', tokens.border);
+    root.style.setProperty('--ds-border-strong', tokens.borderStrong);
+    root.style.setProperty('--ds-border-warm', tokens.borderWarm);
+    root.style.setProperty('--ds-gold', tokens.gold);
+    root.style.setProperty('--ds-gold-bright', tokens.goldBright);
+    root.style.setProperty('--ds-gold-deep', tokens.goldDeep);
+    root.style.setProperty('--ds-obsidian', tokens.obsidian);
+    root.style.setProperty('--ds-obsidian-soft', tokens.obsidianSoft);
+    root.style.setProperty('--ds-obsidian-elevated', tokens.obsidianElevated);
+    root.style.setProperty('--ds-obsidian-deep', tokens.obsidianDeep);
+
     root.style.setProperty('--pr-bg', effectiveBg);
     root.style.setProperty('--pr-surface', effectiveSurface);
-    root.style.setProperty('--pr-text', meta.textHex);
+    root.style.setProperty('--pr-text', tokens.text);
     root.style.setProperty('--pr-accent', meta.accentHex);
-    root.style.setProperty('--pr-btn-primary-bg', uiControls.primaryBtnBgColor || '#0D0D10');
-    root.style.setProperty('--pr-btn-primary-text', uiControls.primaryBtnTextColor || '#FFFFFF');
-    root.style.setProperty('--pr-btn-secondary-bg', uiControls.secondaryBtnBgColor || '#FFFFFF');
-    root.style.setProperty('--pr-btn-secondary-text', uiControls.secondaryBtnTextColor || '#0D0D10');
+    if (meta.id === 'classic-ivory') {
+      root.style.setProperty('--pr-btn-primary-bg', uiControls.primaryBtnBgColor || '#0D0D10');
+      root.style.setProperty('--pr-btn-primary-text', uiControls.primaryBtnTextColor || '#FFFFFF');
+      root.style.setProperty('--pr-btn-secondary-bg', uiControls.secondaryBtnBgColor || '#FFFFFF');
+      root.style.setProperty('--pr-btn-secondary-text', uiControls.secondaryBtnTextColor || '#0D0D10');
+    } else {
+      root.style.removeProperty('--pr-btn-primary-bg');
+      root.style.removeProperty('--pr-btn-primary-text');
+      root.style.removeProperty('--pr-btn-secondary-bg');
+      root.style.removeProperty('--pr-btn-secondary-text');
+    }
+    root.style.setProperty('--ds-male', uiControls.maleAcceptColor || '#2563EB');
+    root.style.setProperty('--ds-female', uiControls.femaleAcceptColor || '#EC4899');
     root.style.setProperty('--pr-male-accent', uiControls.maleAcceptColor || '#2563EB');
     root.style.setProperty('--pr-female-accent', uiControls.femaleAcceptColor || '#EC4899');
     if (document.body) {
       document.body.style.backgroundColor = effectiveBg;
-      document.body.style.color = meta.textHex;
+      document.body.style.color = tokens.text;
     }
   }, [themeId, uiControls]);
+
+  // Apply global app UI scale (Small / Medium / Large) immediately on load & on live settings changes
+  useEffect(() => {
+    const initial = readSavedUiScale();
+    setUiScaleState(initial);
+    applyGlobalUiScale(initial);
+    const onScaleChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ scale?: AppUiScale }>)?.detail;
+      const next = detail?.scale || readSavedUiScale();
+      setUiScaleState(next);
+      applyGlobalUiScale(next);
+    };
+    window.addEventListener('pr-ui-scale-changed', onScaleChanged);
+    window.addEventListener('storage', onScaleChanged);
+    return () => {
+      window.removeEventListener('pr-ui-scale-changed', onScaleChanged);
+      window.removeEventListener('storage', onScaleChanged);
+    };
+  }, []);
 
   const getThemeLabel = useCallback((id: AppThemeId, lang: Language) => {
     const found = APP_THEMES.find((t) => t.id === id);
@@ -356,12 +604,16 @@ export const ThemeProvider: React.FC<{
     themeId,
     themeMeta,
     isDark: themeMeta.isDark,
+    uiScale,
+    uiScaleFactor: (UI_SCALE_SPECS[uiScale] || UI_SCALE_SPECS.normal).factor,
     homeLayout,
     authLayout,
     uiControls,
+    layoutConfig,
     hasLocalOverride,
     adminDefaultConfig: adminDefault,
     setThemeId,
+    setUiScale,
     setHomeLayout,
     setAuthLayout,
     cycleTheme,

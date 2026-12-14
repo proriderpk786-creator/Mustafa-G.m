@@ -469,25 +469,25 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[9996] w-full h-[100dvh] bg-[#0D0D10] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[9996] w-full h-[100dvh] bg-ds-obsidian flex flex-col overflow-hidden"
     >
       <audio ref={remoteAudioRef} autoPlay className="hidden" />
       <div
         className={`w-full h-full flex flex-col overflow-hidden ${
-          isDark ? 'bg-[#131419] text-white' : 'bg-white text-[#0D0D10]'
+          isDark ? 'bg-ds-obsidian-soft text-white' : 'bg-white text-ds-text'
         }`}
       >
         {/* Header */}
-        <div className="bg-[#0D0D10] text-white px-4 py-3.5 flex items-center justify-between border-b border-[#D4A017]/40 shrink-0">
+        <div className="bg-ds-obsidian text-white px-4 py-3.5 flex items-center justify-between border-b border-ds-gold/40 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#D4A017] text-[#0D0D10] flex items-center justify-center font-bold text-base shrink-0 shadow-inner">
+            <div className="w-10 h-10 rounded-xl bg-ds-gold text-ds-text flex items-center justify-center font-bold text-base shrink-0 shadow-inner">
               {peerName.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
               <div className="font-display font-extrabold text-sm sm:text-base text-white truncate">
                 {peerName}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-[#F4C430] font-mono truncate">
+              <div className="flex items-center gap-1.5 text-ds-micro text-ds-gold-bright font-mono truncate">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>{displayMasked}</span>
               </div>
@@ -502,7 +502,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                 onClose();
               }
             }}
-            className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white flex items-center justify-center"
+            className="min-w-ds-touch min-h-ds-touch p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white flex items-center justify-center"
             aria-label={tr(lang, 'Close', 'بند کریں')}
           >
             <X className="w-5 h-5" />
@@ -515,7 +515,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
             type="button"
             onClick={() => setActiveTab('call')}
             className={`py-2.5 rounded-xl transition-colors inline-flex items-center justify-center gap-1.5 ${
-              activeTab === 'call' ? 'bg-[#D4A017] text-[#0D0D10]' : 'text-zinc-400 hover:text-white'
+              activeTab === 'call' ? 'bg-ds-gold text-ds-text' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Phone className="w-3.5 h-3.5" />
@@ -525,7 +525,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
             type="button"
             onClick={() => setActiveTab('chat')}
             className={`py-2.5 rounded-xl transition-colors inline-flex items-center justify-center gap-1.5 ${
-              activeTab === 'chat' ? 'bg-[#D4A017] text-[#0D0D10]' : 'text-zinc-400 hover:text-white'
+              activeTab === 'chat' ? 'bg-ds-gold text-ds-text' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
@@ -535,10 +535,10 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
         {/* Call Tab View */}
         {activeTab === 'call' && (
-          <div className="flex-1 p-6 sm:p-10 flex flex-col items-center justify-center space-y-8 bg-gradient-to-b from-[#0D0D10] via-[#121318] to-[#16171C]">
+          <div className="flex-1 p-6 sm:p-10 flex flex-col items-center justify-center space-y-8 bg-gradient-to-b from-ds-obsidian via-[#121318] to-ds-obsidian-soft">
             <div className="relative">
               <div
-                className={`w-24 h-24 rounded-full bg-gradient-to-br from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] flex items-center justify-center font-display font-black text-3xl shadow-[0_0_40px_rgba(244,196,48,0.4)] ${
+                className={`w-24 h-24 rounded-full bg-gradient-to-br from-[#FEF08A] via-ds-gold-bright to-ds-gold text-ds-text flex items-center justify-center font-display font-black text-3xl shadow-[0_0_40px_rgba(244,196,48,0.4)] ${
                   callState === 'calling' || callState === 'incoming' ? 'animate-pulse' : ''
                 }`}
               >
@@ -627,7 +627,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                   }
                 }}
                 className={`w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
-                  speakerBoost ? 'bg-[#D4A017] text-[#0D0D10] border-[#F4C430]' : 'bg-zinc-800 border-zinc-700 text-white'
+                  speakerBoost ? 'bg-ds-gold text-ds-text border-ds-gold-bright' : 'bg-zinc-800 border-zinc-700 text-white'
                 }`}
                 title={tr(lang, 'Speaker Volume', 'اسپیکر والیوم')}
               >
@@ -635,7 +635,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
               </button>
             </div>
 
-            <div className="text-[11px] text-zinc-400 text-center max-w-xs pt-1 leading-relaxed">
+            <div className="text-ds-micro text-zinc-400 text-center max-w-xs pt-1 leading-relaxed">
               {tr(
                 lang,
                 'Privacy Shield Active: Personal phone numbers stay completely hidden. Audio connects directly through PRO RIDER secure ride relay.',
@@ -647,8 +647,8 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
         {/* Chat Tab View */}
         {activeTab === 'chat' && (
-          <div className="flex-1 flex flex-col h-[390px] bg-[#09090D]">
-            <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/20 text-amber-300 text-[11px] text-center">
+          <div className="flex-1 flex flex-col h-[24.375rem] bg-[#09090D]">
+            <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/20 text-amber-300 text-ds-micro text-center">
               {tr(
                 lang,
                 'Masked Ride Channel · Personal numbers hidden · Real-time encrypted chat & voice notes',
@@ -659,7 +659,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {loadingMsgs && messages.length === 0 ? (
                 <div className="flex items-center justify-center h-full text-zinc-400 text-xs gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#F4C430]" />
+                  <Loader2 className="w-4 h-4 animate-spin text-ds-gold-bright" />
                   <span>{tr(lang, 'Loading secure channel...', 'محفوظ چیٹ لوڈ ہو رہی ہے...')}</span>
                 </div>
               ) : messages.length === 0 ? (
@@ -681,7 +681,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                       <div
                         className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs shadow-sm space-y-1.5 ${
                           isMine
-                            ? 'bg-[#D4A017] text-[#0D0D10] rounded-br-xs font-medium'
+                            ? 'bg-ds-gold text-ds-text rounded-br-xs font-medium'
                             : 'bg-zinc-800 text-zinc-100 rounded-bl-xs'
                         }`}
                       >
@@ -689,7 +689,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                           <audio controls src={m.audio_data_url} className="w-52 h-8 max-w-full" />
                         )}
                         {m.body && <div>{m.body}</div>}
-                        <div className={`text-[9px] text-end ${isMine ? 'text-zinc-800' : 'text-zinc-400'}`}>
+                        <div className={`text-ds-3xs text-end ${isMine ? 'text-zinc-800' : 'text-zinc-400'}`}>
                           {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </div>
@@ -698,7 +698,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                 })
               )}
               {peerTyping && (
-                <div className="text-[11px] text-emerald-400 italic px-1">
+                <div className="text-ds-micro text-emerald-400 italic px-1">
                   {peerName} {tr(lang, 'is typing...', 'ٹائپ کر رہے ہیں...')}
                 </div>
               )}
@@ -706,7 +706,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
             </div>
 
             {/* Input bar */}
-            <form onSubmit={handleSendText} className="p-3 bg-[#0D0D10] border-t border-zinc-800 flex items-center gap-2">
+            <form onSubmit={handleSendText} className="p-3 bg-ds-obsidian border-t border-zinc-800 flex items-center gap-2">
               {isRecording ? (
                 <button
                   type="button"
@@ -721,7 +721,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                   type="button"
                   disabled={sendingMsg}
                   onClick={startVoiceRecording}
-                  className="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[#F4C430] shrink-0 disabled:opacity-50"
+                  className="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-ds-gold-bright shrink-0 disabled:opacity-50"
                   title={tr(lang, 'Record Voice Note', 'وائس نوٹ ریکارڈ کریں')}
                 >
                   <Mic className="w-4 h-4" />
@@ -736,12 +736,12 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                   sendWsSignal(wsRef.current, 'ride:chat_typing', {});
                 }}
                 placeholder={tr(lang, 'Type a secure message...', 'محفوظ پیغام لکھیں...')}
-                className="flex-1 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-xs placeholder:text-zinc-500 focus:outline-none focus:border-[#D4A017]"
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-xs placeholder:text-zinc-500 focus:outline-none focus:border-ds-gold"
               />
               <button
                 type="submit"
                 disabled={sendingMsg || !inputVal.trim()}
-                className="p-2.5 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-bold shrink-0 shadow-md disabled:opacity-50"
+                className="p-2.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-bold shrink-0 shadow-md disabled:opacity-50"
               >
                 {sendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </button>

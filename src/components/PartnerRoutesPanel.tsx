@@ -1,23 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   CalendarDays,
   CarFront,
   Check,
   CheckCircle2,
+  ChevronDown,
+  CigaretteOff,
   Clock,
   Crosshair,
   ExternalLink,
   Loader2,
+  Luggage,
   Map as MapIcon,
   MapPin,
+  Minus,
   Navigation,
   Plus,
-  Power,
+  Repeat,
   Route as RouteIcon,
+  ShieldCheck,
+  Snowflake,
   Sparkles,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -27,6 +36,7 @@ import { useToast } from '../contexts/ToastContext';
 import { formatVehicleLabel, tr, trDay, trService } from '../i18n/translations';
 import type {
   DriverRoute,
+  DriverRouteAmenities,
   DriverRouteSeat,
   DriverRouteStop,
   FleetCategory,
@@ -46,9 +56,13 @@ import {
   triggerExternalUrl,
 } from '../utils/bookingExpiry';
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+import { AnalogClockPicker } from './AnalogClockPicker';
 import { VehicleImage } from './BrandMark';
+import { DriverRoutePublishPopup } from './DriverRoutePublishPopup';
+import { DriverRouteCard, DriverRouteDetailModal } from './DriverRouteSharedViews';
 import { LocationAutocomplete, reverseGeocodePakistan } from './LocationAutocomplete';
 import { SeatMapSelector, normalizeSeatGrid } from './SeatMapSelector';
+import { StationaryMapPin, type StationaryMapPinVariant } from './StationaryMapPin';
 import { StreetMap, type MapFocusTarget } from './StreetMap';
 
 interface PartnerRoutesPanelProps {
@@ -59,28 +73,147 @@ interface PartnerRoutesPanelProps {
   onRefreshDashboard?: () => Promise<void> | void;
 }
 
-type PinSlotTarget = 'pickup1' | 'pickup2' | 'pickup3' | 'pickup4' | 'end';
+type WorkflowStep = 1 | 2 | 3 | 4 | 5;
+type ScheduleMode = 'daily' | 'weekly' | 'one_time';
+type RideServiceId = 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing';
 
-const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const SERVICE_OPTIONS: Array<{ id: 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing'; en: string; ur: string }> = [
-  { id: 'pick_and_drop', en: 'Pick & Drop', ur: 'پِک اینڈ ڈراپ' },
-  { id: 'ride_sharing', en: 'Ride Sharing', ur: 'رائیڈ شیئرنگ' },
-  { id: 'fuel_sharing', en: 'Fuel Sharing', ur: 'فیول شیئرنگ' },
-];
-
-function generateTimeOptions(): string[] {
-  const opts: string[] = [];
-  for (let mins = 5 * 60; mins <= 23 * 60 + 30; mins += 15) {
-    const h24 = Math.floor(mins / 60);
-    const m = mins % 60;
-    const ampm = h24 >= 12 ? 'PM' : 'AM';
-    const h12 = h24 % 12 || 12;
-    opts.push(`${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`);
-  }
-  return opts;
+interface WaypointDraft {
+  id: string;
+  point: MapPoint | null;
+  time: string;
 }
 
-const TIME_OPTIONS = generateTimeOptions();
+type PinTarget =
+  | { kind: 'pickup' }
+  | { kind: 'dropoff' }
+  | { kind: 'waypoint'; id: string; index: number };
+
+type ClockTarget =
+  | { kind: 'pickup' }
+  | { kind: 'dropoff' }
+  | { kind: 'returnDeparture' }
+  | { kind: 'returnArrival' }
+  | { kind: 'dualGoReturn' }
+  | { kind: 'waypoint'; id: string; index: number };
+
+const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MAX_WAYPOINTS = 8;
+
+const SERVICE_OPTIONS: Array<{
+  id: RideServiceId;
+  en: string;
+  ur: string;
+  descEn: string;
+  descUr: string;
+}> = [
+  {
+    id: 'pick_and_drop',
+    en: 'Pick & Drop',
+    ur: 'پِک اینڈ ڈراپ',
+    descEn: 'Scheduled monthly & daily commute',
+    descUr: 'روزانہ اور ماہانہ پک اینڈ ڈراپ',
+  },
+  {
+    id: 'ride_sharing',
+    en: 'Ride Sharing',
+    ur: 'رائیڈ شیئرنگ',
+    descEn: 'Per-seat shared passenger ride',
+    descUr: 'مشترکہ سیٹ پر سفر',
+  },
+  {
+    id: 'fuel_sharing',
+    en: 'Fuel Sharing',
+    ur: 'فیول شیئرنگ',
+    descEn: 'Split fuel cost along your route',
+    descUr: 'راستے میں فیول شیئرنگ',
+  },
+];
+
+const SCHEDULE_MODES: Array<{
+  id: ScheduleMode;
+  en: string;
+  ur: string;
+  subEn: string;
+  subUr: string;
+}> = [
+  {
+    id: 'daily',
+    en: 'Daily Commute',
+    ur: 'روزانہ روٹ',
+    subEn: 'Mon–Fri or custom days',
+    subUr: 'ہفتہ وار مقررہ دن',
+  },
+  {
+    id: 'weekly',
+    en: 'Weekly Plan',
+    ur: 'ہفتہ وار شیڈول',
+    subEn: 'Selected days every week',
+    subUr: 'منتخب دن ہر ہفتے',
+  },
+  {
+    id: 'one_time',
+    en: 'Single Date',
+    ur: 'ایک دن کا سفر',
+    subEn: 'One specific travel date',
+    subUr: 'کسی ایک تاریخ کے لیے',
+  },
+];
+
+const WORKFLOW_STEPS: Array<{
+  step: WorkflowStep;
+  en: string;
+  ur: string;
+}> = [
+  { step: 1, en: 'Setup', ur: 'بنیادی' },
+  { step: 2, en: 'Time', ur: 'وقت' },
+  { step: 3, en: 'Vehicle', ur: 'گاڑی' },
+  { step: 4, en: 'Stops', ur: 'اسٹاپس' },
+  { step: 5, en: 'Publish', ur: 'پبلش' },
+];
+
+function getIsoDateOffset(daysFromToday: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function getNextMondayIso(): string {
+  const d = new Date();
+  const day = d.getDay();
+  const delta = day === 0 ? 1 : 8 - day;
+  return getIsoDateOffset(delta);
+}
+
+function formatReadableDate(iso: string, lang: Language): string {
+  if (!iso) return tr(lang, 'Select date', 'تاریخ منتخب کریں');
+  const parsed = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString(lang === 'ur' ? 'ur-PK' : 'en-US', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function addMinutesToTimeLabel(timeStr: string, addMinutes: number): string {
+  const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec((timeStr || '').trim());
+  if (!match) return timeStr || '08:45 AM';
+  let h = Number.parseInt(match[1], 10);
+  const m = Number.parseInt(match[2], 10);
+  const ampm = match[3].toUpperCase();
+  if (ampm === 'PM' && h < 12) h += 12;
+  if (ampm === 'AM' && h === 12) h = 0;
+  const total = (h * 60 + m + addMinutes + 24 * 60) % (24 * 60);
+  const nextH24 = Math.floor(total / 60);
+  const nextM = total % 60;
+  const nextAmpm = nextH24 >= 12 ? 'PM' : 'AM';
+  const nextH12 = nextH24 % 12 || 12;
+  return `${nextH12}:${String(nextM).padStart(2, '0')} ${nextAmpm}`;
+}
 
 function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const R = 6371;
@@ -93,14 +226,6 @@ function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): nu
       Math.sin(dLng / 2) *
       Math.sin(dLng / 2);
   return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-}
-
-function getSlotLabel(slot: PinSlotTarget, lang: Language): string {
-  if (slot === 'pickup1') return tr(lang, 'Pickup 1 Location', 'پہلا پک اپ مقام');
-  if (slot === 'pickup2') return tr(lang, 'Pickup 2 Location', 'دوسرا پک اپ مقام');
-  if (slot === 'pickup3') return tr(lang, 'Pickup 3 Location', 'تیسرا پک اپ مقام');
-  if (slot === 'pickup4') return tr(lang, 'Pickup 4 Location', 'چوتھا پک اپ مقام');
-  return tr(lang, 'Final End Point', 'آخری منزل (اینڈ پوائنٹ)');
 }
 
 function buildSeatStatusSummary(seats: DriverRouteSeat[], totalSeats: number) {
@@ -134,53 +259,77 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
+  const [workflowStep, setWorkflowStep] = useState<WorkflowStep>(1);
 
-  // Saved Route Multi-Step Guide Modal
+  // Published confirmation summary state
+  const [publishedSummary, setPublishedSummary] = useState<{
+    route: DriverRoute;
+    scheduleMode: ScheduleMode;
+    startDate: string;
+  } | null>(null);
+
+  // Saved Route Unified Details Modal
   const [guideRouteId, setGuideRouteId] = useState<string | null>(null);
-  const [guideStep, setGuideStep] = useState<1 | 2 | 3>(1);
+  const [routeFilter, setRouteFilter] = useState<'all' | RideServiceId>('all');
 
-  // Map Pin Picker Modal State (for Pickup 1..4 & End Point)
-  const [pinTarget, setPinTarget] = useState<PinSlotTarget | null>(null);
+  // Step 2 & Step 3 UI controls (Days Dropdown, Timing Flexibility, Date Range, Preferences)
+  const [daysDropdownOpen, setDaysDropdownOpen] = useState(false);
+  const [flexDropdownOpen, setFlexDropdownOpen] = useState(false);
+  const [timingFlexibility, setTimingFlexibility] = useState<'exact' | 'flex15' | 'flex30'>('flex15');
+  const [endDateMode, setEndDateMode] = useState<'ongoing' | 'date'>('ongoing');
+  const [endDate, setEndDate] = useState<string>('');
+  const [repeatWeekly, setRepeatWeekly] = useState<boolean>(true);
+  const [vehicleAmenities, setVehicleAmenities] = useState<DriverRouteAmenities>({
+    ac: true,
+    smoking: 'no_smoking',
+    music: false,
+    ladies_friendly: true,
+    luggage: true,
+    charger: false,
+    custom_offer: '',
+  });
+
+  // Map Pin Picker Modal State (strictly stationary center pin)
+  const [pinTarget, setPinTarget] = useState<PinTarget | null>(null);
   const [pinDraft, setPinDraft] = useState<MapPoint | null>(null);
   const [pinFocus, setPinFocus] = useState<MapFocusTarget | null>(null);
-  const [pinMoving, setPinMoving] = useState(false);
   const [pinResolving, setPinResolving] = useState(false);
   const pinReverseSeqRef = useRef(0);
   const pinTimerRef = useRef<number | null>(null);
 
-  // Editor State: Explicit 4 Pickups + End Point + Return Timings + 5-Seat Cabin
+  // Global AnalogClockPicker modal target
+  const [clockTarget, setClockTarget] = useState<ClockTarget | null>(null);
+
+  // Workflow Form State
+  const [scheduleMode, setScheduleMode] = useState<ScheduleMode>('daily');
+  const [startDate, setStartDate] = useState<string>(() => getIsoDateOffset(0));
   const [title, setTitle] = useState('');
-  const [serviceTypes, setServiceTypes] = useState<Array<'pick_and_drop' | 'ride_sharing' | 'fuel_sharing'>>([
+  const [serviceTypes, setServiceTypes] = useState<RideServiceId[]>([
     'pick_and_drop',
     'ride_sharing',
-    'fuel_sharing',
   ]);
-  const [pickup1Point, setPickup1Point] = useState<MapPoint | null>(null);
-  const [pickup1Time, setPickup1Time] = useState('08:30 AM');
-  const [pickup2Point, setPickup2Point] = useState<MapPoint | null>(null);
-  const [pickup2Time, setPickup2Time] = useState('08:40 AM');
-  const [pickup3Point, setPickup3Point] = useState<MapPoint | null>(null);
-  const [pickup3Time, setPickup3Time] = useState('08:50 AM');
-  const [pickup4Point, setPickup4Point] = useState<MapPoint | null>(null);
-  const [pickup4Time, setPickup4Time] = useState('09:00 AM');
+  const [pickupPoint, setPickupPoint] = useState<MapPoint | null>(null);
+  const [pickupTime, setPickupTime] = useState('8:30 AM');
   const [endPoint, setEndPoint] = useState<MapPoint | null>(null);
-  const [endArrivalTime, setEndArrivalTime] = useState('09:30 AM');
+  const [endArrivalTime, setEndArrivalTime] = useState('9:15 AM');
+  const [waypoints, setWaypoints] = useState<WaypointDraft[]>([]);
 
   const [isRoundTrip, setIsRoundTrip] = useState(true);
-  const [returnDepartureTime, setReturnDepartureTime] = useState('05:30 PM');
-  const [returnArrivalTime, setReturnArrivalTime] = useState('06:30 PM');
+  const [returnDepartureTime, setReturnDepartureTime] = useState('5:30 PM');
+  const [returnArrivalTime, setReturnArrivalTime] = useState('6:15 PM');
   const [scheduleDays, setScheduleDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
   const [packageDays, setPackageDays] = useState<number>(22);
+
   const [totalSeats, setTotalSeats] = useState<number>(
     Math.max(1, Math.min(28, Number(profile.seating_capacity || 4)))
   );
-  const [polyline, setPolyline] = useState<Array<[number, number]>>([]);
-  const [totalDistanceKm, setTotalDistanceKm] = useState<number>(0);
-  const [estimatedDurationMin, setEstimatedDurationMin] = useState<number>(0);
   const [seats, setSeats] = useState<DriverRouteSeat[]>(() =>
     normalizeSeatGrid([], Math.max(1, Math.min(28, Number(profile.seating_capacity || 4))))
   );
 
+  const [polyline, setPolyline] = useState<Array<[number, number]>>([]);
+  const [totalDistanceKm, setTotalDistanceKm] = useState<number>(0);
+  const [estimatedDurationMin, setEstimatedDurationMin] = useState<number>(0);
   const [detectingRoute, setDetectingRoute] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -263,46 +412,47 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     [mergedRoutes, guideRouteId]
   );
 
-  // Build compacted intermediate stops from optional Pickups 2, 3, 4
-  const compactStops = useMemo<DriverRouteStop[]>(() => {
-    const entries: Array<{ slot: 2 | 3 | 4; point: MapPoint; time: string }> = [];
-    if (pickup2Point) entries.push({ slot: 2, point: pickup2Point, time: pickup2Time });
-    if (pickup3Point) entries.push({ slot: 3, point: pickup3Point, time: pickup3Time });
-    if (pickup4Point) entries.push({ slot: 4, point: pickup4Point, time: pickup4Time });
+  const filteredPublishedRoutes = useMemo(() => {
+    if (routeFilter === 'all') return mergedRoutes;
+    return mergedRoutes.filter((r) => (r.service_types || []).includes(routeFilter));
+  }, [mergedRoutes, routeFilter]);
 
-    return entries.map((item, idx) => ({
-      id: `STP-${item.slot}`,
-      order: idx + 1,
-      address: item.point.label,
-      lat: item.point.lat,
-      lng: item.point.lng,
-      eta_time: item.time || pickup1Time,
-      return_eta_time: returnDepartureTime,
-      km_from_start: pickup1Point
-        ? Number(haversineKm(pickup1Point.lat, pickup1Point.lng, item.point.lat, item.point.lng).toFixed(1))
-        : 0,
-      is_auto_detected: false,
-    }));
-  }, [pickup1Point, pickup1Time, pickup2Point, pickup2Time, pickup3Point, pickup3Time, pickup4Point, pickup4Time, returnDepartureTime]);
+  // Build compacted intermediate stops from dynamic waypoints
+  const compactStops = useMemo<DriverRouteStop[]>(() => {
+    return waypoints
+      .filter((w): w is WaypointDraft & { point: MapPoint } => Boolean(w.point))
+      .map((item, idx) => ({
+        id: item.id || `STP-${idx + 1}`,
+        order: idx + 1,
+        address: item.point.label,
+        lat: item.point.lat,
+        lng: item.point.lng,
+        eta_time: item.time || pickupTime,
+        return_eta_time: returnDepartureTime,
+        km_from_start: pickupPoint
+          ? Number(haversineKm(pickupPoint.lat, pickupPoint.lng, item.point.lat, item.point.lng).toFixed(1))
+          : 0,
+        is_auto_detected: false,
+      }));
+  }, [waypoints, pickupPoint, pickupTime, returnDepartureTime]);
 
   const resetForm = (baseSeatsCount?: number) => {
     const cap = Math.max(1, Math.min(28, Number(baseSeatsCount || profile.seating_capacity || 4)));
     setEditingRouteId(null);
+    setWorkflowStep(1);
+    setPublishedSummary(null);
+    setScheduleMode('daily');
+    setStartDate(getIsoDateOffset(0));
     setTitle('');
-    setServiceTypes(['pick_and_drop', 'ride_sharing', 'fuel_sharing']);
-    setPickup1Point(null);
-    setPickup1Time('08:30 AM');
-    setPickup2Point(null);
-    setPickup2Time('08:40 AM');
-    setPickup3Point(null);
-    setPickup3Time('08:50 AM');
-    setPickup4Point(null);
-    setPickup4Time('09:00 AM');
+    setServiceTypes(['pick_and_drop', 'ride_sharing']);
+    setPickupPoint(null);
+    setPickupTime('8:30 AM');
     setEndPoint(null);
-    setEndArrivalTime('09:30 AM');
+    setEndArrivalTime('9:15 AM');
+    setWaypoints([]);
     setIsRoundTrip(true);
-    setReturnDepartureTime('05:30 PM');
-    setReturnArrivalTime('06:30 PM');
+    setReturnDepartureTime('5:30 PM');
+    setReturnArrivalTime('6:15 PM');
     setScheduleDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
     setPackageDays(22);
     setTotalSeats(cap);
@@ -310,42 +460,46 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     setTotalDistanceKm(0);
     setEstimatedDurationMin(0);
     setSeats(normalizeSeatGrid([], cap));
+    setVehicleAmenities({
+      ac: true,
+      smoking: 'no_smoking',
+      music: false,
+      ladies_friendly: true,
+      luggage: true,
+      charger: false,
+      custom_offer: '',
+    });
   };
 
   const openEditRoute = (r: DriverRoute) => {
     const rawStops = Array.isArray(r.stops) ? r.stops : [];
     setEditingRouteId(r.id);
+    setPublishedSummary(null);
+    setWorkflowStep(1);
+    setScheduleMode(r.package_days === 1 ? 'one_time' : (r.schedule_days?.length || 0) >= 5 ? 'daily' : 'weekly');
+    setStartDate(getIsoDateOffset(0));
     setTitle(r.title || '');
-    setServiceTypes(r.service_types?.length ? r.service_types : ['pick_and_drop', 'ride_sharing']);
-    setPickup1Point({ label: r.start_address, lat: r.start_lat, lng: r.start_lng });
-    setPickup1Time(r.pickup_first_time || r.leave_home_time || '08:30 AM');
-
-    setPickup2Point(
-      rawStops[0]
-        ? { label: rawStops[0].address, lat: Number(rawStops[0].lat), lng: Number(rawStops[0].lng) }
-        : null
+    setServiceTypes(
+      r.service_types?.length
+        ? (r.service_types.filter(
+            (s): s is RideServiceId => s === 'pick_and_drop' || s === 'ride_sharing' || s === 'fuel_sharing'
+          ) as RideServiceId[])
+        : ['pick_and_drop', 'ride_sharing']
     );
-    setPickup2Time(rawStops[0]?.eta_time || '08:40 AM');
-
-    setPickup3Point(
-      rawStops[1]
-        ? { label: rawStops[1].address, lat: Number(rawStops[1].lat), lng: Number(rawStops[1].lng) }
-        : null
-    );
-    setPickup3Time(rawStops[1]?.eta_time || '08:50 AM');
-
-    setPickup4Point(
-      rawStops[2]
-        ? { label: rawStops[2].address, lat: Number(rawStops[2].lat), lng: Number(rawStops[2].lng) }
-        : null
-    );
-    setPickup4Time(rawStops[2]?.eta_time || '09:00 AM');
-
+    setPickupPoint({ label: r.start_address, lat: r.start_lat, lng: r.start_lng });
+    setPickupTime(r.pickup_first_time || r.leave_home_time || '8:30 AM');
     setEndPoint({ label: r.end_address, lat: r.end_lat, lng: r.end_lng });
-    setEndArrivalTime(r.end_arrival_time || '09:30 AM');
+    setEndArrivalTime(r.end_arrival_time || '9:15 AM');
+    setWaypoints(
+      rawStops.slice(0, MAX_WAYPOINTS).map((st, idx) => ({
+        id: st.id || `WP-${Date.now()}-${idx}`,
+        point: { label: st.address, lat: Number(st.lat), lng: Number(st.lng) },
+        time: st.eta_time || addMinutesToTimeLabel(r.pickup_first_time || '8:30 AM', (idx + 1) * 10),
+      }))
+    );
     setIsRoundTrip(Boolean(r.is_round_trip));
-    setReturnDepartureTime(r.return_departure_time || '05:30 PM');
-    setReturnArrivalTime(r.return_arrival_time || '06:30 PM');
+    setReturnDepartureTime(r.return_departure_time || '5:30 PM');
+    setReturnArrivalTime(r.return_arrival_time || '6:15 PM');
     setScheduleDays(r.schedule_days?.length ? r.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
     setPackageDays(r.package_days || 22);
     setTotalSeats(r.total_seats || 4);
@@ -353,13 +507,106 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     setTotalDistanceKm(Number(r.total_distance_km || 0));
     setEstimatedDurationMin(Number(r.estimated_duration_min || 0));
     setSeats(normalizeSeatGrid(r.seats || [], r.total_seats || 4));
+    setVehicleAmenities(
+      r.vehicle_amenities
+        ? {
+            ac: Boolean(r.vehicle_amenities.ac),
+            smoking: r.vehicle_amenities.smoking === 'allowed' ? 'allowed' : 'no_smoking',
+            music: Boolean(r.vehicle_amenities.music),
+            ladies_friendly: Boolean(r.vehicle_amenities.ladies_friendly),
+            luggage: Boolean(r.vehicle_amenities.luggage),
+            charger: Boolean(r.vehicle_amenities.charger),
+            custom_offer: r.vehicle_amenities.custom_offer || '',
+          }
+        : {
+            ac: true,
+            smoking: 'no_smoking',
+            music: false,
+            ladies_friendly: true,
+            luggage: true,
+            charger: false,
+            custom_offer: '',
+          }
+    );
     setEditorOpen(true);
+  };
+
+  const handleScheduleModeChange = (mode: ScheduleMode) => {
+    setScheduleMode(mode);
+    if (mode === 'daily') {
+      setScheduleDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+      setPackageDays(22);
+    } else if (mode === 'weekly') {
+      if (scheduleDays.length === 0) setScheduleDays(['Mon', 'Wed', 'Fri']);
+      setPackageDays(26);
+    } else {
+      const parsed = new Date(`${startDate}T12:00:00`);
+      const dayName = WEEK_DAYS[(parsed.getDay() + 6) % 7] || 'Mon';
+      setScheduleDays([dayName]);
+      setPackageDays(1);
+    }
+  };
+
+  const handleDateChange = (nextIso: string) => {
+    setStartDate(nextIso);
+    if (scheduleMode === 'one_time' && nextIso) {
+      const parsed = new Date(`${nextIso}T12:00:00`);
+      if (!Number.isNaN(parsed.getTime())) {
+        const dayName = WEEK_DAYS[(parsed.getDay() + 6) % 7] || 'Mon';
+        setScheduleDays([dayName]);
+      }
+    }
   };
 
   const handleCapacityChange = (nextCap: number) => {
     const clean = Math.max(1, Math.min(28, nextCap));
     setTotalSeats(clean);
     setSeats((prev) => normalizeSeatGrid(prev, clean));
+  };
+
+  const handleAddWaypoint = () => {
+    if (waypoints.length >= MAX_WAYPOINTS) {
+      toast.warning(
+        tr(
+          lang,
+          `Maximum ${MAX_WAYPOINTS} intermediate stops supported per route.`,
+          `فی روٹ زیادہ سے زیادہ ${MAX_WAYPOINTS} درمیانی اسٹاپس شامل ہو سکتے ہیں۔`
+        )
+      );
+      return;
+    }
+    const suggestedTime = addMinutesToTimeLabel(pickupTime, (waypoints.length + 1) * 10);
+    setWaypoints((prev) => [
+      ...prev,
+      {
+        id: `WP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        point: null,
+        time: suggestedTime,
+      },
+    ]);
+  };
+
+  const handleRemoveWaypoint = (id: string) => {
+    setWaypoints((prev) => prev.filter((w) => w.id !== id));
+  };
+
+  const handleMoveWaypoint = (index: number, direction: -1 | 1) => {
+    setWaypoints((prev) => {
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(targetIndex, 0, moved);
+      return copy;
+    });
+  };
+
+  const handleUpdateWaypointPoint = (id: string, pt: MapPoint | null) => {
+    setWaypoints((prev) => prev.map((w) => (w.id === id ? { ...w, point: pt } : w)));
+  };
+
+  const handleUpdateWaypointTime = (id: string, nextTime: string) => {
+    setWaypoints((prev) => prev.map((w) => (w.id === id ? { ...w, time: nextTime } : w)));
   };
 
   const runRoutePreview = async (
@@ -388,7 +635,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
         role: 'partner',
         body: {
           points,
-          leaveHomeTime: pickup1Time,
+          leaveHomeTime: pickupTime,
           returnDepartureTime,
           autoDetectStops,
         },
@@ -397,8 +644,12 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       if (Array.isArray(res.coordinates) && res.coordinates.length >= 2) {
         setPolyline(res.coordinates);
       }
-      setTotalDistanceKm(Number(res.distanceKm || 0));
-      setEstimatedDurationMin(Number(res.durationMin || 0));
+      if (Number(res.distanceKm || 0) > 0) {
+        setTotalDistanceKm(Number(res.distanceKm));
+      }
+      if (Number(res.durationMin || 0) > 0) {
+        setEstimatedDurationMin(Number(res.durationMin));
+      }
 
       if (Array.isArray(res.stopEtas) && res.stopEtas.length >= 2) {
         const lastEta = res.stopEtas[res.stopEtas.length - 1];
@@ -407,89 +658,96 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       }
 
       if (autoDetectStops && Array.isArray(res.suggestedStops) && res.suggestedStops.length > 0) {
-        const picked = res.suggestedStops.slice(0, 3);
-        if (picked[0]) {
-          setPickup2Point({ label: picked[0].address, lat: picked[0].lat, lng: picked[0].lng });
-          if (picked[0].eta_time) setPickup2Time(picked[0].eta_time);
-        }
-        if (picked[1]) {
-          setPickup3Point({ label: picked[1].address, lat: picked[1].lat, lng: picked[1].lng });
-          if (picked[1].eta_time) setPickup3Time(picked[1].eta_time);
-        }
-        if (picked[2]) {
-          setPickup4Point({ label: picked[2].address, lat: picked[2].lat, lng: picked[2].lng });
-          if (picked[2].eta_time) setPickup4Time(picked[2].eta_time);
-        }
+        const picked = res.suggestedStops.slice(0, 4);
+        setWaypoints(
+          picked.map((st, idx) => ({
+            id: `WP-AUTO-${Date.now()}-${idx}`,
+            point: { label: st.address, lat: st.lat, lng: st.lng },
+            time: st.eta_time || addMinutesToTimeLabel(pickupTime, (idx + 1) * 10),
+          }))
+        );
         toast.success(
           tr(
             lang,
-            `${picked.length} pickups auto-filled along your ${res.distanceKm} km road route!`,
-            `آپ کے ${res.distanceKm} کلومیٹر روٹ پر ${picked.length} پک اپ پوائنٹس خودکار شامل ہو گئے!`
+            `${picked.length} intermediate stops auto-filled along your route.`,
+            `آپ کے روٹ پر ${picked.length} درمیانی اسٹاپس خودکار شامل ہو گئے۔`
           )
         );
       }
     } catch {
-      // Fallback gracefully when map server is unavailable
+      // Fallback gracefully — StreetMap also calculates routes live via Google Maps Routes API
     } finally {
       setDetectingRoute(false);
     }
   };
 
-  // Automatic road line calculation whenever Pickup 1 & End Point are set
+  // Automatic road preview when pickup, drop-off, or waypoints change
   const previewTriggerKey = useMemo(() => {
-    if (!pickup1Point || !endPoint) return '';
+    if (!pickupPoint || !endPoint) return '';
     return [
-      pickup1Point.lat.toFixed(4),
-      pickup1Point.lng.toFixed(4),
-      pickup2Point ? `${pickup2Point.lat.toFixed(4)},${pickup2Point.lng.toFixed(4)}` : 'none',
-      pickup3Point ? `${pickup3Point.lat.toFixed(4)},${pickup3Point.lng.toFixed(4)}` : 'none',
-      pickup4Point ? `${pickup4Point.lat.toFixed(4)},${pickup4Point.lng.toFixed(4)}` : 'none',
+      pickupPoint.lat.toFixed(4),
+      pickupPoint.lng.toFixed(4),
+      compactStops.map((s) => `${s.lat.toFixed(4)},${s.lng.toFixed(4)}`).join(';'),
       endPoint.lat.toFixed(4),
       endPoint.lng.toFixed(4),
     ].join('|');
-  }, [pickup1Point, pickup2Point, pickup3Point, pickup4Point, endPoint]);
+  }, [pickupPoint, compactStops, endPoint]);
 
   useEffect(() => {
-    if (!editorOpen || !previewTriggerKey || !pickup1Point || !endPoint) return;
+    if (!editorOpen || !previewTriggerKey || !pickupPoint || !endPoint) return;
     const t = window.setTimeout(() => {
-      void runRoutePreview(pickup1Point, endPoint, compactStops, false);
+      void runRoutePreview(pickupPoint, endPoint, compactStops, false);
     }, 350);
     return () => window.clearTimeout(t);
   }, [editorOpen, previewTriggerKey]);
 
   const handleAutoDetectClick = () => {
-    if (!pickup1Point || !endPoint) {
+    if (!pickupPoint || !endPoint) {
       toast.warning(
         tr(
           lang,
-          'Please set Pickup 1 and Final End Point first.',
-          'پہلے پہلا پک اپ اور آخری منزل منتخب کریں۔'
+          'Set Pickup and Final Drop-off first to auto-detect stops.',
+          'اسٹاپس خودکار بھرنے کے لیے پہلے پک اپ اور آخری منزل منتخب کریں۔'
         )
       );
       return;
     }
-    void runRoutePreview(pickup1Point, endPoint, compactStops, true);
+    void runRoutePreview(pickupPoint, endPoint, compactStops, true);
   };
 
-  // Open Map Pin Picker Modal for Pickup 1..4 or End Point
-  const openPinPickerFor = (target: PinSlotTarget) => {
-    const existing =
-      target === 'pickup1'
-        ? pickup1Point
-        : target === 'pickup2'
-        ? pickup2Point
-        : target === 'pickup3'
-        ? pickup3Point
-        : target === 'pickup4'
-        ? pickup4Point
-        : endPoint;
+  // Stationary Map Pin Picker helpers
+  const getPinTargetLabel = (target: PinTarget): string => {
+    if (target.kind === 'pickup') return tr(lang, 'Stop #1 · Pickup Location', 'اسٹاپ 1 · پک اپ مقام');
+    if (target.kind === 'dropoff') {
+      return tr(
+        lang,
+        `Stop #${compactStops.length + 2} · Final Drop-off`,
+        `اسٹاپ ${compactStops.length + 2} · آخری منزل`
+      );
+    }
+    return tr(lang, `Stop #${target.index + 2} · Waypoint`, `اسٹاپ ${target.index + 2} · درمیانی اسٹاپ`);
+  };
 
-    const fallbackCenter =
-      existing ||
-      pickup4Point ||
-      pickup3Point ||
-      pickup2Point ||
-      pickup1Point ||
+  const getPinTargetVariant = (target: PinTarget): StationaryMapPinVariant => {
+    if (target.kind === 'pickup') return 'pickup';
+    if (target.kind === 'dropoff') return 'dropoff';
+    return 'waypoint';
+  };
+
+  const getPinTargetGlyph = (target: PinTarget): string => {
+    if (target.kind === 'pickup') return '1';
+    if (target.kind === 'dropoff') return String(compactStops.length + 2);
+    return String(target.index + 2);
+  };
+
+  const openPinPickerFor = (target: PinTarget) => {
+    let existing: MapPoint | null = null;
+    if (target.kind === 'pickup') existing = pickupPoint;
+    else if (target.kind === 'dropoff') existing = endPoint;
+    else existing = waypoints.find((w) => w.id === target.id)?.point || null;
+
+    const fallbackCenter: MapPoint = existing ||
+      pickupPoint ||
       endPoint || {
         label: 'Faizabad Interchange, Islamabad / Rawalpindi',
         lat: 33.664963,
@@ -498,9 +756,8 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
 
     setPinTarget(target);
     setPinDraft(existing || { label: fallbackCenter.label, lat: fallbackCenter.lat, lng: fallbackCenter.lng });
-    setPinFocus({ lat: fallbackCenter.lat, lng: fallbackCenter.lng, zoom: 14, ts: Date.now() });
+    setPinFocus({ lat: fallbackCenter.lat, lng: fallbackCenter.lng, zoom: 15, ts: Date.now() });
     setPinResolving(false);
-    setPinMoving(false);
   };
 
   const handlePinMapCenterChange = (lat: number, lng: number) => {
@@ -535,16 +792,17 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       lat: pinDraft.lat,
       lng: pinDraft.lng,
     };
-    if (pinTarget === 'pickup1') setPickup1Point(cleanPoint);
-    else if (pinTarget === 'pickup2') setPickup2Point(cleanPoint);
-    else if (pinTarget === 'pickup3') setPickup3Point(cleanPoint);
-    else if (pinTarget === 'pickup4') setPickup4Point(cleanPoint);
-    else setEndPoint(cleanPoint);
+    if (pinTarget.kind === 'pickup') setPickupPoint(cleanPoint);
+    else if (pinTarget.kind === 'dropoff') {
+      setEndPoint(cleanPoint);
+      if (pickupPoint && workflowStep === 1) {
+        setWorkflowStep(2);
+      }
+    } else handleUpdateWaypointPoint(pinTarget.id, cleanPoint);
 
+    const confirmedName = getPinTargetLabel(pinTarget);
     setPinTarget(null);
-    toast.success(
-      tr(lang, `${getSlotLabel(pinTarget, 'en')} pinned!`, `${getSlotLabel(pinTarget, 'ur')} کنفرم ہو گیا!`)
-    );
+    toast.success(`${confirmedName} ${tr(lang, 'confirmed.', 'کنفرم ہو گیا۔')}`);
   };
 
   const handleEditorSeatToggle = (seatNumber: number, nextStatus: 'available' | 'booked', gender: SeatGender | null) => {
@@ -606,19 +864,46 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     }
   };
 
-  const handleSaveRoute = async () => {
-    if (!pickup1Point || !endPoint) {
-      toast.error(
+  const canAdvanceFromStep = (step: WorkflowStep): boolean => {
+    if (step === 1) return Boolean(pickupPoint && endPoint);
+    if (step === 2) return Boolean(pickupTime && endArrivalTime && scheduleDays.length > 0);
+    if (step === 3) return serviceTypes.length > 0 && totalSeats >= 1;
+    return true;
+  };
+
+  const goToStep = (next: WorkflowStep) => {
+    if (next > 1 && (!pickupPoint || !endPoint)) {
+      toast.warning(
         tr(
           lang,
-          'Please set Pickup 1 and Final End Point before publishing.',
-          'روٹ پبلش کرنے سے پہلے پہلا پک اپ اور آخری منزل منتخب کریں۔'
+          'Please select both Pickup and Drop-off locations first.',
+          'آگے بڑھنے سے پہلے پک اپ اور ڈراپ آف دونوں مقامات منتخب کریں۔'
         )
       );
       return;
     }
+    if (next > 3 && serviceTypes.length === 0) {
+      toast.warning(tr(lang, 'Select at least one ride type.', 'کم از کم ایک رائیڈ ٹائپ منتخب کریں۔'));
+      return;
+    }
+    setWorkflowStep(next);
+  };
+
+  const handleSaveRoute = async () => {
+    if (!pickupPoint || !endPoint) {
+      toast.error(
+        tr(
+          lang,
+          'Please set Pickup and Final Drop-off before publishing.',
+          'روٹ پبلش کرنے سے پہلے پک اپ اور آخری منزل منتخب کریں۔'
+        )
+      );
+      setWorkflowStep(1);
+      return;
+    }
     if (serviceTypes.length === 0) {
-      toast.error(tr(lang, 'Select at least one service type.', 'کم از کم ایک سروس منتخب کریں۔'));
+      toast.error(tr(lang, 'Select at least one ride type.', 'کم از کم ایک سروس منتخب کریں۔'));
+      setWorkflowStep(3);
       return;
     }
 
@@ -626,7 +911,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       polyline.length >= 2
         ? polyline
         : [
-            [pickup1Point.lat, pickup1Point.lng],
+            [pickupPoint.lat, pickupPoint.lng],
             ...compactStops.map((s) => [s.lat, s.lng] as [number, number]),
             [endPoint.lat, endPoint.lng],
           ];
@@ -647,7 +932,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       estimatedDurationMin > 0 ? estimatedDurationMin : Math.max(10, Math.round(fallbackDist * 2.2));
     const draftRouteId = editingRouteId || `DRT-${Date.now()}`;
     const routeTitle =
-      title.trim() || `${pickup1Point.label.split(',')[0]} → ${endPoint.label.split(',')[0]}`;
+      title.trim() || `${pickupPoint.label.split(',')[0]} → ${endPoint.label.split(',')[0]}`;
 
     setSaving(true);
     try {
@@ -660,14 +945,14 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
             id: editingRouteId || undefined,
             title: routeTitle,
             serviceTypes,
-            startAddress: pickup1Point.label,
-            startLat: pickup1Point.lat,
-            startLng: pickup1Point.lng,
+            startAddress: pickupPoint.label,
+            startLat: pickupPoint.lat,
+            startLng: pickupPoint.lng,
             endAddress: endPoint.label,
             endLat: endPoint.lat,
             endLng: endPoint.lng,
-            leaveHomeTime: pickup1Time,
-            pickupFirstTime: pickup1Time,
+            leaveHomeTime: pickupTime,
+            pickupFirstTime: pickupTime,
             endArrivalTime,
             returnDepartureTime,
             returnArrivalTime,
@@ -679,6 +964,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
             vehicleCategoryId: profile.vehicle_category_id,
             vehicleName: profile.vehicle_name,
             vehicleNumber: profile.vehicle_number,
+            vehicleAmenities,
             totalSeats,
             routePolyline: fallbackPolyline,
             stops: compactStops,
@@ -686,7 +972,10 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
           },
         });
         if (res?.route) {
-          savedRoute = res.route;
+          savedRoute = {
+            ...res.route,
+            vehicle_amenities: res.route.vehicle_amenities || vehicleAmenities,
+          };
         }
       } catch {
         // Fallback smoothly to Firestore if local server SQLite session is unavailable
@@ -703,14 +992,14 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
         partner_verification_status: profile.verification_status,
         title: routeTitle,
         service_types: serviceTypes,
-        start_address: pickup1Point.label,
-        start_lat: pickup1Point.lat,
-        start_lng: pickup1Point.lng,
+        start_address: pickupPoint.label,
+        start_lat: pickupPoint.lat,
+        start_lng: pickupPoint.lng,
         end_address: endPoint.label,
         end_lat: endPoint.lat,
         end_lng: endPoint.lng,
-        leave_home_time: pickup1Time,
-        pickup_first_time: pickup1Time,
+        leave_home_time: pickupTime,
+        pickup_first_time: pickupTime,
         end_arrival_time: endArrivalTime,
         return_departure_time: returnDepartureTime,
         return_arrival_time: returnArrivalTime,
@@ -722,6 +1011,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
         vehicle_category_id: profile.vehicle_category_id || 'fleet-comfort',
         vehicle_name: profile.vehicle_name || 'Verified Car',
         vehicle_number: profile.vehicle_number || '',
+        vehicle_amenities: vehicleAmenities,
         total_seats: totalSeats,
         rate_per_km_pkr: 30,
         route_polyline: fallbackPolyline,
@@ -740,17 +1030,20 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
         throw new Error(tr(lang, 'Failed to save driver route.', 'روٹ محفوظ کرنے میں خرابی آئی۔'));
       }
 
+      setRoutes((prev) => [firestorePayload, ...prev.filter((r) => r.id !== firestorePayload.id)]);
+
       toast.success(
         editingRouteId
-          ? tr(lang, 'Route updated and synced live for passengers!', 'آپ کا روٹ اپڈیٹ ہو کر مسافروں کے لیے لائیو ہو گیا!')
-          : tr(
-              lang,
-              'Daily route registered & synced! Passengers can now view your route & request seats.',
-              'آپ کا روزانہ روٹ رجسٹر اور لائیو ہو گیا! اب مسافر آپ کی سیٹ کی درخواست بھیج سکتے ہیں۔'
-            )
+          ? tr(lang, 'Route updated and synced live for passengers.', 'آپ کا روٹ اپڈیٹ ہو کر مسافروں کے لیے لائیو ہو گیا۔')
+          : tr(lang, 'Route published live! Summary ready below.', 'آپ کا روٹ لائیو پبلش ہو گیا! مکمل خلاصہ نیچے موجود ہے۔')
       );
-      setEditorOpen(false);
-      resetForm();
+
+      setPublishedSummary({
+        route: firestorePayload,
+        scheduleMode,
+        startDate,
+      });
+      setWorkflowStep(5);
       await loadRoutes();
       await onRefreshDashboard?.();
     } catch (err: any) {
@@ -782,7 +1075,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       setRoutes((prev) => prev.map((r) => (r.id === routeId ? { ...r, is_active: nextState } : r)));
       toast.success(
         nextState
-          ? tr(lang, 'Route is now LIVE for passengers.', 'روٹ اب مسافروں کے لیے آن ہے۔')
+          ? tr(lang, 'Route is now live for passengers.', 'روٹ اب مسافروں کے لیے آن ہے۔')
           : tr(lang, 'Route paused.', 'روٹ عارضی طور پر بند کر دیا گیا ہے۔')
       );
     } else {
@@ -804,6 +1097,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     if (ok) {
       setRoutes((prev) => prev.filter((r) => r.id !== routeId));
       if (guideRouteId === routeId) setGuideRouteId(null);
+      if (publishedSummary?.route.id === routeId) setPublishedSummary(null);
       toast.success(tr(lang, 'Route deleted.', 'روٹ ختم کر دیا گیا۔'));
     } else {
       toast.error(tr(lang, 'Delete failed', 'روٹ ختم نہیں ہو سکا'));
@@ -811,12 +1105,12 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
   };
 
   const mapPreviewRoute = useMemo<RouteResult | null>(() => {
-    if (!pickup1Point || !endPoint) return null;
+    if (!pickupPoint || !endPoint) return null;
     const coords: Array<[number, number]> =
       polyline.length >= 2
         ? polyline
         : [
-            [pickup1Point.lat, pickup1Point.lng],
+            [pickupPoint.lat, pickupPoint.lng],
             ...compactStops.map((s) => [s.lat, s.lng] as [number, number]),
             [endPoint.lat, endPoint.lng],
           ];
@@ -825,14 +1119,14 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       durationMin: estimatedDurationMin || 15,
       coordinates: coords,
     };
-  }, [pickup1Point, endPoint, polyline, compactStops, totalDistanceKm, estimatedDurationMin]);
+  }, [pickupPoint, endPoint, polyline, compactStops, totalDistanceKm, estimatedDurationMin]);
 
   const editorMapCenter = useMemo<[number, number]>(() => {
-    if (pickup1Point) return [pickup1Point.lat, pickup1Point.lng];
+    if (pickupPoint) return [pickupPoint.lat, pickupPoint.lng];
     if (endPoint) return [endPoint.lat, endPoint.lng];
     if (compactStops[0]) return [compactStops[0].lat, compactStops[0].lng];
     return [33.6844, 73.0479];
-  }, [pickup1Point, endPoint, compactStops]);
+  }, [pickupPoint, endPoint, compactStops]);
 
   const editorRouteStops = useMemo(
     () =>
@@ -846,1546 +1140,369 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     [compactStops]
   );
 
-  const pickupSlots: Array<{
-    key: 'pickup1' | 'pickup2' | 'pickup3' | 'pickup4';
-    num: 1 | 2 | 3 | 4;
-    required: boolean;
-    point: MapPoint | null;
-    setPoint: (pt: MapPoint | null) => void;
-    time: string;
-    setTime: (t: string) => void;
-    titleEn: string;
-    titleUr: string;
-    timeEn: string;
-    timeUr: string;
-    placeholderEn: string;
-    placeholderUr: string;
-  }> = [
-    {
-      key: 'pickup1',
-      num: 1,
-      required: true,
-      point: pickup1Point,
-      setPoint: setPickup1Point,
-      time: pickup1Time,
-      setTime: setPickup1Time,
-      titleEn: 'Pickup 1 (Required)',
-      titleUr: 'پہلا پک اپ (لازمی)',
-      timeEn: 'Pickup 1 Time',
-      timeUr: 'پہلا پک اپ وقت',
-      placeholderEn: 'Search or pin Pickup 1...',
-      placeholderUr: 'پہلا پک اپ تلاش یا پن کریں...',
-    },
-    {
-      key: 'pickup2',
-      num: 2,
-      required: false,
-      point: pickup2Point,
-      setPoint: setPickup2Point,
-      time: pickup2Time,
-      setTime: setPickup2Time,
-      titleEn: 'Pickup 2 (Optional)',
-      titleUr: 'دوسرا پک اپ (اختیاری)',
-      timeEn: 'Pickup 2 Time',
-      timeUr: 'دوسرا پک اپ وقت',
-      placeholderEn: 'Search / pin Pickup 2 (optional)',
-      placeholderUr: 'دوسرا پک اپ (اختیاری)',
-    },
-    {
-      key: 'pickup3',
-      num: 3,
-      required: false,
-      point: pickup3Point,
-      setPoint: setPickup3Point,
-      time: pickup3Time,
-      setTime: setPickup3Time,
-      titleEn: 'Pickup 3 (Optional)',
-      titleUr: 'تیسرا پک اپ (اختیاری)',
-      timeEn: 'Pickup 3 Time',
-      timeUr: 'تیسرا پک اپ وقت',
-      placeholderEn: 'Search / pin Pickup 3 (optional)',
-      placeholderUr: 'تیسرا پک اپ (اختیاری)',
-    },
-    {
-      key: 'pickup4',
-      num: 4,
-      required: false,
-      point: pickup4Point,
-      setPoint: setPickup4Point,
-      time: pickup4Time,
-      setTime: setPickup4Time,
-      titleEn: 'Pickup 4 (Optional)',
-      titleUr: 'چوتھا پک اپ (اختیاری)',
-      timeEn: 'Pickup 4 Time',
-      timeUr: 'چوتھا پک اپ وقت',
-      placeholderEn: 'Search / pin Pickup 4 (optional)',
-      placeholderUr: 'چوتھا پک اپ (اختیاری)',
-    },
-  ];
+  // Full sequential manifest for review & summary
+  const sequentialManifest = useMemo(() => {
+    const list: Array<{
+      number: number;
+      role: 'pickup' | 'waypoint' | 'dropoff';
+      address: string;
+      time: string;
+    }> = [];
+    if (pickupPoint) {
+      list.push({
+        number: 1,
+        role: 'pickup',
+        address: pickupPoint.label,
+        time: pickupTime,
+      });
+    }
+    compactStops.forEach((st, idx) => {
+      list.push({
+        number: idx + 2,
+        role: 'waypoint',
+        address: st.address,
+        time: st.eta_time,
+      });
+    });
+    if (endPoint) {
+      list.push({
+        number: compactStops.length + 2,
+        role: 'dropoff',
+        address: endPoint.label,
+        time: endArrivalTime,
+      });
+    }
+    return list;
+  }, [pickupPoint, pickupTime, compactStops, endPoint, endArrivalTime]);
+
+  const editorSeatSummary = useMemo(
+    () => buildSeatStatusSummary(seats, totalSeats),
+    [seats, totalSeats]
+  );
 
   const editorTimeSummary = formatSimpleTimeRange(
-    pickup1Time,
+    pickupTime,
     isRoundTrip ? returnArrivalTime : endArrivalTime,
     lang,
-    pickup1Time
+    pickupTime
   );
-  const editorDaysSummary = formatShortcutDaysRange(scheduleDays, lang);
+  const editorDaysSummary =
+    scheduleMode === 'one_time'
+      ? formatReadableDate(startDate, lang)
+      : formatShortcutDaysRange(scheduleDays, lang);
+
+  // Active clock picker value & title resolver
+  const clockMeta = useMemo(() => {
+    if (!clockTarget) return null;
+    if (clockTarget.kind === 'pickup') {
+      return {
+        value: pickupTime,
+        title: tr(lang, 'Departure Time', 'روانگی کا وقت'),
+        dualMode: false,
+      };
+    }
+    if (clockTarget.kind === 'dropoff') {
+      return {
+        value: endArrivalTime,
+        title: tr(lang, 'Destination Arrival Time', 'منزل پر پہنچنے کا وقت'),
+        dualMode: false,
+      };
+    }
+    if (clockTarget.kind === 'returnDeparture') {
+      return {
+        value: returnDepartureTime,
+        title: tr(lang, 'Return Departure Time', 'واپسی روانگی کا وقت'),
+        dualMode: false,
+      };
+    }
+    if (clockTarget.kind === 'returnArrival') {
+      return {
+        value: returnArrivalTime,
+        title: tr(lang, 'Return Arrival Time', 'واپسی پہنچنے کا وقت'),
+        dualMode: false,
+      };
+    }
+    if (clockTarget.kind === 'dualGoReturn') {
+      return {
+        value: pickupTime,
+        title: tr(lang, 'Go & Return Departure Times', 'جانے اور واپسی کے اوقات'),
+        dualMode: true,
+      };
+    }
+    const wp = waypoints.find((w) => w.id === clockTarget.id);
+    return {
+      value: wp?.time || pickupTime,
+      title: tr(lang, `Stop #${clockTarget.index + 2} Pickup Time`, `اسٹاپ ${clockTarget.index + 2} کا وقت`),
+      dualMode: false,
+    };
+  }, [clockTarget, pickupTime, endArrivalTime, returnDepartureTime, returnArrivalTime, waypoints, lang]);
 
   return (
-    <div className="space-y-5 overflow-x-clip pb-24 md:pb-8">
-      {/* Header Banner — Pure White Raised Card */}
-      <div
-        style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-        className={`pr-raised-card rounded-3xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 ${
-          isDark ? 'bg-[#141419] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
-        }`}
-      >
-        <div className="space-y-1.5 min-w-0 flex-1">
-          <div className="flex items-center gap-2.5">
-            <span className="pr-no-recolor w-9 h-9 rounded-xl bg-[#0D0D10] text-white flex items-center justify-center shrink-0">
-              <RouteIcon className="w-5 h-5" />
-            </span>
-            <h1 className="font-display text-lg sm:text-xl font-black tracking-tight">
-              {tr(lang, 'My Daily Routes & 5-Seat Plan', 'میرا روزانہ روٹ اور سیٹ پلان')}
+    <div className="space-y-4 overflow-x-clip pb-28 md:pb-10 text-ds-text">
+      {/* Compact Studio Title Bar — Keeps Active Routes Immediately Visible Above the Fold */}
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="pr-no-recolor w-9 h-9 rounded-xl bg-[#0D0D10] border border-[#D4A017]/55 text-[#F5D680] flex items-center justify-center shrink-0">
+            <RouteIcon className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="font-display text-base sm:text-lg font-black tracking-tight text-ds-text truncate">
+              {tr(lang, 'Route Publication Studio', 'روٹ پبلیکیشن اسٹوڈیو')}
             </h1>
+            <p className="text-[11px] sm:text-xs text-ds-text-muted font-semibold truncate">
+              {profile.vehicle_name ? formatVehicleLabel(profile.vehicle_name, lang) : tr(lang, 'Driver Vehicle', 'ڈرائیور گاڑی')}
+              {profile.vehicle_number ? ` · ${profile.vehicle_number}` : ''} · {mergedRoutes.length}{' '}
+              {tr(lang, mergedRoutes.length === 1 ? 'route' : 'routes', 'روٹس')}
+            </p>
           </div>
-          <p className={`text-xs sm:text-[13px] font-semibold leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-            {tr(
-              lang,
-              'Add Pickups 1–4 & End Point, set return timing, and update your 5-seat cabin (Pink = Ladies ✓, Blue = Gents ✓). Matching passengers send bookings directly to you & Admin.',
-              'پک اپ 1 تا 4 اور آخری منزل درج کریں، واپسی کا وقت سیٹ کریں اور گاڑی کی سیٹیں (پنک = خواتین ✓، بلو = مرد ✓) دکھائیں۔ مسافر کی درخواست سیدھی آپ اور ایڈمن کے پاس آتی ہے۔'
-            )}
-          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (editorOpen) {
+        {editorOpen && (
+          <button
+            type="button"
+            onClick={() => {
               setEditorOpen(false);
-            } else {
-              resetForm();
-              setEditorOpen(true);
-            }
-          }}
-          style={
-            editorOpen
-              ? !isDark
-                ? {
-                    backgroundColor: 'var(--pr-btn-secondary-bg, #FFFFFF)',
-                    color: 'var(--pr-btn-secondary-text, #0D0D10)',
-                  }
-                : undefined
-              : isDark
-              ? {
-                  backgroundColor: '#FFFFFF',
-                  color: '#0D0D10',
-                }
-              : {
-                  backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
-                  color: 'var(--pr-btn-primary-text, #FFFFFF)',
-                }
-          }
-          className={`pr-no-recolor px-4 py-3 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 shadow-sm transition-colors shrink-0 ${
-            editorOpen
-              ? isDark
-                ? 'bg-[#262630] border-2 border-white/25 text-white hover:bg-white/10'
-                : 'bg-white border-2 border-[#0D0D10] text-[#0D0D10] hover:bg-zinc-50'
-              : 'bg-[#0D0D10] text-white hover:opacity-90'
-          }`}
-        >
-          {editorOpen ? <X className="w-4 h-4 stroke-[2.5]" /> : <Plus className="w-4 h-4 stroke-[2.75]" />}
-          <span>
-            {editorOpen
-              ? tr(lang, 'Close Route Form', 'فارم بند کریں')
-              : tr(lang, 'Register New Route', 'نیا روٹ رجسٹر کریں')}
-          </span>
-        </button>
+              setPublishedSummary(null);
+            }}
+            className="pr-no-recolor px-3 py-1.5 rounded-full text-xs font-black inline-flex items-center gap-1.5 bg-ds-surface-alt border border-ds-border-strong text-ds-text hover:bg-ds-surface-warm whitespace-nowrap shrink-0"
+          >
+            <X className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{tr(lang, 'Close', 'بند کریں')}</span>
+          </button>
+        )}
       </div>
 
-      {/* Route Registration / Editor Form */}
-      {editorOpen && (
-        <div
-          style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-          className={`pr-raised-card rounded-3xl border p-4 sm:p-6 space-y-5 ${
-            isDark ? 'bg-[#141419] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
-          }`}
-        >
-          <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
-            <h2 className="font-display text-lg sm:text-xl font-black">
-              {editingRouteId
-                ? tr(lang, 'Edit Route · Pickups 1–4 & End Point', 'روٹ ایڈٹ کریں · پک اپ 1 تا 4 اور منزل')
-                : tr(lang, 'Register Route · Pickups 1–4 & End Point', 'نیا روٹ · پک اپ 1 تا 4 اور منزل')}
-            </h2>
-            <span className={`text-xs font-extrabold px-3 py-1.5 rounded-xl border ${
-              isDark ? 'bg-white/10 border-white/15 text-white' : 'bg-zinc-50 border-zinc-300 text-[#0D0D10]'
-            }`}>
-              {profile.vehicle_name ? formatVehicleLabel(profile.vehicle_name, lang) : tr(lang, 'Vehicle Ready', 'گاڑی تیار')}
-            </span>
-          </div>
+      {/* FAST 3-STEP FULL-SCREEN POPUP DRIVER ROUTE PUBLISHER (5–6 CLICKS TOTAL) */}
+      <DriverRoutePublishPopup
+        open={editorOpen}
+        lang={lang}
+        isDark={isDark}
+        profile={profile}
+        driverVehiclePhotoUrl={driverVehiclePhotoUrl}
+        editingRouteId={editingRouteId}
+        step={workflowStep}
+        onChangeStep={(next) => setWorkflowStep(next)}
+        pickupPoint={pickupPoint}
+        onChangePickupPoint={(pt) => setPickupPoint(pt)}
+        endPoint={endPoint}
+        onChangeEndPoint={(pt) => setEndPoint(pt)}
+        onOpenPinPicker={(target) => openPinPickerFor(target)}
+        polyline={polyline}
+        totalDistanceKm={totalDistanceKm}
+        estimatedDurationMin={estimatedDurationMin}
+        detectingRoute={detectingRoute}
+        isRoundTrip={isRoundTrip}
+        onChangeIsRoundTrip={(val) => setIsRoundTrip(val)}
+        pickupTime={pickupTime}
+        onChangePickupTime={(t) => {
+          setPickupTime(t);
+          setEndArrivalTime(addMinutesToTimeLabel(t, estimatedDurationMin || 45));
+        }}
+        returnDepartureTime={returnDepartureTime}
+        onChangeReturnDepartureTime={(t) => {
+          setReturnDepartureTime(t);
+          setReturnArrivalTime(addMinutesToTimeLabel(t, estimatedDurationMin || 45));
+        }}
+        onOpenClock={(kind) => setClockTarget({ kind })}
+        scheduleDays={scheduleDays}
+        onChangeScheduleDays={(days, pkg) => {
+          setScheduleDays(days);
+          setPackageDays(pkg);
+        }}
+        daysDropdownOpen={daysDropdownOpen}
+        onToggleDaysDropdown={() => setDaysDropdownOpen((o) => !o)}
+        totalSeats={totalSeats}
+        onChangeTotalSeats={(nextCap) => handleCapacityChange(nextCap)}
+        waypoints={waypoints}
+        onAddWaypoint={handleAddWaypoint}
+        onRemoveWaypoint={handleRemoveWaypoint}
+        onUpdateWaypointPoint={handleUpdateWaypointPoint}
+        onAutoDetectStops={handleAutoDetectClick}
+        serviceTypes={serviceTypes}
+        onToggleServiceType={(id) =>
+          setServiceTypes((prev) =>
+            prev.includes(id)
+              ? prev.length > 1
+                ? prev.filter((x) => x !== id)
+                : prev
+              : [...prev, id]
+          )
+        }
+        vehicleAmenities={vehicleAmenities}
+        onChangeVehicleAmenities={setVehicleAmenities}
+        saving={saving}
+        onSaveRoute={() => void handleSaveRoute()}
+        publishedSummary={publishedSummary}
+        onPublishAnother={() => {
+          resetForm();
+          setEditorOpen(true);
+        }}
+        onClose={() => {
+          setPublishedSummary(null);
+          setEditorOpen(false);
+          resetForm();
+        }}
+      />
 
-          {/* 1. Route Title & Accepted Services */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="block text-xs sm:text-sm font-black">
-                {tr(lang, 'Route Name / Title (Optional)', 'روٹ کا نام (اختیاری)')}
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={tr(lang, 'e.g. Bahria Phase 7 → Blue Area Office', 'مثلاً بحریہ ٹاؤن تا بلیو ایریا')}
-                className={`w-full h-12 px-4 rounded-xl border text-sm sm:text-[15px] font-bold placeholder:font-medium outline-none transition-colors ${
-                  isDark
-                    ? 'bg-[#1B1B22] border-white/20 text-white focus:border-white'
-                    : 'bg-white border-zinc-300 text-[#0D0D10] focus:border-[#0D0D10]'
-                }`}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="block text-xs sm:text-sm font-black">
-                {tr(lang, 'Services Accepting on This Route', 'اس روٹ پر دستیاب سروسز')}
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {SERVICE_OPTIONS.map((opt) => {
-                  const active = serviceTypes.includes(opt.id);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setServiceTypes((prev) =>
-                          prev.includes(opt.id)
-                            ? prev.length > 1
-                              ? prev.filter((x) => x !== opt.id)
-                              : prev
-                            : [...prev, opt.id]
-                        );
-                      }}
-                      style={
-                        active
-                          ? isDark
-                            ? { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#FFFFFF' }
-                            : { backgroundColor: '#0D0D10', color: '#FFFFFF', borderColor: '#0D0D10' }
-                          : undefined
-                      }
-                      className={`pr-no-recolor px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-black transition-colors ${
-                        active
-                          ? 'shadow-xs'
-                          : isDark
-                          ? 'bg-[#1B1B22] border-white/15 text-zinc-300'
-                          : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-50'
-                      }`}
-                    >
-                      {tr(lang, opt.en, opt.ur)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Explicit 4 Pickups (Pickup 1 Required, Pickups 2-4 Optional) + Map Pin Action */}
-          <div className="space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="space-y-0.5">
-                <h3 className="text-base sm:text-lg font-black flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-emerald-600" />
-                  {tr(lang, 'Pickup Points (1 to 4)', 'پک اپ پوائنٹس (1 تا 4)')}
-                </h3>
-                <p className={`text-xs sm:text-[13px] font-semibold leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                  {tr(
-                    lang,
-                    'Search or Pin on Map for each pickup. When filled, set the exact pickup time directly below it. Leave Pickups 2–4 blank if not needed.',
-                    'ہر پک اپ کے لیے نام لکھ کر تلاش کریں یا میپ پر پن لگائیں۔ پوائنٹ لگانے کے بعد نیچے ٹائم منتخب کریں۔ ضرورت نہ ہو تو پک اپ 2 تا 4 خالی چھوڑ دیں۔'
-                  )}
-                </p>
-              </div>
-              {pickup1Point && endPoint && (
-                <button
-                  type="button"
-                  disabled={detectingRoute}
-                  onClick={handleAutoDetectClick}
-                  style={
-                    isDark
-                      ? {
-                          backgroundColor: '#FFFFFF',
-                          color: '#0D0D10',
-                        }
-                      : {
-                          backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
-                          color: 'var(--pr-btn-primary-text, #FFFFFF)',
-                        }
-                  }
-                  className="pr-no-recolor px-3.5 py-2.5 rounded-xl bg-[#0D0D10] text-white text-xs font-black flex items-center gap-1.5 disabled:opacity-50 shrink-0 shadow-xs"
-                >
-                  {detectingRoute ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  <span>{tr(lang, 'Auto-Fill Pickups 2–4', 'پک اپ 2 تا 4 خودکار بھریں')}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {pickupSlots.map((slot) => {
-                const isSet = Boolean(slot.point);
-                return (
-                  <div
-                    key={slot.key}
-                    style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                    className={`pr-raised-box rounded-2xl border p-4 space-y-3 ${
-                      isDark
-                        ? slot.required
-                          ? 'bg-[#1A1B22] border-emerald-500/70'
-                          : isSet
-                          ? 'bg-[#1A1B22] border-white/40'
-                          : 'bg-[#1A1B22] border-white/15'
-                        : slot.required
-                        ? 'bg-white border-emerald-500'
-                        : isSet
-                        ? 'bg-white border-[#0D0D10]'
-                        : 'bg-white border-zinc-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 min-h-[36px]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-7 h-7 rounded-full font-mono text-sm font-black flex items-center justify-center shrink-0 ${
-                            slot.required
-                              ? 'bg-emerald-600 text-white'
-                              : isSet
-                              ? 'bg-[#0D0D10] text-white'
-                              : isDark
-                              ? 'bg-zinc-700 text-zinc-200'
-                              : 'bg-zinc-200 text-zinc-800'
-                          }`}
-                        >
-                          {slot.num}
-                        </span>
-                        <span className="text-sm sm:text-[15px] font-black truncate">
-                          {tr(lang, slot.titleEn, slot.titleUr)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {!slot.required && isSet && (
-                          <button
-                            type="button"
-                            onClick={() => slot.setPoint(null)}
-                            className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-xs font-black hover:bg-rose-100"
-                          >
-                            {tr(lang, 'Clear', 'خالی کریں')}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openPinPickerFor(slot.key)}
-                          style={
-                            isDark
-                              ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                              : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                          }
-                          className="pr-no-recolor px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 hover:opacity-90"
-                        >
-                          <Crosshair className="w-3.5 h-3.5" />
-                          <span>{tr(lang, 'Pin Map', 'پن کریں')}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <LocationAutocomplete
-                      largeBold
-                      hideInlineMapPick
-                      placeholder={tr(lang, slot.placeholderEn, slot.placeholderUr)}
-                      value={slot.point}
-                      pinColor="green"
-                      onRequestMapPick={() => openPinPickerFor(slot.key)}
-                      onSelect={(pt) => slot.setPoint(pt)}
-                    />
-
-                    {/* Time selector right below this pickup once a location is set */}
-                    <div className="min-h-[48px] flex items-center">
-                      {isSet ? (
-                        <div className="w-full flex items-center justify-between gap-3">
-                          <label className="text-xs sm:text-[13px] font-black flex items-center gap-1.5 shrink-0">
-                            <Clock className="w-4 h-4" />
-                            {tr(lang, slot.timeEn, slot.timeUr)}
-                          </label>
-                          <select
-                            value={slot.time}
-                            onChange={(e) => slot.setTime(e.target.value)}
-                            className={`flex-1 max-w-[175px] h-11 px-3 rounded-xl border text-sm font-mono font-black ${
-                              isDark
-                                ? 'bg-[#121217] border-white/25 text-white'
-                                : 'bg-white border-zinc-300 text-[#0D0D10]'
-                            }`}
-                          >
-                            {!TIME_OPTIONS.includes(slot.time) && (
-                              <option value={slot.time}>{slot.time}</option>
-                            )}
-                            {TIME_OPTIONS.map((tOpt) => (
-                              <option key={tOpt} value={tOpt}>
-                                {tOpt}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ) : (
-                        <p className={`text-xs font-semibold leading-snug ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          {slot.required
-                            ? tr(
-                                lang,
-                                'Select location above to set Pickup 1 time.',
-                                'پہلے پک اپ کی لوکیشن لگائیں تو نیچے ٹائم کھل جائے گا۔'
-                              )
-                            : tr(
-                                lang,
-                                'Optional · Currently empty (leave blank if no stop here).',
-                                'اختیاری · ابھی خالی ہے (ضرورت نہ ہو تو خالی چھوڑ دیں)۔'
-                              )}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Final End Point Card */}
-            <div
-              style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-              className={`pr-raised-box rounded-2xl border p-4 space-y-3 ${
-                isDark ? 'bg-[#1A1B22] border-rose-500/70' : 'bg-white border-rose-300'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 min-h-[36px]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-7 h-7 rounded-full bg-rose-600 text-white font-mono text-sm font-black flex items-center justify-center shrink-0">
-                    B
-                  </span>
-                  <span className="text-sm sm:text-[15px] font-black truncate">
-                    {tr(lang, 'Final End Point (Required Destination)', 'آخری منزل / اینڈ پوائنٹ (لازمی)')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openPinPickerFor('end')}
-                  style={
-                    isDark
-                      ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                      : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                  }
-                  className="pr-no-recolor px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 hover:opacity-90 shrink-0"
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span>{tr(lang, 'Pin Map', 'پن کریں')}</span>
-                </button>
-              </div>
-
-              <LocationAutocomplete
-                largeBold
-                hideInlineMapPick
-                placeholder={tr(lang, 'Search final end point or pin...', 'آخری منزل تلاش یا پن کریں...')}
-                value={endPoint}
-                pinColor="red"
-                onRequestMapPick={() => openPinPickerFor('end')}
-                onSelect={(pt) => setEndPoint(pt)}
-              />
-
-              <div className="min-h-[48px] flex items-center">
-                {endPoint ? (
-                  <div className="w-full flex flex-wrap items-center justify-between gap-3">
-                    <label className="text-xs sm:text-[13px] font-black flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-rose-600" />
-                      {tr(lang, 'Reach End Point Time', 'منزل پر پہنچنے کا وقت')}
-                    </label>
-                    <select
-                      value={endArrivalTime}
-                      onChange={(e) => setEndArrivalTime(e.target.value)}
-                      className={`w-44 h-11 px-3 rounded-xl border text-sm font-mono font-black ${
-                        isDark
-                          ? 'bg-[#121217] border-white/25 text-white'
-                          : 'bg-white border-zinc-300 text-[#0D0D10]'
-                      }`}
-                    >
-                      {!TIME_OPTIONS.includes(endArrivalTime) && (
-                        <option value={endArrivalTime}>{endArrivalTime}</option>
-                      )}
-                      {TIME_OPTIONS.map((tOpt) => (
-                        <option key={tOpt} value={tOpt}>
-                          {tOpt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <p className={`text-xs font-semibold leading-snug ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {tr(
-                      lang,
-                      'Set your final destination above to pick arrival time.',
-                      'اوپر آخری منزل منتخب کریں تو پہنچنے کا وقت کھل جائے گا۔'
-                    )}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. Return Timings, Days & Package — Pure White Raised Box */}
-          <div
-            style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-            className={`pr-raised-box rounded-2xl border p-4 sm:p-5 space-y-4 ${
-              isDark ? 'bg-[#1A1B22] border-white/15' : 'bg-white border-zinc-200'
-            }`}
-          >
-            {/* Front-and-center live Schedule Summary Bar */}
-            <div className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${
-              isDark ? 'bg-[#121217] border-white/15' : 'bg-zinc-50 border-zinc-200'
-            }`}>
-              <div className="flex items-center gap-2 min-w-0">
-                <Clock className="w-4 h-4 shrink-0" />
-                <span className="text-sm sm:text-base font-black tracking-tight truncate">
-                  {editorTimeSummary}
-                </span>
-              </div>
-              <span
-                style={
-                  isDark
-                    ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                    : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                }
-                className="pr-no-recolor inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black tracking-wide shrink-0"
-              >
-                <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-                <span>{editorDaysSummary}</span>
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="space-y-0.5">
-                <h3 className="text-sm sm:text-base font-black flex items-center gap-2">
-                  <Clock className="w-4 h-4" />
-                  {tr(lang, 'Return Timings & Weekly Schedule', 'واپسی کا وقت اور ہفتہ وار شیڈول')}
-                </h3>
-                <p className={`text-xs sm:text-[13px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                  {tr(lang, 'Set return departure if you drive back the same route.', 'اگر اسی روٹ پر واپسی کرتے ہیں تو واپسی کا وقت سیٹ کریں۔')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsRoundTrip((v) => !v)}
-                style={
-                  isRoundTrip
-                    ? isDark
-                      ? { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#FFFFFF' }
-                      : { backgroundColor: '#0D0D10', color: '#FFFFFF', borderColor: '#0D0D10' }
-                    : undefined
-                }
-                className={`pr-no-recolor px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-black transition-colors ${
-                  isRoundTrip
-                    ? ''
-                    : isDark
-                    ? 'bg-[#121217] border-white/20 text-zinc-200'
-                    : 'bg-white border-zinc-300 text-[#0D0D10]'
-                }`}
-              >
-                {isRoundTrip
-                  ? tr(lang, 'Two-Way (Go + Return)', 'دو طرفہ (جانا + واپسی)')
-                  : tr(lang, 'One-Way Only', 'صرف ایک طرف')}
-              </button>
-            </div>
-
-            {isRoundTrip && (
-              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1 pb-3 border-b ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
-                <div className="space-y-1.5">
-                  <label className="block text-xs sm:text-[13px] font-black">
-                    {tr(lang, 'Return Departure Time (From End Point)', 'واپسی روانگی کا وقت (منزل سے)')}
-                  </label>
-                  <select
-                    value={returnDepartureTime}
-                    onChange={(e) => setReturnDepartureTime(e.target.value)}
-                    className={`w-full h-11 px-3 rounded-xl border text-sm font-mono font-black ${
-                      isDark
-                        ? 'bg-[#121217] border-white/25 text-white'
-                        : 'bg-white border-zinc-300 text-[#0D0D10]'
-                    }`}
-                  >
-                    {!TIME_OPTIONS.includes(returnDepartureTime) && (
-                      <option value={returnDepartureTime}>{returnDepartureTime}</option>
-                    )}
-                    {TIME_OPTIONS.map((tOpt) => (
-                      <option key={tOpt} value={tOpt}>
-                        {tOpt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs sm:text-[13px] font-black">
-                    {tr(lang, 'Return Reach Pickup 1 Area Time', 'واپسی پک اپ 1 علاقے پہنچنے کا وقت')}
-                  </label>
-                  <select
-                    value={returnArrivalTime}
-                    onChange={(e) => setReturnArrivalTime(e.target.value)}
-                    className={`w-full h-11 px-3 rounded-xl border text-sm font-mono font-black ${
-                      isDark
-                        ? 'bg-[#121217] border-white/25 text-white'
-                        : 'bg-white border-zinc-300 text-[#0D0D10]'
-                    }`}
-                  >
-                    {!TIME_OPTIONS.includes(returnArrivalTime) && (
-                      <option value={returnArrivalTime}>{returnArrivalTime}</option>
-                    )}
-                    {TIME_OPTIONS.map((tOpt) => (
-                      <option key={tOpt} value={tOpt}>
-                        {tOpt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-2">
-                <label className="text-xs sm:text-[13px] font-black flex items-center gap-1.5">
-                  <CalendarDays className="w-4 h-4" />
-                  {tr(lang, 'Operating Days', 'روٹ چلنے کے دن')}
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {WEEK_DAYS.map((d) => {
-                    const active = scheduleDays.includes(d);
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() =>
-                          setScheduleDays((prev) =>
-                            prev.includes(d)
-                              ? prev.length > 1
-                                ? prev.filter((x) => x !== d)
-                                : prev
-                              : [...prev, d]
-                          )
-                        }
-                        style={
-                          active
-                            ? isDark
-                              ? { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#FFFFFF' }
-                              : { backgroundColor: '#0D0D10', color: '#FFFFFF', borderColor: '#0D0D10' }
-                            : undefined
-                        }
-                        className={`pr-no-recolor px-3 py-1.5 rounded-xl border text-xs sm:text-[13px] font-black transition-colors ${
-                          active
-                            ? ''
-                            : isDark
-                            ? 'bg-[#121217] border-white/20 text-zinc-300'
-                            : 'bg-white border-zinc-300 text-zinc-700'
-                        }`}
-                      >
-                        {trDay(lang, d)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs sm:text-[13px] font-black">
-                  {tr(lang, 'Monthly Package Days', 'ماہانہ پیکیج دن')}
-                </label>
-                <div className="flex gap-2">
-                  {[22, 26, 30].map((pkg) => (
-                    <button
-                      key={pkg}
-                      type="button"
-                      onClick={() => setPackageDays(pkg)}
-                      style={
-                        packageDays === pkg
-                          ? isDark
-                            ? { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#FFFFFF' }
-                            : { backgroundColor: '#0D0D10', color: '#FFFFFF', borderColor: '#0D0D10' }
-                          : undefined
-                      }
-                      className={`pr-no-recolor px-3.5 py-1.5 rounded-xl border text-xs sm:text-[13px] font-mono font-black transition-colors ${
-                        packageDays === pkg
-                          ? ''
-                          : isDark
-                          ? 'bg-[#121217] border-white/20 text-zinc-300'
-                          : 'bg-white border-zinc-300 text-[#0D0D10]'
-                      }`}
-                    >
-                      {pkg}d
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 4. Live Road Map Preview — Pure White Raised Box */}
-          <div
-            style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-            className={`pr-raised-box rounded-2xl border p-4 space-y-3 ${
-              isDark ? 'bg-[#1A1B22] border-white/15' : 'bg-white border-zinc-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Navigation className="w-4 h-4" />
-                <span className="text-sm font-black">
-                  {tr(lang, 'Live Route Map Preview', 'روٹ میپ کا لائیو جائزہ')}
-                </span>
-                {mapPreviewRoute && (
-                  <span className={`font-mono text-xs font-extrabold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                    · {mapPreviewRoute.distanceKm} km (~{mapPreviewRoute.durationMin} min)
-                  </span>
-                )}
-              </div>
-              {pickup1Point && endPoint && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerExternalUrl(
-                      getGoogleMapsRouteUrl(
-                        pickup1Point.lat,
-                        pickup1Point.lng,
-                        endPoint.lat,
-                        endPoint.lng,
-                        pickup1Point.label,
-                        endPoint.label,
-                        compactStops
-                      )
-                    )
-                  }
-                  style={
-                    isDark
-                      ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                      : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                  }
-                  className="pr-no-recolor px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 hover:opacity-90"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>{tr(lang, 'Open on Google Maps', 'گوگل میپس میں کھولیں')}</span>
-                </button>
-              )}
-            </div>
-
-            <div className={`rounded-xl overflow-hidden border ${isDark ? 'border-white/15' : 'border-zinc-200'}`}>
-              <StreetMap
-                center={editorMapCenter}
-                zoom={12}
-                pickup={pickup1Point}
-                dropoff={endPoint}
-                routeStops={editorRouteStops}
-                routeSeatsOverlay={seats}
-                route={mapPreviewRoute}
-                showDemandLayer={false}
-                heightClass="h-52 sm:h-60"
-              />
-            </div>
-          </div>
-
-          {/* 5. Vehicle Full Photo & 5-Seat Cabin Visual — Pure White Raised Box */}
-          <div
-            style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-            className={`pr-raised-box rounded-2xl border p-4 sm:p-5 space-y-4 ${
-              isDark ? 'bg-[#1A1B22] border-white/15' : 'bg-white border-zinc-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <h3 className="text-sm sm:text-base font-black flex items-center gap-2">
-                  <CarFront className="w-4 h-4" />
-                  {tr(lang, 'Your Vehicle Photo & 5-Seat Cabin', 'آپ کی گاڑی کی تصویر اور 5 سیٹوں کا نقشہ')}
-                </h3>
-                <p className={`text-xs font-semibold mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                  {tr(
-                    lang,
-                    'Passengers see your vehicle photo & cabin seats: Pink ✓ = Ladies, Blue ✓ = Gents, ○ = Open.',
-                    'مسافر آپ کی گاڑی کی پوری تصویر اور سیٹیں دیکھتے ہیں: پنک ✓ = خواتین، بلو ✓ = مرد، ○ = خالی۔'
-                  )}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-black">{tr(lang, 'Passenger Seats:', 'مسافر سیٹیں:')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={28}
-                  value={totalSeats}
-                  onChange={(e) => handleCapacityChange(Number(e.target.value || 1))}
-                  className={`w-16 h-11 px-2 rounded-xl border text-center font-mono text-sm font-black ${
-                    isDark
-                      ? 'bg-[#121217] border-white/25 text-white'
-                      : 'bg-white border-zinc-300 text-[#0D0D10]'
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              <div className={`lg:col-span-5 rounded-2xl border overflow-hidden flex flex-col ${
-                isDark ? 'border-white/15 bg-[#121217]' : 'border-zinc-200 bg-white'
-              }`}>
-                <div className="relative h-44 sm:h-52 w-full bg-zinc-100">
-                  <VehicleImage
-                    src={driverVehiclePhotoUrl || driverFleetCategory?.image_url}
-                    alt={profile.vehicle_name || 'Vehicle'}
-                    categorySlug={driverFleetCategory?.slug}
-                    className="w-full h-full object-cover rounded-none"
-                  />
-                  <div className="pr-no-recolor absolute bottom-2 left-2 right-2 rounded-xl bg-[#0D0D10]/85 backdrop-blur px-3 py-2 flex items-center justify-between gap-2 text-white">
-                    <span className="text-xs sm:text-sm font-black truncate">
-                      {profile.vehicle_name
-                        ? formatVehicleLabel(profile.vehicle_name, lang)
-                        : driverFleetCategory?.name
-                        ? formatVehicleLabel(driverFleetCategory.name, lang)
-                        : tr(lang, 'Verified Vehicle', 'تصدیق شدہ گاڑی')}
-                    </span>
-                    {profile.vehicle_number && (
-                      <span className="px-2 py-0.5 rounded bg-white/15 font-mono text-[11px] font-extrabold shrink-0">
-                        {profile.vehicle_number}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-7">
-                <SeatMapSelector
-                  seats={seats}
-                  totalSeats={totalSeats}
-                  lang={lang}
-                  mode="driver"
-                  dark={isDark}
-                  onDriverToggleSeat={handleEditorSeatToggle}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className={`flex flex-wrap items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
+      {/* ACTIVE DRIVER ROUTES FEED — Unified Design with Black "+ Publish Route" Pill in Filter Bar */}
+      <div className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-ds-text tabular-nums">
+            {tr(lang, `Active Driver Routes (${filteredPublishedRoutes.length})`, `فعال ڈرائیور روٹس (${filteredPublishedRoutes.length})`)}
+          </h2>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 max-w-full">
             <button
               type="button"
               onClick={() => {
-                setEditorOpen(false);
-                resetForm();
+                if (editorOpen) {
+                  setEditorOpen(false);
+                  setPublishedSummary(null);
+                } else {
+                  resetForm();
+                  setEditorOpen(true);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
               }}
-              style={
-                !isDark
-                  ? {
-                      backgroundColor: 'var(--pr-btn-secondary-bg, #FFFFFF)',
-                      color: 'var(--pr-btn-secondary-text, #0D0D10)',
-                    }
-                  : undefined
-              }
-              className={`pr-no-recolor px-5 py-3 rounded-xl border-2 text-sm font-black transition-colors ${
-                isDark
-                  ? 'border-white/20 bg-[#22222C] text-white hover:bg-white/10'
-                  : 'border-zinc-300 bg-white text-[#0D0D10] hover:bg-zinc-50'
-              }`}
+              className="pr-no-3d pr-no-recolor px-3 py-1.5 rounded-full bg-[#0D0D10] text-[#F5D680] border border-[#D4A017]/65 text-[11px] font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-xs hover:brightness-110 active:scale-95 transition-all"
             >
-              {tr(lang, 'Cancel', 'منسوخ')}
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSaveRoute()}
-              style={
-                isDark
-                  ? {
-                      backgroundColor: '#FFFFFF',
-                      color: '#0D0D10',
-                    }
-                  : {
-                      backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
-                      color: 'var(--pr-btn-primary-text, #FFFFFF)',
-                    }
-              }
-              className="pr-no-recolor px-6 py-3 rounded-xl bg-[#0D0D10] text-white text-sm font-black flex items-center gap-2 shadow-md hover:opacity-90 disabled:opacity-60"
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              {editorOpen ? <X className="w-3.5 h-3.5 stroke-[2.5]" /> : <Plus className="w-3.5 h-3.5 stroke-[2.75]" />}
               <span>
-                {editingRouteId
-                  ? tr(lang, 'Update Route & Go Live', 'روٹ اپڈیٹ کریں')
-                  : tr(lang, 'Publish Route & Go Live', 'روٹ پبلش کریں')}
+                {editorOpen
+                  ? tr(lang, 'Close Builder', 'بند کریں')
+                  : tr(lang, 'Publish Route', 'نیا روٹ')}
               </span>
             </button>
+
+            {(
+              [
+                { id: 'all', en: 'All', ur: 'تمام' },
+                { id: 'pick_and_drop', en: 'Pick & Drop', ur: 'پک اینڈ ڈراپ' },
+                { id: 'ride_sharing', en: 'Shared', ur: 'شیئرڈ' },
+                { id: 'fuel_sharing', en: 'Fuel Share', ur: 'فیول شیئر' },
+              ] as const
+            ).map((f) => {
+              const active = routeFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setRouteFilter(f.id)}
+                  className={`pr-no-recolor px-3 py-1.5 rounded-full border text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? isDark
+                        ? 'bg-ds-gold text-ds-obsidian border-ds-gold'
+                        : 'bg-[#141519] text-white border-[#141519]'
+                      : isDark
+                      ? 'bg-ds-obsidian-soft border-white/15 text-zinc-300 hover:border-ds-gold/50'
+                      : 'bg-white border-zinc-300 text-zinc-700 hover:border-[#C59B38]'
+                  }`}
+                >
+                  {tr(lang, f.en, f.ur)}
+                </button>
+              );
+            })}
           </div>
         </div>
-      )}
 
-      {/* Compact Registered Routes List — Pure White Raised Cards */}
-      {loading && mergedRoutes.length === 0 ? (
-        <div
-          style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-          className={`pr-raised-card p-8 rounded-3xl border flex items-center justify-center gap-2 text-sm font-black ${
-            isDark ? 'bg-[#141419] border-white/15 text-zinc-200' : 'bg-white border-zinc-200 text-zinc-700'
-          }`}
-        >
-          <Loader2 className="w-4 h-4 animate-spin" />
-          <span>{tr(lang, 'Loading your routes...', 'آپ کے روٹس لوڈ ہو رہے ہیں...')}</span>
-        </div>
-      ) : mergedRoutes.length === 0 ? (
-        <div
-          style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-          className={`pr-raised-card p-8 rounded-3xl border-2 border-dashed text-center space-y-2 ${
-            isDark ? 'bg-[#141419] border-white/20 text-white' : 'bg-white border-zinc-300 text-[#0D0D10]'
-          }`}
-        >
-          <MapPin className="w-8 h-8 mx-auto text-emerald-600" />
-          <p className="text-base font-black">
-            {tr(lang, 'No Daily Routes Registered Yet', 'ابھی کوئی روزانہ روٹ رجسٹر نہیں ہے')}
-          </p>
-          <p className={`text-xs sm:text-sm font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-            {tr(
-              lang,
-              'Register your route above with Pickups 1–4 & End Point so matching passengers can see your schedule and send seat bookings.',
-              'اوپر پک اپ 1 تا 4 اور منزل درج کریں تاکہ مسافر آپ کے اوقات اور سیٹیں دیکھ کر بکنگ بھیج سکیں۔'
-            )}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {mergedRoutes.map((rt) => {
-            const { grid, avail, ladies, gents } = buildSeatStatusSummary(rt.seats || [], rt.total_seats || 4);
-            const vehicleSrc = rt.vehicle_photo_url || driverVehiclePhotoUrl || driverFleetCategory?.image_url;
-            const pickup1Clock = rt.pickup_first_time || rt.leave_home_time || '08:30 AM';
-            const routeSimpleTime = formatSimpleTimeRange(
-              pickup1Clock,
-              rt.is_round_trip && rt.return_arrival_time ? rt.return_arrival_time : rt.end_arrival_time,
-              lang,
-              pickup1Clock
-            );
-            const routeShortcutDays = formatShortcutDaysRange(rt.schedule_days, lang);
-            const routeStartShort = extractShortAreaName(rt.start_address, tr(lang, 'Start', 'آغاز'), lang);
-            const routeEndShort = extractShortAreaName(rt.end_address, tr(lang, 'End', 'منزل'), lang);
-
-            return (
-              <div
+        {loading && mergedRoutes.length === 0 ? (
+          <div className="pr-raised-card p-8 rounded-ds-3xl border border-ds-border bg-ds-surface flex items-center justify-center gap-2 text-ds-sm font-bold text-ds-text-muted">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>{tr(lang, 'Loading your published routes...', 'آپ کے روٹس لوڈ ہو رہے ہیں...')}</span>
+          </div>
+        ) : filteredPublishedRoutes.length === 0 ? (
+          <div className="pr-raised-card p-8 rounded-ds-3xl border border-dashed border-ds-border-strong bg-ds-surface text-center space-y-2.5">
+            <MapPin className="w-7 h-7 mx-auto text-ds-gold" />
+            <p className="text-ds-base font-black text-ds-text">
+              {mergedRoutes.length === 0
+                ? tr(lang, 'No Published Routes Yet', 'ابھی کوئی روٹ پبلش نہیں ہوا')
+                : tr(lang, 'No Routes in This Category', 'اس کیٹیگری میں کوئی روٹ نہیں')}
+            </p>
+            <p className="text-ds-xs sm:text-ds-sm text-ds-text-muted max-w-md mx-auto">
+              {tr(
+                lang,
+                'Publish your route with pickup, drop-off, clock timings, and seats so passengers can view and book with you.',
+                'پک اپ، منزل، وقت اور سیٹوں کے ساتھ اپنا روٹ پبلش کریں تاکہ مسافر آپ کے ساتھ بکنگ کر سکیں۔'
+              )}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            {filteredPublishedRoutes.map((rt) => (
+              <DriverRouteCard
                 key={rt.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setGuideRouteId(rt.id);
-                  setGuideStep(1);
+                route={{
+                  ...rt,
+                  partner_name: rt.partner_name || profile.owner_name || firebaseUser?.displayName || undefined,
+                  partner_avatar_url: rt.partner_avatar_url || profile.avatar_url,
+                  partner_rating: rt.partner_rating ?? profile.avg_rating,
+                  vehicle_photo_url: rt.vehicle_photo_url || driverVehiclePhotoUrl,
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setGuideRouteId(rt.id);
-                    setGuideStep(1);
-                  }
-                }}
-                style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                className={`pr-raised-card rounded-3xl border p-4 sm:p-5 space-y-3.5 cursor-pointer select-none flex flex-col justify-between ${
-                  isDark
-                    ? 'bg-[#141419] border-white/15 text-white'
-                    : 'bg-white border-zinc-200 text-[#0D0D10]'
-                }`}
-              >
-                <div className="space-y-3">
-                  {/* Top Row: LIVE Status + Quick Controls */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase ${
-                          rt.is_active
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : isDark
-                            ? 'bg-zinc-800 text-zinc-300 border border-white/15'
-                            : 'bg-zinc-100 text-zinc-600 border border-zinc-300'
-                        }`}
-                      >
-                        {rt.is_active ? tr(lang, 'LIVE', 'لائیو') : tr(lang, 'PAUSED', 'بند')}
-                      </span>
-                      <span className={`text-[11px] font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                        {rt.is_round_trip ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleToggleRouteActive(rt.id);
-                        }}
-                        className={`p-1.5 rounded-lg border text-[11px] font-bold ${
-                          rt.is_active
-                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                            : isDark
-                            ? 'bg-zinc-800 border-white/15 text-zinc-300'
-                            : 'bg-zinc-100 border-zinc-300 text-zinc-600'
-                        }`}
-                        title={rt.is_active ? tr(lang, 'Pause route', 'بند کریں') : tr(lang, 'Activate route', 'آن کریں')}
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEditRoute(rt);
-                        }}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-black ${
-                          isDark
-                            ? 'bg-[#22222C] border-white/20 text-white'
-                            : 'bg-white border-zinc-300 text-[#0D0D10] hover:bg-zinc-50'
-                        }`}
-                      >
-                        {tr(lang, 'Edit', 'ایڈٹ')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteRoute(rt.id);
-                        }}
-                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                        aria-label="Delete route"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Title & From -> To */}
-                  <div className="flex items-center gap-3">
-                    <VehicleImage
-                      src={vehicleSrc}
-                      alt={formatVehicleLabel(rt.vehicle_name || driverFleetCategory?.name, lang)}
-                      categorySlug={driverFleetCategory?.slug}
-                      className={`w-16 h-12 rounded-xl border shrink-0 ${isDark ? 'border-white/15' : 'border-zinc-200'}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <h3 className="font-display text-base font-black leading-snug">
-                        {rt.title || `${routeStartShort} → ${routeEndShort}`}
-                      </h3>
-                      <p className={`text-xs font-bold leading-snug ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                        {routeStartShort} → {routeEndShort}
-                      </p>
-                      <p className={`text-xs font-mono font-extrabold mt-0.5 tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                        {formatVehicleLabel(rt.vehicle_name || driverFleetCategory?.name, lang)}
-                        {rt.vehicle_number ? ` · ${rt.vehicle_number}` : ''} · {rt.total_distance_km} {tr(lang, 'km', 'کلومیٹر')}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Prominent Split Raised Bar: Simple Time (Left) + Shortcut Days (Right) */}
-                  <div
-                    style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                    className={`pr-raised-box rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${
-                      isDark ? 'bg-[#1B1B22] border-white/15' : 'bg-white border-zinc-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Clock className="w-4 h-4 shrink-0" />
-                      <span className="text-sm font-black tracking-tight truncate">
-                        {routeSimpleTime}
-                      </span>
-                    </div>
-                    <span
-                      style={
-                        isDark
-                          ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                          : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                      }
-                      className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black tracking-wide shrink-0 shadow-xs"
-                    >
-                      <CalendarDays className="w-3 h-3 shrink-0" />
-                      <span>{routeShortcutDays}</span>
-                    </span>
-                  </div>
-
-                  {/* Compact Seat Pills (#1..#N) — Pink Ladies / Blue Gents / Emerald Open */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    {grid.map((s) => {
-                      const isLadies = s.status === 'booked' && s.gender === 'ladies';
-                      const isGents = s.status === 'booked' && s.gender === 'gents';
-                      return (
-                        <span
-                          key={s.seat_number}
-                          className={`pr-no-recolor inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-black font-mono ${
-                            isLadies
-                              ? 'bg-pink-100 border-pink-400 text-pink-900'
-                              : isGents
-                              ? 'bg-blue-100 border-blue-400 text-blue-900'
-                              : 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                          }`}
-                        >
-                          <span>#{s.seat_number}</span>
-                          {isLadies ? (
-                            <Check className="w-3 h-3 text-pink-700 stroke-[3]" />
-                          ) : isGents ? (
-                            <Check className="w-3 h-3 text-blue-700 stroke-[3]" />
-                          ) : (
-                            <span>○</span>
-                          )}
-                        </span>
-                      );
-                    })}
-                    <span className={`ml-auto text-xs font-black ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                      {avail} {tr(lang, 'open', 'خالی')} · {ladies}L / {gents}G
-                    </span>
-                  </div>
-                </div>
-
-                {/* Card Footer CTA -> Opens Fullscreen 3-Step Guide */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setGuideRouteId(rt.id);
-                    setGuideStep(1);
-                  }}
-                  style={
-                    isDark
-                      ? {
-                          backgroundColor: '#FFFFFF',
-                          color: '#0D0D10',
-                        }
-                      : {
-                          backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
-                          color: 'var(--pr-btn-primary-text, #FFFFFF)',
-                        }
-                  }
-                  className="pr-no-recolor w-full py-3 px-3.5 rounded-xl bg-[#0D0D10] text-white text-xs sm:text-sm font-black flex items-center justify-between hover:opacity-90 transition-all shadow-sm"
-                >
-                  <span className="flex items-center gap-2">
-                    <MapIcon className="w-4 h-4" />
-                    <span>{tr(lang, 'Open Full Route, Vehicle & Seats', 'پورا روٹ، گاڑی اور سیٹیں کھولیں')}</span>
-                  </span>
-                  <ArrowRight className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* FULLSCREEN MULTI-STEP SAVED ROUTE GUIDE MODAL — Pure White Raised Style */}
-      {activeGuideRoute && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
-          <div
-            style={!isDark ? { backgroundColor: 'var(--pr-bg, #FFFFFF)' } : undefined}
-            className={`w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-2xl sm:rounded-3xl flex flex-col overflow-hidden border shadow-2xl ${
-              isDark ? 'bg-[#0E0E13] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
-            }`}
-          >
-            {/* Modal Header (Black Top Navigation Bar) */}
-            <div
-              style={{ backgroundColor: '#0D0D10', color: '#FFFFFF' }}
-              className="pr-no-recolor px-4 py-3 border-b border-white/15 flex items-center justify-between gap-2 shrink-0"
-            >
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-300">
-                  {tr(lang, `Route Guide · Step ${guideStep} of 3`, `روٹ گائیڈ · مرحلہ ${guideStep} / 3`)}
-                </span>
-                <h3 className="font-display text-sm sm:text-base font-black text-white truncate">
-                  {activeGuideRoute.title || `${activeGuideRoute.start_address} → ${activeGuideRoute.end_address}`}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGuideRouteId(null)}
-                style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.28)' }}
-                className="pr-no-recolor w-8 h-8 rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Step Switcher Tabs — Crisp White Strip in Light Mode matching Reference 4 */}
-            <div
-              className={`px-4 py-2.5 border-b grid grid-cols-3 gap-2 shrink-0 ${
-                isDark ? 'bg-[#14141A] border-white/15' : 'bg-white border-zinc-200'
-              }`}
-            >
-              {[
-                { step: 1 as const, en: '1. Route Map', ur: '1. روٹ میپ' },
-                { step: 2 as const, en: '2. Pickups & Return', ur: '2. پک اپ اور واپسی' },
-                { step: 3 as const, en: '3. Vehicle & Seats', ur: '3. گاڑی اور سیٹیں' },
-              ].map((t) => {
-                const isActive = guideStep === t.step;
-                return (
-                  <button
-                    key={t.step}
-                    type="button"
-                    onClick={() => setGuideStep(t.step)}
-                    style={
-                      isActive
-                        ? isDark
-                          ? { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#FFFFFF' }
-                          : { backgroundColor: '#0D0D10', color: '#FFFFFF', borderColor: '#0D0D10' }
-                        : isDark
-                        ? { backgroundColor: '#1D1D26', color: '#E4E4E7', borderColor: 'rgba(255,255,255,0.16)' }
-                        : { backgroundColor: '#FFFFFF', color: '#0D0D10', borderColor: '#E4E4E7' }
-                    }
-                    className="pr-no-recolor py-2 px-2 rounded-xl border text-[11px] font-extrabold transition-all truncate shadow-2xs"
-                  >
-                    {tr(lang, t.en, t.ur)}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Modal Scrollable Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
-              {guideStep === 1 && (
-                <div className="space-y-3">
-                  <div className={`rounded-2xl overflow-hidden border ${isDark ? 'border-white/15' : 'border-zinc-200'}`}>
-                    <StreetMap
-                      center={[activeGuideRoute.start_lat, activeGuideRoute.start_lng]}
-                      zoom={12}
-                      pickup={{
-                        label: activeGuideRoute.start_address,
-                        lat: activeGuideRoute.start_lat,
-                        lng: activeGuideRoute.start_lng,
-                      }}
-                      dropoff={{
-                        label: activeGuideRoute.end_address,
-                        lat: activeGuideRoute.end_lat,
-                        lng: activeGuideRoute.end_lng,
-                      }}
-                      routeStops={(activeGuideRoute.stops || []).slice(0, 3).map((st, idx) => ({
-                        label: st.address,
-                        lat: st.lat,
-                        lng: st.lng,
-                        eta: st.eta_time,
-                        order: idx + 2,
-                      }))}
-                      routeSeatsOverlay={activeGuideRoute.seats}
-                      route={{
-                        distanceKm: Number(activeGuideRoute.total_distance_km || 5),
-                        durationMin: Number(activeGuideRoute.estimated_duration_min || 15),
-                        coordinates:
-                          Array.isArray(activeGuideRoute.route_polyline) &&
-                          activeGuideRoute.route_polyline.length >= 2
-                            ? activeGuideRoute.route_polyline
-                            : [
-                                [activeGuideRoute.start_lat, activeGuideRoute.start_lng],
-                                ...(activeGuideRoute.stops || []).map((s) => [s.lat, s.lng] as [number, number]),
-                                [activeGuideRoute.end_lat, activeGuideRoute.end_lng],
-                              ],
-                      }}
-                      showDemandLayer={false}
-                      heightClass="h-64 sm:h-80"
-                    />
-                  </div>
-
-                  <div className={`pr-raised-box rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                    isDark ? 'bg-[#1A1B22] border-white/15 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
-                  }`}>
-                    <div className="font-bold">
-                      {activeGuideRoute.total_distance_km} {tr(lang, 'km', 'کلومیٹر')} · ~{activeGuideRoute.estimated_duration_min} {tr(lang, 'min', 'منٹ')}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerExternalUrl(
-                          getGoogleMapsRouteUrl(
-                            activeGuideRoute.start_lat,
-                            activeGuideRoute.start_lng,
-                            activeGuideRoute.end_lat,
-                            activeGuideRoute.end_lng,
-                            activeGuideRoute.start_address,
-                            activeGuideRoute.end_address,
-                            activeGuideRoute.stops
-                          )
-                        )
-                      }
-                      style={
-                        isDark
-                          ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                          : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                      }
-                      className="pr-no-recolor px-3 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>{tr(lang, 'Open Full Route on Google Maps', 'گوگل میپس میں روٹ کھولیں')}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {guideStep === 2 && (
-                <div className="space-y-3">
-                  {/* Pickups 1-4 + End Point Timeline */}
-                  <div className={`pr-raised-box rounded-2xl border p-3.5 space-y-2.5 ${
-                    isDark ? 'bg-[#1A1B22] border-white/15' : 'bg-white border-zinc-200'
-                  }`}>
-                    <h4 className={`text-xs font-black uppercase tracking-wide ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                      {tr(lang, 'Morning Route · Pickups & End Point', 'صبح کا روٹ · پک اپ پوائنٹس اور منزل')}
-                    </h4>
-
-                    <div className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
-                      isDark ? 'bg-[#121217] border-emerald-500/50' : 'bg-white border-emerald-300'
-                    }`}>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-mono text-[11px] font-black flex items-center justify-center shrink-0">
-                          1
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-black text-emerald-700 dark:text-emerald-400">
-                            {tr(lang, 'Pickup 1', 'پہلا پک اپ')}
-                          </div>
-                          <div className="font-bold truncate">{activeGuideRoute.start_address}</div>
-                        </div>
-                      </div>
-                      <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 shrink-0">
-                        {activeGuideRoute.pickup_first_time || activeGuideRoute.leave_home_time}
-                      </span>
-                    </div>
-
-                    {(activeGuideRoute.stops || []).slice(0, 3).map((st, idx) => (
-                      <div
-                        key={st.id || idx}
-                        className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
-                          isDark ? 'bg-[#121217] border-white/15' : 'bg-white border-zinc-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 h-6 rounded-full bg-[#0D0D10] text-white font-mono text-[11px] font-black flex items-center justify-center shrink-0">
-                            {idx + 2}
-                          </span>
-                          <div className="min-w-0">
-                            <div className={`text-[10px] font-black ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                              {tr(lang, `Pickup ${idx + 2}`, `پک اپ ${idx + 2}`)}
-                            </div>
-                            <div className="font-bold truncate">{st.address}</div>
-                          </div>
-                        </div>
-                        <span className="font-mono font-black shrink-0">{st.eta_time}</span>
-                      </div>
-                    ))}
-
-                    <div className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
-                      isDark ? 'bg-[#121217] border-rose-500/50' : 'bg-white border-rose-300'
-                    }`}>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-rose-600 text-white font-mono text-[11px] font-black flex items-center justify-center shrink-0">
-                          B
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-black text-rose-600 dark:text-rose-400">
-                            {tr(lang, 'Final End Point', 'آخری منزل')}
-                          </div>
-                          <div className="font-bold truncate">{activeGuideRoute.end_address}</div>
-                        </div>
-                      </div>
-                      <span className="font-mono font-black text-rose-700 dark:text-rose-400 shrink-0">
-                        {activeGuideRoute.end_arrival_time}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Timings + Shortcut Days Prominent Strip */}
-                  <div className={`pr-raised-box rounded-2xl border p-3.5 space-y-2.5 text-xs ${
-                    isDark ? 'bg-[#1A1B22] border-white/15' : 'bg-white border-zinc-200'
-                  }`}>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Clock className="w-4 h-4 shrink-0" />
-                        <span className="text-sm font-black">
-                          {formatSimpleTimeRange(
-                            activeGuideRoute.pickup_first_time || activeGuideRoute.leave_home_time,
-                            activeGuideRoute.is_round_trip && activeGuideRoute.return_arrival_time
-                              ? activeGuideRoute.return_arrival_time
-                              : activeGuideRoute.end_arrival_time,
-                            lang
-                          )}
-                        </span>
-                      </div>
-                      <span
-                        style={
-                          isDark
-                            ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                            : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                        }
-                        className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black tracking-wide shrink-0"
-                      >
-                        <CalendarDays className="w-3 h-3 shrink-0" />
-                        <span>{formatShortcutDaysRange(activeGuideRoute.schedule_days, lang)}</span>
-                      </span>
-                    </div>
-
-                    {activeGuideRoute.is_round_trip && (
-                      <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
-                        <span className="font-bold">
-                          {tr(lang, 'Return Timings:', 'واپسی کا وقت:')}
-                        </span>
-                        <span className="font-mono font-extrabold">
-                          {activeGuideRoute.return_departure_time} → {activeGuideRoute.return_arrival_time}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap gap-1.5">
-                      {(activeGuideRoute.service_types || []).map((st) => (
-                        <span
-                          key={st}
-                          className={`px-2 py-0.5 rounded border text-[11px] font-bold ${
-                            isDark ? 'bg-[#121217] border-white/15 text-zinc-200' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
-                          }`}
-                        >
-                          {trService(lang, st)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {guideStep === 3 && (
-                <div className="space-y-4">
-                  {/* Full Vehicle Photo */}
-                  <div className={`rounded-2xl border overflow-hidden ${isDark ? 'border-white/15 bg-[#121217]' : 'border-zinc-200 bg-zinc-100'}`}>
-                    <div className="relative h-48 sm:h-56 w-full">
-                      <VehicleImage
-                        src={
-                          activeGuideRoute.vehicle_photo_url ||
-                          driverVehiclePhotoUrl ||
-                          driverFleetCategory?.image_url
-                        }
-                        alt={activeGuideRoute.vehicle_name || 'Vehicle'}
-                        categorySlug={driverFleetCategory?.slug}
-                        className="w-full h-full object-cover rounded-none"
-                      />
-                      <div className="pr-no-recolor absolute bottom-2 left-2 right-2 rounded-xl bg-[#0D0D10]/85 px-3 py-2 flex items-center justify-between gap-2 text-white">
-                        <span className="text-xs font-black truncate">
-                          {formatVehicleLabel(activeGuideRoute.vehicle_name || driverFleetCategory?.name, lang)}
-                        </span>
-                        {activeGuideRoute.vehicle_number && (
-                          <span className="px-2 py-0.5 rounded bg-white/15 font-mono text-[10px] font-bold shrink-0">
-                            {activeGuideRoute.vehicle_number}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Interactive 5-Seat Cabin */}
-                  <SeatMapSelector
-                    seats={activeGuideRoute.seats}
-                    totalSeats={activeGuideRoute.total_seats}
-                    lang={lang}
-                    mode="driver"
-                    dark={isDark}
-                    showPassengerNames
-                    onDriverToggleSeat={(seatNum, status, gender) =>
-                      void handleSavedRouteSeatToggle(activeGuideRoute.id, seatNum, status, gender)
-                    }
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Footer Next/Back Navigation */}
-            <div className={`px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t grid grid-cols-2 gap-2.5 shrink-0 ${
-              isDark ? 'bg-[#141419] border-white/15' : 'bg-white border-zinc-200'
-            }`}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (guideStep === 1) {
-                    setGuideRouteId(null);
-                  } else {
-                    setGuideStep((s) => (s === 3 ? 2 : 1));
-                  }
-                }}
-                style={
-                  !isDark
-                    ? {
-                        backgroundColor: 'var(--pr-btn-secondary-bg, #FFFFFF)',
-                        color: 'var(--pr-btn-secondary-text, #0D0D10)',
-                      }
-                    : undefined
-                }
-                className={`pr-no-recolor py-3 px-4 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 ${
-                  isDark ? 'border-white/20 bg-[#22222C] text-white' : 'border-zinc-300 bg-white text-[#0D0D10]'
-                }`}
-              >
-                <ArrowLeft className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                <span>
-                  {guideStep === 1 ? tr(lang, 'Close', 'بند کریں') : tr(lang, 'Back', 'پیچھے')}
-                </span>
-              </button>
-
-              {guideStep < 3 ? (
-                <button
-                  type="button"
-                  onClick={() => setGuideStep((s) => (s === 1 ? 2 : 3))}
-                  style={
-                    isDark
-                      ? {
-                          backgroundColor: '#FFFFFF',
-                          color: '#0D0D10',
-                        }
-                      : {
-                          backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
-                          color: 'var(--pr-btn-primary-text, #FFFFFF)',
-                        }
-                  }
-                  className="pr-no-recolor py-3 px-4 rounded-xl bg-[#0D0D10] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
-                >
-                  <span>
-                    {guideStep === 1
-                      ? tr(lang, 'Next: Pickups & Return', 'اگلا: پک اپ اور واپسی')
-                      : tr(lang, 'Next: Vehicle & Seats', 'اگلا: گاڑی اور سیٹیں')}
-                  </span>
-                  <ArrowRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    openEditRoute(activeGuideRoute);
-                    setGuideRouteId(null);
-                  }}
-                  style={
-                    isDark
-                      ? {
-                          backgroundColor: '#FFFFFF',
-                          color: '#0D0D10',
-                        }
-                      : {
-                          backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
-                          color: 'var(--pr-btn-primary-text, #FFFFFF)',
-                        }
-                  }
-                  className="pr-no-recolor py-3 px-4 rounded-xl bg-[#0D0D10] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
-                >
-                  <span>{tr(lang, 'Edit This Route', 'روٹ ایڈٹ کریں')}</span>
-                </button>
-              )}
-            </div>
+                lang={lang}
+                mode="driver"
+                fleetCategories={fleetCategories}
+                onViewDetails={(selected) => setGuideRouteId(selected.id)}
+                onToggleActive={(selected) => void handleToggleRouteActive(selected.id)}
+                onEdit={(selected) => openEditRoute(selected)}
+                onDelete={(selected) => void handleDeleteRoute(selected.id)}
+              />
+            ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* FULL-SCREEN MAP PIN PICKER MODAL (FOR PICKUPS 1-4 OR END POINT) */}
+      {/* UNIFIED ROUTE DETAILS MODAL (Identical to Attachment 1 & Passenger View) */}
+      <DriverRouteDetailModal
+        route={
+          activeGuideRoute
+            ? {
+                ...activeGuideRoute,
+                partner_name:
+                  activeGuideRoute.partner_name || profile.owner_name || firebaseUser?.displayName || undefined,
+                partner_avatar_url: activeGuideRoute.partner_avatar_url || profile.avatar_url,
+                partner_rating: activeGuideRoute.partner_rating ?? profile.avg_rating,
+                vehicle_photo_url: activeGuideRoute.vehicle_photo_url || driverVehiclePhotoUrl,
+              }
+            : null
+        }
+        onClose={() => setGuideRouteId(null)}
+        lang={lang}
+        mode="driver"
+        fleetCategories={fleetCategories}
+        onDriverToggleSeat={(rt, seatNum) => {
+          const grid = normalizeSeatGrid(rt.seats || [], rt.total_seats || 4);
+          const current = grid.find((s) => s.seat_number === seatNum);
+          if (!current || current.status === 'available') {
+            void handleSavedRouteSeatToggle(rt.id, seatNum, 'booked', 'ladies');
+          } else if (current.gender === 'ladies') {
+            void handleSavedRouteSeatToggle(rt.id, seatNum, 'booked', 'gents');
+          } else {
+            void handleSavedRouteSeatToggle(rt.id, seatNum, 'available', null);
+          }
+        }}
+        onDriverEditRoute={(rt) => openEditRoute(rt)}
+        onDriverToggleActive={(rt) => void handleToggleRouteActive(rt.id)}
+      />
+
+      {/* FULL-SCREEN MAP PIN PICKER MODAL (COMPACT, STYLISH, STRICTLY STATIONARY PIN) */}
       {pinTarget && (
-        <div className="fixed inset-0 z-[60] bg-[#0D0D10] flex flex-col">
-          {/* Top Search & Header */}
-          <div className="px-3 py-2.5 bg-white border-b border-zinc-200 space-y-2 z-30 shrink-0">
+        <div className="fixed inset-0 z-[80] bg-ds-obsidian flex flex-col">
+          <div className="px-3.5 py-3 bg-ds-surface border-b border-ds-border space-y-2.5 z-30 shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => setPinTarget(null)}
-                  className="w-8 h-8 rounded-full border border-zinc-300 text-zinc-700 flex items-center justify-center shrink-0"
+                  className="w-9 h-9 rounded-full border border-ds-border bg-ds-surface-alt text-ds-text flex items-center justify-center shrink-0"
                   aria-label="Cancel pin picker"
                 >
                   <X className="w-4 h-4" />
                 </button>
-                <span className="font-display text-xs sm:text-sm font-black text-[#0D0D10] truncate">
-                  {getSlotLabel(pinTarget, lang)}
+                <span className="font-display text-ds-sm font-black text-ds-text truncate">
+                  {getPinTargetLabel(pinTarget)}
                 </span>
               </div>
-              <span className="text-[10.5px] font-bold text-zinc-600 shrink-0">
-                {tr(lang, 'Move map to place pin', 'پن لگانے کے لیے نقشہ گھمائیں')}
+              <span className="text-ds-2xs font-bold text-ds-text-muted shrink-0">
+                {tr(lang, 'Pan map under stationary pin', 'پن کے نیچے نقشہ گھمائیں')}
               </span>
             </div>
 
@@ -2393,7 +1510,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
               compactBar
               placeholder={tr(lang, 'Search area, chowk, sector, society...', 'علاقہ، چوک، سیکٹر یا سوسائٹی تلاش کریں...')}
               value={pinDraft}
-              pinColor={pinTarget === 'end' ? 'red' : 'green'}
+              pinColor={pinTarget.kind === 'dropoff' ? 'red' : 'green'}
               onSelect={(pt) => {
                 if (pt) {
                   setPinDraft(pt);
@@ -2403,16 +1520,12 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
             />
           </div>
 
-          {/* Full Map Canvas + Center Pin Overlay */}
-          <div className="relative flex-1 min-h-[320px]">
+          {/* Full Map Canvas + Strictly Stationary Compact Pin */}
+          <div className="relative flex-1 min-h-[20rem]">
             <div className="absolute inset-0">
               <StreetMap
-                center={
-                  pinDraft
-                    ? [pinDraft.lat, pinDraft.lng]
-                    : [33.664963, 73.087013]
-                }
-                zoom={14}
+                center={pinDraft ? [pinDraft.lat, pinDraft.lng] : [33.664963, 73.087013]}
+                zoom={15}
                 focusTarget={pinFocus}
                 centerPinMode
                 hideMarkers
@@ -2421,48 +1534,24 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
                 showDemandLayer={false}
                 heightClass="h-full"
                 onCenterChange={(lat, lng) => handlePinMapCenterChange(lat, lng)}
-                onMoveStateChange={(moving) => setPinMoving(moving)}
                 onLocateUser={(lat, lng) => handlePinMapCenterChange(lat, lng)}
               />
             </div>
 
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-              <div className="relative flex flex-col items-center -translate-y-4">
-                <div
-                  className={`flex flex-col items-center transition-transform duration-150 ${
-                    pinMoving ? '-translate-y-2.5 scale-110' : 'translate-y-0 scale-100'
-                  }`}
-                >
-                  <div
-                    className={`w-9 h-9 rounded-full border-[3px] flex items-center justify-center shadow-lg ${
-                      pinTarget === 'end'
-                        ? 'bg-red-600 border-white text-white'
-                        : pinTarget === 'pickup1'
-                        ? 'bg-emerald-600 border-white text-white'
-                        : 'bg-[#0D0D10] border-white text-white'
-                    }`}
-                  >
-                    <MapPin className="w-4 h-4" />
-                  </div>
-                  <div className="w-0.5 h-3.5 bg-[#0D0D10] rounded-full -mt-0.5" />
-                </div>
-                <div
-                  className={`rounded-full bg-[#0D0D10]/70 transition-all duration-150 ${
-                    pinMoving ? 'w-2.5 h-1 opacity-50 mt-1' : 'w-2 h-2 opacity-90 -mt-0.5 border border-white'
-                  }`}
-                />
-              </div>
-            </div>
+            <StationaryMapPin
+              variant={getPinTargetVariant(pinTarget)}
+              glyph={getPinTargetGlyph(pinTarget)}
+            />
           </div>
 
           {/* Bottom Confirm Bar */}
-          <div className="px-4 pt-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-white border-t border-zinc-200 space-y-2.5 shrink-0">
+          <div className="px-4 pt-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-ds-surface border-t border-ds-border space-y-3 shrink-0">
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-wider text-zinc-500">
-                {getSlotLabel(pinTarget, lang)}
+              <p className="text-ds-2xs font-bold text-ds-text-muted">
+                {getPinTargetLabel(pinTarget)}
               </p>
-              <p className="font-black text-sm text-[#0D0D10] flex items-center gap-2 truncate mt-0.5">
-                {pinResolving && <Loader2 className="w-4 h-4 animate-spin text-[#0D0D10] shrink-0" />}
+              <p className="font-bold text-ds-sm text-ds-text flex items-center gap-2 truncate mt-0.5">
+                {pinResolving && <Loader2 className="w-4 h-4 animate-spin text-ds-gold shrink-0" />}
                 <span className="truncate">
                   {pinDraft?.label || tr(lang, 'Selected Map Pin', 'منتخب شدہ مقام')}
                 </span>
@@ -2473,7 +1562,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setPinTarget(null)}
-                className="py-3.5 px-4 rounded-xl border-2 border-zinc-300 bg-white text-sm font-black text-[#0D0D10]"
+                className="min-h-ds-touch py-3 px-4 rounded-ds-xl border border-ds-border bg-ds-surface-alt text-ds-sm font-black text-ds-text"
               >
                 {tr(lang, 'Cancel', 'منسوخ')}
               </button>
@@ -2481,13 +1570,53 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
                 type="button"
                 disabled={!pinDraft}
                 onClick={confirmPinPickerLocation}
-                className="pr-no-recolor py-3.5 px-4 rounded-xl bg-[#0D0D10] text-white text-sm font-black shadow-md disabled:opacity-50"
+                className="pr-no-recolor min-h-ds-touch py-3 px-4 rounded-ds-xl bg-ds-obsidian border border-ds-gold/60 text-ds-gold-bright text-ds-sm font-black shadow-md disabled:opacity-50"
               >
                 {tr(lang, 'Confirm Location', 'لوکیشن کنفرم کریں')}
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* GLOBAL INTERACTIVE ANALOG CLOCK PICKER */}
+      {clockTarget && clockMeta && (
+        <AnalogClockPicker
+          value={clockMeta.value}
+          title={clockMeta.title}
+          lang={lang}
+          dualMode={clockMeta.dualMode}
+          returnEnabled={isRoundTrip}
+          pickupValue={pickupTime}
+          dropoffValue={returnDepartureTime}
+          onConfirmDual={(goFormatted, returnFormatted) => {
+            setPickupTime(goFormatted);
+            if (returnFormatted) {
+              setReturnDepartureTime(returnFormatted);
+              setReturnArrivalTime(addMinutesToTimeLabel(returnFormatted, estimatedDurationMin || 45));
+            }
+          }}
+          onChange={(formatted) => {
+            if (clockTarget.kind === 'pickup') {
+              setPickupTime(formatted);
+              if (estimatedDurationMin > 0) {
+                setEndArrivalTime(addMinutesToTimeLabel(formatted, estimatedDurationMin));
+              }
+            } else if (clockTarget.kind === 'dropoff') {
+              setEndArrivalTime(formatted);
+            } else if (clockTarget.kind === 'returnDeparture') {
+              setReturnDepartureTime(formatted);
+              if (estimatedDurationMin > 0) {
+                setReturnArrivalTime(addMinutesToTimeLabel(formatted, estimatedDurationMin));
+              }
+            } else if (clockTarget.kind === 'returnArrival') {
+              setReturnArrivalTime(formatted);
+            } else if (clockTarget.kind === 'waypoint') {
+              handleUpdateWaypointTime(clockTarget.id, formatted);
+            }
+          }}
+          onClose={() => setClockTarget(null)}
+        />
       )}
     </div>
   );

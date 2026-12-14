@@ -7,12 +7,16 @@ import {
   Download,
   Eye,
   FileText,
+  LayoutGrid,
+  List,
   MapPin,
   Phone,
   RefreshCw,
+  RotateCcw,
   Search,
   Star,
   Trash2,
+  UserCog,
   Users,
   Wallet,
   X,
@@ -36,6 +40,9 @@ import type { Booking, BookingApplication, Language } from '../../types';
 
 interface BookingsManagementTabProps {
   bookings: Booking[];
+  partners?: any[];
+  initialSelectedBookingId?: string | null;
+  onClearInitialSelected?: () => void;
   settings?: Record<string, string>;
   lang?: Language;
   onReload: () => Promise<void>;
@@ -54,6 +61,9 @@ type CategoryFilter =
 
 export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   bookings,
+  partners = [],
+  initialSelectedBookingId = null,
+  onClearInitialSelected,
   settings = {},
   lang = 'en',
   onReload,
@@ -71,6 +81,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [viewMode, setViewMode] = useState<'boxes' | 'table'>('boxes');
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
@@ -82,6 +93,9 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [escrowMethod, setEscrowMethod] = useState<string>('jazzcash');
   const [escrowBusy, setEscrowBusy] = useState(false);
   const [savingPolicyKey, setSavingPolicyKey] = useState<string | null>(null);
+  const [reassignPartnerId, setReassignPartnerId] = useState<string>('');
+  const [reassignSearch, setReassignSearch] = useState<string>('');
+  const [reassignBusy, setReassignBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const driverCancelEnabled = String(settings.driver_cancel_enabled || '0') === '1';
@@ -130,6 +144,16 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   }, []);
 
   const visibleBookings = bookings.filter((b) => b?.id && !isRidePurged(b, nowMs));
+
+  React.useEffect(() => {
+    if (!initialSelectedBookingId) return;
+    const match = bookings.find((b) => b.id === initialSelectedBookingId);
+    if (match) {
+      setSelectedBooking(match);
+      setReassignPartnerId(match.partner_id || '');
+      onClearInitialSelected?.();
+    }
+  }, [initialSelectedBookingId, bookings, onClearInitialSelected]);
 
   const activeSelectedBooking = selectedBooking
     ? visibleBookings.find((b) => b.id === selectedBooking.id) || selectedBooking
@@ -309,6 +333,99 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         'error'
       );
     } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleReassignDriver = async (b: Booking, targetPartner: any | null, nextStatus?: Booking['status']) => {
+    setReassignBusy(true);
+    setActionBusyId(b.id);
+    const resolvedPartnerId = targetPartner
+      ? String(targetPartner.user_id || targetPartner.cloud_uid || targetPartner.id || '').trim()
+      : null;
+    const resolvedName = targetPartner ? String(targetPartner.full_name || targetPartner.name || 'Pro Captain') : null;
+    const resolvedPhone = targetPartner ? String(targetPartner.phone || '') : null;
+    const resolvedVehicle = targetPartner ? String(targetPartner.vehicle_name || targetPartner.vehicle || '') : null;
+    const resolvedPlate = targetPartner ? String(targetPartner.vehicle_number || targetPartner.plate || '') : null;
+    const resolvedStatus: Booking['status'] =
+      nextStatus || (resolvedPartnerId ? 'confirmed' : 'searching');
+
+    try {
+      let apiOk = false;
+      try {
+        await apiRequest(`/api/admin/bookings/${b.id}`, {
+          method: 'PATCH',
+          role: 'admin',
+          body: {
+            partner_id: resolvedPartnerId,
+            partner_name: resolvedName,
+            status: resolvedStatus,
+          },
+        });
+        apiOk = true;
+      } catch (err: any) {
+        if (!isNotFoundOrOfflineError(err)) {
+          throw err;
+        }
+      }
+
+      const cloudOk = await adminUpdateRideInFirestore(b.id, {
+        status: resolvedStatus,
+        partnerId: resolvedPartnerId,
+        partnerName: resolvedName,
+        partnerPhone: resolvedPhone,
+        partnerVehicleName: resolvedVehicle,
+        partnerVehicleNumber: resolvedPlate,
+      }).catch(() => false);
+
+      if (!apiOk && !cloudOk) {
+        onShowToast(
+          tr(
+            lang,
+            'Connect Google Cloud Sync at top to update this cloud ride.',
+            'کلاؤڈ رائیڈ اپڈیٹ کرنے کے لیے اوپر گوگل کلاؤڈ سنک کنیکٹ کریں۔'
+          ),
+          'warning'
+        );
+        return;
+      }
+
+      setSelectedBooking((prev) =>
+        prev && prev.id === b.id
+          ? {
+              ...prev,
+              status: resolvedStatus,
+              partner_id: resolvedPartnerId ?? null,
+              partner_name: resolvedName || undefined,
+              partner_phone: resolvedPhone || undefined,
+              partner_vehicle_name: resolvedVehicle || undefined,
+              partner_vehicle_number: resolvedPlate || undefined,
+            }
+          : prev
+      );
+      setReassignPartnerId(resolvedPartnerId || '');
+      onShowToast(
+        resolvedPartnerId
+          ? tr(
+              lang,
+              `Captain changed to ${resolvedName} and ride set to ${resolvedStatus.toUpperCase()}.`,
+              `ڈرائیور تبدیل کر کے ${resolvedName} مقرر کر دیا گیا اور رائیڈ ایکٹیو ہو گئی۔`
+            )
+          : tr(
+              lang,
+              `Ride ${b.id} re-opened for new driver matching.`,
+              `رائیڈ ${b.id} نئے ڈرائیور میچنگ کے لیے دوبارہ کھول دی گئی۔`
+            ),
+        'success'
+      );
+      await onReload();
+    } catch (err: any) {
+      onShowToast(
+        err?.message || tr(lang, 'Could not update assigned captain.', 'ڈرائیور تبدیل نہیں ہو سکا۔'),
+        'error'
+      );
+    } finally {
+      setReassignBusy(false);
       setActionBusyId(null);
     }
   };
@@ -509,11 +626,11 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       {/* Top Banner */}
       <div className="bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#D4A017]/15 text-[#8F6400] text-xs font-bold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-ds-gold/15 text-ds-gold-dark text-xs font-bold uppercase tracking-wider mb-2">
             <FileText className="w-3.5 h-3.5" />
             {tr(lang, 'Super Admin Bookings, Approvals & Invoices', 'سپر ایڈمن بکنگز، منظوریاں اور انوائسز')}
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+          <h1 className="font-display text-2xl font-bold text-ds-text">
             {tr(lang, 'Platform Trips, Monthly Approvals & Fares', 'پلیٹ فارم ٹرپس، ماہانہ منظوریاں اور کرایہ')}
           </h1>
           <p className="text-xs text-zinc-500 mt-1 max-w-2xl">
@@ -559,7 +676,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 setPurgingExpired(false);
               }
             }}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-[#8F6400] hover:bg-amber-100 disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-ds-gold-dark hover:bg-amber-100 disabled:opacity-50"
           >
             <Clock className="w-3.5 h-3.5" />
             {purgingExpired ? '...' : tr(lang, 'Purge Expired', 'پرانی رائیڈز صاف کریں')}
@@ -577,7 +694,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             </button>
           ) : (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-300 bg-red-50">
-              <span className="text-[11px] font-bold text-red-800 px-1">
+              <span className="text-ds-micro font-bold text-red-800 px-1">
                 {tr(lang, 'Wipe all rides?', 'سب صاف کریں؟')}
               </span>
               <button
@@ -604,7 +721,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     setClearingAll(false);
                   }
                 }}
-                className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-700 disabled:opacity-50"
+                className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-ds-micro font-bold hover:bg-red-700 disabled:opacity-50"
               >
                 {clearingAll ? '...' : tr(lang, 'Confirm', 'ہاں، صاف کریں')}
               </button>
@@ -612,7 +729,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 type="button"
                 disabled={clearingAll}
                 onClick={() => setConfirmClearAll(false)}
-                className="px-2 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 text-[11px] font-semibold"
+                className="px-2 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 text-ds-micro font-semibold"
               >
                 {tr(lang, 'Cancel', 'نہیں')}
               </button>
@@ -622,15 +739,15 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       </div>
 
       {/* Super Admin Cancellation & Penalty Policy Controls */}
-      <div className="rounded-2xl border border-[#D4A017]/50 bg-[#FFFDF7] p-4 grid grid-cols-1 md:grid-cols-2 gap-3 shadow-xs">
+      <div className="rounded-2xl border border-ds-gold/50 bg-ds-surface-warm p-4 grid grid-cols-1 md:grid-cols-2 gap-3 shadow-xs">
         <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#0D0D10]">
+              <span className="text-xs font-bold text-ds-text">
                 {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
               </span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                className={`px-2 py-0.5 rounded-full text-ds-2xs font-extrabold uppercase ${
                   driverCancelEnabled
                     ? 'bg-emerald-100 text-emerald-800'
                     : 'bg-zinc-200 text-zinc-700'
@@ -639,7 +756,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 {driverCancelEnabled ? tr(lang, 'Active', 'فعال') : tr(lang, 'Hidden', 'بند')}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-500 mt-0.5">
+            <p className="text-ds-micro text-zinc-500 mt-0.5">
               {driverCancelEnabled
                 ? tr(lang, `Drivers see Cancel Ride (reason mandatory + Rs. ${penaltyPkr} penalty).`, `ڈرائیور کو کینسل بٹن نظر آئے گا (وجہ لازمی + ${penaltyPkr} روپے پینلٹی)۔`)
                 : tr(lang, 'Hidden on Driver screen; only Admin can cancel trips here.', 'ڈرائیور اسکرین سے بند ہے؛ صرف ایڈمن یہاں سے رائیڈ ختم کر سکتا ہے۔')}
@@ -652,7 +769,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors disabled:opacity-50 ${
               driverCancelEnabled
                 ? 'bg-red-600 hover:bg-red-700 text-white'
-                : 'bg-[#0D0D10] hover:bg-zinc-800 text-[#D4A017]'
+                : 'bg-ds-obsidian hover:bg-zinc-800 text-ds-gold'
             }`}
           >
             {savingPolicyKey === 'driver_cancel_enabled'
@@ -666,20 +783,20 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#0D0D10]">
+              <span className="text-xs font-bold text-ds-text">
                 {tr(lang, `Rs. ${penaltyPkr} Penalty (${graceSec}s Grace)`, `${penaltyPkr} روپے پینلٹی (${graceSec} سیکنڈ رعایت)`)}
               </span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                className={`px-2 py-0.5 rounded-full text-ds-2xs font-extrabold uppercase ${
                   penaltyEnabled
-                    ? 'bg-amber-100 text-[#8F6400]'
+                    ? 'bg-amber-100 text-ds-gold-dark'
                     : 'bg-zinc-200 text-zinc-700'
                 }`}
               >
                 {penaltyEnabled ? tr(lang, 'Enforced', 'لاگو') : tr(lang, 'Off', 'بند')}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-500 mt-0.5">
+            <p className="text-ds-micro text-zinc-500 mt-0.5">
               {tr(
                 lang,
                 `Passenger pays Rs. ${penaltyPkr} if cancelling >${graceSec}s after driver accepts. Driver pays Rs. ${penaltyPkr} on cancel.`,
@@ -694,7 +811,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors disabled:opacity-50 ${
               penaltyEnabled
                 ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-300'
-                : 'bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10]'
+                : 'bg-ds-gold hover:bg-ds-gold-soft text-ds-text'
             }`}
           >
             {savingPolicyKey === 'cancellation_penalty_enabled'
@@ -731,19 +848,19 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
               onClick={() => setCategoryFilter(cat.id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors border ${
                 active
-                  ? 'bg-[#0D0D10] text-white border-[#0D0D10]'
+                  ? 'bg-ds-obsidian text-white border-ds-obsidian'
                   : cat.highlight && cat.count > 0
-                  ? 'bg-amber-50 text-[#8F6400] border-[#D4A017] hover:bg-amber-100'
+                  ? 'bg-amber-50 text-ds-gold-dark border-ds-gold hover:bg-amber-100'
                   : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
               }`}
             >
               <span>{cat.label}</span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-mono ${
                   active
-                    ? 'bg-[#D4A017] text-[#0D0D10]'
+                    ? 'bg-ds-gold text-ds-text'
                     : cat.highlight && cat.count > 0
-                    ? 'bg-[#D4A017] text-[#0D0D10]'
+                    ? 'bg-ds-gold text-ds-text'
                     : 'bg-zinc-100 text-zinc-700'
                 }`}
               >
@@ -763,7 +880,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             placeholder={tr(lang, 'Search booking ID, route, user...', 'بُکنگ آئی ڈی، روٹ یا نام تلاش کریں...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-semibold focus:border-[#D4A017] focus:outline-none"
+            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-semibold focus:border-ds-gold focus:outline-none"
           />
         </div>
 
@@ -785,7 +902,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
               onClick={() => setStatusFilter(tabItem.id)}
               className={`px-3 py-1.5 rounded-xl font-bold transition-colors ${
                 statusFilter === tabItem.id
-                  ? 'bg-[#0D0D10] text-white'
+                  ? 'bg-ds-obsidian text-white'
                   : tabItem.highlight
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
                   : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
@@ -817,7 +934,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('live_on_trip')}
-              className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800"
+              className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-ds-micro font-bold hover:bg-emerald-800"
             >
               {tr(lang, 'Show Only Live Trips', 'صرف لائیو ٹرپس دیکھیں')}
             </button>
@@ -831,22 +948,22 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                   key={liveRide.id}
                   type="button"
                   onClick={() => setSelectedBooking(liveRide)}
-                  className="text-left rounded-2xl bg-white border border-emerald-200 p-3 hover:border-[#D4A017] transition-colors space-y-1.5 shadow-2xs"
+                  className="text-left rounded-2xl bg-white border border-emerald-200 p-3 hover:border-ds-gold transition-colors space-y-1.5 shadow-2xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-[11px] text-[#0D0D10]">{liveRide.id}</span>
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                    <span className="font-mono font-bold text-ds-micro text-ds-text">{liveRide.id}</span>
+                    <span className="px-2 py-0.5 rounded-full text-ds-3xs font-bold uppercase bg-emerald-100 text-emerald-800">
                       {trBookingStatus(lang, liveRide.status)}
                     </span>
                   </div>
-                  <div className="text-xs font-bold text-[#0D0D10] truncate">
+                  <div className="text-xs font-bold text-ds-text truncate">
                     {liveRide.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
                     {liveRide.partner_vehicle_number ? ` · ${liveRide.partner_vehicle_number}` : ''}
                   </div>
-                  <div className="text-[11px] text-zinc-600 font-mono truncate">
+                  <div className="text-ds-micro text-zinc-600 font-mono truncate">
                     {liveRide.partner_phone || '—'} · {liveRide.partner_vehicle_name || liveRide.vehicle_category_name || ''}
                   </div>
-                  <div className="text-[11px] text-zinc-500 truncate">
+                  <div className="text-ds-micro text-zinc-500 truncate">
                     {tr(lang, 'Passenger:', 'مسافر:')} {liveRide.passenger_name} ({liveRide.passenger_phone || '—'})
                   </div>
                 </button>
@@ -855,11 +972,263 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         </div>
       )}
 
-      {/* Bookings Table */}
+      {/* View Mode Switcher: Numbered Route Boxes (Default) vs Detailed Table */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('boxes')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all ${
+              viewMode === 'boxes'
+                ? 'bg-ds-obsidian text-ds-gold-bright shadow-sm'
+                : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            {tr(lang, 'Route Boxes (Route #1, #2...)', 'روٹ باکسز (Route #1, #2...)')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('table')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all ${
+              viewMode === 'table'
+                ? 'bg-ds-obsidian text-ds-gold-bright shadow-sm'
+                : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            {tr(lang, 'Detailed Table', 'تفصیلی ٹیبل')}
+          </button>
+        </div>
+        <span className="text-ds-micro font-bold text-zinc-500">
+          {tr(
+            lang,
+            `${filteredBookings.length} ride(s) · Tap any box to inspect, change driver, or re-activate`,
+            `${filteredBookings.length} رائیڈز · تفصیل، ڈرائیور تبدیلی یا ری ایکٹیو کے لیے کسی بھی باکس پر کلک کریں`
+          )}
+        </span>
+      </div>
+
+      {/* NUMBERED ROUTE BOXES VIEW (Scheduled Routes + Instant Bookings) */}
+      {viewMode === 'boxes' && (() => {
+        const scheduledList = filteredBookings.filter((b) => b.booking_mode !== 'go_now');
+        const instantList = filteredBookings.filter((b) => b.booking_mode === 'go_now');
+
+        const renderBoxCard = (b: Booking, labelTitle: string, isInstant: boolean) => {
+          const pendingApps =
+            b.applications?.filter((a) => a.status === 'pending').length ?? b.total_applicants_count ?? 0;
+          const isLive = ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status);
+          const isNeedsMatch = !b.partner_id && !b.partner_name && !['completed', 'cancelled'].includes(b.status);
+          const isClosed = ['completed', 'cancelled'].includes(b.status);
+
+          return (
+            <div
+              key={b.id}
+              onClick={() => {
+                setSelectedBooking(b);
+                setReassignPartnerId(b.partner_id || '');
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedBooking(b);
+                  setReassignPartnerId(b.partner_id || '');
+                }
+              }}
+              className={`group cursor-pointer rounded-3xl border bg-white p-4 shadow-2xs transition-all hover:shadow-md hover:-translate-y-0.5 flex flex-col justify-between gap-3 ${
+                pendingApps > 0 && isNeedsMatch
+                  ? 'border-ds-gold ring-1 ring-ds-gold/30'
+                  : isLive
+                  ? 'border-emerald-300'
+                  : isClosed
+                  ? 'border-zinc-200 opacity-90'
+                  : 'border-zinc-200 hover:border-ds-gold'
+              }`}
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-lg text-xs font-extrabold tracking-tight ${
+                          isInstant
+                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                            : 'bg-ds-obsidian text-ds-gold-bright'
+                        }`}
+                      >
+                        {labelTitle}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-ds-3xs font-extrabold uppercase ${
+                          isLive
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : b.status === 'completed'
+                            ? 'bg-zinc-100 text-zinc-700'
+                            : b.status === 'cancelled'
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {trBookingStatus(lang, b.status)}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[11px] text-zinc-500 mt-1">
+                      {b.id} · {trService(lang, b.service_type || '')}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono font-extrabold text-sm text-ds-text">
+                      Rs. {Number(b.total_bill_pkr || 0).toLocaleString()}
+                    </div>
+                    <span
+                      className={`inline-block text-[10px] font-bold uppercase ${
+                        (b.payment_status || 'unpaid').toLowerCase() === 'paid'
+                          ? 'text-emerald-700'
+                          : 'text-amber-700'
+                      }`}
+                    >
+                      {trPaymentStatus(lang, (b.payment_status || 'UNPAID').toUpperCase())}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Passenger & Assigned Captain */}
+                <div className="grid grid-cols-1 gap-1.5">
+                  <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 px-2.5 py-1.5">
+                    <div className="text-[10px] font-bold uppercase text-zinc-400">
+                      {tr(lang, 'Passenger', 'مسافر')}
+                    </div>
+                    <div className="text-xs font-bold text-ds-text truncate">
+                      {b.passenger_name || 'Passenger'}
+                      {b.passenger_phone ? (
+                        <span className="font-mono font-normal text-zinc-500"> · {b.passenger_phone}</span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {b.partner_name || b.partner_id ? (
+                    <div className="rounded-xl bg-ds-obsidian text-white px-2.5 py-1.5">
+                      <div className="text-[10px] font-bold uppercase text-ds-gold-bright">
+                        {tr(lang, 'Assigned Captain', 'مقرر شدہ ڈرائیور')}
+                      </div>
+                      <div className="text-xs font-bold truncate">
+                        {b.partner_name || tr(lang, 'Captain Assigned', 'ڈرائیور مقرر')}
+                        {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
+                      </div>
+                      <div className="text-[11px] text-zinc-300 font-mono truncate">
+                        {b.partner_phone || '—'} · {b.partner_vehicle_name || b.vehicle_category_name || ''}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-amber-700">
+                          {tr(lang, 'Driver Match Status', 'ڈرائیور میچنگ')}
+                        </div>
+                        <div className="text-xs font-extrabold text-amber-950">
+                          {pendingApps > 0
+                            ? tr(lang, `${pendingApps} Captain(s) Applied!`, `${pendingApps} ڈرائیورز کی درخواستیں!`)
+                            : tr(lang, 'Needs Driver Assignment', 'ڈرائیور مقرر کرنا باقی ہے')}
+                        </div>
+                      </div>
+                      <span className="px-2 py-1 rounded-lg bg-ds-gold text-ds-text text-[10px] font-extrabold shrink-0">
+                        {tr(lang, 'Assign', 'مقرر کریں')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Pickup -> Dropoff */}
+                <div className="space-y-1 text-[11px] text-zinc-600 pt-0.5">
+                  <div className="flex items-start gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1 shrink-0" />
+                    <span className="truncate">{b.pickup_address}</span>
+                  </div>
+                  <div className="flex items-start gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-red-500 mt-1 shrink-0" />
+                    <span className="truncate">{b.dropoff_address}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Footer */}
+              <div className="pt-2 border-t border-zinc-100 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-ds-gold-dark group-hover:underline inline-flex items-center gap-1">
+                  <Eye className="w-3.5 h-3.5" />
+                  {tr(lang, 'Open Details & Change Driver', 'تفصیل اور ڈرائیور تبدیلی')}
+                </span>
+                {isClosed && (
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold inline-flex items-center gap-1">
+                    <RotateCcw className="w-3 h-3" />
+                    {tr(lang, 'Can Re-Activate', 'ری ایکٹیو ممکن')}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div className="space-y-6">
+            {filteredBookings.length === 0 ? (
+              <div className="rounded-3xl border border-zinc-200 bg-white p-10 text-center text-sm text-zinc-500">
+                {tr(lang, 'No rides found matching this filter.', 'اس فلٹر کے مطابق کوئی رائیڈ نہیں ملی۔')}
+              </div>
+            ) : (
+              <>
+                {scheduledList.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-extrabold text-ds-text flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-ds-gold inline-block" />
+                        {tr(
+                          lang,
+                          `Scheduled Routes (${scheduledList.length})`,
+                          `شیڈول روٹس (${scheduledList.length})`
+                        )}
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                      {scheduledList.map((b, idx) =>
+                        renderBoxCard(b, tr(lang, `Route #${idx + 1}`, `روٹ #${idx + 1}`), false)
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {instantList.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-extrabold text-ds-text flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
+                        {tr(
+                          lang,
+                          `Instant Bookings (${instantList.length})`,
+                          `انسٹنٹ بکنگز (${instantList.length})`
+                        )}
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                      {instantList.map((b, idx) =>
+                        renderBoxCard(b, tr(lang, `Instant #${idx + 1}`, `انسٹنٹ #${idx + 1}`), true)
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Bookings Table (Optional Detailed View) */}
+      {viewMode === 'table' && (
       <div className="bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-[10px]">
+            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-ds-2xs">
               <tr>
                 <th className="px-5 py-3.5">{tr(lang, 'Booking Ref', 'بُکنگ نمبر')}</th>
                 <th className="px-4 py-3.5">{tr(lang, 'Passenger', 'مسافر')}</th>
@@ -891,11 +1260,11 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     <tr key={b.id} className="hover:bg-zinc-50/70 transition-colors">
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-[#0D0D10] text-xs">{b.id}</span>
+                          <span className="font-mono font-bold text-ds-text text-xs">{b.id}</span>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                            className={`px-1.5 py-0.5 rounded text-ds-3xs font-bold uppercase ${
                               b.booking_mode === 'go_now'
-                                ? 'bg-amber-100 text-[#8F6400]'
+                                ? 'bg-amber-100 text-ds-gold-dark'
                                 : 'bg-indigo-100 text-indigo-800'
                             }`}
                           >
@@ -904,23 +1273,23 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               : tr(lang, 'MONTHLY', 'ماہانہ')}
                           </span>
                         </div>
-                        <div className="text-[10px] text-zinc-400 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <div className="text-ds-2xs text-zinc-400 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span>
                             {trService(lang, b.service_type || '')} ·{' '}
                             {b.created_at ? new Date(b.created_at).toLocaleDateString() : ''}
                           </span>
                           {getInstantWindowInfo(b, lang, nowMs).active && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-bold text-[9px]">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-bold text-ds-3xs">
                               {getInstantWindowInfo(b, lang, nowMs).label}
                             </span>
                           )}
                           {getScheduledWindowInfo(b, lang, nowMs).active && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[9px]">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold text-ds-3xs">
                               {getScheduledWindowInfo(b, lang, nowMs).label}
                             </span>
                           )}
                           {isScheduledPendingExpired(b, nowMs) && (
-                            <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-bold text-[9px]">
+                            <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-bold text-ds-3xs">
                               {tr(lang, 'EXPIRED (24H)', 'مدت ختم (24h)')}
                             </span>
                           )}
@@ -928,8 +1297,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                       </td>
 
                       <td className="px-4 py-4">
-                        <div className="font-bold text-[#0D0D10]">{b.passenger_name}</div>
-                        <div className="text-[11px] text-zinc-500 font-mono">{b.passenger_phone}</div>
+                        <div className="font-bold text-ds-text">{b.passenger_name}</div>
+                        <div className="text-ds-micro text-zinc-500 font-mono">{b.passenger_phone}</div>
                       </td>
 
                       <td className="px-4 py-4">
@@ -938,17 +1307,17 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             <div className="font-bold text-zinc-900 flex items-center gap-1.5 flex-wrap">
                               <span>{b.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}</span>
                               {typeof b.partner_avg_rating === 'number' && (
-                                <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-600 font-mono">
+                                <span className="inline-flex items-center gap-0.5 text-ds-2xs text-amber-600 font-mono">
                                   <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
                                   {b.partner_avg_rating}
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-zinc-600 font-mono">
+                            <div className="text-ds-micro text-zinc-600 font-mono">
                               {b.partner_phone || '—'}
                               {b.partner_operating_city ? ` · ${b.partner_operating_city}` : ''}
                             </div>
-                            <div className="text-[11px] font-semibold text-[#8F6400]">
+                            <div className="text-ds-micro font-semibold text-ds-gold-dark">
                               {b.partner_vehicle_name || b.vehicle_category_name || tr(lang, 'Assigned', 'مقرر شدہ')}
                               {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
                             </div>
@@ -957,7 +1326,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           <button
                             type="button"
                             onClick={() => setSelectedBooking(b)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-bold text-[11px] shadow-sm"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-bold text-ds-micro shadow-sm"
                           >
                             <Users className="w-3.5 h-3.5" />
                             {tr(
@@ -977,17 +1346,17 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
 
                       <td className="px-4 py-4 max-w-xs truncate">
                         <div className="flex items-center gap-1 font-semibold text-zinc-800 truncate">
-                          <MapPin className="w-3 h-3 text-[#D4A017] shrink-0" />
+                          <MapPin className="w-3 h-3 text-ds-gold shrink-0" />
                           <span className="truncate">{b.pickup_address}</span>
                         </div>
-                        <div className="text-zinc-400 text-[11px] truncate mt-0.5">
+                        <div className="text-zinc-400 text-ds-micro truncate mt-0.5">
                           → {b.dropoff_address} ({b.distance_km} {tr(lang, 'km', 'کلومیٹر')})
                         </div>
                       </td>
 
-                      <td className="px-4 py-4 text-right font-mono font-bold text-[#0D0D10] text-sm">
+                      <td className="px-4 py-4 text-right font-mono font-bold text-ds-text text-sm">
                         Rs. {Number(b.total_bill_pkr).toLocaleString()}
-                        <div className="text-[10px] text-emerald-700 font-normal">
+                        <div className="text-ds-2xs text-emerald-700 font-normal">
                           {tr(lang, 'Comm:', 'کمیشن:')} Rs. {Number(b.commission_pkr || 0).toLocaleString()}
                         </div>
                       </td>
@@ -997,7 +1366,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleUpdatePayment(b, isPaid ? 'unpaid' : 'paid')}
-                          className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase transition-colors ${
+                          className={`inline-block px-2.5 py-1 rounded-full text-ds-2xs font-bold uppercase transition-colors ${
                             isPaid
                               ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                               : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
@@ -1010,14 +1379,14 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
 
                       <td className="px-4 py-4 text-center">
                         <span
-                          className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${getStatusBadge(
+                          className={`inline-block px-2.5 py-1 rounded-full text-ds-2xs font-bold uppercase ${getStatusBadge(
                             b.status
                           )}`}
                         >
                           {trBookingStatus(lang, b.status)}
                         </span>
                         {b.status === 'cancelled' && (b.cancellation_reason || b.cancelled_by_role || Number(b.cancellation_penalty_pkr || 0) > 0) && (
-                          <div className="mt-1 space-y-0.5 text-[10px]">
+                          <div className="mt-1 space-y-0.5 text-ds-2xs">
                             {b.cancelled_by_role && (
                               <div className="font-bold text-zinc-600 uppercase">
                                 {tr(lang, 'By:', 'منسوخ کنندہ:')} {b.cancelled_by_role}
@@ -1029,7 +1398,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               </div>
                             )}
                             {b.cancellation_reason && (
-                              <div className="text-zinc-500 max-w-[160px] mx-auto truncate" title={b.cancellation_reason}>
+                              <div className="text-zinc-500 max-w-[10rem] mx-auto truncate" title={b.cancellation_reason}>
                                 {b.cancellation_reason}
                               </div>
                             )}
@@ -1050,19 +1419,19 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           <button
                             type="button"
                             onClick={() => setInvoiceBooking(b)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-[#0D0D10] font-bold text-[11px] transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-ds-text font-bold text-ds-micro transition-colors"
                             title={tr(lang, 'View & Print Executive Invoice', 'انوائس دیکھیں اور پرنٹ کریں')}
                           >
-                            <FileText className="w-3 h-3 text-[#D4A017]" />
+                            <FileText className="w-3 h-3 text-ds-gold" />
                             {tr(lang, 'Invoice', 'انوائس')}
                           </button>
                           <button
                             type="button"
                             onClick={() => downloadBookingPdf(b, 'admin', b.passenger_name)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D0D10] hover:bg-zinc-800 text-white font-bold text-[11px] transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-ds-obsidian hover:bg-zinc-800 text-white font-bold text-ds-micro transition-colors"
                             title={tr(lang, 'Download Stamped PDF Invoice', 'مہر شدہ پی ڈی ایف انوائس ڈاؤن لوڈ کریں')}
                           >
-                            <Download className="w-3 h-3 text-[#D4A017]" />
+                            <Download className="w-3 h-3 text-ds-gold" />
                             PDF
                           </button>
                           {!['completed', 'cancelled'].includes(b.status) && (
@@ -1070,7 +1439,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleCancelBookingRow(b)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-[11px] transition-colors disabled:opacity-50"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-ds-micro transition-colors disabled:opacity-50"
                               title={tr(lang, 'Cancel Booking', 'بُکنگ منسوخ کریں')}
                             >
                               <XCircle className="w-3 h-3" />
@@ -1083,7 +1452,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => void handleDeleteBookingRow(b)}
-                                className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-[10px] disabled:opacity-50"
+                                className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold text-ds-2xs disabled:opacity-50"
                               >
                                 {tr(lang, 'Confirm', 'حذف')}
                               </button>
@@ -1091,7 +1460,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="px-1.5 py-1 rounded-lg bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold text-[10px]"
+                                className="px-1.5 py-1 rounded-lg bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold text-ds-2xs"
                               >
                                 {tr(lang, 'No', 'نہیں')}
                               </button>
@@ -1117,15 +1486,16 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
           </table>
         </div>
       </div>
+      )}
 
       {/* Booking Details, Driver Applicants Approval & Fare Breakdown Modal */}
       {activeSelectedBooking && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-white shadow-2xl border border-zinc-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="px-6 py-5 bg-[#0D0D10] text-white flex items-center justify-between shrink-0">
+            <div className="px-6 py-5 bg-ds-obsidian text-white flex items-center justify-between shrink-0">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] uppercase font-bold text-[#D4A017] tracking-widest">
+                  <span className="text-ds-2xs uppercase font-bold text-ds-gold tracking-widest">
                     {activeSelectedBooking.booking_mode === 'go_now'
                       ? tr(lang, 'Instant Ride · Audit Breakdown', 'فوری رائیڈ · کرایہ اور آڈٹ تفصیل')
                       : tr(lang, 'Monthly Package · Partner Approval & Fare', 'ماہانہ پیکیج · پارٹنر منظوری اور کرایہ')}
@@ -1148,12 +1518,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
               {/* Passenger + Route Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-zinc-50 p-4 rounded-2xl border border-zinc-200">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-zinc-400">{tr(lang, 'Passenger', 'مسافر')}</span>
-                  <p className="font-bold text-[#0D0D10]">{activeSelectedBooking.passenger_name}</p>
+                  <span className="text-ds-2xs uppercase font-bold text-zinc-400">{tr(lang, 'Passenger', 'مسافر')}</span>
+                  <p className="font-bold text-ds-text">{activeSelectedBooking.passenger_name}</p>
                   <p className="font-mono text-zinc-600">{activeSelectedBooking.passenger_phone}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-zinc-400">{tr(lang, 'Assigned Pro Partner', 'مقرر شدہ پرو پارٹنر')}</span>
+                  <span className="text-ds-2xs uppercase font-bold text-zinc-400">{tr(lang, 'Assigned Pro Partner', 'مقرر شدہ پرو پارٹنر')}</span>
                   {activeSelectedBooking.partner_name || activeSelectedBooking.partner_id ? (
                     <div className="space-y-1 mt-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1161,13 +1531,13 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           {activeSelectedBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
                         </p>
                         {typeof activeSelectedBooking.partner_avg_rating === 'number' && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-ds-2xs font-bold">
                             <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
                             {activeSelectedBooking.partner_avg_rating}
                           </span>
                         )}
                         {typeof activeSelectedBooking.partner_completed_trips === 'number' && (
-                          <span className="text-[10px] text-zinc-500 font-mono">
+                          <span className="text-ds-2xs text-zinc-500 font-mono">
                             ({activeSelectedBooking.partner_completed_trips} {tr(lang, 'trips', 'ٹرپس')})
                           </span>
                         )}
@@ -1185,8 +1555,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           )}
                       </p>
                       {(activeSelectedBooking.partner_vehicle_name || activeSelectedBooking.partner_vehicle_number) && (
-                        <p className="font-semibold text-[#0D0D10] flex items-center gap-1">
-                          <Car className="w-3.5 h-3.5 text-[#D4A017]" />
+                        <p className="font-semibold text-ds-text flex items-center gap-1">
+                          <Car className="w-3.5 h-3.5 text-ds-gold" />
                           <span>
                             {activeSelectedBooking.partner_vehicle_name || activeSelectedBooking.vehicle_category_name || 'Vehicle'}
                             {activeSelectedBooking.partner_vehicle_number ? ` · ${activeSelectedBooking.partner_vehicle_number}` : ''}
@@ -1194,12 +1564,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                         </p>
                       )}
                       {(activeSelectedBooking.partner_operating_city || activeSelectedBooking.partner_email) && (
-                        <p className="text-[11px] text-zinc-500 font-mono truncate">
+                        <p className="text-ds-micro text-zinc-500 font-mono truncate">
                           {[activeSelectedBooking.partner_operating_city, activeSelectedBooking.partner_email].filter(Boolean).join(' · ')}
                         </p>
                       )}
                       {(activeSelectedBooking.partner_cnic || activeSelectedBooking.partner_licence) && (
-                        <p className="text-[10px] text-zinc-500 font-mono">
+                        <p className="text-ds-2xs text-zinc-500 font-mono">
                           {activeSelectedBooking.partner_cnic ? `CNIC: ${activeSelectedBooking.partner_cnic}` : ''}
                           {activeSelectedBooking.partner_cnic && activeSelectedBooking.partner_licence ? ' · ' : ''}
                           {activeSelectedBooking.partner_licence ? `Lic: ${activeSelectedBooking.partner_licence}` : ''}
@@ -1220,34 +1590,34 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 <div className="flex items-start gap-2">
                   <div className="w-2.5 h-2.5 rounded-full bg-emerald-600 mt-1 shrink-0" />
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-400">{tr(lang, 'Pickup', 'پک اپ')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400">{tr(lang, 'Pickup', 'پک اپ')}</span>
                     <p className="font-semibold text-zinc-800">{activeSelectedBooking.pickup_address}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
                   <div className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1 shrink-0" />
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-400">{tr(lang, 'Dropoff', 'ڈراپ آف')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400">{tr(lang, 'Dropoff', 'ڈراپ آف')}</span>
                     <p className="font-semibold text-zinc-800">{activeSelectedBooking.dropoff_address}</p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-zinc-200/80 text-[11px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-zinc-200/80 text-ds-micro">
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Vehicle & Seats', 'گاڑی اور سیٹیں')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Vehicle & Seats', 'گاڑی اور سیٹیں')}</span>
                     <strong className="text-zinc-800">{activeSelectedBooking.vehicle_category_name || 'Standard'} ({activeSelectedBooking.seats_requested || 1})</strong>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Distance', 'فاصلہ')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Distance', 'فاصلہ')}</span>
                     <strong className="font-mono text-zinc-800">{activeSelectedBooking.distance_km} km</strong>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Schedule / Time', 'تاریخ اور وقت')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Schedule / Time', 'تاریخ اور وقت')}</span>
                     <strong className="font-mono text-zinc-800">
                       {activeSelectedBooking.pickup_date || '—'} · {activeSelectedBooking.pickup_time || 'Immediate'}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Trip Type / Window', 'نوعیت / مدت')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Trip Type / Window', 'نوعیت / مدت')}</span>
                     <strong className="text-zinc-800">
                       {activeSelectedBooking.booking_mode === 'schedule'
                         ? activeSelectedBooking.return_journey
@@ -1258,27 +1628,27 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                   </div>
                 </div>
                 {Array.isArray(activeSelectedBooking.schedule_days) && activeSelectedBooking.schedule_days.length > 0 && (
-                  <div className="text-[11px] text-zinc-600 pt-1">
+                  <div className="text-ds-micro text-zinc-600 pt-1">
                     <span className="font-bold text-zinc-500">{tr(lang, 'Days:', 'دن:')}</span>{' '}
                     {activeSelectedBooking.schedule_days.join(', ')}
                   </div>
                 )}
                 {activeSelectedBooking.notes && (
-                  <div className="text-[11px] text-zinc-600 italic bg-white px-2.5 py-1.5 rounded-lg border border-zinc-200">
+                  <div className="text-ds-micro text-zinc-600 italic bg-white px-2.5 py-1.5 rounded-lg border border-zinc-200">
                     {tr(lang, 'Passenger Note:', 'مسافر کی ہدایت:')} {activeSelectedBooking.notes}
                   </div>
                 )}
                 {(activeSelectedBooking.status === 'cancelled' ||
                   activeSelectedBooking.cancellation_reason ||
                   Number(activeSelectedBooking.cancellation_penalty_pkr || 0) > 0) && (
-                  <div className="text-[11px] bg-red-50 border border-red-200 rounded-xl px-3 py-2 space-y-1 text-red-900">
+                  <div className="text-ds-micro bg-red-50 border border-red-200 rounded-xl px-3 py-2 space-y-1 text-red-900">
                     <div className="flex items-center justify-between gap-2 font-bold">
                       <span>
                         {tr(lang, 'Cancelled By:', 'منسوخ کرنے والا:')}{' '}
                         <span className="uppercase">{activeSelectedBooking.cancelled_by_role || 'user'}</span>
                       </span>
                       {Number(activeSelectedBooking.cancellation_penalty_pkr || 0) > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-red-600 text-white font-mono text-[10px]">
+                        <span className="px-2 py-0.5 rounded bg-red-600 text-white font-mono text-ds-2xs">
                           {tr(lang, 'Penalty:', 'پینلٹی:')} Rs. {Number(activeSelectedBooking.cancellation_penalty_pkr)}
                         </span>
                       )}
@@ -1295,34 +1665,34 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
 
               {/* Monthly App Escrow Deposit & 90/10 Settlement Control */}
               {activeSelectedBooking.booking_mode === 'schedule' && (
-                <div className="rounded-2xl border border-[#D4A017]/50 bg-[#FAF6EC] p-4 space-y-3">
+                <div className="rounded-2xl border border-ds-gold/50 bg-ds-surface-warm p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Wallet className="w-4 h-4 text-[#B8860B]" />
-                      <h4 className="font-display font-bold text-sm text-[#0D0D10]">
+                      <Wallet className="w-4 h-4 text-ds-gold-deep" />
+                      <h4 className="font-display font-bold text-sm text-ds-text">
                         {tr(lang, 'Monthly App Escrow & Daily Payout (90% / 10%)', 'ماہانہ ایپ ایسکرو اور روزانہ تقسیم (90% / 10%)')}
                       </h4>
                     </div>
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-amber-300 font-mono text-[10px] font-bold text-[#8F6400]">
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-amber-300 font-mono text-ds-2xs font-bold text-ds-gold-dark">
                       {tr(lang, 'App Fee:', 'ایپ کمیشن:')} {activeSelectedBooking.commission_pct ?? 10}%
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-xl bg-white border border-zinc-200 p-2">
-                      <span className="text-[10px] text-zinc-500 block">{tr(lang, 'Held in Escrow', 'ایپ میں محفوظ')}</span>
-                      <strong className="font-mono text-xs text-[#8F6400]">
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'Held in Escrow', 'ایپ میں محفوظ')}</span>
+                      <strong className="font-mono text-xs text-ds-gold-dark">
                         Rs. {Number(activeSelectedBooking.escrow_balance_pkr || 0).toLocaleString()}
                       </strong>
                     </div>
                     <div className="rounded-xl bg-white border border-zinc-200 p-2">
-                      <span className="text-[10px] text-zinc-500 block">{tr(lang, 'Released to Driver', 'ڈرائیور والیٹ ادا شدہ')}</span>
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'Released to Driver', 'ڈرائیور والیٹ ادا شدہ')}</span>
                       <strong className="font-mono text-xs text-emerald-700">
                         Rs. {Number(activeSelectedBooking.escrow_released_pkr || 0).toLocaleString()}
                       </strong>
                     </div>
                     <div className="rounded-xl bg-white border border-zinc-200 p-2">
-                      <span className="text-[10px] text-zinc-500 block">{tr(lang, 'App Commission Earned', 'ایپ کمیشن وصول')}</span>
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'App Commission Earned', 'ایپ کمیشن وصول')}</span>
                       <strong className="font-mono text-xs text-sky-700">
                         Rs. {Number(activeSelectedBooking.escrow_commission_pkr || 0).toLocaleString()}
                       </strong>
@@ -1342,7 +1712,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                       )}
                       value={escrowAmountInput}
                       onChange={(e) => setEscrowAmountInput(e.target.value)}
-                      className="flex-1 min-w-[120px] px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono font-bold text-xs"
+                      className="flex-1 min-w-[7.5rem] px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono font-bold text-xs"
                     />
                     <select
                       value={escrowMethod}
@@ -1394,7 +1764,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                           setEscrowBusy(false);
                         }
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] font-bold text-xs hover:bg-zinc-800 disabled:opacity-50"
+                      className="px-3.5 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright font-bold text-xs hover:bg-zinc-800 disabled:opacity-50"
                     >
                       {escrowBusy ? '...' : tr(lang, 'Deposit into Escrow', 'ایسکرو میں جمع کریں')}
                     </button>
@@ -1415,11 +1785,11 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
               {/* Monthly Driver Applicants Section */}
               {(activeSelectedBooking.booking_mode === 'schedule' ||
                 (activeSelectedBooking.applications && activeSelectedBooking.applications.length > 0)) && (
-                <div className="rounded-2xl border-2 border-[#D4A017]/50 bg-amber-50/40 p-4 space-y-3">
+                <div className="rounded-2xl border-2 border-ds-gold/50 bg-amber-50/40 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Award className="w-4 h-4 text-[#B8860B]" />
-                      <h4 className="font-display font-bold text-sm text-[#0D0D10]">
+                      <Award className="w-4 h-4 text-ds-gold-deep" />
+                      <h4 className="font-display font-bold text-sm text-ds-text">
                         {tr(lang, 'Driver Applications for Final Confirmation', 'حتمی منظوری کے لیے کیپٹن درخواستیں')}
                       </h4>
                     </div>
@@ -1427,12 +1797,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                       <button
                         type="button"
                         onClick={() => void onReload()}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-amber-300 bg-white text-[10px] font-bold text-zinc-700 hover:bg-amber-50"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-amber-300 bg-white text-ds-2xs font-bold text-zinc-700 hover:bg-amber-50"
                       >
-                        <RefreshCw className="w-3 h-3 text-[#B8860B]" />
+                        <RefreshCw className="w-3 h-3 text-ds-gold-deep" />
                         {tr(lang, 'Refresh', 'تازہ کریں')}
                       </button>
-                      <span className="px-2 py-0.5 rounded-full bg-[#D4A017] text-[#0D0D10] font-mono font-bold text-[10px]">
+                      <span className="px-2 py-0.5 rounded-full bg-ds-gold text-ds-text font-mono font-bold text-ds-2xs">
                         {(activeSelectedBooking.applications || []).length}{' '}
                         {tr(lang, 'Total', 'کل')}
                       </span>
@@ -1467,11 +1837,11 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <span className="font-display font-bold text-sm text-[#0D0D10]">
+                                  <span className="font-display font-bold text-sm text-ds-text">
                                     {app.partner_name || app.partner_id}
                                   </span>
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                                    className={`px-2 py-0.5 rounded-full text-ds-3xs font-bold uppercase ${
                                       isApproved
                                         ? 'bg-emerald-100 text-emerald-800'
                                         : isRejected
@@ -1482,9 +1852,9 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                                     {app.status}
                                   </span>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-600 font-mono mt-1">
+                                <div className="flex flex-wrap items-center gap-3 text-ds-micro text-zinc-600 font-mono mt-1">
                                   <span className="inline-flex items-center gap-1">
-                                    <Phone className="w-3 h-3 text-[#D4A017]" />
+                                    <Phone className="w-3 h-3 text-ds-gold" />
                                     {app.partner_phone || 'N/A'}
                                   </span>
                                   {app.partner_whatsapp && (
@@ -1497,10 +1867,10 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               </div>
 
                               <div className="text-right font-mono">
-                                <div className="text-xs font-bold text-[#0D0D10]">
+                                <div className="text-xs font-bold text-ds-text">
                                   Rs. {Number(app.proposed_fare_pkr || activeSelectedBooking.total_bill_pkr).toLocaleString()}
                                 </div>
-                                <div className="text-[10px] text-zinc-500 inline-flex items-center gap-1">
+                                <div className="text-ds-2xs text-zinc-500 inline-flex items-center gap-1">
                                   <Wallet className="w-3 h-3 text-emerald-700" />
                                   {tr(lang, 'Wallet:', 'والیٹ:')} Rs.{' '}
                                   {Number(app.wallet_balance_pkr ?? app.wallet_balance_snapshot_pkr ?? 0).toLocaleString()}
@@ -1508,7 +1878,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-600 pt-1 border-t border-zinc-100">
+                            <div className="flex flex-wrap items-center gap-3 text-ds-micro text-zinc-600 pt-1 border-t border-zinc-100">
                               <span className="inline-flex items-center gap-1">
                                 <Car className="w-3.5 h-3.5 text-zinc-400" />
                                 <strong>{app.partner_vehicle_name || 'N/A'}</strong> ({app.partner_vehicle_number || '—'})
@@ -1533,12 +1903,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             {app.note && (
                               <div className="space-y-1">
                                 {app.note.includes('[PASSENGER_SELECTED]') && (
-                                  <div className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                                  <div className="inline-flex items-center gap-1 text-ds-micro font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
                                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                     <span>{tr(lang, 'Passenger Preferred Captain', 'مسافر کا منتخب کردہ کیپٹن')}</span>
                                   </div>
                                 )}
-                                <p className="text-[11px] text-zinc-600 italic bg-zinc-50 px-2.5 py-1.5 rounded-lg">
+                                <p className="text-ds-micro text-zinc-600 italic bg-zinc-50 px-2.5 py-1.5 rounded-lg">
                                   &ldquo;{app.note.replace(/\[PASSENGER_SELECTED\]/g, '').trim() || tr(lang, 'Preferred by passenger', 'مسافر نے منتخب کیا')}&rdquo;
                                 </p>
                               </div>
@@ -1613,13 +1983,13 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between text-sm font-bold text-[#0D0D10] pt-2 border-t border-zinc-200">
+                <div className="flex justify-between text-sm font-bold text-ds-text pt-2 border-t border-zinc-200">
                   <span>{tr(lang, 'Total Bill (PKR)', 'کل بل (روپے)')}</span>
-                  <span className="font-mono text-[#D4A017] text-base">
+                  <span className="font-mono text-ds-gold text-base">
                     Rs. {Number(activeSelectedBooking.total_bill_pkr).toLocaleString()}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-600 text-[11px]">
+                <div className="flex justify-between text-zinc-600 text-ds-micro">
                   <span>
                     {tr(lang, 'Platform Commission', 'پلیٹ فارم کمیشن')} ({activeSelectedBooking.commission_pct ?? 15}%)
                   </span>
@@ -1627,7 +1997,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     Rs. {Number(activeSelectedBooking.commission_pkr).toLocaleString()}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-600 text-[11px]">
+                <div className="flex justify-between text-zinc-600 text-ds-micro">
                   <span>{tr(lang, 'Pro Partner Payout', 'پرو پارٹنر ادائیگی')}</span>
                   <span className="font-mono font-bold text-zinc-800">
                     Rs.{' '}
@@ -1639,19 +2009,142 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 </div>
               </div>
 
+              {/* Change / Assign Driver Console */}
+              <div className="rounded-2xl border border-ds-gold/50 bg-ds-surface-alt p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <UserCog className="w-4 h-4 text-ds-gold-dark" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-ds-text">
+                      {tr(lang, 'Assign or Change Captain', 'ڈرائیور تبدیل یا مقرر کریں')}
+                    </span>
+                  </div>
+                  {activeSelectedBooking.partner_name && (
+                    <span className="text-ds-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      {tr(lang, 'Current:', 'موجودہ:')} {activeSelectedBooking.partner_name}
+                    </span>
+                  )}
+                </div>
+
+                {partners.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <input
+                      type="text"
+                      value={reassignSearch}
+                      onChange={(e) => setReassignSearch(e.target.value)}
+                      placeholder={tr(lang, 'Search captain by name, phone, city or plate...', 'نام، فون، شہر یا نمبر پلیٹ سے ڈرائیور تلاش کریں...')}
+                      className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-white text-xs text-ds-text focus:outline-none focus:border-ds-gold"
+                    />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <select
+                        value={reassignPartnerId}
+                        onChange={(e) => setReassignPartnerId(e.target.value)}
+                        className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-ds-text focus:outline-none focus:border-ds-gold"
+                      >
+                        <option value="">
+                          {tr(lang, '-- Select a Captain to Assign --', '-- نیا ڈرائیور منتخب کریں --')}
+                        </option>
+                        {partners
+                          .filter((p) => {
+                            const q = reassignSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            const hay = `${p.full_name || ''} ${p.phone || ''} ${p.vehicle_name || ''} ${p.vehicle_number || ''} ${p.operating_city || ''}`.toLowerCase();
+                            return hay.includes(q);
+                          })
+                          .map((p) => {
+                            const pid = String(p.user_id || p.cloud_uid || p.id || '');
+                            return (
+                              <option key={pid} value={pid}>
+                                {p.full_name || 'Captain'} · {p.vehicle_name || 'Vehicle'}{' '}
+                                {p.vehicle_number ? `(${p.vehicle_number})` : ''} · {p.operating_city || ''}{' '}
+                                {p.is_online ? '🟢' : ''}
+                              </option>
+                            );
+                          })}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={reassignBusy || !reassignPartnerId}
+                        onClick={() => {
+                          const target = partners.find(
+                            (p) => String(p.user_id || p.cloud_uid || p.id || '') === reassignPartnerId
+                          );
+                          if (target) {
+                            void handleReassignDriver(activeSelectedBooking, target, 'confirmed');
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-ds-obsidian hover:bg-zinc-800 text-ds-gold-bright font-extrabold text-xs disabled:opacity-45 shrink-0"
+                      >
+                        {reassignBusy
+                          ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')
+                          : tr(lang, 'Assign / Switch Captain', 'ڈرائیور مقرر / تبدیل کریں')}
+                      </button>
+                    </div>
+                    {(activeSelectedBooking.partner_id || activeSelectedBooking.partner_name) && (
+                      <button
+                        type="button"
+                        disabled={reassignBusy}
+                        onClick={() => void handleReassignDriver(activeSelectedBooking, null, 'searching')}
+                        className="text-ds-micro font-bold text-amber-800 hover:underline inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {tr(
+                          lang,
+                          'Remove current driver & re-open ride for other captains',
+                          'موجودہ ڈرائیور ہٹائیں اور رائیڈ نئے ڈرائیورز کے لیے دوبارہ کھولیں'
+                        )}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-ds-micro text-zinc-500">
+                    {tr(lang, 'No registered captains loaded yet. Click Refresh.', 'ابھی کوئی ڈرائیور لوڈ نہیں ہوا، ریفریش کریں۔')}
+                  </p>
+                )}
+              </div>
+
               {/* Admin Override Trip Actions */}
               <div className="bg-amber-50/60 p-4 rounded-2xl border border-amber-200 space-y-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8F6400]">
+                <span className="text-ds-2xs font-bold uppercase tracking-wider text-ds-gold-dark">
                   {tr(lang, 'Super Admin Trip Actions', 'سپر ایڈمن ٹرپ کارروائیاں')}
                 </span>
                 <div className="flex flex-wrap gap-2 pt-1">
+                  {['completed', 'cancelled'].includes(activeSelectedBooking.status) ? (
+                    <button
+                      type="button"
+                      disabled={actionBusyId === activeSelectedBooking.id}
+                      onClick={async () => {
+                        const targetStatus =
+                          activeSelectedBooking.partner_id || activeSelectedBooking.partner_name
+                            ? 'confirmed'
+                            : 'searching';
+                        await handleUpdateTripStatus(activeSelectedBooking, targetStatus);
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {tr(lang, 'Re-Activate Ride', 'رائیڈ دوبارہ ایکٹیو کریں')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={actionBusyId === activeSelectedBooking.id}
+                      onClick={async () => {
+                        await handleUpdateTripStatus(activeSelectedBooking, 'confirmed');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {tr(lang, 'Set Active / Confirmed', 'ایکٹیو / کنفرم کریں')}
+                    </button>
+                  )}
                   <button
                     type="button"
+                    disabled={actionBusyId === activeSelectedBooking.id}
                     onClick={async () => {
                       await handleUpdateTripStatus(activeSelectedBooking, 'completed');
                       setSelectedBooking(null);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-bold"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-bold disabled:opacity-50"
                   >
                     {tr(lang, 'Mark Completed', 'مکمل قرار دیں')}
                   </button>
@@ -1669,9 +2162,9 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setInvoiceBooking(activeSelectedBooking)}
-                    className="px-3 py-1.5 rounded-xl border border-zinc-300 bg-white text-[#0D0D10] font-bold inline-flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-xl border border-zinc-300 bg-white text-ds-text font-bold inline-flex items-center gap-1"
                   >
-                    <FileText className="w-3.5 h-3.5 text-[#D4A017]" />{' '}
+                    <FileText className="w-3.5 h-3.5 text-ds-gold" />{' '}
                     {tr(lang, 'View Invoice', 'انوائس دیکھیں')}
                   </button>
                   <button
@@ -1679,9 +2172,9 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     onClick={() =>
                       downloadBookingPdf(activeSelectedBooking, 'admin', activeSelectedBooking.passenger_name)
                     }
-                    className="px-3 py-1.5 rounded-xl bg-[#0D0D10] text-white font-bold inline-flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-xl bg-ds-obsidian text-white font-bold inline-flex items-center gap-1"
                   >
-                    <Download className="w-3.5 h-3.5 text-[#D4A017]" />{' '}
+                    <Download className="w-3.5 h-3.5 text-ds-gold" />{' '}
                     {tr(lang, 'Download Stamped Invoice', 'مہر شدہ انوائس ڈاؤن لوڈ')}
                   </button>
                 </div>

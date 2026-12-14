@@ -5,10 +5,17 @@ import { tr } from '../i18n/translations';
 import { usePWAInstall } from '../utils/pwaInstall';
 import economyImg from '../assets/images/fleet_economy_1794584047757.jpg';
 import comfortImg from '../assets/images/fleet_comfort_1794584048991.jpg';
+import comfortPlusImg from '../assets/images/fleet_comfort_plus_1797237226107.jpg';
 import sedanImg from '../assets/images/fleet_sedan_1794584048087.jpg';
 import premiumImg from '../assets/images/fleet_premium_1794584050155.jpg';
+import suvImg from '../assets/images/fleet_suv_1797237223388.jpg';
+import luxuryImg from '../assets/images/fleet_luxury_1797237225312.jpg';
+import bikeImg from '../assets/images/fleet_bike_1797237225540.jpg';
 import heroMobilityImg from '../assets/images/hero_mobility_pakistan_1794584048013.jpg';
 import type { Language } from '../types';
+
+export const OFFICIAL_BRAND_LOGO =
+  '/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png';
 
 export const BrandLogo: React.FC<{ dark?: boolean; compact?: boolean; lang?: Language }> = ({
   dark,
@@ -18,22 +25,25 @@ export const BrandLogo: React.FC<{ dark?: boolean; compact?: boolean; lang?: Lan
   const { isDark } = useTheme();
   const effectiveDark = dark ?? isDark;
   return (
-    <div className={`inline-flex items-center ${compact ? 'gap-1.5 sm:gap-2.5' : 'gap-2.5'} select-none shrink-0`}>
+    <div className={`inline-flex items-center ${compact ? 'gap-2' : 'gap-2.5'} select-none shrink-0`}>
       <LuxuryMonogram size={compact ? 'sm' : 'md'} dark={effectiveDark} />
       <div className="flex flex-col leading-none">
-        <span
-          className={`font-display font-extrabold tracking-tight ${
-            compact ? 'text-[13px] sm:text-base' : 'text-base'
-          } whitespace-nowrap pr-on-accent ${
-            effectiveDark ? '!text-white' : '!text-[#0D0D10]'
-          }`}
-        >
-          PRO RIDER <span className="text-[#D4A017]">AI</span>
-        </span>
+        <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span
+            className={`pr-no-recolor pr-wordmark-gold-black font-display font-black tracking-tight leading-none ${
+              compact ? 'text-[19px] sm:text-[21px]' : 'text-[22px] sm:text-[24px]'
+            }`}
+          >
+            PRO RIDER
+          </span>
+          <span className="pr-no-recolor inline-flex items-center justify-center px-1.5 py-[2px] rounded-md bg-[#0D0D10] border border-[#D4A017]/75 text-[#F5D266] font-display font-black text-[9.5px] sm:text-[10px] leading-none tracking-wider shadow-[0_2px_6px_rgba(0,0,0,0.28)]">
+            AI
+          </span>
+        </div>
         {!compact && (
           <span
-            className={`text-[11px] font-semibold tracking-wide mt-0.5 whitespace-nowrap ${
-              effectiveDark ? '!text-zinc-300' : '!text-zinc-600'
+            className={`text-ds-micro font-semibold tracking-wide mt-0.5 whitespace-nowrap ${
+              effectiveDark ? '!text-[#D8C79B]' : '!text-zinc-600'
             }`}
           >
             {tr(lang, 'Travel with Trust', 'اعتماد کے ساتھ سفر کریں')}
@@ -53,23 +63,23 @@ export const LuxuryMonogram: React.FC<{
   const effectiveDark = dark ?? isDark;
   const sizeClasses =
     size === 'sm'
-      ? 'w-8 h-8 rounded-xl'
+      ? 'w-9 h-9 rounded-xl'
       : size === 'lg'
       ? 'w-12 h-12 rounded-2xl'
       : 'w-10 h-10 rounded-xl';
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center overflow-hidden border select-none shrink-0 bg-black transition-transform active:scale-95 ${sizeClasses} ${
+      className={`pr-no-recolor relative inline-flex items-center justify-center overflow-hidden border select-none shrink-0 bg-[#050507] transition-transform active:scale-95 ${sizeClasses} ${
         effectiveDark
-          ? 'border-[#D4A017]/65 shadow-[0_0_14px_rgba(212,160,23,0.28)]'
-          : 'border-[#D4A017]/80 shadow-[0_4px_12px_rgba(212,160,23,0.22)]'
+          ? 'border-[#DFB44B]/80 shadow-[0_0_16px_rgba(218,170,50,0.32)]'
+          : 'border-[#C99B2E]/90 shadow-[0_4px_12px_rgba(13,13,16,0.22)]'
       } ${className}`}
     >
       <img
-        src="/assets/aistudio/pmg_3_88102afb.png"
+        src={OFFICIAL_BRAND_LOGO}
         alt="PRO RIDER AI"
-        className="w-full h-full object-contain p-0.5"
+        className="w-full h-full object-cover scale-[1.06]"
       />
     </div>
   );
@@ -97,14 +107,14 @@ export const ThemeModeToggle: React.FC<{
       onClick={toggleTheme}
       title={isDark ? tr(lang, 'Switch to Light Ivory Gold mode', 'لائٹ گولڈ موڈ آن کریں') : tr(lang, 'Switch to Dark Gold mode', 'ڈارک گولڈ موڈ آن کریں')}
       aria-label={isDark ? tr(lang, 'Switch to Light Ivory Gold mode', 'لائٹ گولڈ موڈ آن کریں') : tr(lang, 'Switch to Dark Gold mode', 'ڈارک گولڈ موڈ آن کریں')}
-      className={`pr-preserve-light inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg border text-xs font-bold shrink-0 transition-all min-h-[32px] ${
+      className={`pr-preserve-light inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg border text-xs font-bold shrink-0 transition-all min-h-ds-touch-xs ${
         effectiveDark
-          ? 'bg-zinc-900 border-zinc-700 text-[#F4C430] hover:bg-zinc-800'
-          : 'bg-zinc-100 border-zinc-300 text-[#0D0D10] hover:bg-zinc-200'
+          ? 'bg-zinc-900 border-zinc-700 text-ds-gold-bright hover:bg-zinc-800'
+          : 'bg-zinc-100 border-zinc-300 text-ds-text hover:bg-zinc-200'
       }`}
     >
-      {isDark ? <Sun className="w-3.5 h-3.5 text-[#F4C430]" /> : <Moon className="w-3.5 h-3.5 text-[#0D0D10]" />}
-      <span className="hidden sm:inline text-[11px] font-bold whitespace-nowrap">
+      {isDark ? <Sun className="w-3.5 h-3.5 text-ds-gold-bright" /> : <Moon className="w-3.5 h-3.5 text-ds-text" />}
+      <span className="hidden sm:inline text-ds-micro font-bold whitespace-nowrap">
         {isDark ? tr(lang, 'Light', 'لائٹ') : tr(lang, 'Dark', 'ڈارک')}
       </span>
     </button>
@@ -120,16 +130,16 @@ export const LanguageToggle: React.FC<{
   const effectiveDark = dark ?? isDark;
   return (
     <div
-      className={`pr-preserve-light inline-flex items-center rounded-lg p-0.5 border text-[11px] sm:text-xs font-semibold shrink-0 ${
-        effectiveDark ? 'bg-zinc-900 border-zinc-700 text-zinc-200' : 'bg-zinc-100 border-zinc-300 text-[#0D0D10]'
+      className={`pr-preserve-light inline-flex items-center rounded-lg p-0.5 border text-ds-micro sm:text-xs font-semibold shrink-0 ${
+        effectiveDark ? 'bg-zinc-900 border-zinc-700 text-zinc-200' : 'bg-zinc-100 border-zinc-300 text-ds-text'
       }`}
     >
-      <Globe className="hidden sm:block w-3.5 h-3.5 mx-1.5 text-[#D4A017]" />
+      <Globe className="hidden sm:block w-3.5 h-3.5 mx-1.5 text-ds-gold" />
       <button
         type="button"
         onClick={() => onChange('en')}
         className={`px-1.5 sm:px-2 py-1 rounded-md transition-colors whitespace-nowrap ${
-          lang === 'en' ? 'bg-[#0D0D10] text-white font-bold' : 'hover:text-[#D4A017]'
+          lang === 'en' ? 'bg-ds-obsidian text-white font-bold' : 'hover:text-ds-gold'
         }`}
       >
         EN
@@ -138,7 +148,7 @@ export const LanguageToggle: React.FC<{
         type="button"
         onClick={() => onChange('ur')}
         className={`px-1.5 sm:px-2 py-1 rounded-md transition-colors whitespace-nowrap ${
-          lang === 'ur' ? 'bg-[#D4A017] text-[#0D0D10] font-bold' : 'hover:text-[#D4A017]'
+          lang === 'ur' ? 'bg-ds-gold text-ds-text font-bold' : 'hover:text-ds-gold'
         }`}
       >
         اردو
@@ -168,19 +178,19 @@ const PWAInstallGuideModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-[#111116] text-white p-5 border border-[#D4A017]/50 shadow-2xl space-y-4">
+      <div className="w-full max-w-sm rounded-2xl bg-[#111116] text-white p-5 border border-ds-gold/50 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <img
-              src="/assets/aistudio/pmg_3_88102afb.png"
+              src={OFFICIAL_BRAND_LOGO}
               alt="PRO RIDER AI"
-              className="w-10 h-10 rounded-full bg-black border border-[#D4A017]/40 object-contain shrink-0"
+              className="w-10 h-10 rounded-xl bg-black border border-[#DFB44B]/65 object-cover shrink-0"
             />
             <div>
-              <h3 className="text-sm font-bold font-display text-[#F4C430]">
+              <h3 className="text-sm font-bold font-display text-ds-gold-bright">
                 {tr(lang, 'Install PRO RIDER AI App', 'PRO RIDER AI ایپ انسٹال کریں')}
               </h3>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-ds-micro text-zinc-400">
                 {tr(lang, 'Add directly to your home screen', 'اپنے موبائل کی ہوم اسکرین پر لگائیں')}
               </p>
             </div>
@@ -196,8 +206,8 @@ const PWAInstallGuideModal: React.FC<{
         </div>
 
         {isInAppBrowser ? (
-          <div className="rounded-xl bg-amber-500/10 border border-[#D4A017]/40 p-3.5 text-xs text-zinc-200 space-y-2 leading-relaxed">
-            <p className="font-bold text-[#F4C430] flex items-center gap-1.5">
+          <div className="rounded-xl bg-amber-500/10 border border-ds-gold/40 p-3.5 text-xs text-zinc-200 space-y-2 leading-relaxed">
+            <p className="font-bold text-ds-gold-bright flex items-center gap-1.5">
               <ExternalLink className="w-3.5 h-3.5" />
               {tr(lang, 'Opened inside WhatsApp / In-App Browser', 'لنک واٹس ایپ براؤزر کے اندر کھلا ہے')}
             </p>
@@ -256,7 +266,7 @@ const PWAInstallGuideModal: React.FC<{
           <button
             type="button"
             onClick={handleCopy}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4A017]/50 bg-zinc-900 py-2.5 text-xs font-semibold text-[#F4C430] hover:bg-zinc-800"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-ds-gold/50 bg-zinc-900 py-2.5 text-xs font-semibold text-ds-gold-bright hover:bg-zinc-800"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? tr(lang, 'Link Copied', 'لنک کاپی ہو گیا') : tr(lang, 'Copy App Link', 'ایپ لنک کاپی کریں')}
@@ -264,7 +274,7 @@ const PWAInstallGuideModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl bg-gradient-to-r from-[#F4C430] to-[#D4A017] py-2.5 text-xs font-extrabold text-[#0D0D10]"
+            className="flex-1 rounded-xl bg-gradient-to-r from-ds-gold-bright to-ds-gold py-2.5 text-xs font-extrabold text-ds-text"
           >
             {tr(lang, 'Got It', 'ٹھیک ہے')}
           </button>
@@ -308,12 +318,12 @@ export const PWAInstallButton: React.FC<{
           fullWidth
             ? 'w-full py-2.5 px-3.5 text-xs rounded-xl'
             : compact
-            ? 'px-2 sm:px-2.5 py-1.5 text-[10.5px] sm:text-xs min-h-[32px]'
-            : 'px-3 py-1.5 text-xs min-h-[36px]'
+            ? 'px-2 sm:px-2.5 py-1.5 text-ds-2xs sm:text-xs min-h-ds-touch-xs'
+            : 'px-3 py-1.5 text-xs min-h-ds-touch-sm'
         } ${
           effectiveDark
-            ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] hover:brightness-105 shadow-sm'
-            : 'bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 hover:bg-zinc-900 shadow-sm'
+            ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold text-ds-text hover:brightness-105 shadow-sm'
+            : 'bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 hover:bg-zinc-900 shadow-sm'
         }`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
@@ -388,19 +398,19 @@ export const PWAInstallBanner: React.FC<{ lang?: Language; routePath?: string }>
           hasBottomNav ? 'bottom-[74px] sm:bottom-5' : 'bottom-3 sm:bottom-5'
         }`}
       >
-        <div className="pr-no-recolor rounded-2xl bg-[#0D0D10]/95 backdrop-blur-md border-2 border-[#D4A017]/75 shadow-[0_12px_36px_rgba(0,0,0,0.65)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-white">
+        <div className="pr-no-recolor rounded-2xl bg-ds-obsidian/95 backdrop-blur-md border-2 border-ds-gold/75 shadow-[0_12px_36px_rgba(0,0,0,0.65)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-white">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src="/assets/aistudio/pmg_3_88102afb.png"
+              src={OFFICIAL_BRAND_LOGO}
               alt="PRO RIDER AI"
-              className="w-9 h-9 rounded-full bg-black border border-[#D4A017]/50 object-contain shrink-0"
+              className="w-9 h-9 rounded-xl bg-black border border-[#DFB44B]/70 object-cover shrink-0"
             />
             <div className="min-w-0">
-              <div className="text-xs font-extrabold text-[#F4C430] flex items-center gap-1 truncate">
+              <div className="text-xs font-extrabold text-ds-gold-bright flex items-center gap-1 truncate">
                 <Smartphone className="w-3.5 h-3.5 shrink-0" />
                 {tr(lang, 'Install PRO RIDER AI App', 'PRO RIDER AI ایپ انسٹال کریں')}
               </div>
-              <p className="text-[10.5px] text-zinc-300 truncate">
+              <p className="text-ds-2xs text-zinc-300 truncate">
                 {tr(
                   lang,
                   'Add to home screen for instant rides',
@@ -414,7 +424,7 @@ export const PWAInstallBanner: React.FC<{ lang?: Language; routePath?: string }>
             <button
               type="button"
               onClick={handleInstallClick}
-              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] text-xs font-extrabold shadow-md hover:brightness-105 cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FEF08A] via-ds-gold-bright to-ds-gold text-ds-text text-xs font-extrabold shadow-md hover:brightness-105 cursor-pointer whitespace-nowrap"
             >
               {tr(lang, 'Install', 'انسٹال')}
             </button>
@@ -468,23 +478,39 @@ export const OfflineIndicator: React.FC<{ lang?: Language }> = ({ lang = 'en' })
 const BUNDLED_IMAGE_MAP: Record<string, string> = {
   '/src/assets/images/fleet_economy_1794584047757.jpg': economyImg,
   '/src/assets/images/fleet_comfort_1794584048991.jpg': comfortImg,
+  '/src/assets/images/fleet_comfort_plus_1797237226107.jpg': comfortPlusImg,
   '/src/assets/images/fleet_sedan_1794584048087.jpg': sedanImg,
   '/src/assets/images/fleet_premium_1794584050155.jpg': premiumImg,
+  '/src/assets/images/fleet_suv_1797237223388.jpg': suvImg,
+  '/src/assets/images/fleet_luxury_1797237225312.jpg': luxuryImg,
+  '/src/assets/images/fleet_bike_1797237225540.jpg': bikeImg,
   '/src/assets/images/hero_mobility_pakistan_1794584048013.jpg': heroMobilityImg,
 };
 
 function resolveFallbackFleetImage(alt?: string, slug?: string): string | undefined {
   const key = `${slug || ''} ${alt || ''}`.toLowerCase();
-  if (key.includes('luxury') || key.includes('premium') || key.includes('suv') || key.includes('fortuner')) {
+  if (key.includes('bike') || key.includes('motorcycle') || key.includes('cd70') || key.includes('cg125') || key.includes('ybr')) {
+    return bikeImg;
+  }
+  if (key.includes('suv') || key.includes('fortuner') || key.includes('prado') || key.includes('land cruiser')) {
+    return suvImg;
+  }
+  if (key.includes('luxury') || key.includes('executive') || key.includes('grande') || key.includes('mercedes') || key.includes('bmw')) {
+    return luxuryImg;
+  }
+  if (key.includes('premium') || key.includes('accord') || key.includes('camry')) {
     return premiumImg;
   }
-  if (key.includes('sedan') || key.includes('corolla') || key.includes('civic')) {
+  if (key.includes('comfort-plus') || key.includes('comfort plus') || key.includes('comfortplus') || key.includes('brv') || key.includes('starex')) {
+    return comfortPlusImg;
+  }
+  if (key.includes('sedan') || key.includes('corolla') || key.includes('civic') || key.includes('city') || key.includes('yaris')) {
     return sedanImg;
   }
-  if (key.includes('comfort') || key.includes('van') || key.includes('coaster')) {
+  if (key.includes('comfort') || key.includes('van') || key.includes('coaster') || key.includes('hiace') || key.includes('every')) {
     return comfortImg;
   }
-  if (key.includes('economy') || key.includes('alto') || key.includes('cultus') || key.includes('wagon') || key.includes('bike') || key.includes('rickshaw')) {
+  if (key.includes('economy') || key.includes('alto') || key.includes('cultus') || key.includes('wagon') || key.includes('rickshaw')) {
     return economyImg;
   }
   return comfortImg;
@@ -493,7 +519,7 @@ function resolveFallbackFleetImage(alt?: string, slug?: string): string | undefi
 export const VehicleImage: React.FC<{ src?: string; alt: string; className?: string; categorySlug?: string }> = ({
   src,
   alt,
-  className = 'w-20 h-14',
+  className = 'w-24 h-16',
   categorySlug,
 }) => {
   const { isDark } = useTheme();
@@ -511,14 +537,21 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
       <div
         className={`${className} rounded-lg border flex items-center justify-center shrink-0 ${
           isDark
-            ? 'bg-gradient-to-br from-[#1B1D24] to-[#111218] border-zinc-800 text-zinc-400'
+            ? 'bg-gradient-to-br from-ds-obsidian-elevated to-[#111218] border-zinc-800 text-zinc-400'
             : 'bg-gradient-to-br from-zinc-100 to-zinc-200 border-zinc-200 text-zinc-500'
         }`}
       >
-        <Car className="w-6 h-6 text-[#D4A017]" />
+        <Car className="w-6 h-6 text-ds-gold" />
       </div>
     );
   }
+  const hasExplicitObjectFit = /\bobject-(contain|cover|fill|none|scale-down)\b/.test(className);
+  const isLocalStudioFleet =
+    typeof effectiveSrc === 'string' &&
+    (effectiveSrc.includes('fleet_') ||
+      effectiveSrc.startsWith('/assets/fleet') ||
+      effectiveSrc.startsWith('data:image'));
+
   return (
     <img
       src={effectiveSrc}
@@ -529,7 +562,15 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
       onError={() => {
         if (!failed) setFailed(true);
       }}
-      className={`${className} object-cover rounded-lg shrink-0 ${isDark ? 'bg-[#16171F]' : 'bg-zinc-100'}`}
+      className={`${className} ${hasExplicitObjectFit ? '' : 'object-contain object-center'} rounded-xl shrink-0 select-none ${
+        isDark
+          ? isLocalStudioFleet
+            ? 'bg-[#F5F4F0] p-1'
+            : 'bg-ds-obsidian-soft'
+          : isLocalStudioFleet
+          ? 'mix-blend-multiply bg-transparent'
+          : 'bg-transparent'
+      }`}
     />
   );
 };

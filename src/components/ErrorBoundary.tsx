@@ -34,10 +34,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       }
 
       return (
-        <div className="min-h-screen bg-[#0D0D10] text-white flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-[#16171C] border border-[#D4A017]/40 p-6 sm:p-8 space-y-5 shadow-2xl text-center">
-            <div className="w-14 h-14 rounded-2xl bg-[#D4A017]/15 border border-[#D4A017]/40 flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-7 h-7 text-[#D4A017]" />
+        <div className="min-h-screen bg-ds-obsidian text-white flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-ds-obsidian-soft border border-ds-gold/40 p-6 sm:p-8 space-y-5 shadow-2xl text-center">
+            <div className="w-14 h-14 rounded-2xl bg-ds-gold/15 border border-ds-gold/40 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-7 h-7 text-ds-gold" />
             </div>
             <div className="space-y-2">
               <h1 className="font-display text-xl font-bold text-white">PRO RIDER AI — Session Recovery</h1>
@@ -45,7 +45,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 سکرین لوڈ کرتے وقت عارضی خرابی آئی ہے۔ براہِ کرم نیچے بٹن سے دوبارہ لوڈ کریں۔
               </p>
               {this.state.errorMessage && (
-                <p className="text-[11px] font-mono text-amber-300 bg-black/40 border border-zinc-800 rounded-xl px-3 py-2 break-words">
+                <p className="text-ds-micro font-mono text-amber-300 bg-black/40 border border-zinc-800 rounded-xl px-3 py-2 break-words">
                   {this.state.errorMessage.slice(0, 180)}
                 </p>
               )}
@@ -58,7 +58,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                   this.props.onReset?.();
                   window.location.reload();
                 }}
-                className="flex items-center justify-center gap-2 py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308]"
+                className="flex items-center justify-center gap-2 py-3 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-ds-gold-soft"
               >
                 <RefreshCw className="w-4 h-4" />
                 Reload App

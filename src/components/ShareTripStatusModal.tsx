@@ -223,10 +223,10 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
         <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="p-2 rounded-xl bg-[#0D0D10] text-[#D4A017]">
+              <span className="p-2 rounded-xl bg-ds-obsidian text-ds-gold">
                 <Radio className="w-4 h-4" />
               </span>
-              <h2 id="share-trip-status-title" className="font-display text-lg sm:text-xl font-bold text-[#0D0D10]">
+              <h2 id="share-trip-status-title" className="font-display text-lg sm:text-xl font-bold text-ds-text">
                 {lang === 'ur' ? 'سفر کا احوال اور لائیو ٹریکنگ شیئر کریں' : 'Share Trip Status & Live ETA'}
               </h2>
             </div>
@@ -240,21 +240,21 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-1.5 rounded-xl border border-zinc-200 text-zinc-500 hover:text-[#0D0D10] hover:bg-zinc-50"
+            className="p-1.5 rounded-xl border border-zinc-200 text-zinc-500 hover:text-ds-text hover:bg-zinc-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Live Trip Preview Card */}
-        <div className="rounded-2xl bg-[#0D0D10] text-white p-4 sm:p-5 space-y-4 shadow-md">
+        <div className="rounded-2xl bg-ds-obsidian text-white p-4 sm:p-5 space-y-4 shadow-md">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
             <div className="flex items-center gap-2 font-mono text-xs">
-              <span className="text-[#D4A017] font-bold">{booking.id}</span>
+              <span className="text-ds-gold font-bold">{booking.id}</span>
               <span className="text-zinc-500">·</span>
               <span className="text-zinc-400 capitalize">{booking.service_type.replaceAll('_', ' ')}</span>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-950 text-emerald-400 border border-emerald-800">
+            <span className="px-2.5 py-0.5 rounded-full text-ds-2xs font-bold uppercase tracking-wider bg-emerald-950 text-emerald-400 border border-emerald-800">
               {statusLabel}
             </span>
           </div>
@@ -263,7 +263,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
             <div className="flex items-start gap-2.5">
               <MapPin className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[10px] uppercase tracking-wider text-zinc-400 block font-semibold">
+                <span className="text-ds-2xs uppercase tracking-wider text-zinc-400 block font-semibold">
                   {lang === 'ur' ? 'پک اپ' : 'Pickup'}
                 </span>
                 <span className="text-zinc-200 font-medium truncate block">{booking.pickup_address}</span>
@@ -272,7 +272,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
             <div className="flex items-start gap-2.5">
               <Navigation className="w-3.5 h-3.5 text-red-400 mt-0.5 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[10px] uppercase tracking-wider text-zinc-400 block font-semibold">
+                <span className="text-ds-2xs uppercase tracking-wider text-zinc-400 block font-semibold">
                   {lang === 'ur' ? 'منزل' : 'Drop-off'}
                 </span>
                 <span className="text-zinc-200 font-medium truncate block">{booking.dropoff_address}</span>
@@ -282,34 +282,34 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
 
           <div className="grid grid-cols-3 gap-2 pt-3 border-t border-zinc-800 text-center font-mono">
             <div className="p-2 rounded-xl bg-zinc-900 border border-zinc-800">
-              <span className="text-[10px] text-zinc-400 block uppercase">
+              <span className="text-ds-2xs text-zinc-400 block uppercase">
                 {lang === 'ur' ? 'فاصلہ' : 'Distance'}
               </span>
               <span className="text-xs font-bold text-white tabular-nums">{booking.distance_km} km</span>
             </div>
             <div className="p-2 rounded-xl bg-zinc-900 border border-zinc-800">
-              <span className="text-[10px] text-zinc-400 block uppercase">
+              <span className="text-ds-2xs text-zinc-400 block uppercase">
                 {lang === 'ur' ? 'دورانیہ' : 'Travel Time'}
               </span>
               <span className="text-xs font-bold text-white tabular-nums">~{booking.duration_min} min</span>
             </div>
-            <div className="p-2 rounded-xl bg-zinc-900 border border-[#D4A017]/40">
-              <span className="text-[10px] text-[#D4A017] block uppercase font-bold">
+            <div className="p-2 rounded-xl bg-zinc-900 border border-ds-gold/40">
+              <span className="text-ds-2xs text-ds-gold block uppercase font-bold">
                 {lang === 'ur' ? 'متوقع آمد' : 'Live ETA'}
               </span>
-              <span className="text-xs font-bold text-[#F4C430] tabular-nums">~{etaClock}</span>
+              <span className="text-xs font-bold text-ds-gold-bright tabular-nums">~{etaClock}</span>
             </div>
           </div>
 
           {booking.partner_name && (
             <div className="flex items-center justify-between gap-3 text-xs pt-1 border-t border-zinc-800/60 text-zinc-300">
               <div className="flex items-center gap-2 min-w-0">
-                <ShieldCheck className="w-4 h-4 text-[#D4A017] shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-ds-gold shrink-0" />
                 <span className="truncate">
                   {booking.partner_name} · {booking.partner_vehicle_name} ({booking.partner_vehicle_number})
                 </span>
               </div>
-              <span className="font-mono text-[10px] text-emerald-400 font-bold shrink-0">VERIFIED</span>
+              <span className="font-mono text-ds-2xs text-emerald-400 font-bold shrink-0">VERIFIED</span>
             </div>
           )}
         </div>
@@ -317,12 +317,12 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
         {/* Contact Selection / Emergency Contact Selector */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-[#0D0D10] flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-[#D4A017]" />
+            <label className="text-xs font-bold text-ds-text flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-ds-gold" />
               <span>{lang === 'ur' ? 'رابطہ منتخب کریں یا درج کریں (اختیاری)' : 'Send to Selected Contact (Optional)'}</span>
             </label>
             {savedContacts.length > 0 && (
-              <span className="text-[11px] text-zinc-500 font-medium">
+              <span className="text-ds-micro text-zinc-500 font-medium">
                 {savedContacts.length} {lang === 'ur' ? 'محفوظ رابطے' : 'saved'}
               </span>
             )}
@@ -341,7 +341,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
                       setContactName(c.name);
                       setContactPhone(c.phone);
                     }}
-                    className="px-2.5 py-1 text-[11px] font-semibold text-[#0D0D10] hover:bg-zinc-200 transition-colors"
+                    className="px-2.5 py-1 text-ds-micro font-semibold text-ds-text hover:bg-zinc-200 transition-colors"
                   >
                     {c.name}
                   </button>
@@ -366,7 +366,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
                 placeholder={lang === 'ur' ? 'نام (مثلاً امی، بھائی، دفتر)' : 'Contact Name (e.g. Mom, Brother)'}
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
-                className="w-full pl-9 pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded-xl border border-zinc-200 text-xs text-[#0D0D10] placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-[#D4A017]"
+                className="w-full pl-9 pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded-xl border border-zinc-200 text-xs text-ds-text placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-ds-gold"
               />
             </div>
             <div className="relative">
@@ -376,7 +376,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
                 placeholder="03001234567"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
-                className="w-full pl-9 pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded-xl border border-zinc-200 text-xs font-mono text-[#0D0D10] placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-[#D4A017]"
+                className="w-full pl-9 pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded-xl border border-zinc-200 text-xs font-mono text-ds-text placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-ds-gold"
               />
             </div>
           </div>
@@ -401,9 +401,9 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
               <button
                 type="button"
                 onClick={handleWebShare}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#0D0D10] text-white text-xs font-bold hover:bg-zinc-800 transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
+                className="w-full py-2.5 px-4 rounded-xl bg-ds-obsidian text-white text-xs font-bold hover:bg-zinc-800 transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
               >
-                <Share2 className="w-4 h-4 text-[#D4A017]" />
+                <Share2 className="w-4 h-4 text-ds-gold" />
                 <span>{lang === 'ur' ? 'ڈیوائس شیئر کے ذریعے بھیجیں...' : 'Share via Device...'}</span>
               </button>
             )}
@@ -444,7 +444,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
             <button
               type="button"
               onClick={handleCopyFullMessage}
-              className="text-zinc-600 hover:text-[#0D0D10] underline font-medium"
+              className="text-zinc-600 hover:text-ds-text underline font-medium"
             >
               {lang === 'ur' ? 'مکمل تحریری میسج کاپی کریں' : 'Copy Full Summary Message'}
             </button>
@@ -452,7 +452,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
               href={trackingUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#B8860B] hover:text-[#0D0D10] font-semibold"
+              className="inline-flex items-center gap-1 text-ds-gold-deep hover:text-ds-text font-semibold"
             >
               <span>{lang === 'ur' ? 'لائیو ٹریکنگ پیج دیکھیں' : 'Preview Tracking Page'}</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -462,7 +462,7 @@ export const ShareTripStatusModal: React.FC<ShareTripStatusModalProps> = ({
 
         {/* Tracking URL Bar with Copy Button */}
         <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-2 flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] text-zinc-600 truncate select-all">{trackingUrl}</span>
+          <span className="font-mono text-ds-micro text-zinc-600 truncate select-all">{trackingUrl}</span>
           <button
             type="button"
             onClick={handleCopyLink}

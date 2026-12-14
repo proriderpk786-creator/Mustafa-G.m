@@ -9,6 +9,7 @@ import {
   Home,
   LogOut,
   MapPin,
+  Mic,
   Moon,
   MoreVertical,
   ShieldCheck,
@@ -310,6 +311,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   }, []);
   const [tab, setTab] = useState<PassengerTab>('home');
   const [profileSection, setProfileSection] = useState<'overview' | 'ride_history'>('overview');
+
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [tab, profileSection]);
   const [bookingFullScreen, setBookingFullScreen] = useState(false);
   const [bookingsSubTab, setBookingsSubTab] = useState<'pending' | 'active' | 'completed' | 'cancelled' | undefined>(undefined);
   const initialStorageUid = resolveStorageUid(user?.firebase_uid, user?.id);
@@ -562,9 +573,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         expected_dropoff_date: new Date().toISOString().slice(0, 10),
         expected_dropoff_time: draft.dropoffTime,
         actual_dropoff_time: null,
-        return_journey: draft.returnJourney ? 1 : 0,
-        package_id: null,
-        schedule_days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+        return_journey: draft.bookingMode === 'go_now' ? 0 : (draft.returnJourney ? 1 : 0),
+        package_id: draft.bookingMode === 'schedule' ? (draft.packageDays === 26 ? 'pkg-26-days' : 'pkg-22-days') : null,
+        schedule_days: draft.bookingMode === 'schedule' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] : [],
         notes: 'AI Assistant Booking',
         proposed_fare_pkr: proposedFare,
         agreed_fare_pkr: proposedFare,
@@ -968,9 +979,21 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     const incomingRank = BOOKING_STAGE_RANK[String(incoming.status || '').toLowerCase()] || 0;
     const primary = incomingRank >= existingRank ? incoming : existing;
     const secondary = incomingRank >= existingRank ? existing : incoming;
+    const preservedMode: 'go_now' | 'schedule' =
+      (existing.booking_mode === 'go_now' && !incoming.package_id) ||
+      (incoming.booking_mode === 'go_now' && !existing.package_id)
+        ? 'go_now'
+        : primary.booking_mode || secondary.booking_mode;
     return {
       ...secondary,
       ...primary,
+      booking_mode: preservedMode,
+      schedule_days:
+        preservedMode === 'go_now'
+          ? []
+          : Array.isArray(primary.schedule_days) && primary.schedule_days.length > 0
+          ? primary.schedule_days
+          : secondary.schedule_days,
       status: primary.status,
       partner_id: primary.partner_id || secondary.partner_id || null,
       partner_name: primary.partner_name || secondary.partner_name || undefined,
@@ -1565,9 +1588,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const hideChrome = tab === 'home' && bookingFullScreen;
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className={`min-h-screen flex flex-col md:flex-row transition-colors ${isDark ? 'bg-[#09090C] text-[#F8FAFC]' : 'bg-[#FBF9F5] text-[#0D0D10]'}`}>
+    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className={`min-h-screen flex flex-col md:flex-row transition-colors ${isDark ? 'bg-ds-obsidian-deep text-ds-canvas-soft' : 'bg-ds-surface-warm text-ds-text'}`}>
       {/* Desktop Obsidian Black Sidebar — Strictly Passenger Navigation Only */}
-      <aside className="hidden md:flex md:w-64 bg-[#0D0D10] text-white flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
+      <aside className="hidden md:flex md:w-64 bg-ds-obsidian text-white flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
         <div className="space-y-6">
           <button type="button" onClick={() => setTab('home')} className="text-left">
             <BrandLogo dark />
@@ -1588,7 +1611,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                     active
-                      ? 'bg-[#D4A017] text-[#0D0D10] font-bold'
+                      ? 'bg-ds-gold text-ds-text font-bold'
                       : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
                   }`}
                 >
@@ -1597,7 +1620,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                     <span>{item.label}</span>
                   </span>
                   {item.badge ? (
-                    <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
+                    <span className="font-mono text-ds-micro font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
                       {item.badge}
                     </span>
                   ) : null}
@@ -1607,7 +1630,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             <button
               type="button"
               onClick={() => setQrScannerOpen(true)}
-              className="w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-[#D4A017]/20 to-[#F4C430]/10 border border-[#D4A017]/50 text-[#F4C430] hover:brightness-110 transition-all"
+              className="w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-ds-gold/20 to-ds-gold-bright/10 border border-ds-gold/50 text-ds-gold-bright hover:brightness-110 transition-all"
             >
               <span className="flex items-center gap-3">
                 <ScanLine className="w-4 h-4" />
@@ -1619,20 +1642,20 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
         <div className="space-y-3 pt-4 border-t border-zinc-800">
           <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
-            <p className="text-xs font-bold text-[#D4A017]">
+            <p className="text-xs font-bold text-ds-gold">
               {isAuthenticated
                 ? tr(lang, 'Passenger Account', 'مسافر اکاؤنٹ')
                 : tr(lang, 'Guest Mode', 'مہمان موڈ')}
             </p>
             <p className="text-xs text-zinc-300 truncate mt-0.5">{effectiveUser.full_name}</p>
-            <p className="text-[11px] text-zinc-500 font-mono">{effectiveUser.city}</p>
+            <p className="text-ds-micro text-zinc-500 font-mono">{effectiveUser.city}</p>
           </div>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
             className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-900"
           >
-            <ShieldCheck className="w-4 h-4 text-[#D4A017]" />
+            <ShieldCheck className="w-4 h-4 text-ds-gold" />
             {lang === 'ur' ? 'ایپ پرمیشنز' : 'App Permissions'}
           </button>
           {isAuthenticated ? (
@@ -1648,7 +1671,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             <button
               type="button"
               onClick={() => openAuthPrompt()}
-              className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#D4A017] text-[#0D0D10] hover:brightness-105"
+              className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-ds-gold text-ds-text hover:brightness-105"
             >
               <UserIcon className="w-4 h-4" />
               {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
@@ -1658,12 +1681,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 ${hideChrome ? 'pb-0' : tab === 'home' ? 'pb-14 md:pb-0' : 'pb-20 md:pb-6'}`}>
+      <div className={`flex-1 min-h-0 flex flex-col min-w-0 ${hideChrome ? 'pb-0' : tab === 'home' ? 'pb-16 md:pb-0' : 'pb-20 md:pb-6'}`}>
         {!hideChrome && (
         <header className={`sticky top-0 z-20 px-3.5 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 border-b transition-colors ${
           isDark
-            ? 'bg-[#09090C]/95 backdrop-blur border-[#D4A017]/20 text-white'
-            : 'bg-[#FDFBF7]/95 backdrop-blur border-[#D4A017]/30 text-[#0D0D10]'
+            ? 'bg-ds-obsidian-deep/95 backdrop-blur border-ds-gold/20 text-white'
+            : 'bg-[#FDFBF7]/95 backdrop-blur border-ds-gold/30 text-ds-text'
         }`}>
           <div className="flex items-center gap-2.5 min-w-0 shrink">
             {/* Luxury Monogram on Mobile (Matching Screenshots) */}
@@ -1685,7 +1708,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             </div>
 
             <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
-              <MapPin className="w-3.5 h-3.5 text-[#D4A017]" />
+              <MapPin className="w-3.5 h-3.5 text-ds-gold" />
               <span>{effectiveUser.city}, {tr(lang, 'Pakistan', 'پاکستان')}</span>
             </div>
           </div>
@@ -1701,13 +1724,23 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               <button
                 type="button"
                 onClick={() => openAuthPrompt()}
-                className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold bg-[#D4A017] text-[#0D0D10] hover:brightness-105 transition-all whitespace-nowrap shrink-0"
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl text-ds-micro sm:text-xs font-extrabold bg-ds-gold text-ds-text hover:brightness-105 transition-all whitespace-nowrap shrink-0"
               >
                 {tr(lang, 'Sign In', 'لاگ اِن')}
               </button>
             )}
 
             <PWAInstallButton dark={isDark} lang={lang} compact />
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
+              aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+              className="md:hidden pr-no-recolor min-h-ds-touch-xs px-2.5 py-1.5 rounded-lg border border-ds-gold/80 bg-ds-obsidian text-ds-gold-bright text-ds-2xs sm:text-xs font-extrabold inline-flex items-center gap-1 shrink-0 shadow-sm"
+            >
+              <Mic className="w-3.5 h-3.5 shrink-0" />
+              <span>{tr(lang, 'AI', 'اے آئی')}</span>
+            </button>
 
             {/* Clean 3-Dots Quick Menu Button (holds AI, Bell Tone, Notifications, Permissions, History) */}
             <button
@@ -1716,13 +1749,13 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               aria-label={tr(lang, 'Quick Menu', 'کوئیک مینو')}
               className={`relative p-2 rounded-xl border transition-colors inline-flex items-center justify-center ${
                 isDark
-                  ? 'border-zinc-800 bg-[#121217] text-zinc-200 hover:border-[#D4A017] hover:text-[#F4C430]'
-                  : 'border-[#E5DECD] bg-white text-zinc-800 hover:border-[#D4A017] hover:text-[#B8860B]'
+                  ? 'border-zinc-800 bg-ds-obsidian-soft text-zinc-200 hover:border-ds-gold hover:text-ds-gold-bright'
+                  : 'border-ds-border-warm bg-white text-zinc-800 hover:border-ds-gold hover:text-ds-gold-deep'
               }`}
             >
               <MoreVertical className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                <span className="absolute -top-1 -right-1 min-w-[1rem] h-[1rem] px-1 rounded-full bg-red-600 text-white text-ds-3xs font-bold flex items-center justify-center leading-none">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -1742,12 +1775,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               aria-label={t(lang, 'profile')}
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shrink-0 ${
                 isDark
-                  ? 'bg-[#121217] text-white border-zinc-800 hover:border-[#D4A017]'
-                  : 'bg-white text-[#0D0D10] border-[#E5DECD] hover:border-[#D4A017]'
+                  ? 'bg-ds-obsidian-soft text-white border-zinc-800 hover:border-ds-gold'
+                  : 'bg-white text-ds-text border-ds-border-warm hover:border-ds-gold'
               }`}
             >
-              <UserIcon className="w-3.5 h-3.5 text-[#D4A017]" />
-              <span className="max-w-[110px] truncate">{effectiveUser.full_name}</span>
+              <UserIcon className="w-3.5 h-3.5 text-ds-gold" />
+              <span className="max-w-[6.875rem] truncate">{effectiveUser.full_name}</span>
             </button>
           </div>
         </header>
@@ -1765,7 +1798,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             />
             <div
               className={`relative w-72 sm:w-80 h-full p-5 flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto ${
-                isDark ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white' : 'bg-[#FFFDF9] border-[#D4A017]/40 text-[#0D0D10]'
+                isDark ? 'bg-ds-obsidian border-ds-gold/30 text-white' : 'bg-[#FFFDF9] border-ds-gold/40 text-ds-text'
               }`}
             >
               <div className="space-y-4">
@@ -1773,8 +1806,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   <div className="flex items-center gap-2.5">
                     <LuxuryMonogram size="sm" dark={isDark} />
                     <div>
-                      <div className="font-serif font-bold text-sm tracking-wide text-[#F4C430]">PRO RIDER</div>
-                      <p className="text-[10px] text-zinc-400 truncate max-w-[160px]">
+                      <div className="font-serif font-bold text-sm tracking-wide text-ds-gold-bright">PRO RIDER</div>
+                      <p className="text-ds-2xs text-zinc-400 truncate max-w-[10rem]">
                         {isAuthenticated
                           ? effectiveUser.email || effectiveUser.phone
                           : tr(lang, 'Guest Mode · Sign in on Confirm', 'مہمان موڈ · بُکنگ پر لاگ اِن')}
@@ -1787,7 +1820,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       setQuickBellOpen(false);
                     }}
-                    className="p-1 rounded-lg text-zinc-400 hover:text-[#D4A017]"
+                    className="p-1 rounded-lg text-zinc-400 hover:text-ds-gold"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1802,28 +1835,28 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                         setQuickMenuOpen(false);
                         window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot'));
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-ds-micro font-bold whitespace-nowrap shrink-0 ${
                         isDark
-                          ? 'bg-gradient-to-r from-[#171720] to-[#261E0A] border-[#D4A017]/60 text-[#F4C430]'
-                          : 'bg-amber-50 border-[#D4A017] text-[#0D0D10]'
+                          ? 'bg-gradient-to-r from-ds-obsidian-elevated to-[#261E0A] border-ds-gold/60 text-ds-gold-bright'
+                          : 'bg-amber-50 border-ds-gold text-ds-text'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
+                      <Sparkles className="w-3.5 h-3.5 text-ds-gold" />
                       {tr(lang, 'AI Assistant', 'اے آئی مددگار')}
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setQuickBellOpen((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-ds-micro font-bold whitespace-nowrap shrink-0 ${
                       quickBellOpen
-                        ? 'bg-[#D4A017] border-[#D4A017] text-[#0D0D10]'
+                        ? 'bg-ds-gold border-ds-gold text-ds-text'
                         : isDark
-                        ? 'bg-[#14141A] border-zinc-800 text-zinc-200'
+                        ? 'bg-ds-obsidian-soft border-zinc-800 text-zinc-200'
                         : 'bg-white border-zinc-200 text-zinc-800'
                     }`}
                   >
-                    {bellSound === 'muted' ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#D4A017]" />}
+                    {bellSound === 'muted' ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-ds-gold" />}
                     {tr(lang, 'Bell Tone', 'بیل ٹون')}
                   </button>
                   <button
@@ -1832,9 +1865,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-ds-micro font-bold whitespace-nowrap shrink-0 ${
                       isDark
-                        ? 'bg-[#14141A] border-zinc-800 text-zinc-200'
+                        ? 'bg-ds-obsidian-soft border-zinc-800 text-zinc-200'
                         : 'bg-white border-zinc-200 text-zinc-800'
                     }`}
                   >
@@ -1845,13 +1878,13 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
                 {/* Inline Bell Sound Picker (inside Quick Menu) */}
                 {quickBellOpen && (
-                  <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'bg-[#14141A] border-[#D4A017]/30' : 'bg-stone-50 border-stone-200'}`}>
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-[#D4A017]">{tr(lang, 'Ride Notification Sound', 'نوٹیفکیشن بیل آواز')}</span>
+                  <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'bg-ds-obsidian-soft border-ds-gold/30' : 'bg-stone-50 border-stone-200'}`}>
+                    <div className="flex items-center justify-between text-ds-micro font-bold">
+                      <span className="text-ds-gold">{tr(lang, 'Ride Notification Sound', 'نوٹیفکیشن بیل آواز')}</span>
                       <button
                         type="button"
                         onClick={() => playRideBell(bellSound === 'muted' ? 'soft_gold' : bellSound)}
-                        className="px-2 py-0.5 rounded-lg bg-[#D4A017] text-[#0D0D10] text-[10px] font-extrabold"
+                        className="px-2 py-0.5 rounded-lg bg-ds-gold text-ds-text text-ds-2xs font-extrabold"
                       >
                         {tr(lang, 'Test', 'ٹیسٹ')}
                       </button>
@@ -1864,9 +1897,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                             key={opt.id}
                             type="button"
                             onClick={() => handleChangeBellSound(opt.id)}
-                            className={`w-full px-2.5 py-1.5 rounded-xl border text-start text-[11px] font-semibold transition-colors ${
+                            className={`w-full px-2.5 py-1.5 rounded-xl border text-start text-ds-micro font-semibold transition-colors ${
                               active
-                                ? 'bg-[#2A2312] border-[#D4A017] text-[#F4C430]'
+                                ? 'bg-[#2A2312] border-ds-gold text-ds-gold-bright'
                                 : isDark
                                 ? 'bg-[#1A1A22] border-zinc-800 text-zinc-300'
                                 : 'bg-white border-zinc-200 text-zinc-800'
@@ -1891,10 +1924,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setProfileSection('ride_history');
                       setTab('profile');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-gold/10 transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <History className="w-4 h-4 text-[#D4A017]" />
+                      <History className="w-4 h-4 text-ds-gold" />
                       <span>{tr(lang, 'Ride History', 'سفر کی ہسٹری')}</span>
                     </div>
                     <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -1906,14 +1939,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('notifications');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-gold/10 transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <Bell className="w-4 h-4 text-[#D4A017]" />
+                      <Bell className="w-4 h-4 text-ds-gold" />
                       <span>{tr(lang, 'Notifications', 'نوٹیفکیشنز')}</span>
                     </div>
                     {unreadCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-ds-2xs font-bold">
                         {unreadCount}
                       </span>
                     )}
@@ -1921,16 +1954,32 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => setQuickBellOpen((prev) => !prev)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-colors text-xs font-semibold ${
+                      quickBellOpen ? 'bg-ds-gold/15 text-ds-gold' : 'hover:bg-ds-gold/10'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      {bellSound === 'muted' ? <VolumeX className="w-4 h-4 text-zinc-400" /> : <Volume2 className="w-4 h-4 text-ds-gold" />}
+                      <span>{tr(lang, 'Ride Bell / Ringtone', 'رائیڈ بیل / رنگ ٹون')}</span>
+                    </div>
+                    <span className="text-ds-micro font-bold text-ds-gold">
+                      {quickBellOpen ? tr(lang, 'Hide', 'بند') : tr(lang, 'Select', 'منتخب')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => {
                       onChangeLang(lang === 'ur' ? 'en' : 'ur');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-gold/10 transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <Globe className="w-4 h-4 text-[#D4A017]" />
+                      <Globe className="w-4 h-4 text-ds-gold" />
                       <span>{tr(lang, 'Language', 'زبان')}</span>
                     </div>
-                    <span className="text-[11px] font-bold text-[#D4A017]">
+                    <span className="text-ds-micro font-bold text-ds-gold">
                       {lang === 'ur' ? 'اردو' : 'English (EN)'}
                     </span>
                   </button>
@@ -1940,13 +1989,13 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                     onClick={() => {
                       setThemeId(isDark ? 'classic-ivory' : 'obsidian-gold');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-gold/10 transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      {isDark ? <Sun className="w-4 h-4 text-[#F4C430]" /> : <Moon className="w-4 h-4 text-[#0D0D10]" />}
+                      {isDark ? <Sun className="w-4 h-4 text-ds-gold-bright" /> : <Moon className="w-4 h-4 text-ds-text" />}
                       <span>{tr(lang, 'Appearance / Themes', 'تھیم اور اسٹائل')}</span>
                     </div>
-                    <span className="text-[11px] font-bold text-[#D4A017]">
+                    <span className="text-ds-micro font-bold text-ds-gold">
                       {isDark ? tr(lang, 'Dark · Gold', 'ڈارک گولڈ') : tr(lang, 'Cream · Gold', 'کریم گولڈ')}
                     </span>
                   </button>
@@ -1957,7 +2006,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-gold/10 transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
                       <ShieldCheck className="w-4 h-4 text-emerald-500" />
@@ -1972,7 +2021,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('support');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#D4A017]/10 transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-gold/10 transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
                       <HelpCircle className="w-4 h-4 text-sky-400" />
@@ -1991,7 +2040,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       handleLogout();
                     }}
-                    className="w-full py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/20 text-rose-400 hover:bg-rose-900/30 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                    className="pr-theme-danger-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>{t(lang, 'logout')}</span>
@@ -2003,7 +2052,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       setQuickMenuOpen(false);
                       openAuthPrompt();
                     }}
-                    className="w-full py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-2 transition-colors"
+                    className="pr-theme-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2"
                   >
                     <UserIcon className="w-4 h-4" />
                     <span>{tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}</span>
@@ -2014,7 +2063,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           </div>
         )}
 
-        <main className={tab === 'home' ? 'flex-1 w-full flex flex-col' : 'flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6'}>
+        <main className={tab === 'home' ? 'pr-fullbleed-main flex-1 min-h-0 w-full flex flex-col' : 'flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6'}>
           {tab === 'home' && (
             <PassengerBookingFlow
               lang={lang}
@@ -2064,10 +2113,17 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   setSupportBookingId(bkId);
                   setTab('support');
                 }}
+                onOpenDriverRoutes={() => {
+                  setBookingFullScreen(false);
+                  setTab('home');
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('pr:open-driver-routes'));
+                  }, 60);
+                }}
               />
             ) : (
-              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
-                <CarFront className="w-10 h-10 text-[#D4A017] mx-auto" />
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-ds-obsidian-soft border-ds-gold/35 text-white' : 'bg-white border-zinc-200 text-ds-text shadow-sm'}`}>
+                <CarFront className="w-10 h-10 text-ds-gold mx-auto" />
                 <h2 className="font-display text-xl font-bold">
                   {tr(lang, 'Your Saved Rides', 'آپ کی محفوظ رائیڈز')}
                 </h2>
@@ -2089,7 +2145,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   <button
                     type="button"
                     onClick={() => openAuthPrompt()}
-                    className="flex-1 py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                    className="pr-theme-btn flex-1 min-h-[44px] py-2.5 px-4 rounded-2xl text-xs font-extrabold"
                   >
                     {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
                   </button>
@@ -2108,8 +2164,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 onRefresh={loadAll}
               />
             ) : (
-              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
-                <WalletIcon className="w-10 h-10 text-[#D4A017] mx-auto" />
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-ds-obsidian-soft border-ds-gold/35 text-white' : 'bg-white border-zinc-200 text-ds-text shadow-sm'}`}>
+                <WalletIcon className="w-10 h-10 text-ds-gold mx-auto" />
                 <h2 className="font-display text-xl font-bold">
                   {tr(lang, 'Passenger Wallet', 'مسافر والیٹ')}
                 </h2>
@@ -2119,7 +2175,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 <button
                   type="button"
                   onClick={() => openAuthPrompt()}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                  className="pr-theme-btn w-full min-h-[44px] py-2.5 px-4 rounded-2xl text-xs font-extrabold"
                 >
                   {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
                 </button>
@@ -2154,8 +2210,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 onRefresh={loadAll}
               />
             ) : (
-              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
-                <HelpCircle className="w-10 h-10 text-[#D4A017] mx-auto" />
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-ds-obsidian-soft border-ds-gold/35 text-white' : 'bg-white border-zinc-200 text-ds-text shadow-sm'}`}>
+                <HelpCircle className="w-10 h-10 text-ds-gold mx-auto" />
                 <h2 className="font-display text-xl font-bold">
                   {tr(lang, 'Help & Support', 'مدد اور سپورٹ')}
                 </h2>
@@ -2165,7 +2221,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 <button
                   type="button"
                   onClick={() => openAuthPrompt()}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                  className="pr-theme-btn w-full min-h-[44px] py-2.5 px-4 rounded-2xl text-xs font-extrabold"
                 >
                   {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
                 </button>
@@ -2199,8 +2255,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 onLogout={handleLogout}
               />
             ) : (
-              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-[#121217] border-[#D4A017]/35 text-white' : 'bg-white border-zinc-200 text-[#0D0D10] shadow-sm'}`}>
-                <UserIcon className="w-10 h-10 text-[#D4A017] mx-auto" />
+              <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-ds-obsidian-soft border-ds-gold/35 text-white' : 'bg-white border-zinc-200 text-ds-text shadow-sm'}`}>
+                <UserIcon className="w-10 h-10 text-ds-gold mx-auto" />
                 <h2 className="font-display text-xl font-bold">
                   {tr(lang, 'Passenger Profile', 'مسافر پروفائل')}
                 </h2>
@@ -2210,7 +2266,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 <button
                   type="button"
                   onClick={() => openAuthPrompt()}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold pr-gold-cta"
+                  className="pr-theme-btn w-full min-h-[44px] py-2.5 px-4 rounded-2xl text-xs font-extrabold"
                 >
                   {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
                 </button>
@@ -2225,8 +2281,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       <nav
         className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors ${
           isDark
-            ? 'bg-[#0D0D10] border-[#D4A017]/30 text-white shadow-[0_-4px_24px_rgba(0,0,0,0.7)]'
-            : 'bg-[#FAF7F2] border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]'
+            ? 'bg-ds-obsidian border-ds-gold/30 text-white shadow-[0_-4px_24px_rgba(0,0,0,0.7)]'
+            : 'bg-ds-surface-warm border-ds-gold/40 text-ds-text shadow-[0_-4px_16px_rgba(212,160,23,0.12)]'
         }`}
       >
         {(
@@ -2246,20 +2302,20 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 type="button"
                 onClick={() => setQrScannerOpen(true)}
                 aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
-                className={`relative w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-all active:scale-95 ${
+                className={`relative w-full h-full flex flex-col items-center justify-center gap-1 text-ds-micro font-semibold transition-all active:scale-95 ${
                   qrScannerOpen
-                    ? 'text-[#F4C430] font-bold'
+                    ? 'text-ds-gold-bright font-bold'
                     : isDark
                     ? 'text-zinc-500 hover:text-zinc-300'
                     : 'text-zinc-500 hover:text-zinc-800'
                 }`}
               >
                 <div className="relative flex items-center justify-center">
-                  <Icon className={`w-5 h-5 transition-transform ${qrScannerOpen ? 'scale-110 text-[#F4C430]' : ''}`} />
+                  <Icon className={`w-5 h-5 transition-transform ${qrScannerOpen ? 'scale-110 text-ds-gold-bright' : ''}`} />
                 </div>
                 <span className="tracking-tight">{item.label}</span>
                 {qrScannerOpen && (
-                  <span className="absolute top-0 w-8 h-[2px] rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                  <span className="absolute top-0 w-8 h-[2px] rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
                 )}
               </button>
             );
@@ -2275,25 +2331,25 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 if (item.id === 'bookings') setBookingsSubTab(undefined);
                 setTab(item.id);
               }}
-              className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-all ${
+              className={`relative flex flex-col items-center justify-center gap-1 text-ds-micro font-semibold transition-all ${
                 active
-                  ? 'text-[#F4C430] font-bold'
+                  ? 'text-ds-gold-bright font-bold'
                   : isDark
                   ? 'text-zinc-500 hover:text-zinc-300'
                   : 'text-zinc-500 hover:text-zinc-800'
               }`}
             >
               <div className="relative">
-                <Icon className={`w-5 h-5 transition-transform ${active ? 'scale-110 text-[#F4C430]' : ''}`} />
+                <Icon className={`w-5 h-5 transition-transform ${active ? 'scale-110 text-ds-gold-bright' : ''}`} />
                 {'badge' in item && item.badge ? (
-                  <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                  <span className="absolute -top-1 -right-2 min-w-[0.875rem] h-[0.875rem] px-1 rounded-full bg-red-600 text-white text-ds-3xs font-bold flex items-center justify-center leading-none">
                     {item.badge}
                   </span>
                 ) : null}
               </div>
               <span className="tracking-tight">{item.label}</span>
               {active && (
-                <span className="absolute top-0 w-8 h-[2px] rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                <span className="absolute top-0 w-8 h-[2px] rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
               )}
             </button>
           );
@@ -2320,7 +2376,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         persona="passenger"
         lang={lang}
         currentCoords={passengerLiveLocation}
-        showFloatingOnMobile
+        showFloatingOnMobile={false}
         onExecuteLiveTool={handleExecutePassengerTool}
         liveContextSummary={passengerLiveContextSummary}
       />

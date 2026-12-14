@@ -213,11 +213,11 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
       {/* Top Banner */}
       <div className="bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#D4A017]/15 text-[#8F6400] text-xs font-bold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-ds-gold/15 text-ds-gold-dark text-xs font-bold uppercase tracking-wider mb-2">
             <Flame className="w-3.5 h-3.5" />
             {tr(lang, 'Operating Zones & Heat Map Demand', 'آپریٹنگ زونز اور ہیٹ میپ ڈیمانڈ')}
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+          <h1 className="font-display text-2xl font-bold text-ds-text">
             {tr(lang, 'Operating Zones & Rickshaw Tariffs', 'آپریٹنگ زونز اور رکشہ کرایہ')}
           </h1>
           <p className="text-xs text-zinc-500 mt-1 max-w-2xl">
@@ -231,9 +231,9 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#0D0D10] hover:bg-zinc-800 text-white font-bold text-xs shadow-md transition-all shrink-0 min-h-[44px]"
+          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-ds-obsidian hover:bg-zinc-800 text-white font-bold text-xs shadow-md transition-all shrink-0 min-h-ds-touch"
         >
-          <Plus className="w-4 h-4 text-[#D4A017]" />
+          <Plus className="w-4 h-4 text-ds-gold" />
           {tr(lang, 'Add Service Zone', 'سروس زون شامل کریں')}
         </button>
       </div>
@@ -257,10 +257,10 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-400 uppercase tracking-wider">
-                      <MapPin className="w-3.5 h-3.5 text-[#D4A017]" />
+                      <MapPin className="w-3.5 h-3.5 text-ds-gold" />
                       {z.city}
                     </div>
-                    <h3 className="font-display font-bold text-lg text-[#0D0D10] mt-0.5">
+                    <h3 className="font-display font-bold text-lg text-ds-text mt-0.5">
                       {z.area_name}
                     </h3>
                   </div>
@@ -279,12 +279,12 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Radius', 'دائرہ کار')}</span>
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Radius', 'دائرہ کار')}</span>
                     <span className="font-mono font-bold text-zinc-800">{z.radius_km} {tr(lang, 'km', 'کلومیٹر')}</span>
                   </div>
                   <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
-                    <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Center Coordinates', 'مرکزی کوآرڈینیٹس')}</span>
-                    <span className="font-mono text-[11px] text-zinc-600 truncate block">
+                    <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Center Coordinates', 'مرکزی کوآرڈینیٹس')}</span>
+                    <span className="font-mono text-ds-micro text-zinc-600 truncate block">
                       {z.center_lat.toFixed(4)}, {z.center_lng.toFixed(4)}
                     </span>
                   </div>
@@ -293,13 +293,13 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
                 {/* Rickshaw Controls Strip */}
                 <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#8F6400]">{tr(lang, 'Rickshaw Booking Tariff:', 'رکشہ بُکنگ کرایہ:')}</span>
+                    <span className="font-bold text-ds-gold-dark">{tr(lang, 'Rickshaw Booking Tariff:', 'رکشہ بُکنگ کرایہ:')}</span>
                     <button
                       type="button"
                       onClick={() => handleToggleRickshaw(z)}
-                      className={`px-3 py-1 rounded-lg text-[11px] font-bold uppercase transition-colors ${
+                      className={`px-3 py-1 rounded-lg text-ds-micro font-bold uppercase transition-colors ${
                         z.rickshaw_enabled === 1
-                          ? 'bg-[#D4A017] text-[#0D0D10]'
+                          ? 'bg-ds-gold text-ds-text'
                           : 'bg-zinc-200 text-zinc-600'
                       }`}
                     >
@@ -310,8 +310,8 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
                     <span>
                       {tr(lang, 'Rate:', 'ریٹ:')} <strong className="text-zinc-900 font-bold">Rs. {z.rickshaw_rate_pkr}/{tr(lang, 'km', 'کلومیٹر')}</strong>
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px]">
-                      <Clock className="w-3 h-3 text-[#D4A017]" /> {z.rickshaw_hours}
+                    <span className="inline-flex items-center gap-1 text-ds-micro">
+                      <Clock className="w-3 h-3 text-ds-gold" /> {z.rickshaw_hours}
                     </span>
                   </div>
                 </div>
@@ -345,9 +345,9 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-zinc-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="px-6 py-5 bg-[#0D0D10] text-white flex items-center justify-between">
+            <div className="px-6 py-5 bg-ds-obsidian text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/40 flex items-center justify-center text-[#F4C430]">
+                <div className="w-9 h-9 rounded-xl bg-ds-gold/20 border border-ds-gold/40 flex items-center justify-center text-ds-gold-bright">
                   <Flame className="w-5 h-5" />
                 </div>
                 <div>
@@ -356,7 +356,7 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
                       ? tr(lang, 'Add Operating Service Zone', 'نیا سروس زون شامل کریں')
                       : `${tr(lang, 'Edit:', 'ترمیم:')} ${formData.area_name}`}
                   </h3>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-ds-micro text-zinc-400">
                     {tr(
                       lang,
                       'Defines active dispatch radii, demand heat map coloring, and Rickshaw tariffs.',
@@ -384,7 +384,7 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
               {/* Quick Presets */}
               {modalMode === 'create' && (
                 <div>
-                  <label className="block font-bold text-zinc-500 uppercase tracking-wider text-[10px] mb-1.5">
+                  <label className="block font-bold text-zinc-500 uppercase tracking-wider text-ds-2xs mb-1.5">
                     {tr(lang, 'Quick Pakistani City Presets:', 'پاکستانی شہروں کے فوری انتخاب:')}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -393,7 +393,7 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
                         type="button"
                         key={p.name}
                         onClick={() => handleApplyPreset(p)}
-                        className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-[11px] font-semibold transition-colors"
+                        className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-ds-micro font-semibold transition-colors"
                       >
                         {p.city}
                       </button>
@@ -517,7 +517,7 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-6 py-2.5 rounded-xl bg-[#0D0D10] text-white font-bold hover:bg-zinc-800 disabled:opacity-50"
+                  className="px-6 py-2.5 rounded-xl bg-ds-obsidian text-white font-bold hover:bg-zinc-800 disabled:opacity-50"
                 >
                   {saving
                     ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')

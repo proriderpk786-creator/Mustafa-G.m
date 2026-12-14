@@ -68,6 +68,9 @@
         tools:targetApi="36">
 
         <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyAjev41Al-xmoaQCSBOBzLf7ccvNSf8Hj8" />
+        <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="ride_requests" />
         <meta-data

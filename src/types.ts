@@ -150,6 +150,7 @@ export interface FleetCategory {
   name: string;
   tagline: string;
   image_url: string;
+  models?: string;
   seating_capacity: number;
   base_fare_pkr: number;
   per_km_min_pkr: number;
@@ -207,13 +208,20 @@ export interface MonthlyPackage {
 export type AppThemeId =
   | 'classic-ivory'
   | 'obsidian-gold'
+  | 'emerald-noir'
+  | 'frosted-glass'
   | 'royal-navy'
   | 'pearl-marble'
   | 'sovereign-noir';
 
-export type HomeLayoutId = 'classic' | 'sovereign' | 'editorial' | 'executive';
+export type HomeLayoutId = 'onboarding' | 'classic' | 'sovereign' | 'editorial' | 'executive';
 
-export type AuthLayoutId = 'hero-sheet' | 'classic-card' | 'split-showcase';
+export type AuthLayoutId =
+  | 'onboarding-carousel'
+  | 'editorial-cream'
+  | 'hero-sheet'
+  | 'classic-card'
+  | 'split-showcase';
 
 export interface ThemeConfig {
   themeId: AppThemeId;
@@ -223,11 +231,30 @@ export interface ThemeConfig {
   updatedAt: number;
 }
 
+export type MasterLayoutPackId =
+  | 'classic_current'
+  | 'gold_studio_pro'
+  | 'obsidian_digital'
+  | 'compact_grid';
+
+export type PassengerHomeModeLayoutId = 'classic' | 'center_hero_steps' | 'curved_podium';
+
+export type FleetStepLayoutId = 'classic' | 'carousel_arc' | 'studio_lineup' | 'hero_grid_4';
+
+export type TimePickerLayoutId = 'dual_scroll' | 'auto_voice' | 'classic';
+
+export type CalendarLayoutId = 'dark_gold_grid' | 'classic';
+
+export type TripTypeLayoutId = 'dark_gold_glow' | 'classic';
+
+export type DriverSurfaceStyleId = 'default' | 'obsidian_gold' | 'studio_clean';
+
 export interface UiControlsConfig {
   aiAssistantEnabled: boolean;
   aiPassengerEnabled: boolean;
   aiPartnerEnabled: boolean;
   welcomeHeroStyle: 'simple' | 'poster';
+  heroWelcomePortalEnabled?: boolean;
   welcomeHeroImageUrl: string;
   heroShowOverlayText: boolean;
   heroShowServiceTiles: boolean;
@@ -246,6 +273,16 @@ export interface UiControlsConfig {
   secondaryBtnTextColor?: string;
   maleAcceptColor?: string;
   femaleAcceptColor?: string;
+  // Switchable Layout Folder / Engine Controls (Super Admin Global)
+  layoutOverridesEnabled?: boolean;
+  masterLayoutPack?: MasterLayoutPackId;
+  passengerHomeModeLayout?: PassengerHomeModeLayoutId;
+  fleetStepLayout?: FleetStepLayoutId;
+  timePickerLayout?: TimePickerLayoutId;
+  calendarLayout?: CalendarLayoutId;
+  tripTypeLayout?: TripTypeLayoutId;
+  driverSurfaceStyle?: DriverSurfaceStyleId;
+  profileHeaderStyle?: 'midnight_banner' | 'classic';
 }
 
 export interface PublicConfig {
@@ -641,6 +678,16 @@ export interface DriverRouteSeat {
   manual_override?: boolean;
 }
 
+export interface DriverRouteAmenities {
+  ac: boolean;
+  smoking: 'no_smoking' | 'allowed';
+  music: boolean;
+  ladies_friendly: boolean;
+  luggage: boolean;
+  charger: boolean;
+  custom_offer?: string;
+}
+
 export interface DriverRoute {
   id: string;
   partner_id: string;
@@ -674,6 +721,7 @@ export interface DriverRoute {
   vehicle_name: string;
   vehicle_number: string;
   vehicle_photo_url?: string | null;
+  vehicle_amenities?: DriverRouteAmenities;
   total_seats: number;
   rate_per_km_pkr: number;
   route_polyline: Array<[number, number]>;
@@ -693,6 +741,7 @@ export interface DriverRoute {
   pickup_distance_to_route_km?: number;
   dropoff_distance_to_route_km?: number;
   segment_distance_km?: number;
+  corridor_matched?: boolean;
   auto_fare_pkr?: number;
   deposit_10pct_pkr?: number;
   driver_remaining_pkr?: number;

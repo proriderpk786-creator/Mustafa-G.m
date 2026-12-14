@@ -696,6 +696,7 @@
         "vehicleCategoryId": { "type": "string", "maxLength": 64 },
         "vehicleName": { "type": "string", "maxLength": 120 },
         "vehicleNumber": { "type": "string", "maxLength": 40 },
+        "vehicleAmenities": { "type": "object", "description": "Driver offered vehicle facilities (AC, smoking policy, music, ladies friendly, luggage, charger, custom offer)" },
         "totalSeats": { "type": "number" },
         "ratePerKmPkr": { "type": "number" },
         "stops": { "type": "array", "items": { "type": "object" } },
@@ -738,6 +739,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "routeId", "partnerId", "passengerId", "passengerName", "passengerGender", "seatNumbers", "totalFarePkr", "companyPaidPkr", "driverRemainingPkr", "paymentPlan", "status", "createdAt", "updatedAt"]
+    },
+    "PublicLayoutConfig": {
+      "title": "PublicLayoutConfig",
+      "description": "Global Admin-published theme, layout mode, and UI control configuration persisted across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["public_layout"] },
+        "themeId": { "type": "string", "maxLength": 40 },
+        "homeLayout": { "type": "string", "maxLength": 40 },
+        "authLayout": { "type": "string", "maxLength": 40 },
+        "forceGlobal": { "type": "boolean" },
+        "clientUpdatedAtMs": { "type": "number" },
+        "uiControls": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 180 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "themeId", "homeLayout", "authLayout", "forceGlobal", "clientUpdatedAtMs", "uiControls", "updatedAt"]
     }
   },
   "firestore": {
@@ -812,6 +830,10 @@
     "/walletTopupRequests/{requestId}": {
       "schema": { "$ref": "#/entities/WalletTopupRequest" },
       "description": "Passenger & Partner wallet top-up verification queue for Super Admin approval."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/PublicLayoutConfig" },
+      "description": "Global Super Admin layout, theme, and UI controls synced across devices."
     }
   }
 }

@@ -52,10 +52,10 @@ export const ThemeQuickToggle: React.FC<{
         type="button"
         onClick={() => setOpen((o) => !o)}
         title={tr(lang, 'Change Theme & Design', 'تھیم اور ڈیزائن تبدیل کریں')}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap min-h-[36px] ${
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap min-h-ds-touch-sm ${
           dark
-            ? 'bg-zinc-900/90 border-zinc-700 text-zinc-200 hover:border-[#D4A017]'
-            : 'bg-white/95 border-zinc-200 text-[#0D0D10] hover:border-[#D4A017]'
+            ? 'bg-zinc-900/90 border-zinc-700 text-zinc-200 hover:border-ds-gold'
+            : 'bg-white/95 border-zinc-200 text-ds-text hover:border-ds-gold'
         }`}
       >
         <span
@@ -64,7 +64,7 @@ export const ThemeQuickToggle: React.FC<{
             background: `linear-gradient(135deg, ${themeMeta.bgHex} 0%, ${themeMeta.accentHex} 100%)`,
           }}
         />
-        <Palette className="w-3.5 h-3.5 text-[#D4A017]" />
+        <Palette className="w-3.5 h-3.5 text-ds-gold" />
         <span className="hidden sm:inline">{tr(lang, 'Theme', 'تھیم')}</span>
       </button>
 
@@ -74,16 +74,16 @@ export const ThemeQuickToggle: React.FC<{
             lang === 'ur' ? 'left-0' : 'right-0'
           } mt-2 w-72 sm:w-80 rounded-2xl border shadow-2xl p-3.5 z-50 space-y-3 ${
             themeMeta.isDark
-              ? 'bg-[#131419] border-[#D4A017]/40 text-white'
-              : 'bg-white border-zinc-200 text-[#0D0D10]'
+              ? 'bg-ds-obsidian-soft border-ds-gold/40 text-white'
+              : 'bg-white border-zinc-200 text-ds-text'
           }`}
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-500/20">
             <span className="text-xs font-bold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
-              {tr(lang, '5 Luxury Theme Models', '5 شاہانہ تھیم ماڈلز')}
+              <Sparkles className="w-3.5 h-3.5 text-ds-gold" />
+              {tr(lang, '7 Luxury Theme Models', '7 شاہانہ تھیم ماڈلز')}
             </span>
-            <span className="text-[10px] font-mono text-[#D4A017]">PRO RIDER AI</span>
+            <span className="text-ds-2xs font-mono text-ds-gold">PRO RIDER AI</span>
           </div>
 
           <div className="grid grid-cols-2 gap-1">
@@ -96,10 +96,10 @@ export const ThemeQuickToggle: React.FC<{
                   onClick={() => setThemeId(item.id)}
                   className={`h-6 px-1.5 py-0.5 rounded-md border text-left transition-all flex items-center justify-between gap-1 ${
                     active
-                      ? 'border-[#D4A017] bg-[#D4A017]/15'
+                      ? 'border-ds-gold bg-ds-gold/15'
                       : themeMeta.isDark
                       ? 'border-zinc-800 hover:border-zinc-700'
-                      : 'border-zinc-200 hover:border-[#D4A017]/60'
+                      : 'border-zinc-200 hover:border-ds-gold/60'
                   }`}
                 >
                   <div className="flex items-center gap-1 min-w-0">
@@ -113,11 +113,11 @@ export const ThemeQuickToggle: React.FC<{
                         style={{ backgroundColor: item.accentHex }}
                       />
                     </div>
-                    <span className="text-[10px] font-semibold truncate">
+                    <span className="text-ds-2xs font-semibold truncate">
                       {lang === 'ur' ? item.nameUr : item.nameEn}
                     </span>
                   </div>
-                  {active && <Check className="w-2.5 h-2.5 text-[#D4A017] shrink-0" />}
+                  {active && <Check className="w-2.5 h-2.5 text-ds-gold shrink-0" />}
                 </button>
               );
             })}
@@ -125,7 +125,7 @@ export const ThemeQuickToggle: React.FC<{
 
           {showHomeLayoutPicker && (
             <div className="pt-2 border-t border-zinc-500/20 space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4A017] flex items-center gap-1.5">
+              <div className="text-ds-micro font-bold uppercase tracking-wider text-ds-gold flex items-center gap-1.5">
                 <LayoutTemplate className="w-3.5 h-3.5" />
                 {tr(lang, 'Home Page Layout', 'ہوم پیج ڈیزائن')}
               </div>
@@ -137,9 +137,9 @@ export const ThemeQuickToggle: React.FC<{
                       key={hl.id}
                       type="button"
                       onClick={() => setHomeLayout(hl.id)}
-                      className={`px-2.5 py-2 rounded-lg border text-[11px] font-semibold text-center transition-colors ${
+                      className={`px-2.5 py-2 rounded-lg border text-ds-micro font-semibold text-center transition-colors ${
                         active
-                          ? 'bg-[#D4A017] text-[#0D0D10] border-[#D4A017] font-bold'
+                          ? 'bg-ds-gold text-ds-text border-ds-gold font-bold'
                           : themeMeta.isDark
                           ? 'border-zinc-800 text-zinc-300 hover:border-zinc-600'
                           : 'border-zinc-200 text-zinc-700 hover:border-zinc-400'
@@ -180,30 +180,31 @@ export const ThemePickerModal: React.FC<{
 
   return createPortal(
     <div
+      data-pr-modal="true"
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
       onClick={onClose}
-      className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-sm rounded-3xl border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 ${
+        className={`w-full max-w-sm rounded-3xl border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 overscroll-contain ${
           isDark
-            ? 'bg-[#121318] border-[#D4A017]/50 text-white'
-            : 'bg-white border-[#E5DECD] text-[#0D0D10]'
+            ? 'bg-[#121318] border-ds-gold/50 text-white'
+            : 'bg-white border-ds-border-warm text-ds-text'
         }`}
       >
         <div
           className={`px-4 py-3.5 border-b flex items-center justify-between gap-2 ${
-            isDark ? 'border-zinc-800 bg-[#0D0D10]' : 'border-zinc-100 bg-[#FAF7F0]'
+            isDark ? 'border-zinc-800 bg-ds-obsidian' : 'border-zinc-100 bg-ds-surface-warm'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Palette className="w-4 h-4 text-[#D4A017] shrink-0" />
+            <Palette className="w-4 h-4 text-ds-gold shrink-0" />
             <div className="min-w-0">
               <h3 className="font-display text-sm font-bold truncate">
                 {tr(lang, 'Choose Theme & Color', 'تھیم اور کلر منتخب کریں')}
               </h3>
-              <p className={`text-[10px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              <p className={`text-ds-2xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                 {tr(lang, 'Tap any style to apply immediately', 'کسی بھی کلر پر ٹیپ کریں')}
               </p>
             </div>
@@ -213,7 +214,7 @@ export const ThemePickerModal: React.FC<{
             onClick={onClose}
             aria-label={tr(lang, 'Close themes', 'بند کریں')}
             className={`p-1.5 rounded-xl transition-colors shrink-0 ${
-              isDark ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white' : 'text-zinc-500 hover:bg-zinc-200/70 text-[#0D0D10]'
+              isDark ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white' : 'text-zinc-500 hover:bg-zinc-200/70 text-ds-text'
             }`}
           >
             <X className="w-4 h-4" />
@@ -233,10 +234,10 @@ export const ThemePickerModal: React.FC<{
                 }}
                 className={`w-full p-3 rounded-2xl border text-start transition-all flex items-center justify-between gap-3 ${
                   selected
-                    ? 'border-[#D4A017] bg-[#D4A017]/15 ring-1 ring-[#D4A017]/60'
+                    ? 'border-ds-gold bg-ds-gold/15 ring-1 ring-ds-gold/60'
                     : isDark
                     ? 'border-zinc-800 bg-[#181920] hover:border-zinc-600'
-                    : 'border-zinc-200 bg-white hover:border-[#D4A017]/60'
+                    : 'border-zinc-200 bg-white hover:border-ds-gold/60'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -256,7 +257,7 @@ export const ThemePickerModal: React.FC<{
                         {lang === 'ur' ? item.nameUr : item.nameEn}
                       </span>
                       <span
-                        className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                        className={`text-ds-3xs font-mono font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
                           item.isDark
                             ? 'bg-zinc-800 text-zinc-300'
                             : 'bg-amber-100 text-amber-900'
@@ -265,13 +266,13 @@ export const ThemePickerModal: React.FC<{
                         {item.isDark ? tr(lang, 'Dark', 'ڈارک') : tr(lang, 'Light', 'لائٹ')}
                       </span>
                     </div>
-                    <p className={`text-[10.5px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    <p className={`text-ds-2xs truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                       {lang === 'ur' ? item.descUr : item.descEn}
                     </p>
                   </div>
                 </div>
                 {selected ? (
-                  <span className="w-6 h-6 rounded-full bg-[#D4A017] text-[#0D0D10] flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-full bg-ds-gold text-ds-text flex items-center justify-center shrink-0">
                     <Check className="w-3.5 h-3.5 stroke-[3]" />
                   </span>
                 ) : (
@@ -292,11 +293,11 @@ export const ThemePickerModal: React.FC<{
               }}
               className={`w-full py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 isDark
-                  ? 'border-zinc-700 text-zinc-300 hover:border-[#D4A017] hover:text-white'
-                  : 'border-zinc-200 text-zinc-700 hover:border-[#D4A017]'
+                  ? 'border-zinc-700 text-zinc-300 hover:border-ds-gold hover:text-white'
+                  : 'border-zinc-200 text-zinc-700 hover:border-ds-gold'
               }`}
             >
-              <RefreshCw className="w-3.5 h-3.5 text-[#D4A017]" />
+              <RefreshCw className="w-3.5 h-3.5 text-ds-gold" />
               {tr(lang, 'Use Admin Default Theme', 'ایڈمن کی طے شدہ تھیم لگائیں')}
             </button>
           </div>
@@ -366,17 +367,17 @@ export const ProfileThemeRowButton: React.FC<{
       : 'right-2 sm:right-0 sm:left-auto';
 
   const triggerClass = pillStyle
-    ? `h-7 w-full px-1.5 rounded-full border border-[#D4A017]/80 bg-white hover:bg-amber-50/50 text-[#0D0D10] flex items-center justify-center gap-1 text-[10px] font-extrabold shadow-2xs transition-all min-w-0 ${
-        menuOpen ? 'ring-1 ring-[#D4A017]' : ''
+    ? `h-7 w-full px-1.5 rounded-full border border-ds-gold/80 bg-white hover:bg-amber-50/50 text-ds-text flex items-center justify-center gap-1 text-ds-2xs font-extrabold shadow-2xs transition-all min-w-0 ${
+        menuOpen ? 'ring-1 ring-ds-gold' : ''
       }`
     : headerCompact
-    ? `pr-preserve-light h-7 sm:h-8 px-2 py-0.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
+    ? `pr-preserve-light h-7 sm:h-8 px-2 py-0.5 rounded-lg border text-ds-2xs font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
         dark
-          ? 'bg-zinc-900 border-zinc-700 text-[#F4C430] hover:border-[#D4A017]'
-          : 'bg-zinc-100 border-zinc-200 text-[#0D0D10] hover:border-[#D4A017]'
-      } ${menuOpen ? 'border-[#D4A017] ring-1 ring-[#D4A017]/50' : ''}`
-    : `h-8 px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:border-[#D4A017] text-[#0D0D10] inline-flex items-center gap-1.5 text-[11px] font-bold shadow-2xs transition-all whitespace-nowrap ${
-        menuOpen ? 'border-[#D4A017] ring-1 ring-[#D4A017]/50' : ''
+          ? 'bg-zinc-900 border-zinc-700 text-ds-gold-bright hover:border-ds-gold'
+          : 'bg-zinc-100 border-zinc-200 text-ds-text hover:border-ds-gold'
+      } ${menuOpen ? 'border-ds-gold ring-1 ring-ds-gold/50' : ''}`
+    : `h-8 px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:border-ds-gold text-ds-text inline-flex items-center gap-1.5 text-ds-micro font-bold shadow-2xs transition-all whitespace-nowrap ${
+        menuOpen ? 'border-ds-gold ring-1 ring-ds-gold/50' : ''
       }`;
 
   return (
@@ -395,7 +396,7 @@ export const ProfileThemeRowButton: React.FC<{
             background: `linear-gradient(135deg, ${themeMeta.bgHex} 0%, ${themeMeta.accentHex} 100%)`,
           }}
         />
-        <Palette className={`w-3 h-3 shrink-0 ${dark && headerCompact && !pillStyle ? 'text-[#F4C430]' : 'text-[#B8860B]'}`} />
+        <Palette className={`w-3 h-3 shrink-0 ${dark && headerCompact && !pillStyle ? 'text-ds-gold-bright' : 'text-ds-gold-deep'}`} />
         <span className={headerCompact && !pillStyle ? 'hidden sm:inline' : 'truncate'}>
           {tr(lang, 'Themes', 'تھیمز')}
         </span>
@@ -415,8 +416,8 @@ export const ProfileThemeRowButton: React.FC<{
           } sm:translate-x-0 sm:top-full sm:mt-1.5 sm:absolute ${popoverAlignClass} w-52 sm:w-56 rounded-xl border border-zinc-200 bg-white shadow-xl p-2 z-50 space-y-1.5 animate-in fade-in zoom-in-95`}
         >
           <div className="flex items-center justify-between gap-1 px-0.5 pb-1 border-b border-zinc-100">
-            <span className="text-[10px] font-bold text-[#0D0D10] flex items-center gap-1">
-              <Palette className="w-2.5 h-2.5 text-[#D4A017]" />
+            <span className="text-ds-2xs font-bold text-ds-text flex items-center gap-1">
+              <Palette className="w-2.5 h-2.5 text-ds-gold" />
               {tr(lang, 'Themes', 'تھیمز')}
             </span>
             <button
@@ -442,7 +443,7 @@ export const ProfileThemeRowButton: React.FC<{
                   }}
                   className={`h-6 px-1.5 py-0.5 rounded-md border text-left transition-all flex items-center justify-between gap-1 ${
                     selected
-                      ? 'border-[#D4A017] bg-[#D4A017]/15 ring-1 ring-[#D4A017]/60'
+                      ? 'border-ds-gold bg-ds-gold/15 ring-1 ring-ds-gold/60'
                       : 'border-zinc-200 hover:border-zinc-400 bg-white'
                   }`}
                 >
@@ -457,12 +458,12 @@ export const ProfileThemeRowButton: React.FC<{
                         style={{ backgroundColor: item.accentHex }}
                       />
                     </div>
-                    <span className="text-[9.5px] font-bold text-[#0D0D10] truncate">
+                    <span className="text-ds-3xs font-bold text-ds-text truncate">
                       {lang === 'ur' ? item.nameUr : item.nameEn}
                     </span>
                   </div>
                   {selected && (
-                    <Check className="w-2.5 h-2.5 text-[#9E730B] stroke-[3] shrink-0" />
+                    <Check className="w-2.5 h-2.5 text-ds-gold-dark stroke-[3] shrink-0" />
                   )}
                 </button>
               );
@@ -471,7 +472,7 @@ export const ProfileThemeRowButton: React.FC<{
 
           {cardTemplates && cardTemplates.length > 0 && onSelectCardTemplate && (
             <div className="pt-1 border-t border-zinc-100 space-y-1">
-              <div className="text-[9px] font-bold uppercase tracking-wider text-zinc-400 px-0.5">
+              <div className="text-ds-3xs font-bold uppercase tracking-wider text-zinc-400 px-0.5">
                 {tr(lang, 'Card Style', 'کارڈ اسٹائل')}
               </div>
               <div className="grid grid-cols-3 gap-1">
@@ -482,10 +483,10 @@ export const ProfileThemeRowButton: React.FC<{
                       key={tpl.id}
                       type="button"
                       onClick={() => onSelectCardTemplate(tpl.id)}
-                      className={`h-6 px-1.5 rounded-md border text-[9.5px] font-bold flex items-center justify-center gap-0.5 truncate transition-colors ${
+                      className={`h-6 px-1.5 rounded-md border text-ds-3xs font-bold flex items-center justify-center gap-0.5 truncate transition-colors ${
                         selected
-                          ? 'border-[#D4A017] bg-[#0D0D10] text-[#F4C430]'
-                          : 'border-zinc-200 bg-zinc-50 text-[#0D0D10] hover:bg-zinc-100'
+                          ? 'border-ds-gold bg-ds-obsidian text-ds-gold-bright'
+                          : 'border-zinc-200 bg-zinc-50 text-ds-text hover:bg-zinc-100'
                       }`}
                     >
                       {selected && <Check className="w-2.5 h-2.5 shrink-0" />}
@@ -505,9 +506,9 @@ export const ProfileThemeRowButton: React.FC<{
                   resetToAdminDefault();
                   setMenuOpen(false);
                 }}
-                className="h-5 inline-flex items-center gap-1 px-1.5 rounded border border-zinc-200 text-[9.5px] font-semibold text-zinc-600 hover:border-[#D4A017]"
+                className="h-5 inline-flex items-center gap-1 px-1.5 rounded border border-zinc-200 text-ds-3xs font-semibold text-zinc-600 hover:border-ds-gold"
               >
-                <RefreshCw className="w-2.5 h-2.5 text-[#D4A017]" />
+                <RefreshCw className="w-2.5 h-2.5 text-ds-gold" />
                 {tr(lang, 'Admin Default', 'طے شدہ تھیم')}
               </button>
             </div>
@@ -541,17 +542,17 @@ const AdminToggleRow: React.FC<{
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border text-start transition-all flex items-center justify-between gap-3 ${
-      checked ? 'border-[#D4A017]/60 bg-amber-50/50' : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300'
+    className={`w-full min-h-ds-touch-lg px-3.5 py-2.5 rounded-xl border text-start transition-all flex items-center justify-between gap-3 ${
+      checked ? 'border-ds-gold/60 bg-amber-50/50' : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300'
     }`}
   >
     <div className="min-w-0">
-      <div className="text-xs font-bold text-[#0D0D10]">{label}</div>
-      {desc && <div className="text-[11px] text-zinc-500 mt-0.5 leading-snug">{desc}</div>}
+      <div className="text-xs font-bold text-ds-text">{label}</div>
+      {desc && <div className="text-ds-micro text-zinc-500 mt-0.5 leading-snug">{desc}</div>}
     </div>
     <span
       className={`shrink-0 inline-flex items-center w-11 h-6 rounded-full p-0.5 transition-colors ${
-        checked ? 'bg-[#D4A017] justify-end' : 'bg-zinc-300 justify-start'
+        checked ? 'bg-ds-gold justify-end' : 'bg-zinc-300 justify-start'
       }`}
     >
       <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
@@ -586,14 +587,29 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
   const [heroImgError, setHeroImgError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const isDirtyRef = useRef(false);
+  const lastAdminSigRef = useRef('');
+  const lastControlsSigRef = useRef('');
+
   useEffect(() => {
+    const sig = `${adminDefaultConfig.themeId}|${adminDefaultConfig.homeLayout}|${adminDefaultConfig.authLayout}|${adminDefaultConfig.forceGlobal}|${adminDefaultConfig.updatedAt}`;
+    if (isDirtyRef.current || sig === lastAdminSigRef.current) return;
+    lastAdminSigRef.current = sig;
     setDraftTheme(adminDefaultConfig.themeId || themeId);
     setDraftHome(adminDefaultConfig.homeLayout || homeLayout);
     setDraftAuth(adminDefaultConfig.authLayout || authLayout);
     setForceGlobal(adminDefaultConfig.forceGlobal);
-  }, [adminDefaultConfig]);
+  }, [adminDefaultConfig, themeId, homeLayout, authLayout]);
 
   useEffect(() => {
+    let sig = '{}';
+    try {
+      sig = JSON.stringify(uiControls || DEFAULT_UI_CONTROLS);
+    } catch {
+      sig = String(Date.now());
+    }
+    if (isDirtyRef.current || sig === lastControlsSigRef.current) return;
+    lastControlsSigRef.current = sig;
     setDraftControls(uiControls || DEFAULT_UI_CONTROLS);
   }, [uiControls]);
 
@@ -603,20 +619,34 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
 
   const pickTheme = (id: AppThemeId) => {
     setThemeId(id);
-    if (isAdminStudio) setDraftTheme(id);
+    if (isAdminStudio) {
+      isDirtyRef.current = true;
+      setDraftTheme(id);
+    }
   };
 
   const pickHome = (id: HomeLayoutId) => {
     setHomeLayout(id);
-    if (isAdminStudio) setDraftHome(id);
+    if (isAdminStudio) {
+      isDirtyRef.current = true;
+      setDraftHome(id);
+      setDraftControls((prev) => ({
+        ...prev,
+        heroWelcomePortalEnabled: id !== 'onboarding',
+      }));
+    }
   };
 
   const pickAuth = (id: AuthLayoutId) => {
     setAuthLayout(id);
-    if (isAdminStudio) setDraftAuth(id);
+    if (isAdminStudio) {
+      isDirtyRef.current = true;
+      setDraftAuth(id);
+    }
   };
 
   const updateControl = <K extends keyof UiControlsConfig>(key: K, value: UiControlsConfig[K]) => {
+    isDirtyRef.current = true;
     setDraftControls((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -640,6 +670,33 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
     if (!onAdminApplyGlobal) return;
     setSaving(true);
     try {
+      const nowTs = Date.now();
+      try {
+        localStorage.setItem('pr_admin_config_lock_until', String(nowTs + 25000));
+      } catch {
+        // ignore storage errors
+      }
+      window.dispatchEvent(
+        new CustomEvent('pr:apply-local-config', {
+          detail: {
+            themeConfig: {
+              themeId: draftTheme,
+              homeLayout: draftHome,
+              authLayout: draftAuth,
+              forceGlobal,
+              updatedAt: nowTs,
+            },
+            uiControls: draftControls,
+          },
+        })
+      );
+      lastAdminSigRef.current = `${draftTheme}|${draftHome}|${draftAuth}|${forceGlobal}|${nowTs}`;
+      try {
+        lastControlsSigRef.current = JSON.stringify(draftControls || DEFAULT_UI_CONTROLS);
+      } catch {
+        // ignore
+      }
+      isDirtyRef.current = false;
       await onAdminApplyGlobal({
         themeId: draftTheme,
         homeLayout: draftHome,
@@ -657,7 +714,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-display text-lg font-bold flex items-center gap-2">
-            <Palette className="w-5 h-5 text-[#D4A017]" />
+            <Palette className="w-5 h-5 text-ds-gold" />
             {isAdminStudio
               ? tr(lang, 'Global App Theme & Layout Studio', 'گلوبل ایپ تھیم اور ڈیزائن اسٹوڈیو')
               : tr(lang, 'Personal App Color Theme', 'ایپ کا ذاتی کلر تھیم')}
@@ -680,9 +737,9 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
           <button
             type="button"
             onClick={resetToAdminDefault}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-semibold hover:border-[#D4A017]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-semibold hover:border-ds-gold"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#D4A017]" />
+            <RefreshCw className="w-3.5 h-3.5 text-ds-gold" />
             {tr(lang, 'Use Admin Default', 'ایڈمن کی طے شدہ تھیم لگائیں')}
           </button>
         )}
@@ -691,7 +748,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       {/* 1. 5 Color Theme Models */}
       <div className="space-y-2">
         <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[#D4A017]" />
+          <Sparkles className="w-3.5 h-3.5 text-ds-gold" />
           {tr(lang, '1. Select Theme Palette (5 Luxury Models)', '1. تھیم کلر ماڈل منتخب کریں (5 شاہانہ ماڈلز)')}
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
@@ -704,7 +761,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                 onClick={() => pickTheme(item.id)}
                 className={`h-7 px-2 py-1 rounded-lg border text-left transition-all flex items-center justify-between gap-1.5 ${
                   selected
-                    ? 'border-[#0D0D10] bg-zinc-100 ring-1 ring-[#0D0D10]'
+                    ? 'border-ds-obsidian bg-zinc-100 ring-1 ring-ds-obsidian'
                     : 'border-zinc-200 hover:border-zinc-400 bg-white'
                 }`}
               >
@@ -719,12 +776,12 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                       style={{ backgroundColor: item.accentHex }}
                     />
                   </div>
-                  <div className="text-[11px] font-bold text-[#0D0D10] truncate">
+                  <div className="text-ds-micro font-bold text-ds-text truncate">
                     {lang === 'ur' ? item.nameUr : item.nameEn}
                   </div>
                 </div>
                 {selected && (
-                  <Check className="w-3 h-3 text-[#0D0D10] stroke-[3] shrink-0" />
+                  <Check className="w-3 h-3 text-ds-text stroke-[3] shrink-0" />
                 )}
               </button>
             );
@@ -737,7 +794,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
         <div className="space-y-3 pt-3 border-t border-zinc-200">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-[#0D0D10]" />
+              <Palette className="w-3.5 h-3.5 text-ds-text" />
               {tr(
                 lang,
                 '1B. Screen, Card, Button & Male/Female Accept Colors (Admin Control)',
@@ -747,6 +804,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
             <button
               type="button"
               onClick={() => {
+                isDirtyRef.current = true;
                 pickTheme('classic-ivory');
                 setDraftControls((prev) => ({
                   ...prev,
@@ -760,7 +818,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                   femaleAcceptColor: '#EC4899',
                 }));
               }}
-              className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-[11px] font-bold text-[#0D0D10] inline-flex items-center gap-1"
+              className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-ds-micro font-bold text-ds-text inline-flex items-center gap-1"
             >
               <RotateCcw className="w-3 h-3" />
               {tr(lang, 'Reset White & Black', 'وائٹ اور بلیک ری سیٹ')}
@@ -819,8 +877,8 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                   className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5 flex items-center justify-between gap-2 cursor-pointer hover:border-zinc-400"
                 >
                   <div className="min-w-0">
-                    <div className="text-[11px] font-bold text-[#0D0D10] truncate">{field.label}</div>
-                    <div className="text-[10px] font-mono text-zinc-500 uppercase">{val}</div>
+                    <div className="text-ds-micro font-bold text-ds-text truncate">{field.label}</div>
+                    <div className="text-ds-2xs font-mono text-zinc-500 uppercase">{val}</div>
                   </div>
                   <input
                     type="color"
@@ -839,7 +897,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       {isAdminStudio && (
         <div className="space-y-3 pt-2 border-t border-zinc-200">
           <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <LayoutTemplate className="w-3.5 h-3.5 text-[#D4A017]" />
+            <LayoutTemplate className="w-3.5 h-3.5 text-ds-gold" />
             {tr(lang, '2. Front Home Page Design (Admin Only)', '2. فرنٹ ہوم پیج ڈیزائن منتخب کریں (صرف ایڈمن)')}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -851,14 +909,14 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                   type="button"
                   onClick={() => pickHome(hl.id)}
                   className={`p-3.5 rounded-2xl border-2 text-left transition-all space-y-2 ${
-                    selected ? 'border-[#D4A017] bg-[#D4A017]/10' : 'border-zinc-200 hover:border-[#D4A017]/60'
+                    selected ? 'border-ds-gold bg-ds-gold/10' : 'border-zinc-200 hover:border-ds-gold/60'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold">{lang === 'ur' ? hl.nameUr : hl.nameEn}</span>
-                    {selected && <Check className="w-4 h-4 text-[#D4A017]" />}
+                    {selected && <Check className="w-4 h-4 text-ds-gold" />}
                   </div>
-                  <p className="text-[11px] text-zinc-500 leading-snug">
+                  <p className="text-ds-micro text-zinc-500 leading-snug">
                     {lang === 'ur' ? hl.descUr : hl.descEn}
                   </p>
                 </button>
@@ -872,10 +930,10 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       {isAdminStudio && (
         <div className="space-y-3 pt-2 border-t border-zinc-200">
           <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <Smartphone className="w-3.5 h-3.5 text-[#D4A017]" />
+            <Smartphone className="w-3.5 h-3.5 text-ds-gold" />
             {tr(lang, '3. Sign-In & Registration Sheet Style (Admin Only)', '3. سائن ان اور لاگ ان کارڈ اسٹائل (صرف ایڈمن)')}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {AUTH_LAYOUTS.map((al) => {
               const selected = activeAuth === al.id;
               return (
@@ -884,14 +942,14 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                   type="button"
                   onClick={() => pickAuth(al.id)}
                   className={`p-3.5 rounded-2xl border-2 text-left transition-all space-y-2 ${
-                    selected ? 'border-[#D4A017] bg-[#D4A017]/10' : 'border-zinc-200 hover:border-[#D4A017]/60'
+                    selected ? 'border-ds-gold bg-ds-gold/10' : 'border-zinc-200 hover:border-ds-gold/60'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold">{lang === 'ur' ? al.nameUr : al.nameEn}</span>
-                    {selected && <Check className="w-4 h-4 text-[#D4A017]" />}
+                    {selected && <Check className="w-4 h-4 text-ds-gold" />}
                   </div>
-                  <p className="text-[11px] text-zinc-500 leading-snug">
+                  <p className="text-ds-micro text-zinc-500 leading-snug">
                     {lang === 'ur' ? al.descUr : al.descEn}
                   </p>
                 </button>
@@ -905,7 +963,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       {isAdminStudio && (
         <div className="space-y-3 pt-4 border-t border-zinc-200">
           <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <Bot className="w-4 h-4 text-[#D4A017]" />
+            <Bot className="w-4 h-4 text-ds-gold" />
             {tr(lang, '4. AI Assistant Controls (ON / OFF)', '4. اے آئی اسسٹنٹ کنٹرولز (آن / آف)')}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -935,7 +993,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       {isAdminStudio && (
         <div className="space-y-4 pt-4 border-t border-zinc-200">
           <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <ImagePlus className="w-4 h-4 text-[#D4A017]" />
+            <ImagePlus className="w-4 h-4 text-ds-gold" />
             {tr(lang, '5. Welcome & Hero Page Studio + Photo Upload', '5. ویلکم / استقبالیہ پیج ڈیزائن اور تصویر سیٹنگ')}
           </div>
 
@@ -952,17 +1010,17 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
               }}
               className={`p-3.5 rounded-2xl border-2 text-start transition-all space-y-1 ${
                 draftControls.welcomeHeroStyle === 'simple'
-                  ? 'border-[#D4A017] bg-[#D4A017]/10'
-                  : 'border-zinc-200 hover:border-[#D4A017]/60'
+                  ? 'border-ds-gold bg-ds-gold/10'
+                  : 'border-zinc-200 hover:border-ds-gold/60'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#0D0D10]">
+                <span className="text-xs font-bold text-ds-text">
                   {tr(lang, 'Clean Simple Entrance (Default)', 'سادہ اور صاف استقبالیہ ڈیزائن')}
                 </span>
-                {draftControls.welcomeHeroStyle === 'simple' && <Check className="w-4 h-4 text-[#D4A017]" />}
+                {draftControls.welcomeHeroStyle === 'simple' && <Check className="w-4 h-4 text-ds-gold" />}
               </div>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-ds-micro text-zinc-500">
                 {tr(lang, 'Unobstructed hero photo at top + clean Book Ride & Driver buttons.', 'اوپر صاف تصویر اور نیچے مسافر / ڈرائیور کے سادہ بٹن۔')}
               </p>
             </button>
@@ -980,17 +1038,17 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
               }}
               className={`p-3.5 rounded-2xl border-2 text-start transition-all space-y-1 ${
                 draftControls.welcomeHeroStyle === 'poster'
-                  ? 'border-[#D4A017] bg-[#D4A017]/10'
-                  : 'border-zinc-200 hover:border-[#D4A017]/60'
+                  ? 'border-ds-gold bg-ds-gold/10'
+                  : 'border-zinc-200 hover:border-ds-gold/60'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#0D0D10]">
+                <span className="text-xs font-bold text-ds-text">
                   {tr(lang, 'Royal Gold Poster Banner', 'رائل گولڈ پوسٹر بینر اسٹائل')}
                 </span>
-                {draftControls.welcomeHeroStyle === 'poster' && <Check className="w-4 h-4 text-[#D4A017]" />}
+                {draftControls.welcomeHeroStyle === 'poster' && <Check className="w-4 h-4 text-ds-gold" />}
               </div>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-ds-micro text-zinc-500">
                 {tr(lang, 'Black & Gold luxury poster with Pick & Drop, Ride Sharing, Fuel Sharing tiles.', 'سیاہ اور سنہری پوسٹر اسٹائل، سروس ٹائلز اور ویب سائٹ بٹن کے ساتھ۔')}
               </p>
             </button>
@@ -999,15 +1057,15 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
           <div className="p-4 rounded-2xl border border-zinc-200 bg-zinc-50/70 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-bold text-[#0D0D10]">
+                <div className="text-xs font-bold text-ds-text">
                   {tr(lang, 'Welcome / Auth Hero Banner Image', 'استقبالیہ اور لاگ ان بینر کی تصویر')}
                 </div>
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-ds-micro text-zinc-500">
                   {tr(lang, 'Upload a custom poster/car photo or choose a built-in preset.', 'اپنی مرضی کی تصویر اپ لوڈ کریں یا تیار شدہ پوسٹر منتخب کریں۔')}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold cursor-pointer hover:bg-zinc-800 min-h-[38px]">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-bold cursor-pointer hover:bg-zinc-800 min-h-ds-touch-sm">
                   <Upload className="w-3.5 h-3.5" />
                   {uploadingHeroImg
                     ? tr(lang, 'Uploading...', 'اپ لوڈ ہو رہا ہے...')
@@ -1016,15 +1074,15 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => updateControl('welcomeHeroImageUrl', '/assets/aistudio/IMG-20261124-WA0054_20bd63f0.jpg')}
-                  className="px-3 py-2 rounded-xl border border-[#D4A017]/60 bg-amber-50 text-[#0D0D10] text-xs font-bold hover:bg-amber-100 min-h-[38px]"
+                  onClick={() => updateControl('welcomeHeroImageUrl', '/src/assets/images/fleet_premium_1794584050155.jpg')}
+                  className="px-3 py-2 rounded-xl border border-ds-gold/60 bg-amber-50 text-ds-text text-xs font-bold hover:bg-amber-100 min-h-ds-touch-sm"
                 >
                   {tr(lang, 'Use Gold Poster', 'گولڈ پوسٹر لگائیں')}
                 </button>
                 <button
                   type="button"
                   onClick={() => updateControl('welcomeHeroImageUrl', '')}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-zinc-300 bg-white text-zinc-700 text-xs font-semibold hover:bg-zinc-100 min-h-[38px]"
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-zinc-300 bg-white text-zinc-700 text-xs font-semibold hover:bg-zinc-100 min-h-ds-touch-sm"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   {tr(lang, 'Default Photo', 'اصل تصویر')}
@@ -1040,7 +1098,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                   className="w-28 h-16 rounded-lg object-cover border border-zinc-200 shrink-0"
                 />
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="text-[11px] font-bold text-emerald-700">
+                  <div className="text-ds-micro font-bold text-emerald-700">
                     {tr(lang, 'Custom Hero Image Selected', 'کسٹم تصویر منتخب ہے')}
                   </div>
                   <input
@@ -1048,7 +1106,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                     value={draftControls.welcomeHeroImageUrl.startsWith('data:') ? '' : draftControls.welcomeHeroImageUrl}
                     onChange={(e) => updateControl('welcomeHeroImageUrl', e.target.value)}
                     placeholder={tr(lang, 'Uploaded photo active (or paste image URL)', 'اپ لوڈ شدہ تصویر فعال ہے (یا لنک درج کریں)')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 text-xs bg-zinc-50 text-[#0D0D10]"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 text-xs bg-zinc-50 text-ds-text"
                   />
                 </div>
               </div>
@@ -1056,7 +1114,17 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
             {heroImgError && <p className="text-xs text-red-600 font-semibold">{heroImgError}</p>}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <AdminToggleRow
+              label={tr(lang, 'Legacy Welcome Hero Portal', 'پرانا ویلکم ہیرو پیج دکھائیں')}
+              desc={tr(lang, 'OFF = 5-Slide Auto-Carousel Login (Default)', 'آف = نیا سلائیڈ سائن اِن؛ آن = پرانا ہیرو پیج')}
+              checked={Boolean(draftControls.heroWelcomePortalEnabled) && draftHome !== 'onboarding'}
+              onChange={(v) => {
+                isDirtyRef.current = true;
+                setDraftHome((prev) => (v ? (prev === 'onboarding' ? 'sovereign' : prev) : 'onboarding'));
+                updateControl('heroWelcomePortalEnabled', v);
+              }}
+            />
             <AdminToggleRow
               label={tr(lang, 'Hero Headline Overlay', 'ہیرو تصویر پر عنوان ٹیکسٹ')}
               desc={tr(lang, '"Your Ride, Your Partner, Your Pakistan"', 'تصویر پر "Your Ride, Your Partner" ٹیکسٹ دکھائیں')}
@@ -1083,7 +1151,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
       {isAdminStudio && (
         <div className="space-y-3 pt-4 border-t border-zinc-200">
           <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-[#D4A017]" />
+            <Lock className="w-4 h-4 text-ds-gold" />
             {tr(lang, '6. Sign-In & Removed Elements Controls (Admin Only)', '6. سائن اِن بٹن اور ہٹائے گئے آپشنز کا کنٹرول')}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -1134,7 +1202,10 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
             <input
               type="checkbox"
               checked={forceGlobal}
-              onChange={(e) => setForceGlobal(e.target.checked)}
+              onChange={(e) => {
+                isDirtyRef.current = true;
+                setForceGlobal(e.target.checked);
+              }}
               className="accent-[#D4A017] w-4 h-4"
             />
             <span>
@@ -1149,7 +1220,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
             type="button"
             disabled={saving}
             onClick={handleGlobalSave}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308] min-h-[44px] shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-ds-gold-soft min-h-ds-touch shrink-0"
           >
             <ShieldCheck className="w-4 h-4" />
             {saving

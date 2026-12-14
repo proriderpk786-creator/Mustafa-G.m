@@ -15,6 +15,7 @@ import {
 import fallbackSedanHeroImg from '../../assets/images/fleet_premium_1794584050155.jpg';
 import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_1794584048013.jpg';
 import { BrandLogo, LanguageToggle } from '../../components/BrandMark';
+import { OnboardingAuthShell } from '../../components/OnboardingAuthShell';
 import { formatFirebaseAuthError, useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { tr } from '../../i18n/translations';
@@ -453,19 +454,19 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
 
   const AuthCardBody = (
     <div
-      className={`w-full border border-[#D4A017]/40 bg-white p-6 sm:p-8 shadow-xl space-y-5 ${
-        authLayout === 'hero-sheet' ? 'rounded-t-[32px] sm:rounded-3xl' : 'rounded-3xl'
+      className={`w-full border border-ds-gold/40 bg-white p-6 sm:p-8 shadow-xl space-y-5 ${
+        authLayout === 'hero-sheet' ? 'rounded-t-[2rem] sm:rounded-3xl' : 'rounded-3xl'
       }`}
     >
       {authLayout === 'hero-sheet' && (
-        <div className="w-12 h-1.5 rounded-full bg-[#D4A017]/50 mx-auto sm:hidden -mt-2" />
+        <div className="w-12 h-1.5 rounded-full bg-ds-gold/50 mx-auto sm:hidden -mt-2" />
       )}
 
       <div className="space-y-1 text-center sm:text-start">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#B8860B]">
+        <p className="text-xs font-bold uppercase tracking-widest text-ds-gold-deep">
           {tr(lang, 'Passenger Portal', 'مسافر پورٹل')}
         </p>
-        <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+        <h1 className="font-display text-2xl font-bold text-ds-text">
           {mode === 'login'
             ? tr(lang, 'Welcome Back', 'خوش آمدید')
             : mode === 'register'
@@ -482,7 +483,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       </div>
 
       {promptBanner && (
-        <div className="rounded-xl bg-amber-50 border border-[#D4A017]/50 px-3.5 py-2.5 text-xs font-semibold text-[#5C4100] leading-relaxed">
+        <div className="rounded-xl bg-amber-50 border border-ds-gold/50 px-3.5 py-2.5 text-xs font-semibold text-[#5C4100] leading-relaxed">
           {promptBanner}
         </div>
       )}
@@ -492,7 +493,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         <div className="space-y-4">
           <div
             className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-semibold ${
-              isDark ? 'bg-[#181820] border-[#D4A017]/25' : 'bg-zinc-100 border-[#D4A017]/30'
+              isDark ? 'bg-ds-obsidian-elevated border-ds-gold/25' : 'bg-zinc-100 border-ds-gold/30'
             }`}
           >
             <button
@@ -502,12 +503,12 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 setError(null);
                 setInfo(null);
               }}
-              className={`min-h-[42px] py-2 rounded-lg transition-colors whitespace-nowrap ${
+              className={`min-h-ds-touch py-2 rounded-lg transition-colors whitespace-nowrap ${
                 mode === 'login'
                   ? 'pr-gold-cta font-bold'
                   : isDark
                   ? 'text-zinc-300 hover:text-white'
-                  : 'text-zinc-600 hover:text-[#0D0D10]'
+                  : 'text-zinc-600 hover:text-ds-text'
               }`}
             >
               {tr(lang, 'Login', 'سائن اِن')}
@@ -519,12 +520,12 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 setError(null);
                 setInfo(null);
               }}
-              className={`min-h-[42px] py-2 rounded-lg transition-colors whitespace-nowrap ${
+              className={`min-h-ds-touch py-2 rounded-lg transition-colors whitespace-nowrap ${
                 mode === 'register'
                   ? 'pr-gold-cta font-bold'
                   : isDark
                   ? 'text-zinc-300 hover:text-white'
-                  : 'text-zinc-600 hover:text-[#0D0D10]'
+                  : 'text-zinc-600 hover:text-ds-text'
               }`}
             >
               {tr(lang, 'Register', 'رجسٹر')}
@@ -537,10 +538,10 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               type="button"
               disabled={loading}
               onClick={handleGoogleSignIn}
-              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[74px] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-[#D4A017] bg-[#0D0D10] hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-85 cursor-pointer"
+              className="pr-no-recolor pr-ref-primary-btn group w-full min-h-[4.625rem] px-4 sm:px-5 py-3.5 rounded-2xl border-2 border-ds-gold bg-ds-obsidian hover:bg-[#191921] text-white shadow-[0_12px_30px_rgba(13,13,16,0.28)] active:scale-[0.99] transition-all flex items-center justify-between gap-3.5 disabled:opacity-85 cursor-pointer"
             >
               <span className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-[#D4A017]/50">
+                <span className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-md border border-ds-gold/50">
                   <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24" aria-hidden="true">
                     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z" />
                     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.19v3.15C3.17 21.32 7.22 24 12 24z" />
@@ -552,13 +553,13 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   <span className="block font-display text-lg sm:text-xl font-black tracking-wide uppercase text-white leading-tight">
                     {tr(lang, 'SIGN IN WITH GOOGLE', 'گوگل کے ساتھ سائن اِن کریں')}
                   </span>
-                  <span className="block text-xs sm:text-sm font-bold text-[#F4C430] leading-tight mt-0.5 truncate">
+                  <span className="block text-xs sm:text-sm font-bold text-ds-gold-bright leading-tight mt-0.5 truncate">
                     {tr(lang, 'One-Tap Google Account Login', 'گوگل اکاؤنٹ کے ذریعے فوری رسائی')}
                   </span>
                 </span>
               </span>
               <ArrowRight
-                className={`w-6 h-6 text-[#F4C430] shrink-0 transition-transform ${
+                className={`w-6 h-6 text-ds-gold-bright shrink-0 transition-transform ${
                   lang === 'ur' ? 'rotate-180 group-hover:-translate-x-0.5' : 'group-hover:translate-x-0.5'
                 }`}
               />
@@ -577,7 +578,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   )
                 )
               }
-              className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#1877F2]/40 bg-[#1877F2]/10 hover:bg-[#1877F2]/15 text-[#1877F2] font-bold text-xs flex items-center justify-between gap-3 cursor-pointer"
+              className="w-full min-h-ds-touch-md px-4 py-2.5 rounded-2xl border border-[#1877F2]/40 bg-[#1877F2]/10 hover:bg-[#1877F2]/15 text-[#1877F2] font-bold text-xs flex items-center justify-between gap-3 cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#1877F2] text-white font-black text-sm flex items-center justify-center shrink-0">
@@ -585,7 +586,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 </span>
                 <span>{tr(lang, 'Continue with Facebook', 'فیس بک کے ساتھ جاری رکھیں')}</span>
               </span>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#1877F2]/15">
+              <span className="text-ds-2xs font-bold uppercase px-2 py-0.5 rounded-full bg-[#1877F2]/15">
                 {tr(lang, 'Coming Soon', 'جلد آ رہا ہے')}
               </span>
             </button>
@@ -598,8 +599,8 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   <div className={`w-full border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`} />
                 </div>
                 <span
-                  className={`relative px-3 text-[11px] font-bold uppercase tracking-wider ${
-                    isDark ? 'bg-[#131419] text-zinc-400' : 'bg-white text-zinc-500'
+                  className={`relative px-3 text-ds-micro font-bold uppercase tracking-wider ${
+                    isDark ? 'bg-ds-obsidian-soft text-zinc-400' : 'bg-white text-zinc-500'
                   }`}
                 >
                   {tr(lang, 'Or sign in with', 'یا بذریعہ ای میل / فون')}
@@ -608,7 +609,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
 
               <div
                 className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border text-xs font-bold ${
-                  isDark ? 'bg-[#181820] border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+                  isDark ? 'bg-ds-obsidian-elevated border-zinc-800' : 'bg-zinc-100 border-zinc-200'
                 }`}
               >
                 <button
@@ -618,9 +619,9 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                     setError(null);
                     setInfo(null);
                   }}
-                  className={`min-h-[42px] py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`min-h-ds-touch py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     authType === 'email'
-                      ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs pr-no-recolor'
+                      ? 'bg-ds-obsidian text-ds-gold-bright shadow-xs pr-no-recolor'
                       : isDark
                       ? 'text-zinc-300 hover:text-white'
                       : 'text-zinc-700 hover:text-black'
@@ -637,9 +638,9 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                     setError(null);
                     setInfo(null);
                   }}
-                  className={`min-h-[42px] py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`min-h-ds-touch py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     authType === 'phone'
-                      ? 'bg-[#0D0D10] text-[#F4C430] shadow-xs pr-no-recolor'
+                      ? 'bg-ds-obsidian text-ds-gold-bright shadow-xs pr-no-recolor'
                       : isDark
                       ? 'text-zinc-300 hover:text-white'
                       : 'text-zinc-700 hover:text-black'
@@ -663,7 +664,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   {tr(lang, 'Mobile Number (e.g. 03125007782)', 'موبائل نمبر (مثلاً 03125007782)')}
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+                  <Phone className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
                   <input
                     type="tel"
                     required
@@ -688,7 +689,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 <button
                   type="button"
                   onClick={() => setPhoneStep('enter_phone')}
-                  className="text-xs font-bold text-[#B8860B] underline"
+                  className="text-xs font-bold text-ds-gold-deep underline"
                 >
                   {tr(lang, 'Edit', 'تبدیل')}
                 </button>
@@ -733,8 +734,8 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       {emailVerificationPending ? (
         <div className="space-y-4 text-xs text-center">
           <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
-            <Mail className="w-9 h-9 text-[#D4A017] mx-auto" />
-            <p className="font-bold text-sm text-[#0D0D10]">
+            <Mail className="w-9 h-9 text-ds-gold mx-auto" />
+            <p className="font-bold text-sm text-ds-text">
               {tr(lang, 'Verify Your Email Address', 'اپنے ای میل ایڈریس کی تصدیق کریں')}
             </p>
             <p className="text-zinc-600 leading-relaxed">
@@ -794,7 +795,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 setEmailVerificationPending(false);
                 setError(null);
               }}
-              className="text-zinc-500 hover:text-[#0D0D10] font-semibold"
+              className="text-zinc-500 hover:text-ds-text font-semibold"
             >
               {tr(lang, '← Change Email', '← ای میل تبدیل کریں')}
             </button>
@@ -809,7 +810,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   setError(formatFirebaseAuthError(err, 'Verification Email'));
                 }
               }}
-              className="text-[#B8860B] hover:underline font-semibold inline-flex items-center gap-1"
+              className="text-ds-gold-deep hover:underline font-semibold inline-flex items-center gap-1"
             >
               <RefreshCw className="w-3 h-3" />
               {tr(lang, 'Resend Link', 'لنک دوبارہ بھیجیں')}
@@ -825,14 +826,14 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   {tr(lang, 'Full Name', 'مکمل نام')}
                 </label>
                 <div className="relative">
-                  <UserIcon className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+                  <UserIcon className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
                   <input
                     type="text"
                     required
                     placeholder={tr(lang, 'e.g. Ali Ahmed', 'مثال: علی احمد')}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-zinc-200 font-medium focus:ring-2 focus:ring-[#D4A017]"
+                    className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-zinc-200 font-medium focus:ring-2 focus:ring-ds-gold"
                   />
                 </div>
               </div>
@@ -873,14 +874,14 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               {tr(lang, 'Email Address', 'ای میل ایڈریس')}
             </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+              <Mail className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
               <input
                 type="email"
                 required
                 placeholder="name@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-zinc-200 font-medium focus:ring-2 focus:ring-[#D4A017]"
+                className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-zinc-200 font-medium focus:ring-2 focus:ring-ds-gold"
               />
             </div>
           </div>
@@ -898,13 +899,13 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                     setError(null);
                     setInfo(null);
                   }}
-                  className="text-[11px] font-semibold text-[#B8860B] hover:underline"
+                  className="text-ds-micro font-semibold text-ds-gold-deep hover:underline"
                 >
                   {tr(lang, 'Forgot Password?', 'پاس ورڈ بھول گئے؟')}
                 </button>
               </div>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#D4A017] absolute start-3 top-3" />
+                <Lock className="w-4 h-4 text-ds-gold absolute start-3 top-3" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
@@ -912,13 +913,13 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full ps-9 pe-10 py-2.5 rounded-xl border border-zinc-200 font-medium focus:ring-2 focus:ring-[#D4A017]"
+                  className="w-full ps-9 pe-10 py-2.5 rounded-xl border border-zinc-200 font-medium focus:ring-2 focus:ring-ds-gold"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((s) => !s)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute end-3 top-2.5 text-zinc-400 hover:text-[#D4A017]"
+                  className="absolute end-3 top-2.5 text-zinc-400 hover:text-ds-gold"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -949,7 +950,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   setError(null);
                   setInfo(null);
                 }}
-                className="text-xs font-semibold text-zinc-500 hover:text-[#0D0D10]"
+                className="text-xs font-semibold text-zinc-500 hover:text-ds-text"
               >
                 {tr(lang, '← Back to Sign In', '← واپس سائن ان پر جائیں')}
               </button>
@@ -960,7 +961,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
 
       {uiControls.authShowComingSoonFooter && (
         <div className="pt-3 border-t border-zinc-200 text-center space-y-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+          <p className="text-ds-2xs font-bold uppercase tracking-widest text-zinc-400">
             {tr(lang, 'FACEBOOK & VOICE AUTH · COMING SOON', 'فیس بک اور مزید فیچرز جلد آ رہے ہیں')}
           </p>
           <div className="flex items-center justify-center gap-3">
@@ -990,6 +991,96 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     </div>
   );
 
+  if (authLayout === 'onboarding-carousel' || authLayout === 'editorial-cream') {
+    return (
+      <OnboardingAuthShell
+        variant={authLayout}
+        role="passenger"
+        lang={lang}
+        onChangeLang={onChangeLang}
+        onBackWelcome={onBackWelcome}
+        isModal={isModal}
+        onClose={onClose}
+        promptBanner={promptBanner}
+        loading={loading}
+        error={error}
+        info={info}
+        onClearMessages={() => {
+          setError(null);
+          setInfo(null);
+        }}
+        onSwitchRole={(nextRole) => {
+          if (nextRole === 'partner') {
+            if (onClose) onClose();
+            window.history.pushState({}, '', '/partner');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          }
+        }}
+        phoneStep={phoneStep}
+        otpPhone={otpPhone}
+        otpCodeInput={otpCodeInput}
+        onChangeOtpPhone={setOtpPhone}
+        onChangeOtpCode={setOtpCodeInput}
+        onResetPhoneStep={() => setPhoneStep('enter_phone')}
+        onSendOtp={handleSendOtp}
+        onVerifyOtp={handleVerifyOtp}
+        onGoogleSignIn={handleGoogleSignIn}
+        mode={mode}
+        onChangeMode={setMode}
+        email={email}
+        onChangeEmail={setEmail}
+        password={password}
+        onChangePassword={setPassword}
+        fullName={fullName}
+        onChangeFullName={setFullName}
+        phone={phone}
+        onChangePhone={setPhone}
+        city={city}
+        onChangeCity={setCity}
+        onSubmitEmail={handleEmailSubmit}
+        emailVerificationPending={emailVerificationPending}
+        onCancelEmailVerification={() => {
+          setEmailVerificationPending(false);
+          setError(null);
+        }}
+        onCheckEmailVerified={handleCheckEmailVerified}
+        onSkipEmailVerification={() => {
+          const localUid = firebaseUser?.uid || `USR_FB_${Date.now()}`;
+          const localUser: User = {
+            id: localUid,
+            role: 'passenger',
+            full_name: fullName.trim() || firebaseUser?.displayName || email.split('@')[0] || 'Passenger',
+            phone: phone.trim() || '',
+            whatsapp: phone.trim() || '',
+            email: email.trim() || firebaseUser?.email || `${localUid}@prorider.pk`,
+            city,
+            phone_verified: 1,
+            notify_push: 1,
+            notify_sms: 1,
+            status: 'active',
+            created_at: new Date().toISOString(),
+            ...(firebaseUser ? { firebase_uid: firebaseUser.uid } : {}),
+          };
+          const token = `pr_bypass_${Date.now()}`;
+          setRoleToken('passenger', token, localUid);
+          setStoredRoleUser('passenger', localUser, localUid);
+          onAuthenticated(token, localUser);
+        }}
+        onResendEmailVerification={async () => {
+          try {
+            await resendFirebaseEmailVerification();
+            setInfo(tr(lang, 'Verification email resent! Please check your inbox.', 'تصدیقی ای میل دوبارہ بھیج دی گئی ہے۔'));
+          } catch (err: any) {
+            setError(formatFirebaseAuthError(err, 'Verification Email'));
+          }
+        }}
+        showGoogleButton={uiControls.authShowGoogle}
+        showEmailButton={uiControls.authShowEmail}
+        showPhoneOtp={uiControls.authShowPhoneOtp}
+      />
+    );
+  }
+
   if (isModal) {
     return (
       <div
@@ -997,11 +1088,11 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         className="fixed inset-0 z-[10010] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4 overflow-y-auto"
       >
         <div className="w-full max-w-md relative my-auto">
-          <div className="flex items-center justify-between px-4 py-3 bg-[#0D0D10] text-white sm:rounded-t-2xl border-b border-[#D4A017]/40">
+          <div className="flex items-center justify-between px-4 py-3 bg-ds-obsidian text-white sm:rounded-t-2xl border-b border-ds-gold/40">
             <button
               type="button"
               onClick={onClose || onBackWelcome}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-200 hover:text-[#F4C430] min-h-[36px] px-2 rounded-lg"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-200 hover:text-ds-gold-bright min-h-ds-touch-sm px-2 rounded-lg"
             >
               <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
               {tr(lang, 'Back to Ride', 'واپس بُکنگ پر')}
@@ -1015,7 +1106,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   }
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F8F8FA] flex flex-col">
+    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen w-full max-w-full overflow-x-clip bg-ds-canvas-soft flex flex-col">
       <header className="bg-white border-b border-zinc-200 px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sticky top-0 z-30">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
@@ -1042,7 +1133,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       {authLayout === 'hero-sheet' && (
         <main className="flex-1 flex flex-col items-center">
           <div className="w-full max-w-2xl mx-auto px-0 sm:px-4 sm:pt-4">
-            <div className="relative h-44 sm:h-52 w-full overflow-hidden sm:rounded-3xl bg-[#0D0D10] border-b sm:border border-[#D4A017]/40">
+            <div className="relative h-44 sm:h-52 w-full overflow-hidden sm:rounded-3xl bg-ds-obsidian border-b sm:border border-ds-gold/40">
               <img
                 src={uiControls.welcomeHeroImageUrl?.trim() || heroMobilityImg}
                 alt="PRO RIDER AI"
@@ -1058,7 +1149,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               />
               {uiControls.authShowHeroBannerText && (
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-5">
-                  <span className="text-[11px] font-bold text-[#F4C430] uppercase tracking-widest">
+                  <span className="text-ds-micro font-bold text-ds-gold-bright uppercase tracking-widest">
                     PRO RIDER AI
                   </span>
                   <h2 className="font-display text-xl sm:text-2xl font-bold !text-white">
@@ -1078,7 +1169,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       {authLayout === 'split-showcase' && (
         <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="hidden lg:flex lg:col-span-6 flex-col space-y-5">
-            <div className="pr-preserve-light relative rounded-3xl overflow-hidden border border-[#D4A017]/50 h-[460px] bg-[#0D0D10] shadow-2xl">
+            <div className="pr-preserve-light relative rounded-3xl overflow-hidden border border-ds-gold/50 h-[28.75rem] bg-ds-obsidian shadow-2xl">
               <img
                 src={heroMobilityImg}
                 alt="PRO RIDER AI Showcase"
@@ -1093,7 +1184,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 loading="eager"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent flex flex-col justify-end p-8">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F4C430] uppercase tracking-widest">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-ds-gold-bright uppercase tracking-widest">
                   <ShieldCheck className="w-4 h-4" />
                   {tr(lang, 'Verified Chauffeurs', 'تصدیق شدہ ڈرائیورز')}
                 </span>

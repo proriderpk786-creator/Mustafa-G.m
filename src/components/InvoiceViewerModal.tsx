@@ -71,21 +71,21 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className={`pr-print-sheet w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border transition-colors ${
           isDark
-            ? 'bg-[#131419] border-[#D4A017]/40 text-zinc-100'
-            : 'bg-white border-zinc-200 text-[#0D0D10]'
+            ? 'bg-ds-obsidian-soft border-ds-gold/40 text-zinc-100'
+            : 'bg-white border-zinc-200 text-ds-text'
         }`}
       >
         {/* Top Action Bar (hidden when printing) */}
-        <div className="pr-no-print px-5 py-3.5 bg-[#0D0D10] text-white border-b-2 border-[#D4A017] flex items-center justify-between gap-3 shrink-0">
+        <div className="pr-no-print px-5 py-3.5 bg-ds-obsidian text-white border-b-2 border-ds-gold flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-full border-2 border-[#D4A017] flex items-center justify-center text-[#F4C430] font-display font-extrabold text-xs shrink-0">
+            <div className="w-9 h-9 rounded-full border-2 border-ds-gold flex items-center justify-center text-ds-gold-bright font-display font-extrabold text-xs shrink-0">
               PR
             </div>
             <div className="min-w-0">
               <div className="font-display font-bold text-sm sm:text-base text-white truncate">
                 {tr(lang, 'PRO RIDER AI — Digital Invoice', 'پرو رائیڈر اے آئی — ڈیجیٹل انوائس')}
               </div>
-              <div className="text-[11px] font-mono text-[#F4C430] truncate">
+              <div className="text-ds-micro font-mono text-ds-gold-bright truncate">
                 {booking.invoice_number || booking.id} · {issuedDate}
               </div>
             </div>
@@ -106,20 +106,20 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
           {/* Document Identity Strip */}
           <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-zinc-200">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A6E08]">
+              <p className="text-ds-micro font-bold uppercase tracking-wider text-ds-gold-dark">
                 {tr(lang, 'Official Tax & Fare Receipt', 'آفیشل کرایہ اور بکنگ رسید')}
               </p>
-              <h3 className="font-display text-xl font-extrabold mt-0.5 text-[#0D0D10]">
+              <h3 className="font-display text-xl font-extrabold mt-0.5 text-ds-text">
                 {booking.invoice_number || booking.id}
               </h3>
-              <p className="text-[11px] font-mono text-zinc-500 mt-0.5">
+              <p className="text-ds-micro font-mono text-zinc-500 mt-0.5">
                 {tr(lang, 'Booking Reference:', 'بکنگ حوالہ:')} {booking.id} · {issuedDate}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase border ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-ds-micro font-bold uppercase border ${
                   isPaid
                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                     : 'bg-amber-100 text-amber-900 border-amber-300'
@@ -128,7 +128,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                 {isPaid ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                 {trPaymentStatus(lang, booking.payment_status)}
               </span>
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold uppercase bg-zinc-100 text-zinc-800 border border-zinc-200">
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-ds-micro font-bold uppercase bg-zinc-100 text-zinc-800 border border-zinc-200">
                 {trBookingStatus(lang, booking.status)}
               </span>
             </div>
@@ -136,12 +136,12 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
 
           {/* Driver Applications & Assigned Captain Details for Admin */}
           {viewerRole === 'admin' && (
-            <div className="rounded-2xl border border-[#D4A017]/40 bg-[#FFFDF7] p-4 space-y-3">
+            <div className="rounded-2xl border border-ds-gold/40 bg-ds-surface-warm p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-xs uppercase tracking-wide text-[#9A6E08]">
+                <span className="font-display font-bold text-xs uppercase tracking-wide text-ds-gold-dark">
                   {tr(lang, 'Captain / Driver Applications & Assignment', 'ڈرائیور درخواستیں اور اسائنمنٹ')}
                 </span>
-                <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                <span className="font-mono text-ds-micro font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
                   {Array.isArray(booking.applications) ? booking.applications.length : 0} {tr(lang, 'Applications', 'درخواستیں')}
                 </span>
               </div>
@@ -152,7 +152,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                     <span>✓ {tr(lang, 'Assigned Captain:', 'تعینات کردہ ڈرائیور:')} {booking.partner_name}</span>
                     <span className="font-mono">{booking.partner_phone || ''}</span>
                   </div>
-                  <div className="text-[11px] text-emerald-700">
+                  <div className="text-ds-micro text-emerald-700">
                     {booking.partner_vehicle_name || ''} {booking.partner_vehicle_number ? `(${booking.partner_vehicle_number})` : ''}
                   </div>
                 </div>
@@ -167,17 +167,17 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                   {booking.applications.map((app: any, idx: number) => (
                     <div key={app.id || idx} className="p-3 rounded-xl border bg-white border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>
-                        <div className="font-bold text-[#0D0D10]">{app.partnerName || app.partner_name || 'Captain'}</div>
-                        <div className="text-[11px] text-zinc-500 font-mono">
+                        <div className="font-bold text-ds-text">{app.partnerName || app.partner_name || 'Captain'}</div>
+                        <div className="text-ds-micro text-zinc-500 font-mono">
                           {app.partnerPhone || app.partner_phone || ''} · {app.vehicleName || app.vehicle_name || ''}
                         </div>
-                        {app.note && <div className="text-[11px] text-zinc-600 mt-1">Note: {app.note}</div>}
+                        {app.note && <div className="text-ds-micro text-zinc-600 mt-1">Note: {app.note}</div>}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-amber-800">
                           Rs. {Number(app.proposedFarePkr || app.proposed_fare_pkr || booking.proposed_fare_pkr || 0).toLocaleString()}
                         </span>
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-900">
+                        <span className="px-2.5 py-1 rounded-full text-ds-2xs font-bold uppercase bg-amber-100 text-amber-900">
                           {app.status || 'pending'}
                         </span>
                       </div>
@@ -191,22 +191,22 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
           {/* Two-Column Parties & Vehicle Card */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
             <div className="space-y-2.5">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#9A6E08]">
+              <div className="text-ds-2xs font-extrabold uppercase tracking-wider text-ds-gold-dark">
                 {tr(lang, 'Passenger & Service Details', 'مسافر اور سروس کی تفصیلات')}
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase text-zinc-500">
+                <div className="text-ds-2xs font-bold uppercase text-zinc-500">
                   {tr(lang, 'Passenger Name', 'مسافر کا نام')}
                 </div>
-                <div className="font-bold text-sm text-[#0D0D10]">
+                <div className="font-bold text-sm text-ds-text">
                   {passengerName || booking.passenger_name || tr(lang, 'Verified Passenger', 'تصدیق شدہ مسافر')}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase text-zinc-500">
+                <div className="text-ds-2xs font-bold uppercase text-zinc-500">
                   {tr(lang, 'Service & Seats', 'سروس اور سیٹیں')}
                 </div>
-                <div className="font-bold text-[#0D0D10]">
+                <div className="font-bold text-ds-text">
                   {trService(lang, booking.service_type)} ·{' '}
                   {booking.booking_mode === 'go_now'
                     ? tr(lang, 'Instant Ride', 'فوری رائیڈ')
@@ -217,22 +217,22 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
             </div>
 
             <div className="space-y-2.5 sm:border-s sm:border-zinc-200 sm:ps-4">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#9A6E08]">
+              <div className="text-ds-2xs font-extrabold uppercase tracking-wider text-ds-gold-dark">
                 {tr(lang, 'Pro Partner & Vehicle', 'پرو پارٹنر اور گاڑی')}
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase text-zinc-500">
+                <div className="text-ds-2xs font-bold uppercase text-zinc-500">
                   {tr(lang, 'Assigned Partner', 'مقرر شدہ ڈرائیور')}
                 </div>
-                <div className="font-bold text-sm text-[#0D0D10]">
+                <div className="font-bold text-sm text-ds-text">
                   {booking.partner_name || tr(lang, 'Pending Assignment', 'تقرری زیر التواء')}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase text-zinc-500">
+                <div className="text-ds-2xs font-bold uppercase text-zinc-500">
                   {tr(lang, 'Vehicle Category & Plate', 'گاڑی کی کیٹیگری اور نمبر')}
                 </div>
-                <div className="font-bold text-[#0D0D10]">
+                <div className="font-bold text-ds-text">
                   {categoryLabel}
                   {booking.partner_vehicle_name ? ` · ${booking.partner_vehicle_name}` : ''}
                   {booking.partner_vehicle_number ? (
@@ -245,15 +245,15 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
 
           {/* Bordered Route & Schedule Ledger Table */}
           <div className="rounded-2xl border border-zinc-200 overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#0D0D10] text-white flex items-center justify-between gap-2">
-              <span className="font-display font-bold text-xs tracking-wide text-[#F4C430] uppercase">
+            <div className="px-4 py-2.5 bg-ds-obsidian text-white flex items-center justify-between gap-2">
+              <span className="font-display font-bold text-xs tracking-wide text-ds-gold-bright uppercase">
                 {tr(lang, 'Route & Schedule Details', 'راستہ اور وقت کی تفصیلات')}
               </span>
               <a
                 href={googleRouteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="pr-no-print inline-flex items-center gap-1 text-[11px] font-bold text-blue-300 hover:text-blue-200"
+                className="pr-no-print inline-flex items-center gap-1 text-ds-micro font-bold text-blue-300 hover:text-blue-200"
               >
                 <span>{tr(lang, 'Live Google Maps Route', 'لائیو گوگل میپس روٹ')}</span>
                 <ExternalLink className="w-3 h-3" />
@@ -262,19 +262,19 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
             <table className="w-full text-xs border-collapse">
               <tbody className="divide-y divide-zinc-200">
                 <tr className="bg-white">
-                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px] align-top">
+                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-ds-2xs align-top">
                     {tr(lang, 'Pickup Area', 'پِک اپ ایریا')}
                   </th>
-                  <td dir="auto" className="px-4 py-2.5 text-[#0D0D10] space-y-1">
+                  <td dir="auto" className="px-4 py-2.5 text-ds-text space-y-1">
                     <div className="font-extrabold">{pickupArea}</div>
                     {booking.pickup_address && booking.pickup_address !== pickupArea && (
-                      <div className="text-[11px] text-zinc-600">{booking.pickup_address}</div>
+                      <div className="text-ds-micro text-zinc-600">{booking.pickup_address}</div>
                     )}
                     <a
                       href={pickupGoogleUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="pr-no-print inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                      className="pr-no-print inline-flex items-center gap-1 text-ds-micro font-bold text-blue-600 hover:underline"
                     >
                       <span>{tr(lang, 'Open Pickup in Google Maps', 'پِک اپ گوگل میپ لنک')}</span>
                       <ExternalLink className="w-3 h-3" />
@@ -282,19 +282,19 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                   </td>
                 </tr>
                 <tr className="bg-zinc-50">
-                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px] align-top">
+                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-ds-2xs align-top">
                     {tr(lang, 'Drop-off Area', 'ڈراپ آف ایریا')}
                   </th>
-                  <td dir="auto" className="px-4 py-2.5 text-[#0D0D10] space-y-1">
+                  <td dir="auto" className="px-4 py-2.5 text-ds-text space-y-1">
                     <div className="font-extrabold">{dropoffArea}</div>
                     {booking.dropoff_address && booking.dropoff_address !== dropoffArea && (
-                      <div className="text-[11px] text-zinc-600">{booking.dropoff_address}</div>
+                      <div className="text-ds-micro text-zinc-600">{booking.dropoff_address}</div>
                     )}
                     <a
                       href={dropoffGoogleUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="pr-no-print inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                      className="pr-no-print inline-flex items-center gap-1 text-ds-micro font-bold text-blue-600 hover:underline"
                     >
                       <span>{tr(lang, 'Open Drop-off in Google Maps', 'ڈراپ آف گوگل میپ لنک')}</span>
                       <ExternalLink className="w-3 h-3" />
@@ -302,10 +302,10 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                   </td>
                 </tr>
                 <tr className="bg-white">
-                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px]">
+                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-ds-2xs">
                     {tr(lang, 'Pickup Schedule', 'پِک اپ وقت')}
                   </th>
-                  <td dir="ltr" className="px-4 py-2.5 font-mono font-semibold text-[#0D0D10]">
+                  <td dir="ltr" className="px-4 py-2.5 font-mono font-semibold text-ds-text">
                     {booking.pickup_date} · {booking.pickup_time}
                     {booking.booking_mode === 'schedule' && booking.expected_dropoff_time
                       ? ` -> ${booking.expected_dropoff_time}`
@@ -314,10 +314,10 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                 </tr>
                 {booking.booking_mode === 'schedule' && (
                   <tr className="bg-zinc-50">
-                    <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px]">
+                    <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-ds-2xs">
                       {tr(lang, 'Days & Trip Type', 'دن اور سفر کی نوعیت')}
                     </th>
-                    <td className="px-4 py-2.5 font-semibold text-[#0D0D10]">
+                    <td className="px-4 py-2.5 font-semibold text-ds-text">
                       {(Array.isArray(booking.schedule_days) && booking.schedule_days.length > 0
                         ? booking.schedule_days.join(', ')
                         : 'Mon - Fri')}{' '}
@@ -326,10 +326,10 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                   </tr>
                 )}
                 <tr className={booking.booking_mode === 'schedule' ? 'bg-white' : 'bg-zinc-50'}>
-                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-[10px]">
+                  <th className="w-36 sm:w-44 px-4 py-2.5 text-start font-bold text-zinc-600 uppercase text-ds-2xs">
                     {tr(lang, 'Distance & Duration', 'فاصلہ اور دورانیہ')}
                   </th>
-                  <td dir="ltr" className="px-4 py-2.5 font-mono font-semibold text-[#0D0D10]">
+                  <td dir="ltr" className="px-4 py-2.5 font-mono font-semibold text-ds-text">
                     {booking.distance_km} {tr(lang, 'km', 'کلومیٹر')} ({booking.duration_min} {tr(lang, 'min', 'منٹ')})
                   </td>
                 </tr>
@@ -339,7 +339,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
 
           {/* Itemized Financial Summary Table */}
           <div className="rounded-2xl border border-zinc-200 overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#F4C430] text-[#0D0D10] flex items-center justify-between font-display font-extrabold text-xs uppercase tracking-wide pr-on-accent">
+            <div className="px-4 py-2.5 bg-ds-gold-bright text-ds-text flex items-center justify-between font-display font-extrabold text-xs uppercase tracking-wide pr-on-accent">
               <span>{tr(lang, 'Financial Breakdown (PKR)', 'مالی تفصیلات (روپے)')}</span>
               <span>{tr(lang, 'Amount', 'رقم')}</span>
             </div>
@@ -348,7 +348,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                 {fin.baseFarePkr > 0 && (
                   <tr className="bg-white">
                     <td className="px-4 py-2.5 text-zinc-700">{tr(lang, 'Base Booking Fare', 'بنیادی بُکنگ کرایہ')}</td>
-                    <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-[#0D0D10]">
+                    <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-ds-text">
                       {formatPkr(fin.baseFarePkr)}
                     </td>
                   </tr>
@@ -359,7 +359,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                       ? tr(lang, `Agreed Ride / Package Fare (${booking.distance_km} km)`, `طے شدہ رائیڈ / پیکیج کرایہ (${booking.distance_km} کلومیٹر)`)
                       : tr(lang, `Road Distance (${booking.distance_km} km @ Rs. ${booking.rate_per_km_pkr}/km)`, `سفری فاصلہ (${booking.distance_km} کلومیٹر @ Rs. ${booking.rate_per_km_pkr}/کلومیٹر)`)}
                   </td>
-                  <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-[#0D0D10]">
+                  <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-ds-text">
                     {formatPkr(fin.distanceChargePkr)}
                   </td>
                 </tr>
@@ -368,7 +368,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                     <td className="px-4 py-2.5 text-zinc-700">
                       {tr(lang, `Waiting Charges (${booking.waiting_minutes || 0} mins)`, `انتظار چارجز (${booking.waiting_minutes || 0} منٹ)`)}
                     </td>
-                    <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-[#0D0D10]">
+                    <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-ds-text">
                       {formatPkr(fin.waitingChargePkr)}
                     </td>
                   </tr>
@@ -378,14 +378,14 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                     <td className="px-4 py-2.5 text-zinc-700">
                       {tr(lang, `Extra Stops (${booking.extra_stops_count || 0})`, `اضافی اسٹاپس (${booking.extra_stops_count || 0})`)}
                     </td>
-                    <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-[#0D0D10]">
+                    <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-ds-text">
                       {formatPkr(fin.extraStopsChargePkr)}
                     </td>
                   </tr>
                 )}
                 <tr className="bg-zinc-50 font-bold">
-                  <td className="px-4 py-3 text-[#0D0D10]">{tr(lang, 'Total Invoice Bill', 'کل بل')}</td>
-                  <td dir="ltr" className="px-4 py-3 text-end font-mono text-sm font-extrabold text-[#0D0D10]">
+                  <td className="px-4 py-3 text-ds-text">{tr(lang, 'Total Invoice Bill', 'کل بل')}</td>
+                  <td dir="ltr" className="px-4 py-3 text-end font-mono text-sm font-extrabold text-ds-text">
                     {formatPkr(fin.totalBillPkr)}
                   </td>
                 </tr>
@@ -406,7 +406,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                       </td>
                     </tr>
                     <tr className="bg-zinc-50 font-bold">
-                      <td className="px-4 py-2.5 text-[#0D0D10]">
+                      <td className="px-4 py-2.5 text-ds-text">
                         {tr(lang, 'Net Pro Partner Payout', 'پرو پارٹنر خالص ادائیگی')}
                       </td>
                       <td dir="ltr" className="px-4 py-2.5 text-end font-mono font-bold text-emerald-700">
@@ -419,9 +419,9 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
             </table>
 
             {/* Generously Padded Executive Settlement Footer Strip */}
-            <div className="bg-[#0D0D10] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#D4A017]/50">
+            <div className="bg-ds-obsidian text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-t border-ds-gold/50">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#F4C430] block">
+                <span className="text-ds-2xs font-bold uppercase tracking-wider text-ds-gold-bright block">
                   {tr(lang, 'Remaining Balance Due', 'باقی واجب الادا رقم')}
                 </span>
                 <div dir="ltr" className="font-mono text-xl font-extrabold text-white mt-0.5 tabular-nums">
@@ -432,7 +432,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                 className={`px-4 py-1.5 rounded-xl text-xs font-extrabold uppercase tracking-wide ${
                   isPaid
                     ? 'bg-emerald-500 text-white'
-                    : 'bg-[#F4C430] text-[#0D0D10] pr-on-accent'
+                    : 'bg-ds-gold-bright text-ds-text pr-on-accent'
                 }`}
               >
                 {tr(lang, 'Payment:', 'ادائیگی:')} {trPaymentStatus(lang, booking.payment_status)}
@@ -443,7 +443,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
           {/* Confirmed Transactions Table */}
           {confirmedTxs.length > 0 && (
             <div className="rounded-2xl border border-zinc-200 overflow-hidden">
-              <div className="px-4 py-2 bg-zinc-50 border-b border-zinc-200 font-display font-bold text-xs text-[#0D0D10]">
+              <div className="px-4 py-2 bg-zinc-50 border-b border-zinc-200 font-display font-bold text-xs text-ds-text">
                 {tr(lang, 'Confirmed Payment Transactions', 'تصدیق شدہ ادائیگی کا ریکارڈ')}
               </div>
               <div className="overflow-x-auto">
@@ -459,7 +459,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
                   <tbody className="divide-y divide-zinc-100">
                     {confirmedTxs.map((tx) => (
                       <tr key={tx.id}>
-                        <td className="px-3 py-2 font-mono font-bold text-[#0D0D10]">{tx.tx_ref}</td>
+                        <td className="px-3 py-2 font-mono font-bold text-ds-text">{tx.tx_ref}</td>
                         <td className="px-3 py-2 uppercase">{tx.payment_method}</td>
                         <td className="px-3 py-2 font-mono text-zinc-500">{tx.created_at.slice(0, 16)}</td>
                         <td dir="ltr" className="px-3 py-2 text-end font-mono font-bold text-emerald-700">
@@ -490,7 +490,7 @@ export const InvoiceViewerModal: React.FC<InvoiceViewerModalProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-300 bg-white text-xs font-bold text-[#0D0D10] hover:bg-zinc-100"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-300 bg-white text-xs font-bold text-ds-text hover:bg-zinc-100"
           >
             <Printer className="w-3.5 h-3.5" />
             {tr(lang, 'Print', 'پرنٹ')}

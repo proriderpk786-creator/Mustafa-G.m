@@ -51,6 +51,7 @@ import type {
   MonthlyAttendanceDay,
   PartnerDocument,
   SeatGender,
+  UiControlsConfig,
 } from '../types';
 import { isPassengerRideRetentionExpired, isRidePurged } from '../utils/bookingExpiry';
 import {
@@ -254,6 +255,18 @@ export interface OnlinePartnerCloud {
   updatedAt?: any;
 }
 
+export interface PublicLayoutConfigCloud {
+  id: 'public_layout';
+  themeId: string;
+  homeLayout: string;
+  authLayout: string;
+  forceGlobal: boolean;
+  clientUpdatedAtMs: number;
+  uiControls: UiControlsConfig;
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
 function toIsoTimestamp(val: any): string {
   if (typeof val === 'string' && val) return val;
   if (typeof val?.toDate === 'function') return val.toDate().toISOString();
@@ -319,7 +332,16 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
       (Math.abs(cr.partnerLat) >= 0.001 || Math.abs(cr.partnerLng) >= 0.001)
         ? cr.partnerLng
         : undefined,
-    booking_mode: cr.bookingMode || 'go_now',
+    booking_mode:
+      cr.bookingMode === 'schedule' ||
+      (cr as any).booking_mode === 'schedule' ||
+      Boolean(cr.packageId) ||
+      (cr.bookingMode !== 'go_now' &&
+        (cr as any).booking_mode !== 'go_now' &&
+        Array.isArray(cr.scheduleDays) &&
+        cr.scheduleDays.length > 0)
+        ? 'schedule'
+        : 'go_now',
     service_type: cr.serviceType || 'pick_and_drop',
     status: cr.status || 'searching',
     pickup_address: cr.pickupAddress || 'Pickup Point',
@@ -336,11 +358,16 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
     pickup_date: cr.pickupDate || createdIso.slice(0, 10),
     pickup_time: cr.pickupTime || (cr.bookingMode === 'schedule' ? '9:00 AM' : 'Immediate'),
     expected_dropoff_date: cr.expectedDropoffDate || cr.pickupDate || createdIso.slice(0, 10),
-    expected_dropoff_time: cr.expectedDropoffTime || '',
+    expected_dropoff_time: cr.bookingMode === 'go_now' && !cr.packageId ? '' : (cr.expectedDropoffTime || ''),
     actual_dropoff_time: null,
-    return_journey: cr.returnJourney ? 1 : 0,
+    return_journey: cr.bookingMode === 'go_now' && !cr.packageId ? 0 : (cr.returnJourney ? 1 : 0),
     package_id: cr.packageId ?? null,
-    schedule_days: Array.isArray(cr.scheduleDays) ? cr.scheduleDays : [],
+    schedule_days:
+      cr.bookingMode === 'go_now' && !cr.packageId
+        ? []
+        : Array.isArray(cr.scheduleDays)
+        ? cr.scheduleDays
+        : [],
     notes: cr.notes || '',
     proposed_fare_pkr: Number(cr.proposedFarePkr) || fare,
     agreed_fare_pkr: fare,
@@ -593,7 +620,16 @@ interface FirebaseContextValue {
   fetchAllAvailableRidesForAdmin: () => Promise<AvailableRideCloud[]>;
   adminUpdateRideInFirestore: (
     rideId: string,
-    updates: { status?: Booking['status']; paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' }
+    updates: {
+      status?: Booking['status'];
+      paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+      partnerId?: string | null;
+      partnerName?: string | null;
+      partnerPhone?: string | null;
+      partnerVehicleName?: string | null;
+      partnerVehicleNumber?: string | null;
+      agreedFarePkr?: number;
+    }
   ) => Promise<boolean>;
   adminApproveMonthlyPartnerInFirestore: (
     rideId: string,
@@ -668,6 +704,15 @@ interface FirebaseContextValue {
     tidRef?: string;
     seatBookingId?: string;
   }) => Promise<{ ok: boolean; reason?: string }>;
+  savePublicLayoutConfigToFirestore: (input: {
+    themeId: string;
+    homeLayout: string;
+    authLayout: string;
+    forceGlobal: boolean;
+    clientUpdatedAtMs: number;
+    uiControls: UiControlsConfig;
+  }) => Promise<boolean>;
+  fetchPublicLayoutConfigFromFirestore: () => Promise<PublicLayoutConfigCloud | null>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -770,6 +815,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
+  const publishingRideIdsRef = React.useRef<Set<string>>(new Set());
 
   const onlinePartnersMap = React.useMemo(() => {
     const map: Record<string, OnlinePartnerCloud> = {};
@@ -786,11 +832,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : typeof r.createdAt?.toDate === 'function'
         ? r.createdAt.toDate().toISOString()
         : '';
+    const effectiveMode: 'go_now' | 'schedule' =
+      r.bookingMode === 'schedule' ||
+      Boolean(r.packageId) ||
+      (r.bookingMode !== 'go_now' && Array.isArray(r.scheduleDays) && r.scheduleDays.length > 0)
+        ? 'schedule'
+        : 'go_now';
     return !isRidePurged({
-      booking_mode: r.bookingMode,
+      booking_mode: effectiveMode,
       status: r.status,
       partner_id: r.partnerId || null,
       created_at: createdIso,
+      package_id: r.packageId ?? null,
+      schedule_days: effectiveMode === 'go_now' ? [] : (Array.isArray(r.scheduleDays) ? r.scheduleDays : []),
     });
   }, []);
 
@@ -801,11 +855,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : typeof r.createdAt?.toDate === 'function'
         ? r.createdAt.toDate().toISOString()
         : '';
+    const effectiveMode: 'go_now' | 'schedule' =
+      r.bookingMode === 'schedule' ||
+      Boolean(r.packageId) ||
+      (r.bookingMode !== 'go_now' && Array.isArray(r.scheduleDays) && r.scheduleDays.length > 0)
+        ? 'schedule'
+        : 'go_now';
     return !isPassengerRideRetentionExpired({
-      booking_mode: r.bookingMode,
+      booking_mode: effectiveMode,
       status: r.status,
       partner_id: r.partnerId || null,
       created_at: createdIso,
+      package_id: r.packageId ?? null,
+      schedule_days: effectiveMode === 'go_now' ? [] : (Array.isArray(r.scheduleDays) ? r.scheduleDays : []),
     });
   }, []);
 
@@ -855,6 +917,67 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setAuthReady(true);
     });
     return () => unsub();
+  }, []);
+
+  // Single-document real-time sync for global Admin layout/theme config (0 query cost, cross-device persistence)
+  useEffect(() => {
+    const configRef = doc(db, 'app_config', 'public_layout');
+    const unsubConfig = onSnapshot(
+      configRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as PublicLayoutConfigCloud;
+        const cloudTs = Number(data?.clientUpdatedAtMs || 0);
+        if (!cloudTs) return;
+        try {
+          const lockUntil = Number(localStorage.getItem('pr_admin_config_lock_until') || '0');
+          const cachedRaw = localStorage.getItem('pr_cached_public_config');
+          const cached = cachedRaw ? JSON.parse(cachedRaw) : null;
+          const localTs = Number(cached?.themeConfig?.updatedAt || 0);
+          if (Date.now() < lockUntil && cloudTs <= localTs) {
+            return;
+          }
+          if (cloudTs <= localTs) {
+            return;
+          }
+          const nextThemeConfig = {
+            themeId: data.themeId,
+            homeLayout: data.homeLayout,
+            authLayout: data.authLayout,
+            forceGlobal: Boolean(data.forceGlobal),
+            updatedAt: cloudTs,
+          };
+          const nextUiControls = {
+            ...(cached?.uiControls || {}),
+            ...(data.uiControls || {}),
+          };
+          if (cached && typeof cached === 'object') {
+            localStorage.setItem(
+              'pr_cached_public_config',
+              JSON.stringify({
+                ...cached,
+                themeConfig: nextThemeConfig,
+                uiControls: nextUiControls,
+              })
+            );
+          }
+          window.dispatchEvent(
+            new CustomEvent('pr:apply-local-config', {
+              detail: {
+                themeConfig: nextThemeConfig,
+                uiControls: nextUiControls,
+              },
+            })
+          );
+        } catch {
+          // ignore storage/parse issues
+        }
+      },
+      () => {
+        // Ignore when offline or before config document exists
+      }
+    );
+    return () => unsubConfig();
   }, []);
 
   const ensureUserProfile = useCallback(
@@ -1382,6 +1505,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             vehicle_category_id: data.vehicleCategoryId || 'fleet-comfort',
             vehicle_name: data.vehicleName || 'Verified Car',
             vehicle_number: data.vehicleNumber || '',
+            vehicle_amenities:
+              data.vehicleAmenities && typeof data.vehicleAmenities === 'object'
+                ? {
+                    ac: Boolean(data.vehicleAmenities.ac),
+                    smoking: data.vehicleAmenities.smoking === 'allowed' ? 'allowed' : 'no_smoking',
+                    music: Boolean(data.vehicleAmenities.music),
+                    ladies_friendly: Boolean(data.vehicleAmenities.ladies_friendly),
+                    luggage: Boolean(data.vehicleAmenities.luggage),
+                    charger: Boolean(data.vehicleAmenities.charger),
+                    custom_offer:
+                      typeof data.vehicleAmenities.custom_offer === 'string'
+                        ? data.vehicleAmenities.custom_offer.slice(0, 120)
+                        : '',
+                  }
+                : undefined,
             total_seats: Number(data.totalSeats) || seats.length || 4,
             rate_per_km_pkr: Number(data.ratePerKmPkr) || 30,
             route_polyline: poly,
@@ -1991,14 +2129,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const path = 'partnerApplications';
     try {
-      const snap = await getDocs(query(collection(db, 'partnerApplications'), limit(30)));
+      const snap = await getDocs(query(collection(db, 'partnerApplications'), limit(200)));
       const apps = await Promise.all(
         snap.docs.map(async (d) => {
           const data = d.data() as PartnerApplicationCloud;
           let documents: PartnerApplicationDocCloud[] = [];
           try {
             const docSnap = await getDocs(
-              query(collection(db, 'partnerApplications', d.id, 'documents'), limit(6))
+              query(collection(db, 'partnerApplications', d.id, 'documents'), limit(20))
             );
             documents = docSnap.docs.map((x) => x.data() as PartnerApplicationDocCloud);
           } catch {
@@ -2321,8 +2459,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ): Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' }> => {
       if (!firebaseUser) return { ok: false, reason: 'unauthenticated' };
       if (!firebaseUser.emailVerified) return { ok: false, reason: 'unverified_email' };
-      const cleanId = sanitizeId(String(booking?.id || `BK-${Date.now()}`));
+      const cleanId = sanitizeId(String(booking?.id || `BK-${Date.now()}`)).slice(0, 64);
       const path = `available_rides/${cleanId}`;
+
+      // Guard against duplicate/concurrent publish calls for the same ride ID
+      if (availableRidesRef.current.some((r) => r.id === cleanId)) {
+        return { ok: true };
+      }
+      if (publishingRideIdsRef.current.has(cleanId)) {
+        return { ok: true };
+      }
+      publishingRideIdsRef.current.add(cleanId);
+
       const fare = Math.max(0, Math.min(10_000_000, Number(booking?.proposed_fare_pkr || booking?.total_bill_pkr) || 500));
       const agreed = Math.max(0, Math.min(10_000_000, Number(booking?.agreed_fare_pkr || fare) || fare));
       const bookingMode = booking?.booking_mode === 'schedule' ? 'schedule' : 'go_now';
@@ -2332,7 +2480,29 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const cleanPhone = String(booking?.passenger_phone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
       const paymentStatus = booking?.payment_status === 'PAID' ? 'PAID' : 'UNPAID';
       try {
-        await setDoc(doc(db, 'available_rides', cleanId), {
+        const rideRef = doc(db, 'available_rides', cleanId);
+        // Check if document already exists in Firestore so setDoc never accidentally becomes a disallowed full-doc update
+        const existingSnap = await getDoc(rideRef).catch(() => null);
+        if (existingSnap && existingSnap.exists()) {
+          const existingOwner = String(existingSnap.data()?.passengerId || '');
+          return { ok: existingOwner === firebaseUser.uid };
+        }
+
+        const cleanScheduleDays =
+          bookingMode === 'go_now'
+            ? []
+            : Array.isArray(booking?.schedule_days)
+            ? booking.schedule_days
+                .slice(0, 7)
+                .map((d: any) => String(d || '').trim().slice(0, 24))
+                .filter(Boolean)
+            : [];
+        const rawCreatedAt =
+          typeof booking?.created_at === 'string' && booking.created_at.trim()
+            ? booking.created_at.trim().slice(0, 64)
+            : new Date().toISOString();
+
+        await setDoc(rideRef, {
           id: cleanId,
           passengerId: firebaseUser.uid,
           passengerName:
@@ -2351,34 +2521,33 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           dropoffLng: Math.max(-180, Math.min(180, Number(booking?.dropoff_lng) || 72.9785)),
           distanceKm: Math.max(0.1, Math.min(2000, Number(booking?.distance_km) || 10)),
           durationMin: Math.max(0, Math.min(20000, Number(booking?.duration_min) || 15)),
-          vehicleCategoryId: String(booking?.vehicle_category_id || 'fleet-economy').slice(0, 64) || 'fleet-economy',
-          vehicleCategoryName: String(booking?.vehicle_category_name || 'Economy').slice(0, 100) || 'Economy',
+          vehicleCategoryId: String(booking?.vehicle_category_id || 'fleet-economy').trim().slice(0, 64) || 'fleet-economy',
+          vehicleCategoryName: String(booking?.vehicle_category_name || 'Economy').trim().slice(0, 100) || 'Economy',
           seatsRequested: Math.max(1, Math.min(30, Number(booking?.seats_requested) || 1)),
-          pickupDate: String(booking?.pickup_date || new Date().toISOString().slice(0, 10)).slice(0, 32),
-          pickupTime: String(booking?.pickup_time || (bookingMode === 'schedule' ? '9:00 AM' : 'Immediate')).slice(0, 40),
+          pickupDate: String(booking?.pickup_date || new Date().toISOString().slice(0, 10)).trim().slice(0, 32),
+          pickupTime: String(bookingMode === 'go_now' ? 'Immediate' : (booking?.pickup_time || '9:00 AM')).trim().slice(0, 40),
           expectedDropoffDate: String(
             booking?.expected_dropoff_date || booking?.pickup_date || new Date().toISOString().slice(0, 10)
-          ).slice(0, 32),
-          expectedDropoffTime: String(booking?.expected_dropoff_time || '').slice(0, 40),
-          returnJourney: booking?.return_journey ? 1 : 0,
-          packageId: booking?.package_id ? String(booking.package_id).slice(0, 64) : null,
-          scheduleDays: Array.isArray(booking?.schedule_days)
-            ? booking.schedule_days.slice(0, 7).map((d: any) => String(d).slice(0, 24))
-            : [],
-          notes: String(booking?.notes || '').slice(0, 500),
+          )
+            .trim()
+            .slice(0, 32),
+          expectedDropoffTime: bookingMode === 'go_now' ? '' : String(booking?.expected_dropoff_time || '').trim().slice(0, 40),
+          returnJourney: bookingMode === 'go_now' ? 0 : (booking?.return_journey ? 1 : 0),
+          packageId: bookingMode === 'go_now' ? null : (booking?.package_id ? String(booking.package_id).trim().slice(0, 64) : null),
+          scheduleDays: cleanScheduleDays,
+          notes: String(booking?.notes || '').trim().slice(0, 500),
           proposedFarePkr: fare,
           agreedFarePkr: agreed,
           paymentStatus,
           status: booking?.status === 'negotiating' ? 'negotiating' : 'searching',
-          createdAt:
-            typeof booking?.created_at === 'string' && booking.created_at
-              ? booking.created_at.slice(0, 64)
-              : new Date().toISOString(),
+          createdAt: rawCreatedAt,
           updatedAt: serverTimestamp(),
         });
         return { ok: true };
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
+      } finally {
+        publishingRideIdsRef.current.delete(cleanId);
       }
     },
     [firebaseUser]
@@ -2742,7 +2911,16 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const adminUpdateRideInFirestore = useCallback(
     async (
       rideId: string,
-      updates: { status?: Booking['status']; paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' }
+      updates: {
+        status?: Booking['status'];
+        paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+        partnerId?: string | null;
+        partnerName?: string | null;
+        partnerPhone?: string | null;
+        partnerVehicleName?: string | null;
+        partnerVehicleNumber?: string | null;
+        agreedFarePkr?: number;
+      }
     ): Promise<boolean> => {
       if (
         !firebaseUser ||
@@ -2760,10 +2938,29 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const patch: Record<string, any> = { updatedAt: serverTimestamp() };
         if (updates.status) patch.status = updates.status;
         if (updates.paymentStatus) patch.paymentStatus = updates.paymentStatus;
+        if (typeof updates.agreedFarePkr === 'number' && Number.isFinite(updates.agreedFarePkr)) {
+          patch.agreedFarePkr = updates.agreedFarePkr;
+        }
+        if (Object.prototype.hasOwnProperty.call(updates, 'partnerId')) {
+          if (!updates.partnerId) {
+            patch.partnerUid = null;
+            patch.partnerName = null;
+            patch.partnerPhone = null;
+            patch.partnerVehicleName = null;
+            patch.partnerVehicleNumber = null;
+          } else {
+            patch.partnerUid = sanitizeId(updates.partnerId);
+            if (updates.partnerName !== undefined) patch.partnerName = updates.partnerName || '';
+            if (updates.partnerPhone !== undefined) patch.partnerPhone = updates.partnerPhone || '';
+            if (updates.partnerVehicleName !== undefined) patch.partnerVehicleName = updates.partnerVehicleName || '';
+            if (updates.partnerVehicleNumber !== undefined) patch.partnerVehicleNumber = updates.partnerVehicleNumber || '';
+          }
+        }
         await updateDoc(ref, patch);
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
+        return false;
       }
     },
     [firebaseUser]
@@ -3381,6 +3578,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           vehicleCategoryId: String(route.vehicle_category_id || 'fleet-comfort').slice(0, 64),
           vehicleName: String(route.vehicle_name || 'Verified Car').slice(0, 120),
           vehicleNumber: String(route.vehicle_number || '').slice(0, 40),
+          ...(route.vehicle_amenities
+            ? {
+                vehicleAmenities: {
+                  ac: Boolean(route.vehicle_amenities.ac),
+                  smoking: route.vehicle_amenities.smoking === 'allowed' ? 'allowed' : 'no_smoking',
+                  music: Boolean(route.vehicle_amenities.music),
+                  ladies_friendly: Boolean(route.vehicle_amenities.ladies_friendly),
+                  luggage: Boolean(route.vehicle_amenities.luggage),
+                  charger: Boolean(route.vehicle_amenities.charger),
+                  custom_offer: String(route.vehicle_amenities.custom_offer || '').trim().slice(0, 120),
+                },
+              }
+            : {}),
           totalSeats: Math.max(1, Math.min(28, Number(route.total_seats) || cleanSeats.length || 4)),
           ratePerKmPkr: Math.max(0, Math.min(10000, Number(route.rate_per_km_pkr) || 30)),
           stops: cleanStops,
@@ -3551,6 +3761,63 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const fetchPublicLayoutConfigFromFirestore = useCallback(async (): Promise<PublicLayoutConfigCloud | null> => {
+    try {
+      const snap = await getDoc(doc(db, 'app_config', 'public_layout'));
+      if (!snap.exists()) return null;
+      return snap.data() as PublicLayoutConfigCloud;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const savePublicLayoutConfigToFirestore = useCallback(
+    async (input: {
+      themeId: string;
+      homeLayout: string;
+      authLayout: string;
+      forceGlobal: boolean;
+      clientUpdatedAtMs: number;
+      uiControls: UiControlsConfig;
+    }): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      try {
+        // Strip potentially oversized inline image URLs if needed; keep compact keys for Firestore map
+        const cleanControls: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(input.uiControls || {})) {
+          if (v !== undefined) {
+            if (typeof v === 'string' && v.length > 150000) {
+              cleanControls[k] = '';
+            } else {
+              cleanControls[k] = v;
+            }
+          }
+        }
+        await setDoc(doc(db, 'app_config', 'public_layout'), {
+          id: 'public_layout',
+          themeId: String(input.themeId || 'classic-ivory').slice(0, 40),
+          homeLayout: String(input.homeLayout || 'sovereign').slice(0, 40),
+          authLayout: String(input.authLayout || 'hero-sheet').slice(0, 40),
+          forceGlobal: Boolean(input.forceGlobal),
+          clientUpdatedAtMs: Number(input.clientUpdatedAtMs) || Date.now(),
+          uiControls: cleanControls,
+          updatedBy: String(firebaseUser.email || 'admin').slice(0, 180),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -3629,6 +3896,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleDriverRouteActiveInFirestore,
         deleteDriverRouteFromFirestore,
         bookDriverRouteSeatsInFirestore,
+        savePublicLayoutConfigToFirestore,
+        fetchPublicLayoutConfigFromFirestore,
       }}
     >
       {children}

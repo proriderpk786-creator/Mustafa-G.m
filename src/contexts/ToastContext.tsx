@@ -248,8 +248,8 @@ export const ToastProvider: React.FC<{
       defaultTitleEn: 'Success',
       defaultTitleUr: 'کامیابی',
       Icon: CheckCircle2,
-      containerLight: 'bg-white border-emerald-300 text-[#0D0D10]',
-      containerDark: 'bg-[#131419] border-emerald-500/45 text-zinc-100',
+      containerLight: 'bg-white border-emerald-300 text-ds-text',
+      containerDark: 'bg-ds-obsidian-soft border-emerald-500/45 text-zinc-100',
       iconWellLight: 'bg-emerald-100 text-emerald-700',
       iconWellDark: 'bg-emerald-500/20 text-emerald-400',
       titleLight: 'text-emerald-800',
@@ -260,8 +260,8 @@ export const ToastProvider: React.FC<{
       defaultTitleEn: 'Action Failed',
       defaultTitleUr: 'خرابی',
       Icon: AlertCircle,
-      containerLight: 'bg-white border-red-300 text-[#0D0D10]',
-      containerDark: 'bg-[#131419] border-red-500/45 text-zinc-100',
+      containerLight: 'bg-white border-red-300 text-ds-text',
+      containerDark: 'bg-ds-obsidian-soft border-red-500/45 text-zinc-100',
       iconWellLight: 'bg-red-100 text-red-700',
       iconWellDark: 'bg-red-500/20 text-red-400',
       titleLight: 'text-red-800',
@@ -272,20 +272,20 @@ export const ToastProvider: React.FC<{
       defaultTitleEn: 'Notice',
       defaultTitleUr: 'توجہ',
       Icon: AlertTriangle,
-      containerLight: 'bg-white border-[#D4A017]/65 text-[#0D0D10]',
-      containerDark: 'bg-[#131419] border-[#D4A017]/55 text-zinc-100',
+      containerLight: 'bg-white border-ds-gold/65 text-ds-text',
+      containerDark: 'bg-ds-obsidian-soft border-ds-gold/55 text-zinc-100',
       iconWellLight: 'bg-amber-100 text-amber-800',
-      iconWellDark: 'bg-amber-500/20 text-[#F4C430]',
-      titleLight: 'text-[#8F6400]',
-      titleDark: 'text-[#F4C430]',
-      progressClass: 'bg-[#D4A017]',
+      iconWellDark: 'bg-amber-500/20 text-ds-gold-bright',
+      titleLight: 'text-ds-gold-dark',
+      titleDark: 'text-ds-gold-bright',
+      progressClass: 'bg-ds-gold',
     },
     info: {
       defaultTitleEn: 'Information',
       defaultTitleUr: 'اطلاع',
       Icon: Info,
-      containerLight: 'bg-white border-blue-300 text-[#0D0D10]',
-      containerDark: 'bg-[#131419] border-blue-400/45 text-zinc-100',
+      containerLight: 'bg-white border-blue-300 text-ds-text',
+      containerDark: 'bg-ds-obsidian-soft border-blue-400/45 text-zinc-100',
       iconWellLight: 'bg-blue-100 text-blue-700',
       iconWellDark: 'bg-blue-500/20 text-blue-300',
       titleLight: 'text-blue-800',
@@ -303,7 +303,7 @@ export const ToastProvider: React.FC<{
         <div
           aria-live="polite"
           aria-label={lang === 'ur' ? 'اطلاعات' : 'Notifications'}
-          className="pr-no-print fixed top-3 inset-x-3 sm:inset-x-auto sm:top-5 sm:end-5 z-[100] flex flex-col gap-2.5 sm:w-[390px] pointer-events-none"
+          className="pr-no-print fixed top-3 inset-x-3 sm:inset-x-auto sm:top-5 sm:end-5 z-[100] flex flex-col gap-2.5 sm:w-[24.375rem] pointer-events-none"
         >
           {toasts.map((item) => {
             const meta = variantMeta[item.type];
@@ -334,7 +334,7 @@ export const ToastProvider: React.FC<{
 
                   <div className="flex-1 min-w-0 pt-0.5">
                     <div
-                      className={`text-[11px] font-extrabold uppercase tracking-wider leading-none ${
+                      className={`text-ds-micro font-extrabold uppercase tracking-wider leading-none ${
                         isDark ? meta.titleDark : meta.titleLight
                       }`}
                     >
@@ -343,7 +343,7 @@ export const ToastProvider: React.FC<{
                     <p
                       dir="auto"
                       className={`text-xs font-semibold leading-snug mt-1 break-words ${
-                        isDark ? 'text-zinc-100' : 'text-[#0D0D10]'
+                        isDark ? 'text-zinc-100' : 'text-ds-text'
                       }`}
                     >
                       {item.message}
@@ -355,7 +355,7 @@ export const ToastProvider: React.FC<{
                           item.onAction?.();
                           dismiss(item.id);
                         }}
-                        className="mt-2 inline-flex items-center px-2.5 py-1 rounded-lg bg-[#D4A017] text-[#0D0D10] text-[11px] font-bold hover:bg-[#EAB308]"
+                        className="mt-2 inline-flex items-center px-2.5 py-1 rounded-lg bg-ds-gold text-ds-text text-ds-micro font-bold hover:bg-ds-gold-soft"
                       >
                         {item.actionLabel}
                       </button>
@@ -369,7 +369,7 @@ export const ToastProvider: React.FC<{
                     className={`p-1 rounded-lg shrink-0 transition-colors ${
                       isDark
                         ? 'text-zinc-400 hover:text-white hover:bg-zinc-800'
-                        : 'text-zinc-500 hover:text-[#0D0D10] hover:bg-zinc-100'
+                        : 'text-zinc-500 hover:text-ds-text hover:bg-zinc-100'
                     }`}
                   >
                     <X className="w-4 h-4" />

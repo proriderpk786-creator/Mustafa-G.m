@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Bell,
   Brain,
   Car,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   Flame,
   HelpCircle,
   KeyRound,
+  LayoutGrid,
   Lock,
   LogOut,
   MapPin,
@@ -32,6 +34,7 @@ import {
   Timer,
   Trash2,
   UserCheck,
+  UserCog,
   Users,
   Wallet,
   X,
@@ -66,6 +69,7 @@ import {
 } from '../../utils/api';
 import { isRidePurged, isScheduledPendingExpired, purgeAllLocalRidesCache } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
+import { playRideBell } from '../../utils/rideBell';
 import type {
   AppThemeId,
   AuthLayoutId,
@@ -85,9 +89,11 @@ import { FareManagementTab } from './FareManagementTab';
 import { PassengerManagementTab } from './PassengerManagementTab';
 import { ZonesManagementTab } from './ZonesManagementTab';
 import { BookingsManagementTab } from './BookingsManagementTab';
+import { LayoutManagementTab } from './LayoutManagementTab';
 
 type AdminTab =
   | 'dashboard'
+  | 'layout'
   | 'theme'
   | 'fleet'
   | 'fares'
@@ -330,13 +336,25 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
     const normPhone = normalizeAdminPhone(raw.phone);
     const cleanRawPhone = normPhone && !String(raw.phone || '').startsWith('P-') && !String(raw.phone || '').startsWith('G-') ? normPhone : '';
 
-    const existingKey =
+    const existingKeyByUid =
       (uid && resultMap.has(uid) ? uid : '') ||
       (uid && uidToKey.get(uid)) ||
       (cloudUid && resultMap.has(cloudUid) ? cloudUid : '') ||
       (cloudUid && uidToKey.get(cloudUid)) ||
-      (emailKey && emailToKey.get(emailKey)) ||
-      (cleanRawPhone && phoneToKey.get(cleanRawPhone)) ||
+      '';
+    const existingKeyByEmail = emailKey ? emailToKey.get(emailKey) || '' : '';
+    const candidateByPhone = cleanRawPhone ? phoneToKey.get(cleanRawPhone) || '' : '';
+    const existingByPhone = candidateByPhone ? resultMap.get(candidateByPhone) : null;
+    const phoneMatchSafe =
+      Boolean(candidateByPhone) &&
+      (!emailKey ||
+        !existingByPhone?.email ||
+        String(existingByPhone.email).trim().toLowerCase() === emailKey);
+
+    const existingKey =
+      existingKeyByUid ||
+      existingKeyByEmail ||
+      (phoneMatchSafe ? candidateByPhone : '') ||
       uid ||
       emailKey ||
       cleanRawPhone;
@@ -775,6 +793,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     reviewWalletTopupRequestInFirestore,
     creditUserWalletInFirestore,
     adminClearAllRidesInFirestore,
+    savePublicLayoutConfigToFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('admin'));
   const [adminUser, setAdminUser] = useState<User | null>(() => getStoredRoleUser<User>('admin'));
@@ -828,6 +847,117 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [deletionRequests, setDeletionRequests] = useState<any[]>([]);
   const [securityLogs, setSecurityLogs] = useState<any[]>([]);
   const [passengers, setPassengers] = useState<PassengerAccount[]>([]);
+  const [selectedBookingIdForConsole, setSelectedBookingIdForConsole] = useState<string | null>(null);
+  const [adminAlertsOpen, setAdminAlertsOpen] = useState(false);
+  const [seenAlertKeys, setSeenAlertKeys] = useState<Record<string, boolean>>({});
+  const notifiedAlertKeysRef = useRef<Set<string> | null>(null);
+
+  const openBookingInspector = useCallback((bookingId: string) => {
+    setSelectedBookingIdForConsole(bookingId);
+    setTab('bookings');
+    setMobileMenuOpen(false);
+    setAdminAlertsOpen(false);
+  }, []);
+
+  const adminLiveAlerts = React.useMemo(() => {
+    const items: Array<{
+      key: string;
+      bookingId: string;
+      kind: 'match' | 'applied' | 'unmatched';
+      title: string;
+      subtitle: string;
+      routeLabel: string;
+      farePkr: number;
+      createdMs: number;
+    }> = [];
+    const activeVisible = bookings.filter((b) => b?.id && !isRidePurged(b));
+    let schedNum = 0;
+    let instNum = 0;
+    for (const b of activeVisible) {
+      const isInstant = b.booking_mode === 'go_now';
+      if (isInstant) instNum += 1;
+      else schedNum += 1;
+      const routeLabel = isInstant
+        ? tr(lang, `Instant #${instNum}`, `انسٹنٹ #${instNum}`)
+        : tr(lang, `Route #${schedNum}`, `روٹ #${schedNum}`);
+      const createdMs = new Date((b as any).updated_at || b.created_at || Date.now()).getTime() || 0;
+      const pendingApps =
+        b.applications?.filter((a) => a.status === 'pending').length ?? b.total_applicants_count ?? 0;
+
+      if (['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status) && (b.partner_name || b.partner_id)) {
+        items.push({
+          key: `match_${b.id}_${b.partner_id || b.partner_name}_${b.status}`,
+          bookingId: b.id,
+          kind: 'match',
+          title: tr(lang, `Driver ↔ Passenger Matched (${routeLabel})`, `ڈرائیور اور مسافر میچ ہو گئے (${routeLabel})`),
+          subtitle: `${b.passenger_name || 'Passenger'} ↔ ${b.partner_name || 'Captain'}`,
+          routeLabel,
+          farePkr: Number(b.agreed_fare_pkr || b.total_bill_pkr || 0),
+          createdMs,
+        });
+      } else if (pendingApps > 0 && !['completed', 'cancelled'].includes(b.status)) {
+        items.push({
+          key: `applied_${b.id}_${pendingApps}`,
+          bookingId: b.id,
+          kind: 'applied',
+          title: tr(
+            lang,
+            `${pendingApps} Captain(s) Applied (${routeLabel})`,
+            `${pendingApps} ڈرائیورز کی درخواستیں (${routeLabel})`
+          ),
+          subtitle: `${b.passenger_name || 'Passenger'} · ${b.pickup_address || ''}`,
+          routeLabel,
+          farePkr: Number(b.total_bill_pkr || 0),
+          createdMs,
+        });
+      } else if (
+        ['searching', 'negotiating'].includes(b.status) &&
+        !b.partner_id &&
+        !b.partner_name &&
+        !isScheduledPendingExpired(b)
+      ) {
+        items.push({
+          key: `unmatched_${b.id}`,
+          bookingId: b.id,
+          kind: 'unmatched',
+          title: tr(lang, `Needs Vehicle Match (${routeLabel})`, `گاڑی / ڈرائیور میچ درکار ہے (${routeLabel})`),
+          subtitle: `${b.passenger_name || 'Passenger'} · ${b.pickup_address || ''}`,
+          routeLabel,
+          farePkr: Number(b.total_bill_pkr || 0),
+          createdMs,
+        });
+      }
+    }
+    return items.sort((a, b) => b.createdMs - a.createdMs).slice(0, 25);
+  }, [bookings, lang]);
+
+  const unreadAlertsCount = React.useMemo(
+    () => adminLiveAlerts.filter((a) => !seenAlertKeys[a.key]).length,
+    [adminLiveAlerts, seenAlertKeys]
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    if (notifiedAlertKeysRef.current === null) {
+      if (adminLiveAlerts.length > 0) {
+        notifiedAlertKeysRef.current = new Set(adminLiveAlerts.map((a) => a.key));
+      }
+      return;
+    }
+    const fresh = adminLiveAlerts.filter((a) => !notifiedAlertKeysRef.current!.has(a.key));
+    if (fresh.length > 0) {
+      fresh.forEach((a) => notifiedAlertKeysRef.current!.add(a.key));
+      try {
+        playRideBell(undefined, 1800);
+      } catch {
+        // ignore autoplay restrictions
+      }
+      const first = fresh[0];
+      toast.show(`${first.title}: ${first.subtitle}`, {
+        type: first.kind === 'match' ? 'success' : 'warning',
+      });
+    }
+  }, [adminLiveAlerts, token]);
 
   const [selectedFleetId, setSelectedFleetId] = useState<string>('');
   const [fareForm, setFareForm] = useState<Partial<FleetCategory>>({});
@@ -879,6 +1009,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const authExchangingRef = useRef<boolean>(false);
   const overviewDebounceRef = useRef<number | null>(null);
   const wsRefreshDebounceRef = useRef<number | null>(null);
+  const settingsDirtyRef = useRef<boolean>(false);
+  const lastSettingsSaveAtRef = useRef<number>(0);
+  const lastSettingsSigRef = useRef<string>('');
 
   const persistAdminSession = useCallback(
     (nextToken: string, nextUser: User, fbUid?: string | null): User => {
@@ -1108,18 +1241,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               fetchAllWalletTopupsForAdmin().catch(() => lastCloudTopupsRef.current),
               fetchAllWalletsForAdmin().catch(() => lastCloudWalletsRef.current),
             ]);
-            cloudApps = nextApps;
-            cloudRides = nextRides;
-            cloudTopups = nextTopups;
-            cloudWallets = nextWallets;
-            lastCloudAppsRef.current = nextApps;
-            lastCloudTopupsRef.current = nextTopups;
-            lastCloudWalletsRef.current = nextWallets;
+            if (nextApps.length > 0 || lastCloudAppsRef.current.length === 0) {
+              cloudApps = nextApps;
+              lastCloudAppsRef.current = nextApps;
+            }
+            if (nextRides.length > 0 || cloudRides.length === 0) {
+              cloudRides = nextRides;
+            }
+            if (nextTopups.length > 0 || lastCloudTopupsRef.current.length === 0) {
+              cloudTopups = nextTopups;
+              lastCloudTopupsRef.current = nextTopups;
+            }
+            if (nextWallets.length > 0 || lastCloudWalletsRef.current.length === 0) {
+              cloudWallets = nextWallets;
+              lastCloudWalletsRef.current = nextWallets;
+            }
           }
 
           const localShared = readSharedLocalPartners();
           const mergedPartners = applyCloudWalletBalancesToPartners(
-            mergePartnerLists(Array.isArray(prt?.partners) ? prt.partners : [], cloudApps, localShared),
+            mergePartnerLists(
+              Array.isArray(prt?.partners) ? prt.partners : [],
+              cloudApps,
+              [...localShared, ...(partnersRef.current || [])]
+            ),
             cloudWallets
           );
           const pendingPartnersCount = mergedPartners.filter((p) =>
@@ -1194,10 +1339,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           if (pkgs?.packages) setPackages(Array.isArray(pkgs.packages) ? pkgs.packages : []);
           if (stg?.settings) {
             const loadedSettings = stg.settings;
-            setSettings(loadedSettings);
-            const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '5');
-            if ([5, 10, 15, 20].includes(parsedRing)) {
-              setRingDraftSec(parsedRing);
+            let sig = '';
+            try {
+              sig = JSON.stringify(loadedSettings);
+            } catch {
+              sig = String(Date.now());
+            }
+            if (
+              !settingsDirtyRef.current &&
+              Date.now() - lastSettingsSaveAtRef.current > 18000 &&
+              sig !== lastSettingsSigRef.current
+            ) {
+              lastSettingsSigRef.current = sig;
+              setSettings(loadedSettings);
+              const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '5');
+              if ([5, 10, 15, 20].includes(parsedRing)) {
+                setRingDraftSec(parsedRing);
+              }
             }
           }
           if (fin?.transactions) setTransactions(Array.isArray(fin.transactions) ? fin.transactions : []);
@@ -1258,18 +1416,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 fetchAllWalletTopupsForAdmin().catch(() => lastCloudTopupsRef.current),
                 fetchAllWalletsForAdmin().catch(() => lastCloudWalletsRef.current),
               ]);
-              cloudApps = nextApps;
-              cloudRides = nextRides;
-              cloudTopups = nextTopups;
-              cloudWallets = nextWallets;
-              lastCloudAppsRef.current = nextApps;
-              lastCloudTopupsRef.current = nextTopups;
-              lastCloudWalletsRef.current = nextWallets;
+              if (nextApps.length > 0 || lastCloudAppsRef.current.length === 0) {
+                cloudApps = nextApps;
+                lastCloudAppsRef.current = nextApps;
+              }
+              if (nextRides.length > 0 || cloudRides.length === 0) {
+                cloudRides = nextRides;
+              }
+              if (nextTopups.length > 0 || lastCloudTopupsRef.current.length === 0) {
+                cloudTopups = nextTopups;
+                lastCloudTopupsRef.current = nextTopups;
+              }
+              if (nextWallets.length > 0 || lastCloudWalletsRef.current.length === 0) {
+                cloudWallets = nextWallets;
+                lastCloudWalletsRef.current = nextWallets;
+              }
             }
 
             const localShared = readSharedLocalPartners();
             const mergedPartners = applyCloudWalletBalancesToPartners(
-              mergePartnerLists([], cloudApps, localShared),
+              mergePartnerLists([], cloudApps, [...localShared, ...(partnersRef.current || [])]),
               cloudWallets
             );
             setPartners(mergedPartners);
@@ -1652,12 +1818,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   if (token && !adminUser) {
     return (
-      <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#0D0D10] text-white flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm rounded-3xl bg-[#16171C] border border-zinc-800 p-7 text-center space-y-4 shadow-2xl">
+      <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-ds-obsidian text-white flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-3xl bg-ds-obsidian-soft border border-zinc-800 p-7 text-center space-y-4 shadow-2xl">
           <div className="flex justify-center">
             <BrandLogo dark compact lang={lang} />
           </div>
-          <RefreshCw className="w-7 h-7 text-[#D4A017] animate-spin mx-auto" />
+          <RefreshCw className="w-7 h-7 text-ds-gold animate-spin mx-auto" />
           <p className="text-sm font-semibold text-zinc-200">
             {tr(lang, 'Restoring Admin Dashboard...', 'ایڈمن پینل بحال ہو رہا ہے...')}
           </p>
@@ -1675,13 +1841,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   if (!token || !adminUser) {
     return (
-      <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#0D0D10] text-white flex flex-col items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-md rounded-3xl bg-[#16171C] border border-zinc-800 p-6 sm:p-8 space-y-5 shadow-2xl">
+      <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-ds-obsidian text-white flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md rounded-3xl bg-ds-obsidian-soft border border-zinc-800 p-6 sm:p-8 space-y-5 shadow-2xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <BrandLogo dark compact lang={lang} />
             <div className="flex items-center gap-1.5">
               {onChangeLang && <LanguageToggle lang={lang} onChange={onChangeLang} dark />}
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#D4A017]">
+              <span className="inline-flex items-center gap-1.5 text-ds-micro font-bold uppercase tracking-widest text-ds-gold">
                 <Lock className="w-3.5 h-3.5" />
                 {tr(lang, 'Private Admin', 'پرائیویٹ ایڈمن')}
               </span>
@@ -1703,8 +1869,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )}
                 </p>
               </div>
-              <div className="rounded-xl bg-zinc-900 border border-[#D4A017]/50 p-4 flex items-center justify-between gap-3">
-                <code className="font-mono text-sm sm:text-base font-bold text-[#F4C430] tracking-wider break-all">
+              <div className="rounded-xl bg-zinc-900 border border-ds-gold/50 p-4 flex items-center justify-between gap-3">
+                <code className="font-mono text-sm sm:text-base font-bold text-ds-gold-bright tracking-wider break-all">
                   {issuedBackupKey}
                 </code>
                 <button
@@ -1740,7 +1906,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   setPendingSession(null);
                   completeAdminRedirect(sess.token, sess.user);
                 }}
-                className="w-full py-3 rounded-xl bg-[#D4A017] disabled:opacity-40 text-[#0D0D10] text-sm font-bold hover:bg-[#EAB308]"
+                className="w-full py-3 rounded-xl bg-ds-gold disabled:opacity-40 text-ds-text text-sm font-bold hover:bg-ds-gold-soft"
               >
                 {tr(lang, 'Continue to Admin Dashboard', 'ایڈمن ڈیش بورڈ پر جائیں')}
               </button>
@@ -1748,7 +1914,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           ) : (
             <>
               {/* Mode Switcher */}
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-zinc-900 p-1 border border-zinc-800 text-[11px] font-semibold">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-zinc-900 p-1 border border-zinc-800 text-ds-micro font-semibold">
                 <button
                   type="button"
                   onClick={() => {
@@ -1756,7 +1922,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setLoginError(null);
                   }}
                   className={`py-2 rounded-lg transition-colors ${
-                    authMode === 'login' ? 'bg-[#D4A017] text-[#0D0D10] font-bold' : 'text-zinc-400 hover:text-white'
+                    authMode === 'login' ? 'bg-ds-gold text-ds-text font-bold' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   {tr(lang, 'Sign In', 'سائن ان')}
@@ -1768,7 +1934,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setLoginError(null);
                   }}
                   className={`py-2 rounded-lg transition-colors ${
-                    authMode === 'setup' ? 'bg-[#D4A017] text-[#0D0D10] font-bold' : 'text-zinc-400 hover:text-white'
+                    authMode === 'setup' ? 'bg-ds-gold text-ds-text font-bold' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   {tr(lang, 'Account Setup', 'اکاؤنٹ سیٹ اپ')}
@@ -1780,7 +1946,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setLoginError(null);
                   }}
                   className={`py-2 rounded-lg transition-colors ${
-                    authMode === 'recovery' ? 'bg-[#D4A017] text-[#0D0D10] font-bold' : 'text-zinc-400 hover:text-white'
+                    authMode === 'recovery' ? 'bg-ds-gold text-ds-text font-bold' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   {tr(lang, 'Forgot Password', 'پاس ورڈ بھول گئے')}
@@ -1825,7 +1991,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           setAuthMode('setup');
                           setLoginError(null);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] font-bold text-xs"
+                        className="px-3 py-1.5 rounded-lg bg-ds-gold text-ds-text font-bold text-xs"
                       >
                         {tr(lang, 'Start Account Setup', 'اکاؤنٹ سیٹ اپ شروع کریں')}
                       </button>
@@ -1856,7 +2022,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             setAuthMode('recovery');
                             setLoginError(null);
                           }}
-                          className="text-[11px] font-semibold text-[#D4A017] hover:underline"
+                          className="text-ds-micro font-semibold text-ds-gold hover:underline"
                         >
                           {tr(lang, 'Forgot Password?', 'پاس ورڈ بھول گئے؟')}
                         </button>
@@ -1884,7 +2050,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <button
                       type="submit"
                       disabled={loginBusy}
-                      className="w-full py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-sm font-bold hover:bg-[#EAB308] min-h-[44px]"
+                      className="w-full py-3 rounded-xl bg-ds-gold text-ds-text text-sm font-bold hover:bg-ds-gold-soft min-h-ds-touch"
                     >
                       {loginBusy ? tr(lang, 'Authorizing...', 'تصدیق ہو رہی ہے...') : tr(lang, 'Authorize Super Admin', 'سپر ایڈمن سائن ان کریں')}
                     </button>
@@ -1894,8 +2060,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <div className="absolute inset-0 flex items-center">
                       <div className="w-full border-t border-zinc-800" />
                     </div>
-                    <div className="relative flex justify-center text-[10px] uppercase">
-                      <span className="bg-[#16171C] px-2 text-zinc-500">
+                    <div className="relative flex justify-center text-ds-2xs uppercase">
+                      <span className="bg-ds-obsidian-soft px-2 text-zinc-500">
                         {tr(lang, 'Or Cloud Live Sign In', 'یا گوگل کلاؤڈ لاگ اِن')}
                       </span>
                     </div>
@@ -1953,9 +2119,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         setLoginBusy(false);
                       }
                     }}
-                    className="w-full py-3 rounded-xl border border-[#D4A017]/50 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold flex items-center justify-center gap-2 min-h-[44px]"
+                    className="w-full py-3 rounded-xl border border-ds-gold/50 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold flex items-center justify-center gap-2 min-h-ds-touch"
                   >
-                    <ShieldCheck className="w-4 h-4 text-[#F4C430]" />
+                    <ShieldCheck className="w-4 h-4 text-ds-gold-bright" />
                     {tr(lang, 'Sign In with Google (prorider.pk786@gmail.com)', 'Google سے سائن ان کریں (prorider.pk786@gmail.com)')}
                   </button>
                 </div>
@@ -1993,7 +2159,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <button
                           type="button"
                           onClick={() => setAuthMode('login')}
-                          className="px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] font-bold"
+                          className="px-3 py-1.5 rounded-lg bg-ds-gold text-ds-text font-bold"
                         >
                           {tr(lang, 'Go to Sign In', 'سائن ان پر جائیں')}
                         </button>
@@ -2039,7 +2205,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <button
                         type="submit"
                         disabled={loginBusy}
-                        className="w-full py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-sm font-bold hover:bg-[#EAB308] min-h-[44px]"
+                        className="w-full py-3 rounded-xl bg-ds-gold text-ds-text text-sm font-bold hover:bg-ds-gold-soft min-h-ds-touch"
                       >
                         {loginBusy ? tr(lang, 'Verifying with Server...', 'سرور سے تصدیق ہو رہی ہے...') : tr(lang, 'Verify Authorized Identity', 'مجاز شناخت کی تصدیق کریں')}
                       </button>
@@ -2048,7 +2214,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                   {setupCompleted !== true && setupChallenge && (
                     <form onSubmit={handleSetupComplete} className="space-y-3.5">
-                      <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 px-3 py-2 text-[11px] text-emerald-300">
+                      <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 px-3 py-2 text-ds-micro text-emerald-300">
                         {tr(
                           lang,
                           'Identity verified. Create your strong private password & personal recovery passphrase.',
@@ -2067,7 +2233,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder={tr(lang, 'Min 10 chars, upper, lower, number, symbol', 'کم از کم 10 حروف، بڑا/چھوٹا حرف، ہندسا اور علامت')}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 text-sm text-white"
                         />
-                        <div className="grid grid-cols-2 gap-1 mt-2 text-[10px]">
+                        <div className="grid grid-cols-2 gap-1 mt-2 text-ds-2xs">
                           {passwordRules(setupPassword).map((r) => (
                             <span key={r.label} className={r.ok ? 'text-emerald-400' : 'text-zinc-500'}>
                               {r.ok ? '✓ ' : '○ '}
@@ -2117,7 +2283,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <button
                           type="submit"
                           disabled={loginBusy}
-                          className="flex-1 py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-sm font-bold hover:bg-[#EAB308]"
+                          className="flex-1 py-3 rounded-xl bg-ds-gold text-ds-text text-sm font-bold hover:bg-ds-gold-soft"
                         >
                           {loginBusy
                             ? tr(lang, 'Securing Account...', 'اکاؤنٹ محفوظ ہو رہا ہے...')
@@ -2183,7 +2349,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             onClick={() => setRecMethod('phrase')}
                             className={`py-2 px-3 rounded-xl border font-semibold ${
                               recMethod === 'phrase'
-                                ? 'border-[#D4A017] bg-[#D4A017]/15 text-[#F4C430]'
+                                ? 'border-ds-gold bg-ds-gold/15 text-ds-gold-bright'
                                 : 'border-zinc-700 text-zinc-400'
                             }`}
                           >
@@ -2194,7 +2360,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             onClick={() => setRecMethod('backup_key')}
                             className={`py-2 px-3 rounded-xl border font-semibold ${
                               recMethod === 'backup_key'
-                                ? 'border-[#D4A017] bg-[#D4A017]/15 text-[#F4C430]'
+                                ? 'border-ds-gold bg-ds-gold/15 text-ds-gold-bright'
                                 : 'border-zinc-700 text-zinc-400'
                             }`}
                           >
@@ -2224,14 +2390,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <button
                         type="submit"
                         disabled={loginBusy}
-                        className="w-full py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-sm font-bold hover:bg-[#EAB308]"
+                        className="w-full py-3 rounded-xl bg-ds-gold text-ds-text text-sm font-bold hover:bg-ds-gold-soft"
                       >
                         {loginBusy ? tr(lang, 'Verifying Recovery...', 'تصدیق ہو رہی ہے...') : tr(lang, 'Verify Recovery Credentials', 'ریکوری اسناد کی تصدیق کریں')}
                       </button>
                     </form>
                   ) : (
                     <form onSubmit={handleRecoveryReset} className="space-y-3.5">
-                      <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 px-3 py-2 text-[11px] text-emerald-300">
+                      <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 px-3 py-2 text-ds-micro text-emerald-300">
                         {tr(
                           lang,
                           'Recovery verified. Setting a new password immediately invalidates all prior Admin sessions.',
@@ -2250,7 +2416,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder={tr(lang, 'Min 10 chars, upper, lower, number, symbol', 'کم از کم 10 حروف، بڑا/چھوٹا حرف، ہندسا اور علامت')}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 text-sm text-white"
                         />
-                        <div className="grid grid-cols-2 gap-1 mt-2 text-[10px]">
+                        <div className="grid grid-cols-2 gap-1 mt-2 text-ds-2xs">
                           {passwordRules(recNewPass).map((r) => (
                             <span key={r.label} className={r.ok ? 'text-emerald-400' : 'text-zinc-500'}>
                               {r.ok ? '✓ ' : '○ '}
@@ -2292,7 +2458,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <button
                           type="submit"
                           disabled={loginBusy}
-                          className="flex-1 py-3 rounded-xl bg-[#D4A017] text-[#0D0D10] text-sm font-bold hover:bg-[#EAB308]"
+                          className="flex-1 py-3 rounded-xl bg-ds-gold text-ds-text text-sm font-bold hover:bg-ds-gold-soft"
                         >
                           {loginBusy ? tr(lang, 'Updating Password...', 'پاس ورڈ اپڈیٹ ہو رہا ہے...') : tr(lang, 'Reset Password & Sign In', 'پاس ورڈ ری سیٹ کر کے سائن ان کریں')}
                         </button>
@@ -2310,12 +2476,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: any }> = [
     { id: 'dashboard', label: tr(lang, 'Operations & Live Map', 'آپریشنز اور لائیو نقشہ'), icon: Activity },
+    { id: 'layout', label: tr(lang, 'Layout & Screen Modes', 'لے آؤٹ اور اسکرین موڈز'), icon: LayoutGrid },
     { id: 'theme', label: tr(lang, 'Theme, Hero & AI Controls', 'تھیم، ہیرو اور اے آئی کنٹرولز'), icon: Palette },
     { id: 'fleet', label: tr(lang, 'Fleet & Vehicle Photos', 'گاڑیاں اور فوٹوز'), icon: Car },
     { id: 'fares', label: tr(lang, 'Fare Tariffs & Multipliers', 'کرایہ اور ریٹس سیٹنگز'), icon: Sliders },
     { id: 'passengers', label: tr(lang, 'Passengers & Accounts', 'مسافر اور اکاؤنٹس'), icon: UserCheck },
     { id: 'partners', label: tr(lang, 'Pro Partners & Docs', 'پرو پارٹنرز اور دستاویزات'), icon: Users },
-    { id: 'bookings', label: tr(lang, 'Live Bookings & Invoices', 'لائیو بکنگز اور انوائس'), icon: ClipboardList },
+    { id: 'bookings', label: tr(lang, 'Rides & Routes', 'رائیڈز اور روٹس'), icon: ClipboardList },
     { id: 'zones', label: tr(lang, 'Heat Map & Rickshaw', 'ہیٹ میپ اور رکشہ'), icon: Flame },
     { id: 'schedule', label: tr(lang, 'Schedule & App Settings', 'شیڈول اور ایپ سیٹنگز'), icon: Settings },
     { id: 'packages', label: tr(lang, 'Monthly Packages', 'ماہانہ پیکیجز'), icon: Package },
@@ -2570,9 +2737,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F8F8FA] flex flex-col md:flex-row">
+    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-ds-canvas-soft flex flex-col md:flex-row">
       {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 bg-[#0D0D10] text-white px-3 h-14 flex items-center justify-between gap-2 border-b border-zinc-800">
+      <header className="md:hidden sticky top-0 z-30 bg-ds-obsidian text-white px-3 h-14 flex items-center justify-between gap-2 border-b border-zinc-800 overflow-x-hidden">
         <BrandLogo dark compact lang={lang} />
         <div className="flex items-center gap-1.5">
           <button
@@ -2582,7 +2749,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
               setRingModalOpen(true);
             }}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/50 text-[11px] font-bold text-[#F4C430]"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-ds-gold/20 border border-ds-gold/50 text-ds-micro font-bold text-ds-gold-bright"
             title={tr(lang, 'Driver Call Timer', 'ڈرائیور کال ٹائمر')}
           >
             <Timer className="w-3.5 h-3.5" />
@@ -2598,26 +2765,45 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               setEcosystemPillar(openSafetyAlertsCount > 0 ? 2 : 1);
               setEcosystemOpen(true);
             }}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-300"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-ds-micro font-bold text-emerald-300"
             title={tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}
           >
             <Brain className="w-3.5 h-3.5" />
             {openSafetyAlertsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-mono font-black">
+              <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-ds-3xs font-mono font-black">
                 {openSafetyAlertsCount}
               </span>
             )}
           </button>
-          <ThemeQuickToggle lang={lang} dark />
+          <button
+            type="button"
+            onClick={() => {
+              setAdminAlertsOpen((v) => !v);
+              const nextSeen: Record<string, boolean> = { ...seenAlertKeys };
+              adminLiveAlerts.forEach((a) => {
+                nextSeen[a.key] = true;
+              });
+              setSeenAlertKeys(nextSeen);
+            }}
+            className="relative inline-flex items-center justify-center w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-700 text-ds-gold-bright"
+            aria-label={tr(lang, 'Admin Ride Match Notifications', 'ایڈمن رائیڈ نوٹیفکیشنز')}
+          >
+            <Bell className="w-4 h-4" />
+            {unreadAlertsCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[1rem] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-mono font-black flex items-center justify-center">
+                {unreadAlertsCount > 9 ? '9+' : unreadAlertsCount}
+              </span>
+            )}
+          </button>
           {onChangeLang && <LanguageToggle lang={lang} onChange={onChangeLang} dark />}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-[#F4C430]"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-ds-gold-bright"
             aria-label={tr(lang, 'Toggle Admin Menu', 'ایڈمن مینو کھولیں')}
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            <span className="truncate max-w-[90px]">{navItems.find((i) => i.id === tab)?.label || tr(lang, 'Menu', 'مینو')}</span>
+            <span className="truncate max-w-[5.625rem]">{navItems.find((i) => i.id === tab)?.label || tr(lang, 'Menu', 'مینو')}</span>
           </button>
         </div>
       </header>
@@ -2626,18 +2812,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       <aside
         className={`${
           mobileMenuOpen ? 'flex' : 'hidden'
-        } md:flex md:w-64 bg-[#0D0D10] text-white p-5 flex-col justify-between shrink-0 md:sticky md:top-0 md:h-screen z-20`}
+        } md:flex md:w-64 bg-ds-obsidian text-white p-5 flex-col justify-between shrink-0 md:sticky md:top-0 md:h-screen z-20`}
       >
         <div className="space-y-4 overflow-y-auto">
           <div className="hidden md:flex items-center justify-between">
             <BrandLogo dark compact lang={lang} />
-            <ShieldCheck className="w-4 h-4 text-[#D4A017]" />
+            <ShieldCheck className="w-4 h-4 text-ds-gold" />
           </div>
           <div className="hidden md:flex items-center justify-between gap-1.5 pb-1">
             <ThemeQuickToggle lang={lang} dark />
             {onChangeLang && <LanguageToggle lang={lang} onChange={onChangeLang} dark />}
           </div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-[#D4A017]">
+          <p className="text-ds-micro font-bold uppercase tracking-widest text-ds-gold">
             {tr(lang, 'Admin Panel', 'ایڈمن پینل')}
           </p>
 
@@ -2654,7 +2840,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setMobileMenuOpen(false);
                   }}
                   className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                    active ? 'bg-[#D4A017] text-[#0D0D10]' : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                    active ? 'bg-ds-gold text-ds-text' : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
@@ -2663,8 +2849,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </span>
                   {item.id === 'partners' && pendingPartnersBadge > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                        active ? 'bg-[#0D0D10] text-[#F4C430]' : 'bg-[#D4A017] text-[#0D0D10]'
+                      className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-mono font-bold shrink-0 ${
+                        active ? 'bg-ds-obsidian text-ds-gold-bright' : 'bg-ds-gold text-ds-text'
                       }`}
                     >
                       {pendingPartnersBadge}
@@ -2672,8 +2858,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )}
                   {item.id === 'bookings' && Number(overview?.kpis?.pendingMonthlyAppsCount || 0) > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                        active ? 'bg-[#0D0D10] text-[#F4C430]' : 'bg-[#D4A017] text-[#0D0D10]'
+                      className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-mono font-bold shrink-0 ${
+                        active ? 'bg-ds-obsidian text-ds-gold-bright' : 'bg-ds-gold text-ds-text'
                       }`}
                     >
                       {overview.kpis.pendingMonthlyAppsCount}
@@ -2681,8 +2867,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )}
                   {item.id === 'finance' && pendingTopupsBadge > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                        active ? 'bg-[#0D0D10] text-[#F4C430]' : 'bg-red-600 text-white'
+                      className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-mono font-bold shrink-0 ${
+                        active ? 'bg-ds-obsidian text-ds-gold-bright' : 'bg-red-600 text-white'
                       }`}
                     >
                       {pendingTopupsBadge}
@@ -2702,13 +2888,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               setRingModalOpen(true);
               setMobileMenuOpen(false);
             }}
-            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#1A160B] border border-[#D4A017]/60 text-[#F4C430] hover:bg-[#251E0E] transition-colors"
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#1A160B] border border-ds-gold/60 text-ds-gold-bright hover:bg-[#251E0E] transition-colors"
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <Timer className="w-4 h-4 shrink-0 text-[#F4C430]" />
+              <Timer className="w-4 h-4 shrink-0 text-ds-gold-bright" />
               <span className="truncate">{tr(lang, 'Driver Call Timer', 'ڈرائیور کال ٹائمر')}</span>
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-[#D4A017] text-[#0D0D10] shrink-0">
+            <span className="px-2 py-0.5 rounded-full text-ds-2xs font-mono font-black bg-ds-gold text-ds-text shrink-0">
               {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
                 ? Number(settings.driver_ring_duration_sec)
                 : 5}s
@@ -2730,11 +2916,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <span className="truncate">{tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}</span>
             </span>
             {openSafetyAlertsCount > 0 ? (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-red-600 text-white shrink-0">
+              <span className="px-2 py-0.5 rounded-full text-ds-2xs font-mono font-black bg-red-600 text-white shrink-0">
                 {openSafetyAlertsCount}
               </span>
             ) : (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 shrink-0">
+              <span className="px-2 py-0.5 rounded-full text-ds-2xs font-bold bg-emerald-500/20 text-emerald-300 shrink-0">
                 {tr(lang, 'Live', 'لائیو')}
               </span>
             )}
@@ -2742,7 +2928,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
 
         <div className="pt-4 border-t border-zinc-800 space-y-2 mt-4">
-          <div className="text-[11px] text-zinc-400 truncate font-mono">{adminUser.email}</div>
+          <div className="text-ds-micro text-zinc-400 truncate font-mono">{adminUser.email}</div>
           <button
             type="button"
             onClick={handleLogout}
@@ -2755,9 +2941,139 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       </aside>
 
       {/* Admin Main Viewport */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl w-full mx-auto">
+        {/* Global Admin Top Strip: Quick Rides Button + Live Match & Vehicle Alert Bell */}
+        <div className="relative rounded-2xl bg-ds-obsidian text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm border border-zinc-800">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('bookings');
+                setAdminAlertsOpen(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors ${
+                tab === 'bookings'
+                  ? 'bg-ds-gold text-ds-text'
+                  : 'bg-zinc-900 border border-ds-gold/50 text-ds-gold-bright hover:bg-zinc-800'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>{tr(lang, 'Rides', 'رائیڈز')}</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-black/25 font-mono text-[10px]">
+                {bookings.filter((b) => b?.id && !isRidePurged(b)).length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('dashboard')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                tab === 'dashboard'
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{tr(lang, 'Live Map', 'لائیو میپ')}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAdminAlertsOpen((v) => !v);
+                const nextSeen: Record<string, boolean> = { ...seenAlertKeys };
+                adminLiveAlerts.forEach((a) => {
+                  nextSeen[a.key] = true;
+                });
+                setSeenAlertKeys(nextSeen);
+              }}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all ${
+                unreadAlertsCount > 0
+                  ? 'bg-amber-500/20 border-ds-gold text-ds-gold-bright animate-pulse'
+                  : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-ds-gold/60'
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5 text-ds-gold-bright" />
+              <span>
+                {tr(
+                  lang,
+                  `Ride & Match Alerts (${adminLiveAlerts.length})`,
+                  `رائیڈ اور میچ الرٹس (${adminLiveAlerts.length})`
+                )}
+              </span>
+              {unreadAlertsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-mono font-black">
+                  {unreadAlertsCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Slide-Down Live Ride Match & Unmatched Alerts Inbox */}
+          {adminAlertsOpen && (
+            <div className="absolute right-0 left-0 sm:left-auto top-full mt-2 sm:w-[27rem] z-40 rounded-2xl bg-white text-ds-text border border-zinc-200 shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="px-4 py-3 bg-ds-obsidian text-white flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-ds-gold-bright" />
+                  <span className="text-xs font-extrabold">
+                    {tr(lang, 'Live Ride Matches & Vehicle Requests', 'لائیو رائیڈ میچز اور نئی درخواستیں')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdminAlertsOpen(false)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-zinc-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100">
+                {adminLiveAlerts.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-zinc-500">
+                    {tr(lang, 'No active ride match alerts right now.', 'اس وقت کوئی نیا رائیڈ میچ الرٹ نہیں ہے۔')}
+                  </div>
+                ) : (
+                  adminLiveAlerts.map((alertItem) => (
+                    <button
+                      key={alertItem.key}
+                      type="button"
+                      onClick={() => openBookingInspector(alertItem.bookingId)}
+                      className="w-full text-left px-4 py-3 hover:bg-amber-50/60 transition-colors flex items-start justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              alertItem.kind === 'match'
+                                ? 'bg-emerald-500'
+                                : alertItem.kind === 'applied'
+                                ? 'bg-ds-gold'
+                                : 'bg-red-500 animate-pulse'
+                            }`}
+                          />
+                          <span className="text-xs font-extrabold text-ds-text truncate">
+                            {alertItem.title}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-600 truncate">{alertItem.subtitle}</p>
+                        <p className="text-[10px] font-mono text-zinc-400">
+                          {alertItem.bookingId} · Rs. {alertItem.farePkr.toLocaleString()}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-ds-obsidian text-ds-gold-bright text-[10px] font-extrabold shrink-0">
+                        {tr(lang, 'Open', 'کھولیں')}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         {!isVerifiedSuperAdminCloud && (
-          <div className="rounded-2xl border-2 border-[#D4A017] bg-amber-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="rounded-2xl border-2 border-ds-gold bg-amber-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="text-xs text-amber-950">
               <strong className="font-bold">
                 {tr(lang, 'Live Cloud Sync Required for Bookings & Drivers:', 'بکنگز اور ڈرائیورز کے لیے لائیو کلاؤڈ سنک درکار ہے:')}
@@ -2772,7 +3088,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               type="button"
               disabled={syncingCloud}
               onClick={handleSyncCloudPartners}
-              className="px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold hover:bg-zinc-800 shrink-0 disabled:opacity-50"
+              className="px-4 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-bold hover:bg-zinc-800 shrink-0 disabled:opacity-50"
             >
               {syncingCloud
                 ? tr(lang, 'Connecting...', 'منسلک ہو رہا ہے...')
@@ -2787,37 +3103,133 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
           );
           const mergedOnlineMapMarkers = (() => {
-            const m = new Map<string, { id: string; name: string; lat: number; lng: number; vehicle: string; vehicleCategoryId?: string }>();
-            for (const cp of cloudOnlinePartners || []) {
-              if (!cp?.isOnline || !cp.lat || !cp.lng) continue;
-              m.set(cp.uid, {
-                id: cp.uid,
-                name: cp.displayName || 'Captain',
-                lat: cp.lat,
-                lng: cp.lng,
-                vehicle: cp.vehicleName || 'Pro Partner',
-                vehicleCategoryId: cp.vehicleCategoryId,
-              });
-            }
-            for (const p of overview.onlinePartners || []) {
-              if (p.current_lat && p.current_lng) {
-                m.set(p.id, {
-                  id: p.id,
-                  name: p.full_name,
-                  lat: p.current_lat,
-                  lng: p.current_lng,
-                  vehicle: `${p.vehicle_name || 'Vehicle'}${p.vehicle_number ? ` (${p.vehicle_number})` : ''}`,
-                  vehicleCategoryId: p.vehicle_category_id,
-                });
+            type EnrichedMarker = {
+              id: string;
+              name: string;
+              lat: number;
+              lng: number;
+              vehicle: string;
+              vehicleCategoryId?: string;
+              phone?: string;
+              city?: string;
+              plate?: string;
+              isBusy?: boolean;
+              rating?: number;
+              statusLabel?: string;
+            };
+            const normPhone = (val?: string | null) => String(val || '').replace(/\D+/g, '').slice(-10);
+            const normName = (val?: string | null) =>
+              String(val || '')
+                .trim()
+                .toLowerCase()
+                .replace(/\s+/g, ' ');
+            const normPlate = (val?: string | null) =>
+              String(val || '')
+                .trim()
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '');
+
+            // Build lookup from full partners list so every map marker gets complete phone/plate/city info
+            const partnerLookup = new Map<string, any>();
+            for (const pt of partners || []) {
+              const keys = [
+                pt.user_id,
+                pt.cloud_uid,
+                pt.id,
+                normPhone(pt.phone),
+                normName(pt.full_name),
+              ].filter(Boolean);
+              for (const k of keys) {
+                if (!partnerLookup.has(String(k))) partnerLookup.set(String(k), pt);
               }
             }
-            return Array.from(m.values());
+
+            const results: EnrichedMarker[] = [];
+            const seenId = new Set<string>();
+            const seenPhone = new Set<string>();
+            const seenPlate = new Set<string>();
+            const seenNameKey = new Set<string>();
+
+            const tryUpsert = (candidate: EnrichedMarker, extraIds: string[] = []) => {
+              const phoneKey = normPhone(candidate.phone);
+              const plateKey = normPlate(candidate.plate);
+              const nameKey = normName(candidate.name);
+              const allIds = [candidate.id, ...extraIds].filter(Boolean);
+
+              const duplicate =
+                allIds.some((id) => seenId.has(id)) ||
+                (phoneKey.length >= 7 && seenPhone.has(phoneKey)) ||
+                (plateKey.length >= 4 && seenPlate.has(plateKey)) ||
+                (nameKey.length >= 3 && seenNameKey.has(nameKey));
+
+              if (duplicate) return;
+
+              allIds.forEach((id) => seenId.add(id));
+              if (phoneKey.length >= 7) seenPhone.add(phoneKey);
+              if (plateKey.length >= 4) seenPlate.add(plateKey);
+              if (nameKey.length >= 3) seenNameKey.add(nameKey);
+              results.push(candidate);
+            };
+
+            // 1. Prefer live Express backend onlinePartners (richer fields: phone, plate, rating, is_busy)
+            for (const p of overview.onlinePartners || []) {
+              if (!p?.current_lat || !p?.current_lng) continue;
+              const matchPt =
+                partnerLookup.get(String(p.id || '')) ||
+                partnerLookup.get(normPhone(p.phone)) ||
+                partnerLookup.get(normName(p.full_name));
+              tryUpsert(
+                {
+                  id: String(p.id),
+                  name: p.full_name || matchPt?.full_name || 'Captain',
+                  lat: Number(p.current_lat),
+                  lng: Number(p.current_lng),
+                  vehicle: p.vehicle_name || matchPt?.vehicle_name || 'Pro Partner',
+                  vehicleCategoryId: p.vehicle_category_id || matchPt?.vehicle_category_id,
+                  phone: p.phone || matchPt?.phone || undefined,
+                  city: p.operating_city || matchPt?.operating_city || undefined,
+                  plate: p.vehicle_number || matchPt?.vehicle_number || undefined,
+                  isBusy: Boolean(p.is_busy),
+                  rating: typeof p.avg_rating === 'number' ? p.avg_rating : undefined,
+                  statusLabel: p.is_busy
+                    ? tr(lang, 'On Active Trip', 'جاری ٹرپ پر')
+                    : tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
+                },
+                [matchPt?.cloud_uid, matchPt?.user_id].filter(Boolean)
+              );
+            }
+
+            // 2. Add any additional Firestore live online partners not already represented above
+            for (const cp of cloudOnlinePartners || []) {
+              if (!cp?.isOnline || !cp.lat || !cp.lng) continue;
+              const matchPt =
+                partnerLookup.get(String(cp.uid || '')) ||
+                partnerLookup.get(normName(cp.displayName));
+              tryUpsert(
+                {
+                  id: String(cp.uid),
+                  name: cp.displayName || matchPt?.full_name || 'Captain',
+                  lat: Number(cp.lat),
+                  lng: Number(cp.lng),
+                  vehicle: cp.vehicleName || matchPt?.vehicle_name || 'Pro Partner',
+                  vehicleCategoryId: cp.vehicleCategoryId || matchPt?.vehicle_category_id,
+                  phone: matchPt?.phone || undefined,
+                  city: cp.city || matchPt?.operating_city || undefined,
+                  plate: matchPt?.vehicle_number || undefined,
+                  isBusy: false,
+                  statusLabel: tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
+                },
+                [matchPt?.user_id, matchPt?.id].filter(Boolean)
+              );
+            }
+
+            return results;
           })();
 
           return (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+              <h1 className="font-display text-2xl font-bold text-ds-text">
                 {tr(lang, 'Operations Control Center', 'آپریشنز کنٹرول سینٹر')}
               </h1>
               <div className="flex flex-wrap items-center gap-2">
@@ -2827,12 +3239,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setEcosystemPillar(openSafetyAlertsCount > 0 ? 2 : 1);
                     setEcosystemOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0D0D10] text-emerald-300 border border-emerald-500/40 text-xs font-bold hover:bg-zinc-900 shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ds-obsidian text-emerald-300 border border-emerald-500/40 text-xs font-bold hover:bg-zinc-900 shadow-xs"
                 >
                   <Brain className="w-3.5 h-3.5 text-emerald-400" />
                   <span>{tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}</span>
                   {openSafetyAlertsCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-mono font-black">
+                    <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-ds-2xs font-mono font-black">
                       {openSafetyAlertsCount}
                     </span>
                   )}
@@ -2846,7 +3258,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 shadow-xs disabled:opacity-60"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-ds-gold' : ''}`} />
                   {isRefreshing
                     ? tr(lang, 'Refreshing...', 'ریفریش ہو رہا ہے...')
                     : tr(lang, 'Refresh Live Data', 'ڈیٹا تازہ کریں')}
@@ -2855,9 +3267,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="rounded-2xl bg-[#0D0D10] text-white p-5">
+              <div className="rounded-2xl bg-ds-obsidian text-white p-5">
                 <span className="text-xs text-zinc-400">{tr(lang, 'Active Bookings', 'فعال بکنگز')}</span>
-                <div className="font-mono text-2xl font-bold text-[#D4A017] mt-1">
+                <div className="font-mono text-2xl font-bold text-ds-gold mt-1">
                   {overview?.kpis?.activeBookings ?? 0}
                 </div>
               </div>
@@ -2869,7 +3281,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
               <div className="rounded-2xl border border-zinc-200 bg-white p-5">
                 <span className="text-xs text-zinc-500">{tr(lang, 'Passengers / Partners', 'مسافر / پارٹنرز')}</span>
-                <div className="font-mono text-2xl font-bold text-[#0D0D10] mt-1">
+                <div className="font-mono text-2xl font-bold text-ds-text mt-1">
                   {overview?.kpis?.totalPassengers ?? 0} / {overview?.kpis?.totalPartners ?? 0}
                 </div>
               </div>
@@ -2882,12 +3294,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             {Number(overview?.kpis?.pendingMonthlyAppsCount || 0) > 0 && (
-              <div className="rounded-2xl border-2 border-[#D4A017] bg-amber-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-2xl border-2 border-ds-gold bg-amber-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-[#8F6400]">
+                  <span className="text-ds-2xs uppercase font-bold tracking-wider text-ds-gold-dark">
                     {tr(lang, 'Monthly Booking Partner Approvals Pending', 'ماہانہ بکنگ پر پارٹنر منظوری درکار')}
                   </span>
-                  <p className="text-sm font-bold text-[#0D0D10] mt-0.5">
+                  <p className="text-sm font-bold text-ds-text mt-0.5">
                     {tr(
                       lang,
                       `${overview?.kpis?.pendingMonthlyAppsCount ?? 0} Pro Partner application(s) awaiting Super Admin assignment.`,
@@ -2898,7 +3310,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('bookings')}
-                  className="px-4 py-2 rounded-xl bg-[#0D0D10] text-white text-xs font-bold hover:bg-zinc-800"
+                  className="px-4 py-2 rounded-xl bg-ds-obsidian text-white text-xs font-bold hover:bg-zinc-800"
                 >
                   {tr(lang, 'Review Driver Applications', 'ڈرائیور درخواستیں دیکھیں')}
                 </button>
@@ -2913,7 +3325,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
                   </span>
-                  <h2 className="font-display text-base font-bold text-[#0D0D10]">
+                  <h2 className="font-display text-base font-bold text-ds-text">
                     {tr(
                       lang,
                       `Live Accepted & Ongoing Rides (${liveOnTripRides.length})`,
@@ -2924,7 +3336,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('bookings')}
-                  className="text-xs font-bold text-[#B8860B] hover:underline"
+                  className="text-xs font-bold text-ds-gold-deep hover:underline"
                 >
                   {tr(lang, 'Open Full Bookings Console →', 'مکمل بکنگز کھولیں ←')}
                 </button>
@@ -2943,52 +3355,61 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   {liveOnTripRides.slice(0, 8).map((ride) => (
                     <div
                       key={ride.id}
-                      className="rounded-2xl border border-emerald-200 bg-emerald-50/35 p-4 space-y-3"
+                      onClick={() => openBookingInspector(ride.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openBookingInspector(ride.id);
+                        }
+                      }}
+                      className="cursor-pointer rounded-2xl border border-emerald-200 hover:border-ds-gold bg-emerald-50/35 p-4 space-y-3 transition-all hover:shadow-md"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-xs text-[#0D0D10]">{ride.id}</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                          <span className="font-mono font-bold text-xs text-ds-text">{ride.id}</span>
+                          <span className="px-2 py-0.5 rounded-full text-ds-2xs font-bold uppercase bg-emerald-100 text-emerald-800">
                             {trBookingStatus(lang, ride.status)}
                           </span>
                         </div>
-                        <span className="font-mono font-bold text-sm text-[#0D0D10]">
+                        <span className="font-mono font-bold text-sm text-ds-text">
                           Rs. {Number(ride.agreed_fare_pkr || ride.total_bill_pkr || 0).toLocaleString()}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                         <div className="rounded-xl bg-white border border-zinc-200 p-2.5 space-y-0.5">
-                          <span className="text-[10px] uppercase font-bold text-zinc-400 block">
+                          <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">
                             {tr(lang, 'Passenger', 'مسافر')}
                           </span>
-                          <div className="font-bold text-[#0D0D10] truncate">{ride.passenger_name || 'Passenger'}</div>
-                          <div className="font-mono text-[11px] text-zinc-600">{ride.passenger_phone || '—'}</div>
+                          <div className="font-bold text-ds-text truncate">{ride.passenger_name || 'Passenger'}</div>
+                          <div className="font-mono text-ds-micro text-zinc-600">{ride.passenger_phone || '—'}</div>
                         </div>
-                        <div className="rounded-xl bg-[#0D0D10] text-white border border-[#D4A017]/50 p-2.5 space-y-0.5">
-                          <span className="text-[10px] uppercase font-bold text-[#D4A017] block">
+                        <div className="rounded-xl bg-ds-obsidian text-white border border-ds-gold/50 p-2.5 space-y-0.5">
+                          <span className="text-ds-2xs uppercase font-bold text-ds-gold block">
                             {tr(lang, 'Assigned Captain (Full Info)', 'مقرر شدہ کیپٹن (مکمل تفصیل)')}
                           </span>
                           <div className="font-bold truncate flex items-center gap-1.5">
                             <span>{ride.partner_name || 'Assigned Driver'}</span>
                             {typeof ride.partner_avg_rating === 'number' && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[#F4C430]">
+                              <span className="inline-flex items-center gap-0.5 text-ds-2xs text-ds-gold-bright">
                                 <Star className="w-3 h-3 fill-current" /> {ride.partner_avg_rating}
                               </span>
                             )}
                           </div>
-                          <div className="font-mono text-[11px] text-zinc-300 truncate">
+                          <div className="font-mono text-ds-micro text-zinc-300 truncate">
                             {ride.partner_phone || '—'}
                             {ride.partner_operating_city ? ` · ${ride.partner_operating_city}` : ''}
                           </div>
-                          <div className="text-[11px] text-[#F4C430] font-semibold truncate">
+                          <div className="text-ds-micro text-ds-gold-bright font-semibold truncate">
                             {ride.partner_vehicle_name || ride.vehicle_category_name || 'Verified Vehicle'}
                             {ride.partner_vehicle_number ? ` · ${ride.partner_vehicle_number}` : ''}
                           </div>
                         </div>
                       </div>
 
-                      <div className="text-[11px] text-zinc-700 space-y-1 bg-white/80 rounded-xl p-2.5 border border-zinc-200/70">
+                      <div className="text-ds-micro text-zinc-700 space-y-1 bg-white/80 rounded-xl p-2.5 border border-zinc-200/70">
                         <div className="flex items-center gap-1.5 truncate">
                           <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span className="truncate font-semibold">{ride.pickup_address}</span>
@@ -2997,6 +3418,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <Navigation className="w-3.5 h-3.5 text-red-500 shrink-0" />
                           <span className="truncate">{ride.dropoff_address}</span>
                         </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openBookingInspector(ride.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-ds-obsidian text-ds-gold-bright text-[11px] font-extrabold hover:bg-zinc-800"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          {tr(lang, 'Inspect & Re-Activate', 'تفصیل اور ری ایکٹیو')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openBookingInspector(ride.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-ds-gold text-ds-text text-[11px] font-extrabold hover:bg-amber-50"
+                        >
+                          <UserCog className="w-3.5 h-3.5 text-ds-gold-dark" />
+                          {tr(lang, 'Change Driver', 'ڈرائیور تبدیل کریں')}
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -3016,12 +3462,53 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <StreetMap
                 zones={zones}
                 partnerMarkers={mergedOnlineMapMarkers}
-                heightClass="h-[460px]"
+                heightClass="h-[28.75rem]"
               />
             </div>
           </div>
           );
         })()}
+
+        {/* Dedicated Global Layout Studio */}
+        {tab === 'layout' && (
+          <LayoutManagementTab
+            lang={lang}
+            onSaveGlobalLayout={async (payload) => {
+              let backendOk = false;
+              try {
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: payload,
+                  })
+                );
+                backendOk = true;
+              } catch (err) {
+                if (!isNotFoundOrOfflineError(err)) {
+                  toast.error(err instanceof Error ? err.message : tr(lang, 'Failed to save layout.', 'لے آؤٹ محفوظ نہیں ہو سکا۔'));
+                  return;
+                }
+              }
+              const cloudOk = await savePublicLayoutConfigToFirestore({
+                themeId: payload.themeId,
+                homeLayout: payload.homeLayout,
+                authLayout: payload.authLayout,
+                forceGlobal: payload.forceGlobal,
+                clientUpdatedAtMs: payload.updatedAt,
+                uiControls: payload.uiControls,
+              }).catch(() => false);
+              if (backendOk) {
+                await onRefreshConfig?.();
+              }
+              toast.success(
+                cloudOk
+                  ? tr(lang, 'Layouts saved & synced globally across all devices!', 'تمام لے آؤٹس محفوظ کر کے پوری ایپ پر لاگو کر دیے گئے!')
+                  : tr(lang, 'Layouts saved & applied across app!', 'تمام لے آؤٹس محفوظ اور لاگو کر دیے گئے!')
+              );
+            }}
+          />
+        )}
 
         {/* Global Theme & Design Studio */}
         {tab === 'theme' && (
@@ -3035,15 +3522,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               forceGlobal: boolean;
               uiControls?: any;
             }) => {
-              await apiRequest('/api/admin/theme', {
-                method: 'PUT',
-                role: 'admin',
-                body: payload,
-              });
-              await onRefreshConfig?.();
-              window.dispatchEvent(new Event('pr:refresh-config'));
+              const nowTs = Date.now();
+              let backendOk = false;
+              try {
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: payload,
+                  })
+                );
+                backendOk = true;
+              } catch (err) {
+                if (!isNotFoundOrOfflineError(err)) {
+                  toast.error(err instanceof Error ? err.message : tr(lang, 'Failed to save theme.', 'تھیم محفوظ نہیں ہو سکی۔'));
+                  return;
+                }
+              }
+              if (payload.uiControls) {
+                await savePublicLayoutConfigToFirestore({
+                  themeId: payload.themeId,
+                  homeLayout: payload.homeLayout,
+                  authLayout: payload.authLayout,
+                  forceGlobal: payload.forceGlobal,
+                  clientUpdatedAtMs: nowTs,
+                  uiControls: payload.uiControls,
+                }).catch(() => false);
+              }
+              if (backendOk) {
+                await onRefreshConfig?.();
+              }
               toast.success(tr(lang, 'Theme, Hero & AI settings applied to entire app!', 'تھیم، ہیرو اور اے آئی سیٹنگز پوری ایپ پر لاگو کر دی گئیں!'));
-              await loadAll();
             }}
           />
         )}
@@ -3070,7 +3579,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+                  <h1 className="font-display text-2xl font-bold text-ds-text">
                     {tr(lang, 'Pro Partner Verification & Document Review', 'پرو پارٹنر تصدیق اور دستاویزات کا جائزہ')}
                   </h1>
                   <p className="text-xs text-zinc-500 mt-0.5">
@@ -3092,7 +3601,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       type="button"
                       disabled={syncingCloud}
                       onClick={handleSyncCloudPartners}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold hover:bg-zinc-800 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-bold hover:bg-zinc-800 disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
                       {tr(lang, 'Sync Cloud Docs', 'کلاؤڈ دستاویزات سنک کریں')}
@@ -3104,7 +3613,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     onClick={() => void loadAll({ includeCloud: true, forceCloud: true })}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-700 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-60"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-ds-gold' : ''}`} />
                     {isRefreshing ? tr(lang, 'Refreshing...', 'ریفریش...') : tr(lang, 'Refresh', 'تازہ کریں')}
                   </button>
                 </div>
@@ -3145,7 +3654,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     onClick={() => setPartnerFilter(f.id)}
                     className={`px-3 py-1.5 rounded-lg transition-colors ${
                       partnerFilter === f.id
-                        ? 'bg-[#D4A017] text-[#0D0D10] font-bold'
+                        ? 'bg-ds-gold text-ds-text font-bold'
                         : 'text-zinc-600 hover:bg-zinc-100'
                     }`}
                   >
@@ -3188,7 +3697,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-display text-lg font-bold text-[#0D0D10]">{p.full_name}</span>
+                              <span className="font-display text-lg font-bold text-ds-text">{p.full_name}</span>
                               {p.email && <span className="text-xs text-zinc-500 font-mono">({p.email})</span>}
                             </div>
                             <div className="text-xs text-zinc-600 font-mono flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -3262,7 +3771,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   ratingCount: p.rating_count ?? 0,
                                 });
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 text-xs font-bold hover:bg-zinc-800"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 text-xs font-bold hover:bg-zinc-800"
                             >
                               <QrCode className="w-3.5 h-3.5" />
                               <span>{tr(lang, 'QR Sticker', 'کیو آر اسٹیکر')}</span>
@@ -3283,12 +3792,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
 
                         {/* Lower Category / Free Picker Control Bar */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D4A017]/30 bg-[#FFFDF5] px-3.5 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ds-gold/30 bg-ds-surface-warm px-3.5 py-2.5 text-xs">
                           <div>
-                            <div className="font-bold text-[#0D0D10]">
+                            <div className="font-bold text-ds-text">
                               {tr(lang, 'Lower Category Rides (Free Picker Mode)', 'لو کیٹگری رائیڈز قبول کرنے کا اختیار')}
                             </div>
-                            <div className="text-[11px] text-zinc-600">
+                            <div className="text-ds-micro text-zinc-600">
                               {tr(
                                 lang,
                                 'Allow this higher-tier vehicle to also receive Economy/lower category ride requests.',
@@ -3328,10 +3837,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 setTogglingLowerPartnerId(null);
                               }
                             }}
-                            className={`px-3.5 py-1.5 rounded-xl font-bold text-[11px] border transition-colors ${
+                            className={`px-3.5 py-1.5 rounded-xl font-bold text-ds-micro border transition-colors ${
                               p.accept_lower_categories === 1
                                 ? 'bg-emerald-600 text-white border-emerald-700'
-                                : 'bg-white text-zinc-700 border-zinc-300 hover:border-[#D4A017]'
+                                : 'bg-white text-zinc-700 border-zinc-300 hover:border-ds-gold'
                             }`}
                           >
                             {togglingLowerPartnerId === p.user_id
@@ -3361,13 +3870,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                       expiryDate: doc.expiry_date,
                                     })
                                   }
-                                  className="group text-start rounded-xl border border-zinc-200 p-2 space-y-1.5 text-[11px] hover:border-[#D4A017] hover:bg-amber-50/40 transition-colors"
+                                  className="group text-start rounded-xl border border-zinc-200 p-2 space-y-1.5 text-ds-micro hover:border-ds-gold hover:bg-amber-50/40 transition-colors"
                                 >
                                   <div className="relative w-full h-24 rounded-lg overflow-hidden bg-zinc-100 flex items-center justify-center">
                                     {isPdf ? (
                                       <div className="flex flex-col items-center justify-center text-zinc-600 gap-1">
-                                        <FileText className="w-7 h-7 text-[#B8860B]" />
-                                        <span className="text-[10px] font-bold">PDF</span>
+                                        <FileText className="w-7 h-7 text-ds-gold-deep" />
+                                        <span className="text-ds-2xs font-bold">PDF</span>
                                       </div>
                                     ) : doc.file_data_url ? (
                                       <img
@@ -3382,8 +3891,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                       <Eye className="w-5 h-5" />
                                     </span>
                                   </div>
-                                  <div className="font-semibold capitalize truncate text-[#0D0D10]">{labelText}</div>
-                                  <div className="flex items-center justify-between text-[10px] text-zinc-500 uppercase">
+                                  <div className="font-semibold capitalize truncate text-ds-text">{labelText}</div>
+                                  <div className="flex items-center justify-between text-ds-2xs text-zinc-500 uppercase">
                                     <span>{doc.status || 'pending'}</span>
                                     {doc.expiry_date && <span className="font-mono">{doc.expiry_date}</span>}
                                   </div>
@@ -3402,7 +3911,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             placeholder={tr(lang, 'Admin review notes (optional)...', 'ایڈمن کے ریویو نوٹس (اختیاری)...')}
                             value={partnerNotes[p.user_id] ?? p.admin_notes ?? ''}
                             onChange={(e) => setPartnerNotes((n) => ({ ...n, [p.user_id]: e.target.value }))}
-                            className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
+                            className="flex-1 min-w-[12.5rem] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
                           />
                           <button
                             type="button"
@@ -3469,7 +3978,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               }
                               await loadAll();
                             }}
-                            className="px-3.5 py-2 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308]"
+                            className="px-3.5 py-2 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-ds-gold-soft"
                           >
                             {tr(lang, '+ Top Up Rs. 1,000', '+ 1,000 روپے والیٹ')}
                           </button>
@@ -3541,6 +4050,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         {tab === 'bookings' && (
           <BookingsManagementTab
             bookings={bookings}
+            partners={partners}
+            initialSelectedBookingId={selectedBookingIdForConsole}
+            onClearInitialSelected={() => setSelectedBookingIdForConsole(null)}
             settings={settings}
             lang={lang}
             onReload={loadAll}
@@ -3608,6 +4120,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     body: settings,
                   })
                 );
+                lastSettingsSaveAtRef.current = Date.now();
+                settingsDirtyRef.current = false;
+                try {
+                  lastSettingsSigRef.current = JSON.stringify(settings);
+                } catch {
+                  // ignore
+                }
+                await onRefreshConfig?.();
+                window.dispatchEvent(new Event('pr:refresh-config'));
                 toast.success(tr(lang, 'Schedule & Go Now limits updated.', 'شیڈول اور گو ناؤ کی حدود اپڈیٹ ہو گئیں۔'));
               } catch (err: any) {
                 toast.error(err?.message || tr(lang, 'Failed to update schedule limits.', 'سیٹنگز محفوظ نہیں ہو سکیں۔'));
@@ -3624,7 +4145,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
                   setRingModalOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017] text-xs font-bold hover:brightness-110"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold text-xs font-bold hover:brightness-110"
               >
                 <Timer className="w-4 h-4" />
                 <span>
@@ -3641,7 +4162,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Go Now Min Offer (%)', 'گو ناؤ کم از کم آفر (%)')}</label>
                 <input
                   value={settings.go_now_min_offer_pct || '80'}
-                  onChange={(e) => setSettings((s) => ({ ...s, go_now_min_offer_pct: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, go_now_min_offer_pct: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono"
                 />
               </div>
@@ -3649,7 +4173,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Go Now Max Offer (%)', 'گو ناؤ زیادہ سے زیادہ آفر (%)')}</label>
                 <input
                   value={settings.go_now_max_offer_pct || '135'}
-                  onChange={(e) => setSettings((s) => ({ ...s, go_now_max_offer_pct: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, go_now_max_offer_pct: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono"
                 />
               </div>
@@ -3657,7 +4184,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Schedule Default Pickup', 'شیڈول ڈیفالٹ پک اپ وقت')}</label>
                 <input
                   value={settings.schedule_default_pickup || '08:00 AM'}
-                  onChange={(e) => setSettings((s) => ({ ...s, schedule_default_pickup: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, schedule_default_pickup: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200"
                 />
               </div>
@@ -3665,7 +4195,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Schedule Default Drop', 'شیڈول ڈیفالٹ ڈراپ وقت')}</label>
                 <input
                   value={settings.schedule_default_drop || '05:30 PM'}
-                  onChange={(e) => setSettings((s) => ({ ...s, schedule_default_drop: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, schedule_default_drop: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200"
                 />
               </div>
@@ -3673,7 +4206,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Schedule Rate (PKR/km)', 'شیڈول ریٹ (روپے/کلومیٹر)')}</label>
                 <input
                   value={settings.schedule_rate_per_km || '38'}
-                  onChange={(e) => setSettings((s) => ({ ...s, schedule_rate_per_km: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, schedule_rate_per_km: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono"
                 />
               </div>
@@ -3681,7 +4217,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Official Support WhatsApp', 'آفیشل سپورٹ واٹس ایپ')}</label>
                 <input
                   value={settings.support_whatsapp || '03125007782'}
-                  onChange={(e) => setSettings((s) => ({ ...s, support_whatsapp: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, support_whatsapp: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono"
                 />
               </div>
@@ -3689,7 +4228,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Default Ride Bell Sound', 'ڈرائیور رائیڈ بیل ساؤنڈ')}</label>
                 <select
                   value={settings.default_ride_bell_sound || 'soft_gold'}
-                  onChange={(e) => setSettings((s) => ({ ...s, default_ride_bell_sound: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, default_ride_bell_sound: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-white"
                 >
                   <option value="soft_gold">Soft Gold Chime (نرم گولڈ ٹون)</option>
@@ -3702,14 +4244,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <label className="block font-semibold text-zinc-600 mb-1">{tr(lang, 'Custom Audio URL / MP3 Link', 'کسٹم آڈیو یو آر ایل / MP3 لنک')}</label>
                 <input
                   value={settings.custom_bell_audio_url || ''}
-                  onChange={(e) => setSettings((s) => ({ ...s, custom_bell_audio_url: e.target.value }))}
+                  onChange={(e) => {
+                    settingsDirtyRef.current = true;
+                    setSettings((s) => ({ ...s, custom_bell_audio_url: e.target.value }));
+                  }}
                   placeholder="https://example.com/ring.mp3"
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono text-xs"
                 />
               </div>
             </div>
             <div className="flex items-center gap-3 pt-2">
-              <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#D4A017] text-[#0D0D10] text-xs font-bold">
+              <button type="submit" className="px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold">
                 {tr(lang, 'Update Settings', 'سیٹنگز اپڈیٹ کریں')}
               </button>
               <button
@@ -3741,7 +4286,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {packages.map((p) => (
                 <div key={p.id} className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3">
                   <div className="font-display font-bold text-base">{p.name}</div>
-                  <div className="font-mono text-lg font-bold text-[#B8860B]">Rs. {p.base_monthly_pkr.toLocaleString()}</div>
+                  <div className="font-mono text-lg font-bold text-ds-gold-deep">Rs. {p.base_monthly_pkr.toLocaleString()}</div>
                   <p className="text-xs text-zinc-500">{p.description}</p>
                   <button
                     type="button"
@@ -3802,7 +4347,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 placeholder={tr(lang, 'New Package Name', 'نئے پیکیج کا نام')}
                 value={newPkgName}
                 onChange={(e) => setNewPkgName(e.target.value)}
-                className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
+                className="flex-1 min-w-[12.5rem] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
               />
               <input
                 type="number"
@@ -3810,7 +4355,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 onChange={(e) => setNewPkgPrice(e.target.value)}
                 className="w-32 px-3 py-2 rounded-xl border border-zinc-200 text-xs font-mono"
               />
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0D0D10] text-white text-xs font-bold">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-ds-obsidian text-white text-xs font-bold">
                 {tr(lang, '+ Add Package', '+ پیکیج شامل کریں')}
               </button>
             </form>
@@ -3843,7 +4388,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 onClick={() => void loadAll({ includeCloud: true, forceCloud: true })}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-bold hover:bg-zinc-50 disabled:opacity-60"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#D4A017]' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-ds-gold' : ''}`} />
                 {isRefreshing ? tr(lang, 'Refreshing...', 'ریفریش...') : tr(lang, 'Refresh Queue', 'ریفریش کریں')}
               </button>
             </div>
@@ -3862,7 +4407,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   type="button"
                   disabled={syncingCloud}
                   onClick={handleSyncCloudPartners}
-                  className="px-4 py-2 rounded-xl bg-[#0D0D10] text-[#F4C430] text-xs font-bold hover:bg-zinc-800 shrink-0 disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-bold hover:bg-zinc-800 shrink-0 disabled:opacity-50"
                 >
                   {syncingCloud
                     ? tr(lang, 'Connecting...', 'منسلک ہو رہا ہے...')
@@ -3874,7 +4419,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             {/* Wallet Top-Up Verification Queue */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-lg font-bold text-[#0D0D10]">
+                <h2 className="font-display text-lg font-bold text-ds-text">
                   {tr(lang, 'Top-Up Verification Queue', 'ٹاپ اپ تصدیقی قطار')}
                 </h2>
                 <div className="inline-flex flex-wrap gap-1.5 bg-white border border-zinc-200 rounded-xl p-1 text-xs">
@@ -3890,7 +4435,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       onClick={() => setTopupFilter(f.id)}
                       className={`px-3 py-1.5 rounded-lg transition-colors ${
                         topupFilter === f.id
-                          ? 'bg-[#D4A017] text-[#0D0D10] font-bold'
+                          ? 'bg-ds-gold text-ds-text font-bold'
                           : 'text-zinc-600 hover:bg-zinc-100'
                       }`}
                     >
@@ -3915,7 +4460,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         : 'bg-amber-100 text-amber-900 border-amber-200';
                     const roleBadge =
                       req.role === 'partner'
-                        ? 'bg-[#0D0D10] text-[#F4C430]'
+                        ? 'bg-ds-obsidian text-ds-gold-bright'
                         : 'bg-sky-100 text-sky-900';
 
                     return (
@@ -3923,21 +4468,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="space-y-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-display font-bold text-sm text-[#0D0D10]">{req.full_name}</span>
-                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${roleBadge}`}>
+                              <span className="font-display font-bold text-sm text-ds-text">{req.full_name}</span>
+                              <span className={`px-2 py-0.5 rounded-md text-ds-2xs font-bold uppercase ${roleBadge}`}>
                                 {req.role}
                               </span>
                             </div>
-                            <div className="text-[11px] font-mono text-zinc-500 flex flex-wrap gap-x-3">
+                            <div className="text-ds-micro font-mono text-zinc-500 flex flex-wrap gap-x-3">
                               {req.phone && <span>{req.phone}</span>}
                               {req.email && <span>{req.email}</span>}
                             </div>
                           </div>
                           <div className="text-end shrink-0">
-                            <div className="font-mono text-lg font-extrabold text-[#0D0D10]">
+                            <div className="font-mono text-lg font-extrabold text-ds-text">
                               Rs. {Number(req.amount_pkr || 0).toLocaleString()}
                             </div>
-                            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase ${statusBadge}`}>
+                            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full border text-ds-2xs font-bold uppercase ${statusBadge}`}>
                               {req.status}
                             </span>
                           </div>
@@ -3949,12 +4494,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               <strong>{tr(lang, 'Channel:', 'ذریعہ:')}</strong>{' '}
                               <span className="uppercase font-semibold">{String(req.payment_method || '').replace('_', ' ')}</span>
                             </span>
-                            <span className="font-mono font-bold text-[#0D0D10]">
+                            <span className="font-mono font-bold text-ds-text">
                               TID: {req.tid_ref || req.tx_ref}
                             </span>
                           </div>
                           {req.description && (
-                            <p className="text-[11px] text-zinc-600">{req.description}</p>
+                            <p className="text-ds-micro text-zinc-600">{req.description}</p>
                           )}
                           {req.proof_data_url && (
                             <button
@@ -3967,9 +4512,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   status: req.status,
                                 })
                               }
-                              className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#D4A017] bg-amber-50 text-[11px] font-bold text-[#0D0D10] hover:bg-amber-100"
+                              className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-ds-gold bg-amber-50 text-ds-micro font-bold text-ds-text hover:bg-amber-100"
                             >
-                              <Eye className="w-3.5 h-3.5 text-[#9E730B]" />
+                              <Eye className="w-3.5 h-3.5 text-ds-gold-dark" />
                               {tr(lang, 'Inspect Payment Receipt', 'رسید دیکھیں')}
                             </button>
                           )}
@@ -3983,7 +4528,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               onChange={(e) =>
                                 setTopupAdminNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
                               }
-                              className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
+                              className="flex-1 min-w-[10rem] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
                             />
                             <button
                               type="button"
@@ -4004,7 +4549,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </div>
                         ) : (
                           req.admin_note && (
-                            <div className="text-[11px] text-zinc-600 border-t border-zinc-100 pt-2">
+                            <div className="text-ds-micro text-zinc-600 border-t border-zinc-100 pt-2">
                               <strong>{tr(lang, 'Justification:', 'ایڈمن نوٹ:')}</strong> {req.admin_note}
                             </div>
                           )
@@ -4092,7 +4637,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 {tickets.map((tkt) => (
                   <div key={tkt.id} className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3">
                     <div className="flex items-center justify-between text-xs text-zinc-500">
-                      <span className="font-mono font-bold text-[#0D0D10]">
+                      <span className="font-mono font-bold text-ds-text">
                         {tkt.id} · {tkt.role.toUpperCase()} · {tkt.full_name} ({tkt.phone})
                       </span>
                       <span className="uppercase font-bold">{tkt.status}</span>
@@ -4104,7 +4649,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         placeholder={tr(lang, 'Write admin reply...', 'ایڈمن کا جواب لکھیں...')}
                         value={ticketReplies[tkt.id] ?? tkt.admin_reply ?? ''}
                         onChange={(e) => setTicketReplies((r) => ({ ...r, [tkt.id]: e.target.value }))}
-                        className="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
+                        className="flex-1 min-w-[13.75rem] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
                       />
                       <button
                         type="button"
@@ -4121,7 +4666,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             toast.error(err?.message || tr(lang, 'Reply failed.', 'جواب ارسال نہیں ہو سکا۔'));
                           }
                         }}
-                        className="px-4 py-2 rounded-xl bg-[#0D0D10] text-white text-xs font-bold"
+                        className="px-4 py-2 rounded-xl bg-ds-obsidian text-white text-xs font-bold"
                       >
                         {tr(lang, 'Send Reply & Resolve', 'جواب بھیجیں اور حل کریں')}
                       </button>
@@ -4150,11 +4695,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   {deletionRequests.map((reqRow) => (
                     <div key={reqRow.id} className="rounded-2xl border border-red-200/80 bg-white p-5 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-mono font-bold text-[#0D0D10]">
+                        <span className="font-mono font-bold text-ds-text">
                           {reqRow.id} · {String(reqRow.role || 'passenger').toUpperCase()} · {reqRow.full_name}
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                          className={`px-2 py-0.5 rounded-full text-ds-2xs font-black uppercase ${
                             reqRow.status === 'completed'
                               ? 'bg-emerald-100 text-emerald-700'
                               : reqRow.status === 'rejected'
@@ -4225,7 +4770,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-2xl font-bold flex items-center gap-2">
-                  <ShieldAlert className="w-6 h-6 text-[#D4A017]" />
+                  <ShieldAlert className="w-6 h-6 text-ds-gold" />
                   {tr(lang, 'Super Admin Security & Access Audit', 'سپر ایڈمن سیکیورٹی اور رسائی آڈٹ')}
                 </h1>
                 <p className="text-xs text-zinc-500 mt-1">
@@ -4259,10 +4804,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     securityLogs.map((log: any) => (
                       <tr key={log.id}>
                         <td className="px-4 py-3 font-mono text-zinc-500 whitespace-nowrap">{log.created_at}</td>
-                        <td className="px-4 py-3 font-mono font-bold text-[#0D0D10]">{log.action}</td>
+                        <td className="px-4 py-3 font-mono font-bold text-ds-text">{log.action}</td>
                         <td className="px-4 py-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            className={`px-2 py-0.5 rounded-full text-ds-2xs font-bold uppercase ${
                               log.status === 'success' || log.status === 'challenge_issued'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-red-100 text-red-800'
@@ -4302,10 +4847,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             className="w-full max-w-3xl rounded-2xl bg-white border border-zinc-200 overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 bg-[#0D0D10] text-white flex items-center justify-between gap-3">
+            <div className="px-5 py-3.5 bg-ds-obsidian text-white flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-[#F4C430] truncate">{previewDoc.title}</div>
-                <div className="text-[11px] text-zinc-300 truncate">
+                <div className="text-sm font-bold text-ds-gold-bright truncate">{previewDoc.title}</div>
+                <div className="text-ds-micro text-zinc-300 truncate">
                   {previewDoc.partnerName || 'Pro Partner'}
                   {previewDoc.expiryDate ? ` · ${tr(lang, 'Expiry', 'میعاد')}: ${previewDoc.expiryDate}` : ''}
                 </div>
@@ -4315,7 +4860,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <a
                     href={previewDoc.dataUrl}
                     download={previewDoc.fileName || `${previewDoc.title}.jpg`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A017] text-[#0D0D10] text-xs font-bold hover:bg-[#EAB308]"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ds-gold text-ds-text text-xs font-bold hover:bg-ds-gold-soft"
                   >
                     <Download className="w-3.5 h-3.5" />
                     {tr(lang, 'Download', 'ڈاؤن لوڈ')}
@@ -4361,19 +4906,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           onClick={() => !savingRingSec && setRingModalOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl bg-[#0D0D10] text-white border-2 border-[#D4A017] shadow-2xl overflow-hidden"
+            className="w-full max-w-md rounded-3xl bg-ds-obsidian text-white border-2 border-ds-gold shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-[#17150E] border-b border-[#D4A017]/40 flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-[#17150E] border-b border-ds-gold/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/50 flex items-center justify-center shrink-0">
-                  <Timer className="w-5 h-5 text-[#F4C430]" />
+                <div className="w-9 h-9 rounded-xl bg-ds-gold/20 border border-ds-gold/50 flex items-center justify-center shrink-0">
+                  <Timer className="w-5 h-5 text-ds-gold-bright" />
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-display text-base font-bold text-white truncate">
                     {tr(lang, 'Driver Call Alert Duration', 'ڈرائیور کال نوٹیفیکیشن ٹائمر')}
                   </h3>
-                  <p className="text-[11px] text-zinc-400 truncate">
+                  <p className="text-ds-micro text-zinc-400 truncate">
                     {tr(lang, 'Choose how long the ride call popup stays on driver screen', 'ڈرائیور کی اسکرین پر کال پاپ اپ کتنی دیر رہے')}
                   </p>
                 </div>
@@ -4400,12 +4945,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       onClick={() => setRingDraftSec(sec)}
                       className={`p-4 rounded-2xl border-2 text-center transition-all ${
                         selected
-                          ? 'bg-gradient-to-br from-[#D4A017] to-[#F4C430] text-[#0D0D10] border-white shadow-[0_0_24px_rgba(244,196,48,0.45)]'
-                          : 'bg-[#16171F] text-white border-zinc-800 hover:border-[#D4A017]/60'
+                          ? 'bg-gradient-to-br from-ds-gold to-ds-gold-bright text-ds-text border-white shadow-[0_0_24px_rgba(244,196,48,0.45)]'
+                          : 'bg-ds-obsidian-soft text-white border-zinc-800 hover:border-ds-gold/60'
                       }`}
                     >
                       <div className="font-display text-2xl font-black tabular-nums">{sec}s</div>
-                      <div className={`text-[11px] font-bold mt-0.5 ${selected ? 'text-[#0D0D10]/85' : 'text-zinc-400'}`}>
+                      <div className={`text-ds-micro font-bold mt-0.5 ${selected ? 'text-ds-text/85' : 'text-zinc-400'}`}>
                         {sec === 5
                           ? tr(lang, 'Fast · Recommended', 'تیز · تجویز کردہ')
                           : tr(lang, `${sec} Seconds`, `${sec} سیکنڈ`)}
@@ -4454,7 +4999,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       setSavingRingSec(false);
                     }
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] text-xs font-extrabold hover:brightness-105 disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-ds-gold to-ds-gold-bright text-ds-text text-xs font-extrabold hover:brightness-105 disabled:opacity-60"
                 >
                   {savingRingSec
                     ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')

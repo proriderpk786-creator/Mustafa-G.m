@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { AlertTriangle, X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { Analytics } from '@vercel/analytics/react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
@@ -10,22 +9,67 @@ import { StartupSplash } from './components/StartupSplash';
 import { DEFAULT_PUBLIC_CONFIG } from './config/defaultConfig';
 import { FirebaseProvider } from './contexts/FirebaseContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { notifyToast, ToastProvider } from './contexts/ToastContext';
-import { tr } from './i18n/translations';
+import { ToastProvider } from './contexts/ToastContext';
 import type { Language, PublicConfig } from './types';
 import { apiRequest } from './utils/api';
 import { runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
+import { getGoogleMapsApiKey, isGoogleMapsEnabled } from './utils/mapsConfig';
 
-const WelcomePage = lazy(() => import('./pages/WelcomePage').then((m) => ({ default: m.WelcomePage })));
-const PublicWebsitePage = lazy(() => import('./pages/PublicWebsitePage').then((m) => ({ default: m.PublicWebsitePage })));
-const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
-const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
-const AccountDeletionPage = lazy(() => import('./pages/AccountDeletionPage').then((m) => ({ default: m.AccountDeletionPage })));
-const PassengerApp = lazy(() => import('./pages/passenger/PassengerApp').then((m) => ({ default: m.PassengerApp })));
-const PartnerApp = lazy(() => import('./pages/partner/PartnerApp').then((m) => ({ default: m.PartnerApp })));
-const AdminPortal = lazy(() => import('./pages/admin/AdminPortal').then((m) => ({ default: m.AdminPortal })));
-const PublicTripTrackingPage = lazy(() =>
-  import('./pages/PublicTripTrackingPage').then((m) => ({ default: m.PublicTripTrackingPage }))
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+  moduleKey: string
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    const delays = [0, 350, 900];
+    let lastError: unknown;
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (delays[attempt] > 0) {
+        await new Promise((r) => window.setTimeout(r, delays[attempt]));
+      }
+      try {
+        const mod = await loader();
+        try {
+          sessionStorage.removeItem(`pr_chunk_reload_${moduleKey}`);
+        } catch {
+          // ignore
+        }
+        return mod;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    const msg = lastError instanceof Error ? lastError.message : String(lastError || '');
+    const isDynamicImportErr =
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed') ||
+      msg.includes('Loading chunk');
+    if (isDynamicImportErr && typeof window !== 'undefined') {
+      try {
+        const guardKey = `pr_chunk_reload_${moduleKey}`;
+        if (!sessionStorage.getItem(guardKey)) {
+          sessionStorage.setItem(guardKey, '1');
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    throw lastError;
+  });
+}
+
+const WelcomePage = lazyWithRetry(() => import('./pages/WelcomePage').then((m) => ({ default: m.WelcomePage })), 'welcome');
+const PublicWebsitePage = lazyWithRetry(() => import('./pages/PublicWebsitePage').then((m) => ({ default: m.PublicWebsitePage })), 'website');
+const AboutPage = lazyWithRetry(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })), 'about');
+const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })), 'privacy');
+const AccountDeletionPage = lazyWithRetry(() => import('./pages/AccountDeletionPage').then((m) => ({ default: m.AccountDeletionPage })), 'delete_account');
+const PassengerApp = lazyWithRetry(() => import('./pages/passenger/PassengerApp').then((m) => ({ default: m.PassengerApp })), 'passenger');
+const PartnerApp = lazyWithRetry(() => import('./pages/partner/PartnerApp').then((m) => ({ default: m.PartnerApp })), 'partner');
+const AdminPortal = lazyWithRetry(() => import('./pages/admin/AdminPortal').then((m) => ({ default: m.AdminPortal })), 'admin');
+const PublicTripTrackingPage = lazyWithRetry(
+  () => import('./pages/PublicTripTrackingPage').then((m) => ({ default: m.PublicTripTrackingPage })),
+  'track'
 );
 
 function normalizePath(pathname: string): string {
@@ -82,7 +126,31 @@ export default function App() {
     }
     return DEFAULT_PUBLIC_CONFIG;
   });
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+
+  const lastAppliedTsRef = React.useRef<number>(Number(config.themeConfig?.updatedAt || 0));
+  const lastConfigSigRef = React.useRef<string>('');
+  const lastFocusFetchAtRef = React.useRef<number>(0);
+
+  const buildConfigSig = useCallback((c: PublicConfig): string => {
+    try {
+      return JSON.stringify({
+        themeConfig: c.themeConfig || null,
+        uiControls: c.uiControls || null,
+        scheduleDefaults: c.scheduleDefaults || null,
+        goNowMinOfferPct: c.goNowMinOfferPct,
+        goNowMaxOfferPct: c.goNowMaxOfferPct,
+        fleetCount: Array.isArray(c.fleet) ? c.fleet.length : 0,
+      });
+    } catch {
+      return String(Date.now());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!lastConfigSigRef.current) {
+      lastConfigSigRef.current = buildConfigSig(config);
+    }
+  }, [buildConfigSig, config]);
 
   const navigate = (nextPath: string) => {
     const clean = normalizePath(nextPath);
@@ -108,51 +176,179 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Always start every route/view cleanly at the top of the screen
   useEffect(() => {
-    const onQuota = () => {
-      setQuotaExceeded(true);
-      notifyToast(
-        tr(
-          lang,
-          'Google Maps demo quota reached. Interactive OpenStreetMap fallback is active.',
-          'گوگل میپس ڈیمو کوٹہ مکمل ہو گیا۔ اس وقت انٹرایکٹو اوپن اسٹریٹ میپ فعال ہے۔'
-        ),
-        { type: 'warning' }
-      );
-    };
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
-  }, [lang]);
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [path]);
 
-  const fetchConfig = useCallback(() => {
-    apiRequest<PublicConfig>('/api/public/config')
-      .then((res) => {
-        if (res && Array.isArray(res.fleet) && res.fleet.length > 0) {
-          setConfig(res);
-          try {
-            localStorage.setItem('pr_cached_public_config', JSON.stringify(res));
-          } catch {
-            // ignore quota exceeded for large custom image
-          }
+  // Global Background Scroll-Lock: whenever any modal, popup, or sheet overlay is open, prevent background page scrolling
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const MODAL_SELECTOR = [
+      '[data-pr-modal="true"]',
+      'div.fixed.inset-0.z-50',
+      'div.fixed.inset-0[class*="z-["]',
+    ].join(',');
+
+    const syncScrollLock = () => {
+      const candidates = document.querySelectorAll<HTMLElement>(MODAL_SELECTOR);
+      let hasOpenModal = false;
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (!el || el.dataset.prScrollIgnore === 'true') continue;
+        const style = window.getComputedStyle(el);
+        if (
+          style.display === 'none' ||
+          style.visibility === 'hidden' ||
+          style.pointerEvents === 'none' ||
+          Number(style.opacity || '1') === 0
+        ) {
+          continue;
         }
-      })
-      .catch(() => {
-        // Keep cached or DEFAULT_PUBLIC_CONFIG safely on static/offline hosting
-      });
+        hasOpenModal = true;
+        break;
+      }
+
+      if (hasOpenModal) {
+        if (document.documentElement.dataset.prScrollLocked !== '1') {
+          document.documentElement.dataset.prScrollLocked = '1';
+          document.documentElement.style.overflow = 'hidden';
+          document.body.style.overflow = 'hidden';
+          document.body.style.overscrollBehavior = 'none';
+        }
+      } else if (document.documentElement.dataset.prScrollLocked === '1') {
+        delete document.documentElement.dataset.prScrollLocked;
+        document.documentElement.style.overflow = '';
+        document.body.style.overflow = '';
+        document.body.style.overscrollBehavior = '';
+      }
+    };
+
+    syncScrollLock();
+    const observer = new MutationObserver(() => {
+      syncScrollLock();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-pr-modal'],
+    });
+
+    return () => {
+      observer.disconnect();
+      delete document.documentElement.dataset.prScrollLocked;
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      document.body.style.overscrollBehavior = '';
+    };
   }, []);
 
+  const fetchConfig = useCallback(
+    (force = false) => {
+      apiRequest<PublicConfig>('/api/public/config')
+        .then((res) => {
+          if (!res || !Array.isArray(res.fleet) || res.fleet.length === 0) return;
+
+          let lockUntil = 0;
+          let cached: PublicConfig | null = null;
+          try {
+            lockUntil = Number(localStorage.getItem('pr_admin_config_lock_until') || '0');
+            const raw = localStorage.getItem('pr_cached_public_config');
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && Array.isArray(parsed.fleet)) cached = parsed;
+            }
+          } catch {
+            // ignore storage errors
+          }
+
+          const resTs = Number(res.themeConfig?.updatedAt || 0);
+          const cachedTs = Number(cached?.themeConfig?.updatedAt || 0);
+          const highestLocalTs = Math.max(lastAppliedTsRef.current, cachedTs);
+
+          // Prevent stale server responses from overwriting recent Admin edits (both in-session & during lock window)
+          let effectiveConfig: PublicConfig = res;
+          if ((Date.now() < lockUntil && !force && resTs <= highestLocalTs) || (cached && cachedTs > resTs)) {
+            effectiveConfig = {
+              ...res,
+              themeConfig: cached?.themeConfig || res.themeConfig,
+              uiControls: cached?.uiControls || res.uiControls,
+            };
+          } else if (resTs > lastAppliedTsRef.current) {
+            lastAppliedTsRef.current = resTs;
+          }
+
+          const nextSig = buildConfigSig(effectiveConfig);
+          if (nextSig !== lastConfigSigRef.current) {
+            lastConfigSigRef.current = nextSig;
+            setConfig(effectiveConfig);
+            try {
+              localStorage.setItem('pr_cached_public_config', JSON.stringify(effectiveConfig));
+            } catch {
+              // ignore quota exceeded for large custom image
+            }
+          }
+        })
+        .catch(() => {
+          // Keep cached or DEFAULT_PUBLIC_CONFIG safely on static/offline hosting
+        });
+    },
+    [buildConfigSig]
+  );
+
   useEffect(() => {
-    fetchConfig();
-    const onRefresh = () => fetchConfig();
+    fetchConfig(false);
+
+    const onRefresh = () => fetchConfig(true);
+    const onFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastFocusFetchAtRef.current < 4000) return;
+      lastFocusFetchAtRef.current = now;
+      fetchConfig(false);
+    };
+    const onApplyLocalConfig = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ themeConfig?: PublicConfig['themeConfig']; uiControls?: PublicConfig['uiControls'] }>)?.detail;
+      if (!detail) return;
+      const incomingTs = Number(detail.themeConfig?.updatedAt || Date.now());
+      lastAppliedTsRef.current = Math.max(lastAppliedTsRef.current, incomingTs);
+      setConfig((prev) => {
+        const next: PublicConfig = {
+          ...prev,
+          ...(detail.themeConfig ? { themeConfig: { ...(prev.themeConfig || {}), ...detail.themeConfig, updatedAt: incomingTs } } : {}),
+          ...(detail.uiControls ? { uiControls: { ...(prev.uiControls || DEFAULT_PUBLIC_CONFIG.uiControls), ...detail.uiControls } } : {}),
+        };
+        lastConfigSigRef.current = buildConfigSig(next);
+        try {
+          localStorage.setItem('pr_cached_public_config', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    };
+
     window.addEventListener('pr:refresh-config', onRefresh);
-    window.addEventListener('focus', onRefresh);
-    const poll = window.setInterval(onRefresh, 30000);
+    window.addEventListener('pr:apply-local-config', onApplyLocalConfig);
+    window.addEventListener('focus', onFocus);
+    const poll = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      fetchConfig(false);
+    }, 30000);
     return () => {
       window.removeEventListener('pr:refresh-config', onRefresh);
-      window.removeEventListener('focus', onRefresh);
+      window.removeEventListener('pr:apply-local-config', onApplyLocalConfig);
+      window.removeEventListener('focus', onFocus);
       window.clearInterval(poll);
     };
-  }, [fetchConfig]);
+  }, [fetchConfig, buildConfigSig]);
 
   const handleLanguageChange = (nextLang: Language) => {
     setLang(nextLang);
@@ -163,17 +359,14 @@ export default function App() {
     }
   };
 
-  const mapsApiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
-  const hasMapsKey = mapsApiKey.length > 10;
+  const mapsEnabled = isGoogleMapsEnabled();
+  const mapsApiKey = getGoogleMapsApiKey();
 
   const content = (
     <MotionConfig reducedMotion="user">
       <ThemeProvider config={config}>
         <ToastProvider lang={lang}>
           <FirebaseProviderOrChildren
-            quotaExceeded={quotaExceeded}
-            hasMapsKey={hasMapsKey}
-            onDismissQuota={() => setQuotaExceeded(false)}
             lang={lang}
             path={path}
             config={config}
@@ -186,7 +379,7 @@ export default function App() {
     </MotionConfig>
   );
 
-  return hasMapsKey ? (
+  return mapsEnabled ? (
     <APIProvider apiKey={mapsApiKey} language={lang === 'ur' ? 'ur' : 'en'} region="PK">
       {content}
     </APIProvider>
@@ -197,14 +390,11 @@ export default function App() {
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-screen bg-[#000000] flex items-center justify-center">
-    <div className="w-9 h-9 rounded-full border-2 border-[#D4A017]/25 border-t-[#F4C430] animate-spin" />
+    <div className="w-9 h-9 rounded-full border-2 border-ds-gold/25 border-t-[#F4C430] animate-spin" />
   </div>
 );
 
 const FirebaseProviderOrChildren: React.FC<{
-  quotaExceeded: boolean;
-  hasMapsKey: boolean;
-  onDismissQuota: () => void;
   lang: Language;
   path: string;
   config: PublicConfig;
@@ -212,9 +402,6 @@ const FirebaseProviderOrChildren: React.FC<{
   onNavigate: (p: string) => void;
   onRefreshConfig: () => void;
 }> = ({
-  quotaExceeded,
-  hasMapsKey,
-  onDismissQuota,
   lang,
   path,
   config,
@@ -224,26 +411,6 @@ const FirebaseProviderOrChildren: React.FC<{
 }) => (
   <FirebaseProvider>
     <ErrorBoundary>
-      {quotaExceeded && hasMapsKey && (
-        <div className="sticky top-0 z-50 bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 max-w-5xl mx-auto">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>
-              <strong>{tr(lang, 'Google Maps Demo API Quota Reached:', 'گوگل میپس ڈیمو کوٹہ مکمل ہو گیا:')}</strong>{' '}
-              {tr(lang, 'Fallback interactive OpenStreetMap view is active.', 'اس وقت انٹرایکٹو اوپن اسٹریٹ میپ فعال ہے۔')}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onDismissQuota}
-            aria-label="Dismiss quota banner"
-            className="p-1 rounded hover:bg-amber-200/60"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       <Suspense fallback={<RouteFallback />}>
         {path === '/' && (
           <WelcomePage config={config} lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />

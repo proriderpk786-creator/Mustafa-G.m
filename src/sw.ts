@@ -101,10 +101,15 @@ sw.addEventListener('push', (event: SWPushEvent) => {
     payload = { title: 'PRO RIDER AI', body: rawText || 'New ride alert' };
   }
 
-  const title = String(payload.title || '🔔 PRO RIDER AI Ride Alert');
-  const body = String(payload.body || 'New ride request nearby — open app now.');
-  const tag = String(payload.tag || `prorider-push-${Date.now()}`);
-  const targetUrl = String(payload.url || '/?portal=partner');
+  const bookingId = payload.bookingId ? String(payload.bookingId) : null;
+  const title = String(payload.title || '📞 PRO RIDER AI · Incoming Ride Call');
+  const body = String(payload.body || 'New ride request nearby — tap to open and accept now.');
+  const tag = String(payload.tag || (bookingId ? `prorider-ride-${bookingId}` : `prorider-push-${Date.now()}`));
+  const baseUrl = String(payload.url || '/?portal=partner');
+  const targetUrl =
+    bookingId && !baseUrl.includes('incomingRide=')
+      ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}incomingRide=${encodeURIComponent(bookingId)}`
+      : baseUrl;
   const urgent = payload.urgent !== false;
 
   const showOptions: SWNotificationOptions = {
@@ -113,15 +118,17 @@ sw.addEventListener('push', (event: SWPushEvent) => {
     badge: '/pwa-192x192.png',
     tag,
     renotify: true,
+    silent: false,
     requireInteraction: urgent,
-    vibrate: urgent ? [450, 150, 450, 150, 450, 150, 450, 150, 450] : [250, 120, 250],
+    vibrate: urgent ? [600, 220, 600, 220, 600, 220, 600, 220, 600] : [250, 120, 250],
     data: {
       url: targetUrl,
-      bookingId: payload.bookingId || null,
+      bookingId,
       isOfflineNotice: Boolean(payload.isOfflineNotice),
     },
     actions: [
-      { action: 'open', title: 'Open Ride · کھولیں' },
+      { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },
+      { action: 'dismiss', title: 'Dismiss · بند کریں' },
     ],
   };
 
@@ -135,6 +142,7 @@ sw.addEventListener('push', (event: SWPushEvent) => {
             type: 'PR_PUSH_RIDE',
             payload: {
               ...payload,
+              bookingId,
               title,
               body,
               url: targetUrl,
@@ -155,15 +163,26 @@ sw.addEventListener('message', (event: SWMessageEvent) => {
     return;
   }
   if (data.type === 'SHOW_LOCAL_NOTIFICATION' && data.title) {
+    const bookingId = data.bookingId ? String(data.bookingId) : null;
+    const baseUrl = String(data.url || '/?portal=partner');
+    const targetUrl =
+      bookingId && !baseUrl.includes('incomingRide=')
+        ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}incomingRide=${encodeURIComponent(bookingId)}`
+        : baseUrl;
     const promise = sw.registration.showNotification(String(data.title), {
       body: String(data.body || ''),
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
       tag: String(data.tag || `prorider-local-${Date.now()}`),
       renotify: true,
+      silent: false,
       requireInteraction: data.urgent !== false,
-      vibrate: [400, 150, 400, 150, 400, 150, 400],
-      data: { url: String(data.url || '/?portal=partner'), bookingId: data.bookingId || null },
+      vibrate: [600, 220, 600, 220, 600, 220, 600],
+      data: { url: targetUrl, bookingId },
+      actions: [
+        { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },
+        { action: 'dismiss', title: 'Dismiss · بند کریں' },
+      ],
     });
     if (event.waitUntil) event.waitUntil(promise);
   }
@@ -171,6 +190,9 @@ sw.addEventListener('message', (event: SWMessageEvent) => {
 
 sw.addEventListener('notificationclick', (event: SWNotificationEvent) => {
   event.notification.close();
+  if (event.action === 'dismiss') {
+    return;
+  }
   const targetPath = String(event.notification?.data?.url || '/?portal=partner');
   const fullTargetUrl = new URL(targetPath, sw.location.origin).href;
 

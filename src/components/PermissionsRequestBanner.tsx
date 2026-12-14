@@ -125,14 +125,14 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
   };
 
   return (
-    <div className="pr-preserve-light rounded-2xl border border-[#D4A017]/40 bg-gradient-to-r from-[#16161B] via-[#0D0D10] to-[#261E0A] text-white p-4 sm:p-5 shadow-lg space-y-3.5">
+    <div className="pr-preserve-light rounded-2xl border border-ds-gold/40 bg-gradient-to-r from-[#16161B] via-ds-obsidian to-[#261E0A] text-white p-4 sm:p-5 shadow-lg space-y-3.5">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F4C430] to-[#B8860B] text-[#0D0D10] flex items-center justify-center shrink-0 font-bold shadow-sm">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-ds-gold-bright to-ds-gold-deep text-ds-text flex items-center justify-center shrink-0 font-bold shadow-sm">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-display text-sm sm:text-base font-bold text-[#F4C430]">
+            <h3 className="font-display text-sm sm:text-base font-bold text-ds-gold-bright">
               {tr(lang, 'Device Permissions & Notification Bell', 'ڈیوائس اجازتیں اور نوٹیفکیشن بیل کنٹرول')}
             </h3>
             <p className="text-xs text-zinc-300 leading-snug">
@@ -173,7 +173,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
             onClick={handleRequestLocation}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 border border-zinc-700 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors disabled:opacity-50"
           >
-            <MapPin className="w-3.5 h-3.5 text-[#F4C430]" />
+            <MapPin className="w-3.5 h-3.5 text-ds-gold-bright" />
             {tr(lang, 'Allow Location', 'لوکیشن آن کریں')}
           </button>
         )}
@@ -187,7 +187,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
             type="button"
             disabled={busyKey !== null}
             onClick={handleRequestNotifications}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F4C430] text-[#0D0D10] text-xs font-bold hover:bg-[#E5B520] transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ds-gold-bright text-ds-text text-xs font-bold hover:bg-ds-gold-soft transition-colors disabled:opacity-50"
           >
             <Bell className="w-3.5 h-3.5" />
             {tr(lang, 'Allow Notifications', 'نوٹیفکیشن کی اجازت')}
@@ -205,7 +205,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
             onClick={handleRequestCamera}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 border border-zinc-700 text-white text-xs font-semibold hover:bg-zinc-700 transition-colors disabled:opacity-50"
           >
-            <Camera className="w-3.5 h-3.5 text-[#D4A017]" />
+            <Camera className="w-3.5 h-3.5 text-ds-gold" />
             {tr(lang, 'Allow Camera', 'کیمرہ کی اجازت')}
           </button>
         )}
@@ -214,7 +214,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
       {/* In-App Notification Bell Tone Controls */}
       <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-zinc-400 mr-1">
+          <span className="text-ds-micro font-semibold text-zinc-400 mr-1">
             {tr(lang, 'Ride Bell Tone:', 'بیل کی آواز:')}
           </span>
           {RIDE_BELL_OPTIONS.map((opt) => {
@@ -224,9 +224,9 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
                 key={opt.id}
                 type="button"
                 onClick={() => updateBell(opt.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                className={`px-2.5 py-1 rounded-lg text-ds-micro font-semibold border transition-colors ${
                   selected
-                    ? 'bg-[#F4C430] text-[#0D0D10] border-[#F4C430]'
+                    ? 'bg-ds-gold-bright text-ds-text border-ds-gold-bright'
                     : 'bg-zinc-900/90 text-zinc-300 border-zinc-700 hover:bg-zinc-800'
                 }`}
               >
@@ -239,7 +239,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
         <button
           type="button"
           onClick={() => playRideBell(activeBell === 'muted' ? 'soft_gold' : activeBell)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[#F4C430] text-[11px] font-bold transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-ds-gold-bright text-ds-micro font-bold transition-colors"
         >
           <Volume2 className="w-3.5 h-3.5" />
           {tr(lang, 'Test Bell', 'بیل ٹیسٹ')}
@@ -247,14 +247,14 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
       </div>
 
       {errorMsg && (
-        <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2 text-ds-micro text-amber-200 flex flex-wrap items-center justify-between gap-2">
           <span>{errorMsg}</span>
           {inIframe && typeof window !== 'undefined' && (
             <a
               href={window.location.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4C430] text-[#0D0D10] font-bold whitespace-nowrap hover:bg-[#E5B520]"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-ds-gold-bright text-ds-text font-bold whitespace-nowrap hover:bg-ds-gold-soft"
             >
               <ExternalLink className="w-3 h-3" />
               {tr(lang, 'Open Full Tab', 'نئے ٹیب میں کھولیں')}

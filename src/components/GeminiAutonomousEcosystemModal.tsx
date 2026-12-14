@@ -274,19 +274,19 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
       <div
         onClick={(e) => e.stopPropagation()}
         className={`w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border ${
-          isDark ? 'bg-[#101116] border-[#D4A017]/50 text-white' : 'bg-white border-zinc-200 text-[#0D0D10]'
+          isDark ? 'bg-[#101116] border-ds-gold/50 text-white' : 'bg-white border-zinc-200 text-ds-text'
         }`}
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#0D0D10] via-[#1B1910] to-[#0D0D10] text-white px-5 sm:px-6 py-4 flex items-center justify-between border-b-2 border-[#D4A017] shrink-0">
+        <div className="bg-gradient-to-r from-ds-obsidian via-[#1B1910] to-ds-obsidian text-white px-5 sm:px-6 py-4 flex items-center justify-between border-b-2 border-ds-gold shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FEF08A] via-[#F4C430] to-[#D4A017] text-[#0D0D10] flex items-center justify-center shadow-lg shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FEF08A] via-ds-gold-bright to-ds-gold text-ds-text flex items-center justify-center shadow-lg shrink-0">
               <Brain className="w-5 h-5 animate-pulse" />
             </div>
             <div className="min-w-0">
               <div className="font-display font-black text-base sm:text-lg text-white flex flex-wrap items-center gap-2">
                 <span className="truncate">{tr(lang, 'Gemini Autonomous Transport Ecosystem', 'جیمنائی خودمختار ٹرانسپورٹ ایکو سسٹم')}</span>
-                <span className="px-2 py-0.5 rounded-full bg-[#D4A017]/20 border border-[#D4A017] text-[#F4C430] text-[10px] font-mono font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-ds-gold/20 border border-ds-gold text-ds-gold-bright text-ds-2xs font-mono font-bold">
                   LIVE 4-PILLAR CORE
                 </span>
               </div>
@@ -309,7 +309,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
               className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white"
               title={tr(lang, 'Refresh Telemetry', 'ڈیٹا تازہ کریں')}
             >
-              <RefreshCw className={`w-4 h-4 ${loadingOverview ? 'animate-spin text-[#F4C430]' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loadingOverview ? 'animate-spin text-ds-gold-bright' : ''}`} />
             </button>
             <button
               type="button"
@@ -328,7 +328,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             onClick={() => setActivePillar(1)}
             className={`py-3 px-3 rounded-2xl flex flex-col items-center gap-1 transition-all ${
               activePillar === 1
-                ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] shadow-md font-extrabold'
+                ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold text-ds-text shadow-md font-extrabold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
             }`}
           >
@@ -340,14 +340,14 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             onClick={() => setActivePillar(2)}
             className={`py-3 px-3 rounded-2xl flex flex-col items-center gap-1 transition-all relative ${
               activePillar === 2
-                ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] shadow-md font-extrabold'
+                ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold text-ds-text shadow-md font-extrabold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
             }`}
           >
             <Eye className="w-4 h-4" />
             <span className="truncate">{tr(lang, '2. Safety & Vision', '2. حفاظتی مانیٹرنگ')}</span>
             {openAlertsCount > 0 && (
-              <span className="absolute top-1.5 right-2 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-mono">
+              <span className="absolute top-1.5 right-2 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-ds-3xs font-mono">
                 {openAlertsCount}
               </span>
             )}
@@ -357,7 +357,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             onClick={() => setActivePillar(3)}
             className={`py-3 px-3 rounded-2xl flex flex-col items-center gap-1 transition-all ${
               activePillar === 3
-                ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] shadow-md font-extrabold'
+                ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold text-ds-text shadow-md font-extrabold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
             }`}
           >
@@ -369,7 +369,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             onClick={() => setActivePillar(4)}
             className={`py-3 px-3 rounded-2xl flex flex-col items-center gap-1 transition-all ${
               activePillar === 4
-                ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0D0D10] shadow-md font-extrabold'
+                ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold text-ds-text shadow-md font-extrabold'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
             }`}
           >
@@ -384,7 +384,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-[#D4A017]">
+                  <span className="text-ds-2xs font-black uppercase tracking-widest text-ds-gold">
                     PILLAR 1 · LIVE PREDICTIVE ROUTING
                   </span>
                   <h3 className="font-display text-xl font-bold">
@@ -396,18 +396,18 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Corridor City', 'شہر')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Corridor City', 'شہر')}</label>
                   <input
                     type="text"
                     value={routingCity}
                     onChange={(e) => setRoutingCity(e.target.value)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Distance (km)', 'فاصلہ (کلومیٹر)')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Distance (km)', 'فاصلہ (کلومیٹر)')}</label>
                   <input
                     type="number"
                     min={1}
@@ -415,29 +415,29 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     value={routeDistanceKm}
                     onChange={(e) => setRouteDistanceKm(Math.max(1, Number(e.target.value) || 1))}
                     className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Origin', 'پِک اپ')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Origin', 'پِک اپ')}</label>
                   <input
                     type="text"
                     value={pickupLabel}
                     onChange={(e) => setPickupLabel(e.target.value)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Destination', 'منزل')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Destination', 'منزل')}</label>
                   <input
                     type="text"
                     value={dropoffLabel}
                     onChange={(e) => setDropoffLabel(e.target.value)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
@@ -447,7 +447,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                 type="button"
                 disabled={routeBusy}
                 onClick={() => void runPillar1Routing()}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-ds-gold to-ds-gold-bright text-ds-text font-extrabold text-xs flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
               >
                 {routeBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                 <span>{tr(lang, 'Compute Live Gemini Predictive Route', 'لائیو جیمنائی پریڈکٹیو روٹ نکالیں')}</span>
@@ -457,26 +457,26 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-                      <div className="text-[11px] text-zinc-500 font-bold">{tr(lang, 'Primary Corridor', 'تجویز کردہ راستہ')}</div>
-                      <div className="font-display font-bold text-sm text-[#D4A017] mt-1">{routeResult.recommendedCorridor}</div>
-                      <div className="text-[11px] text-zinc-400 mt-0.5">{tr(lang, 'Alt:', 'متبادل:')} {routeResult.alternateCorridor}</div>
+                      <div className="text-ds-micro text-zinc-500 font-bold">{tr(lang, 'Primary Corridor', 'تجویز کردہ راستہ')}</div>
+                      <div className="font-display font-bold text-sm text-ds-gold mt-1">{routeResult.recommendedCorridor}</div>
+                      <div className="text-ds-micro text-zinc-400 mt-0.5">{tr(lang, 'Alt:', 'متبادل:')} {routeResult.alternateCorridor}</div>
                     </div>
                     <div className="p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-                      <div className="text-[11px] text-zinc-500 font-bold">{tr(lang, 'Time Saved & Congestion', 'وقت کی بچت')}</div>
+                      <div className="text-ds-micro text-zinc-500 font-bold">{tr(lang, 'Time Saved & Congestion', 'وقت کی بچت')}</div>
                       <div className="font-display font-bold text-sm text-emerald-500 mt-1">
                         -{routeResult.estimatedTimeSavedMin} mins
                       </div>
-                      <div className="text-[11px] text-zinc-400 mt-0.5">Congestion: {routeResult.congestionScore}/100</div>
+                      <div className="text-ds-micro text-zinc-400 mt-0.5">Congestion: {routeResult.congestionScore}/100</div>
                     </div>
                     <div className="p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-                      <div className="text-[11px] text-zinc-500 font-bold">{tr(lang, 'Fuel Efficiency', 'ایندھن کی بچت')}</div>
-                      <div className="font-display font-bold text-sm text-[#D4A017] mt-1">
+                      <div className="text-ds-micro text-zinc-500 font-bold">{tr(lang, 'Fuel Efficiency', 'ایندھن کی بچت')}</div>
+                      <div className="font-display font-bold text-sm text-ds-gold mt-1">
                         +{routeResult.fuelEfficiencyGainPct}% Saved
                       </div>
-                      <div className="text-[11px] text-zinc-400 mt-0.5 font-mono">{routeResult.modelUsed || 'gemini'}</div>
+                      <div className="text-ds-micro text-zinc-400 mt-0.5 font-mono">{routeResult.modelUsed || 'gemini'}</div>
                     </div>
                   </div>
-                  <div className="p-4 rounded-2xl border border-[#D4A017]/40 bg-[#17140B] text-white text-xs leading-relaxed">
+                  <div className="p-4 rounded-2xl border border-ds-gold/40 bg-ds-obsidian-soft text-white text-xs leading-relaxed">
                     {routeResult.advisorySummary}
                   </div>
                 </div>
@@ -488,7 +488,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-[#D4A017]">
+                  <span className="text-ds-2xs font-black uppercase tracking-widest text-ds-gold">
                     PILLAR 2 · COMPUTER VISION & ACOUSTIC TELEMETRY
                   </span>
                   <h3 className="font-display text-xl font-bold">
@@ -506,7 +506,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Speed (km/h)', 'رفتار')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Speed (km/h)', 'رفتار')}</label>
                   <input
                     type="number"
                     min={0}
@@ -514,12 +514,12 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     value={safetySpeedKmh}
                     onChange={(e) => setSafetySpeedKmh(Number(e.target.value) || 0)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Cabin Sound (dB)', 'صوتی سطح (dB)')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Cabin Sound (dB)', 'صوتی سطح (dB)')}</label>
                   <input
                     type="number"
                     min={20}
@@ -527,18 +527,18 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     value={safetyAcousticDb}
                     onChange={(e) => setSafetyAcousticDb(Number(e.target.value) || 50)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">{tr(lang, 'Sensor Note', 'سینسر نوٹ')}</label>
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">{tr(lang, 'Sensor Note', 'سینسر نوٹ')}</label>
                   <input
                     type="text"
                     value={safetyNotes}
                     onChange={(e) => setSafetyNotes(e.target.value)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
@@ -549,7 +549,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                   type="button"
                   disabled={safetyBusy}
                   onClick={() => void runPillar2SafetyScan('vision_check')}
-                  className="py-2.5 px-3 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="py-2.5 px-3 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
                   <Eye className="w-4 h-4" />
                   <span>{tr(lang, 'Run Vision Telemetry Check', 'وژن ٹیلی میٹری اسکین')}</span>
@@ -594,21 +594,21 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                             <span>{ev.event_type.toUpperCase()}</span>
                             <span className="opacity-60">·</span>
                             <span>{ev.booking_id || ev.reporter_role}</span>
-                            <span className={`px-1.5 py-0.2 rounded text-[10px] uppercase ${
+                            <span className={`px-1.5 py-0.2 rounded text-ds-2xs uppercase ${
                               ev.status === 'open' ? 'bg-rose-600 text-white' : 'bg-emerald-600/20 text-emerald-400'
                             }`}>
                               {ev.status}
                             </span>
                           </div>
                           <p className="font-semibold">{ev.summary}</p>
-                          {ev.ai_guidance && <p className="text-[11px] opacity-80">{ev.ai_guidance}</p>}
+                          {ev.ai_guidance && <p className="text-ds-micro opacity-80">{ev.ai_guidance}</p>}
                         </div>
                         {ev.status === 'open' && (
                           <button
                             type="button"
                             disabled={resolvingId === ev.id}
                             onClick={() => void resolveSafetyEvent(ev.id)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-ds-micro shrink-0"
                           >
                             {resolvingId === ev.id ? '...' : tr(lang, 'Mark Resolved', 'حل شدہ کریں')}
                           </button>
@@ -625,14 +625,14 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-[#D4A017]">
+                  <span className="text-ds-2xs font-black uppercase tracking-widest text-ds-gold">
                     PILLAR 3 · REAL-TIME MARKET EQUILIBRIUM
                   </span>
                   <h3 className="font-display text-xl font-bold">
                     {tr(lang, 'Dynamic Pricing & Supply-Demand Engine', 'ڈائنامک پرائسنگ اور سپلائی ڈیمانڈ توازن')}
                   </h3>
                 </div>
-                <span className="font-mono text-xs font-bold text-[#F4C430]">
+                <span className="font-mono text-xs font-bold text-ds-gold-bright">
                   LIVE SUPPLY: {overview?.metrics.onlinePartners ?? 0} · DEMAND: {overview?.metrics.searchingRides ?? 0}
                 </span>
               </div>
@@ -645,7 +645,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     onClick={() => setPricingWeather(w)}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-bold uppercase ${
                       pricingWeather === w
-                        ? 'bg-[#D4A017] text-[#0D0D10] border-[#F4C430]'
+                        ? 'bg-ds-gold text-ds-text border-ds-gold-bright'
                         : isDark
                         ? 'bg-zinc-900 border-zinc-800 text-zinc-300'
                         : 'bg-zinc-50 border-zinc-200 text-zinc-700'
@@ -657,8 +657,8 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
               </div>
 
               <div className="flex flex-wrap items-end gap-3">
-                <div className="flex-1 min-w-[160px]">
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                <div className="flex-1 min-w-[10rem]">
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">
                     {tr(lang, 'Base Tariff (PKR)', 'بنیادی کرایہ (روپے)')}
                   </label>
                   <input
@@ -668,7 +668,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     value={pricingBaseFare}
                     onChange={(e) => setPricingBaseFare(Math.max(100, Number(e.target.value) || 100))}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs font-mono ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
@@ -676,7 +676,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                   type="button"
                   disabled={pricingBusy}
                   onClick={() => void runPillar3DynamicPricing()}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs flex items-center gap-2 disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-ds-gold to-ds-gold-bright text-ds-text font-extrabold text-xs flex items-center gap-2 disabled:opacity-60"
                 >
                   {pricingBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <DollarSign className="w-4 h-4" />}
                   <span>{tr(lang, 'Calculate Live AI Tariff', 'لائیو اے آئی کرایہ نکالیں')}</span>
@@ -684,21 +684,21 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
               </div>
 
               {pricingResult && (
-                <div className="p-4 rounded-2xl border border-[#D4A017]/50 bg-[#17140B] text-white space-y-2">
+                <div className="p-4 rounded-2xl border border-ds-gold/50 bg-ds-obsidian-soft text-white space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="text-[11px] text-zinc-400 block">{tr(lang, 'Recommended Fare', 'تجویز کردہ کرایہ')}</span>
-                      <span className="font-mono text-2xl font-black text-[#F4C430]">
+                      <span className="text-ds-micro text-zinc-400 block">{tr(lang, 'Recommended Fare', 'تجویز کردہ کرایہ')}</span>
+                      <span className="font-mono text-2xl font-black text-ds-gold-bright">
                         Rs. {Number(pricingResult.recommendedFarePkr || 0).toLocaleString()}
                       </span>
                     </div>
                     <div className="text-right font-mono">
                       <span className="text-lg font-black text-emerald-400">{pricingResult.multiplier}x</span>
-                      <span className="block text-[10px] text-zinc-400 uppercase">{pricingResult.demandLevel}</span>
+                      <span className="block text-ds-2xs text-zinc-400 uppercase">{pricingResult.demandLevel}</span>
                     </div>
                   </div>
                   <p className="text-xs text-zinc-300">{pricingResult.rationale}</p>
-                  <div className="text-[11px] font-mono text-zinc-400 pt-1">
+                  <div className="text-ds-micro font-mono text-zinc-400 pt-1">
                     Live Drivers: {pricingResult.liveSupplyCount} · Searching Rides: {pricingResult.liveDemandCount}
                   </div>
                 </div>
@@ -710,7 +710,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-[#D4A017]">
+                  <span className="text-ds-2xs font-black uppercase tracking-widest text-ds-gold">
                     PILLAR 4 · BIOMETRIC & FATIGUE INTERVENTION
                   </span>
                   <h3 className="font-display text-xl font-bold">
@@ -724,7 +724,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">
                     {tr(lang, 'Continuous Drive Duration (mins)', 'مسلسل ڈرائیونگ دورانیہ (منٹ)')}
                   </label>
                   <input
@@ -734,12 +734,12 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     value={driveMinsInput}
                     onChange={(e) => setDriveMinsInput(Math.max(5, Number(e.target.value) || 5))}
                     className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                  <label className="block text-ds-micro font-bold text-zinc-500 mb-1">
                     {tr(lang, 'Harsh Braking / Variance Events', 'اچانک بریک / رفتار کی تبدیلی')}
                   </label>
                   <input
@@ -749,7 +749,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                     value={harshEventsInput}
                     onChange={(e) => setHarshEventsInput(Math.max(0, Number(e.target.value) || 0))}
                     className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
-                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-[#0D0D10]'
+                      isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-zinc-50 border-zinc-200 text-ds-text'
                     }`}
                   />
                 </div>
@@ -759,7 +759,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                 type="button"
                 disabled={driverCheckBusy}
                 onClick={() => void runPillar4DriverCheck()}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-ds-gold to-ds-gold-bright text-ds-text font-extrabold text-xs flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {driverCheckBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
                 <span>{tr(lang, 'Evaluate Driver Fatigue Telemetry', 'ڈرائیور تھکن ٹیلی میٹری چیک کریں')}</span>
@@ -804,13 +804,13 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
                         <div className="min-w-0 flex-1">
                           <div className="font-bold flex items-center gap-2">
                             <span>{dt.partner_name}</span>
-                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#D4A017]/20 text-[#D4A017]">
+                            <span className="font-mono text-ds-2xs px-1.5 py-0.5 rounded bg-ds-gold/20 text-ds-gold">
                               {dt.fatigue_status.toUpperCase()} · {dt.fatigue_score}%
                             </span>
                           </div>
-                          <p className="text-[11px] opacity-75 truncate">{dt.last_ai_tip}</p>
+                          <p className="text-ds-micro opacity-75 truncate">{dt.last_ai_tip}</p>
                         </div>
-                        <span className="font-mono text-[11px] text-zinc-400 shrink-0">
+                        <span className="font-mono text-ds-micro text-zinc-400 shrink-0">
                           {dt.continuous_drive_mins}m drive
                         </span>
                       </div>
@@ -828,7 +828,7 @@ export const GeminiAutonomousEcosystemModal: React.FC<GeminiAutonomousEcosystemM
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-extrabold"
+            className="px-5 py-2 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-extrabold"
           >
             {tr(lang, 'Close Ecosystem Dashboard', 'ڈیش بورڈ بند کریں')}
           </button>

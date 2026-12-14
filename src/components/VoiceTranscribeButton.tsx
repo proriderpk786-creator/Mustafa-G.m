@@ -129,10 +129,10 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
         recording
           ? 'bg-red-600 text-white animate-pulse'
           : transcribing
-          ? 'bg-amber-100 text-[#B8860B]'
+          ? 'bg-amber-100 text-ds-gold-deep'
           : isDark
-          ? 'text-zinc-200 hover:text-[#F4C430] hover:bg-zinc-800 border border-zinc-700'
-          : 'text-zinc-700 hover:text-[#0D0D10] hover:bg-zinc-100 border border-zinc-200'
+          ? 'text-zinc-200 hover:text-ds-gold-bright hover:bg-zinc-800 border border-zinc-700'
+          : 'text-zinc-700 hover:text-ds-text hover:bg-zinc-100 border border-zinc-200'
       } disabled:opacity-40`}
     >
       {transcribing ? (

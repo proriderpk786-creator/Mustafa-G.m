@@ -138,11 +138,11 @@ export const CancellationReasonModal: React.FC<CancellationReasonModalProps> = (
       onClick={() => !busy && onClose()}
     >
       <div
-        className="w-full max-w-md rounded-3xl bg-white text-[#0D0D10] border-2 border-[#D4A017]/50 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
+        className="w-full max-w-md rounded-3xl bg-white text-ds-text border-2 border-ds-gold/50 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 bg-[#0D0D10] text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-ds-obsidian text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/50 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-5 h-5 text-rose-400" />
@@ -153,7 +153,7 @@ export const CancellationReasonModal: React.FC<CancellationReasonModalProps> = (
                   ? tr(lang, 'Cancel Accepted Ride', 'قبول شدہ رائیڈ منسوخ کریں')
                   : tr(lang, 'Cancel Ride Request', 'رائیڈ منسوخ کریں')}
               </h3>
-              <p className="text-[11px] text-zinc-400 truncate font-mono">{booking.id}</p>
+              <p className="text-ds-micro text-zinc-400 truncate font-mono">{booking.id}</p>
             </div>
           </div>
           <button
@@ -239,17 +239,17 @@ export const CancellationReasonModal: React.FC<CancellationReasonModalProps> = (
                     onClick={() => setSelectedCode(opt.code)}
                     className={`pr-no-recolor w-full text-left px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all flex items-center justify-between gap-2.5 ${
                       isSelected
-                        ? 'bg-[#FFF7DC] border-[#D4A017] text-[#0D0D10] ring-2 ring-[#D4A017]/30'
-                        : 'bg-white border-zinc-200 text-zinc-800 hover:border-[#D4A017]/60 hover:bg-zinc-50'
+                        ? 'bg-[#FFF7DC] border-ds-gold text-ds-text ring-2 ring-ds-gold/30'
+                        : 'bg-white border-zinc-200 text-zinc-800 hover:border-ds-gold/60 hover:bg-zinc-50'
                     }`}
                   >
                     <span className="leading-snug">{lang === 'ur' ? opt.ur : opt.en}</span>
                     <span
                       className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                        isSelected ? 'border-[#D4A017] bg-[#D4A017]' : 'border-zinc-300'
+                        isSelected ? 'border-ds-gold bg-ds-gold' : 'border-zinc-300'
                       }`}
                     >
-                      {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#0D0D10]" />}
+                      {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-ds-obsidian" />}
                     </span>
                   </button>
                 );

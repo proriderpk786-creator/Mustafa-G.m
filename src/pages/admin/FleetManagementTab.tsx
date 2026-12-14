@@ -256,11 +256,11 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
       {/* Top Banner with Action Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#D4A017]/15 text-[#8F6400] text-xs font-bold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-ds-gold/15 text-ds-gold-dark text-xs font-bold uppercase tracking-wider mb-2">
             <Car className="w-3.5 h-3.5" />
             {tr(lang, 'Super Admin Fleet Control', 'سپر ایڈمن گاڑیوں کا کنٹرول')}
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+          <h1 className="font-display text-2xl font-bold text-ds-text">
             {tr(lang, 'Manage Eligible Vehicle Categories', 'گاڑیوں کی اقسام اور تصاویر')}
           </h1>
           <p className="text-xs text-zinc-500 mt-1 max-w-2xl">
@@ -274,9 +274,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#0D0D10] hover:bg-zinc-800 text-white font-bold text-xs shadow-md transition-all shrink-0 min-h-[44px]"
+          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-ds-obsidian hover:bg-zinc-800 text-white font-bold text-xs shadow-md transition-all shrink-0 min-h-ds-touch"
         >
-          <Plus className="w-4 h-4 text-[#D4A017]" />
+          <Plus className="w-4 h-4 text-ds-gold" />
           {tr(lang, 'Add Vehicle Category', 'نئی گاڑی کی قسم شامل کریں')}
         </button>
       </div>
@@ -297,12 +297,13 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   <VehicleImage
                     src={f.image_url}
                     alt={f.name}
-                    className="w-full h-full object-cover"
+                    categorySlug={f.slug}
+                    className="w-full h-full object-contain p-2"
                   />
                 ) : (
                   <div className="flex flex-col items-center justify-center text-zinc-400 gap-1.5 p-4 text-center">
-                    <ImageIcon className="w-8 h-8 text-[#D4A017]" />
-                    <span className="text-[11px] font-semibold text-zinc-500">
+                    <ImageIcon className="w-8 h-8 text-ds-gold" />
+                    <span className="text-ds-micro font-semibold text-zinc-500">
                       {tr(lang, 'No original photo uploaded', 'کوئی اصل تصویر اپلوڈ نہیں')}
                     </span>
                   </div>
@@ -310,7 +311,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                 {/* Active / Disabled Badge */}
                 <div className="absolute top-3 left-3">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider shadow-sm ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-ds-micro font-bold uppercase tracking-wider shadow-sm ${
                       f.is_active === 1
                         ? 'bg-emerald-600 text-white'
                         : 'bg-zinc-700 text-zinc-200'
@@ -325,7 +326,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </span>
                 </div>
 
-                <div className="absolute top-3 right-3 bg-[#0D0D10]/85 backdrop-blur text-white text-[10px] font-mono font-bold px-2.5 py-1 rounded-lg">
+                <div className="absolute top-3 right-3 bg-ds-obsidian/85 backdrop-blur text-white text-ds-2xs font-mono font-bold px-2.5 py-1 rounded-lg">
                   {tr(lang, 'Order', 'ترتیب')} #{f.sort_order ?? 10}
                 </div>
               </div>
@@ -333,14 +334,14 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
               {/* Title & Tagline */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base text-[#0D0D10] truncate">
+                  <h3 className="font-display font-bold text-base text-ds-text truncate">
                     {f.name}
                   </h3>
                   <span className="shrink-0 text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-zinc-100 text-zinc-700">
                     {f.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')}
                   </span>
                 </div>
-                <p className="text-xs text-zinc-500 line-clamp-2 min-h-[32px]">
+                <p className="text-xs text-zinc-500 line-clamp-2 min-h-ds-touch-xs">
                   {f.tagline || tr(lang, 'Standard city ride category', 'معیاری شہری سفری کیٹیگری')}
                 </p>
               </div>
@@ -348,22 +349,22 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
               {/* Tariff Details Strip */}
               <div className="mt-4 pt-3 border-t border-zinc-100 grid grid-cols-2 gap-2 text-xs">
                 <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
-                  <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</span>
-                  <span className="font-mono font-bold text-[#0D0D10] text-sm">
+                  <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</span>
+                  <span className="font-mono font-bold text-ds-text text-sm">
                     Rs. {Number(f.base_fare_pkr).toLocaleString()}
                   </span>
                 </div>
                 <div className="bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
-                  <span className="text-[10px] uppercase font-bold text-zinc-400 block">{tr(lang, 'Per-KM Tariff', 'فی کلومیٹر ریٹ')}</span>
-                  <span className="font-mono font-bold text-[#8F6400] text-sm">
+                  <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">{tr(lang, 'Per-KM Tariff', 'فی کلومیٹر ریٹ')}</span>
+                  <span className="font-mono font-bold text-ds-gold-dark text-sm">
                     Rs. {f.per_km_min_pkr}–{f.per_km_max_pkr}
                   </span>
                 </div>
-                <div className="bg-zinc-50 p-2 rounded-xl border border-zinc-100 text-[11px]">
+                <div className="bg-zinc-50 p-2 rounded-xl border border-zinc-100 text-ds-micro">
                   <span className="text-zinc-500">{tr(lang, 'Wait:', 'انتظار:')} </span>
                   <strong className="font-mono text-zinc-800">Rs. {f.waiting_charge_per_min}/{tr(lang, 'min', 'منٹ')}</strong>
                 </div>
-                <div className="bg-zinc-50 p-2 rounded-xl border border-zinc-100 text-[11px]">
+                <div className="bg-zinc-50 p-2 rounded-xl border border-zinc-100 text-ds-micro">
                   <span className="text-zinc-500">{tr(lang, 'Comm:', 'کمیشن:')} </span>
                   <strong className="font-mono text-emerald-700">{f.commission_pct}%</strong>
                 </div>
@@ -371,14 +372,14 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
 
               {/* Eligible Services */}
               <div className="mt-3">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                <div className="text-ds-2xs font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
                   {tr(lang, 'Eligible Services', 'اہل سروسز')}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {(f.services_eligible || []).map((st) => (
                     <span
                       key={st}
-                      className="inline-block px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[#8F6400] text-[10px] font-semibold uppercase"
+                      className="inline-block px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-ds-gold-dark text-ds-2xs font-semibold uppercase"
                     >
                       {trService(lang, st)}
                     </span>
@@ -407,9 +408,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                 <button
                   type="button"
                   onClick={() => openEditModal(f)}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#0D0D10] text-white hover:bg-zinc-800 text-xs font-bold transition-colors"
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-ds-obsidian text-white hover:bg-zinc-800 text-xs font-bold transition-colors"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-[#D4A017]" />
+                  <Edit3 className="w-3.5 h-3.5 text-ds-gold" />
                   {tr(lang, 'Edit', 'ترمیم')}
                 </button>
                 <button
@@ -434,7 +435,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
               <AlertCircle className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-display text-lg font-bold text-[#0D0D10]">
+              <h3 className="font-display text-lg font-bold text-ds-text">
                 {tr(lang, 'Delete Vehicle Category?', 'گاڑی کی قسم حذف کریں؟')}
               </h3>
               <p className="text-xs text-zinc-600 mt-1 leading-relaxed">
@@ -471,9 +472,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-2xl rounded-3xl bg-white my-8 shadow-2xl border border-zinc-200 overflow-hidden flex flex-col max-h-[90vh]">
             {/* Modal Header */}
-            <div className="px-6 py-5 bg-[#0D0D10] text-white flex items-center justify-between shrink-0">
+            <div className="px-6 py-5 bg-ds-obsidian text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/40 flex items-center justify-center text-[#F4C430]">
+                <div className="w-9 h-9 rounded-xl bg-ds-gold/20 border border-ds-gold/40 flex items-center justify-center text-ds-gold-bright">
                   <Car className="w-5 h-5" />
                 </div>
                 <div>
@@ -482,7 +483,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                       ? tr(lang, 'Add New Vehicle Category', 'نئی گاڑی کی قسم شامل کریں')
                       : `${tr(lang, 'Edit:', 'ترمیم:')} ${formData.name}`}
                   </h2>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-ds-micro text-zinc-400">
                     {tr(
                       lang,
                       'Live updates save to the real database and reflect instantly on passenger booking screens.',
@@ -525,7 +526,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                     ) : (
                       <div className="text-center p-3 text-zinc-400">
                         <ImageIcon className="w-7 h-7 mx-auto mb-1 text-zinc-300" />
-                        <span className="text-[11px] font-medium">{tr(lang, 'No photo selected', 'کوئی فوٹو منتخب نہیں')}</span>
+                        <span className="text-ds-micro font-medium">{tr(lang, 'No photo selected', 'کوئی فوٹو منتخب نہیں')}</span>
                       </div>
                     )}
                     {formData.image_url && (
@@ -553,15 +554,15 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={imageUploading}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D0D10] text-white hover:bg-zinc-800 text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ds-obsidian text-white hover:bg-zinc-800 text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
                       >
-                        <Upload className="w-3.5 h-3.5 text-[#D4A017]" />
+                        <Upload className="w-3.5 h-3.5 text-ds-gold" />
                         {imageUploading
                           ? tr(lang, 'Processing Photo...', 'فوٹو پراسیس ہو رہی ہے...')
                           : tr(lang, 'Upload Actual Vehicle Photo', 'گاڑی کی اصل تصویر اپلوڈ کریں')}
                       </button>
                     </div>
-                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    <p className="text-ds-micro text-zinc-500 leading-relaxed">
                       {tr(
                         lang,
                         'Select a genuine photograph from your computer or phone. It is automatically compressed and optimized for high-resolution display on mobile and desktop apps.',
@@ -593,7 +594,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                     placeholder={tr(lang, 'e.g., Comfort Sedan (1300cc)', 'مثلاً: کمفرٹ سیڈان (1300cc)')}
                     value={formData.name}
                     onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold text-[#0D0D10]"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold text-ds-text"
                   />
                 </div>
 
@@ -630,14 +631,14 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
 
               {/* Fares & Pricing Structure */}
               <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                <div className="text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
                   {tr(lang, 'Fare Structure & Tariffs (PKR)', 'کرایہ ڈھانچہ اور ریٹس (روپے)')}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                   <div>
-                    <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</label>
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-[10px]">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-ds-2xs">
                         Rs.
                       </span>
                       <input
@@ -654,9 +655,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Per-KM Min', 'کم از کم ریٹ/کلومیٹر')}</label>
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Per-KM Min', 'کم از کم ریٹ/کلومیٹر')}</label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-[10px]">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-ds-2xs">
                         Rs.
                       </span>
                       <input
@@ -673,9 +674,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Per-KM Max', 'زیادہ سے زیادہ ریٹ/کلومیٹر')}</label>
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Per-KM Max', 'زیادہ سے زیادہ ریٹ/کلومیٹر')}</label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-[10px]">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-ds-2xs">
                         Rs.
                       </span>
                       <input
@@ -692,9 +693,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Wait Charge / min', 'انتظار / منٹ')}</label>
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Wait Charge / min', 'انتظار / منٹ')}</label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-[10px]">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-ds-2xs">
                         Rs.
                       </span>
                       <input
@@ -713,9 +714,9 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Extra Stop', 'اضافی اسٹاپ')}</label>
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Extra Stop', 'اضافی اسٹاپ')}</label>
                     <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-[10px]">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-ds-2xs">
                         Rs.
                       </span>
                       <input
@@ -731,7 +732,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Commission (%)', 'کمیشن (%)')}</label>
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Commission (%)', 'کمیشن (%)')}</label>
                     <div className="relative">
                       <input
                         type="number"
@@ -781,21 +782,21 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                         onClick={() => toggleServiceEligible(s.id)}
                         className={`p-3 rounded-2xl border text-left transition-all ${
                           checked
-                            ? 'border-[#D4A017] bg-[#D4A017]/10'
+                            ? 'border-ds-gold bg-ds-gold/10'
                             : 'border-zinc-200 hover:border-zinc-300'
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-[#0D0D10]">{s.label}</span>
+                          <span className="text-xs font-bold text-ds-text">{s.label}</span>
                           <div
-                            className={`w-4 h-4 rounded-md flex items-center justify-center text-white text-[10px] ${
-                              checked ? 'bg-[#0D0D10]' : 'border border-zinc-300'
+                            className={`w-4 h-4 rounded-md flex items-center justify-center text-white text-ds-2xs ${
+                              checked ? 'bg-ds-obsidian' : 'border border-zinc-300'
                             }`}
                           >
-                            {checked && <Check className="w-3 h-3 text-[#D4A017]" />}
+                            {checked && <Check className="w-3 h-3 text-ds-gold" />}
                           </div>
                         </div>
-                        <p className="text-[10px] text-zinc-500 mt-1">{s.desc}</p>
+                        <p className="text-ds-2xs text-zinc-500 mt-1">{s.desc}</p>
                       </button>
                     );
                   })}
@@ -823,7 +824,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                     onChange={(e) =>
                       setFormData((prev) => ({ ...prev, is_active: e.target.checked }))
                     }
-                    className="w-4 h-4 rounded text-[#D4A017] focus:ring-0 accent-[#D4A017]"
+                    className="w-4 h-4 rounded text-ds-gold focus:ring-0 accent-[#D4A017]"
                   />
                   <span className="text-xs font-bold text-zinc-800">
                     {tr(lang, 'Category Active (Available for bookings)', 'کیٹیگری فعال ہے (بُکنگ کے لیے دستیاب)')}
@@ -843,7 +844,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                 <button
                   type="submit"
                   disabled={saving || imageUploading}
-                  className="px-6 py-2.5 rounded-xl bg-[#0D0D10] hover:bg-zinc-800 text-white text-xs font-bold shadow-md transition-colors disabled:opacity-50 min-h-[40px]"
+                  className="px-6 py-2.5 rounded-xl bg-ds-obsidian hover:bg-zinc-800 text-white text-xs font-bold shadow-md transition-colors disabled:opacity-50 min-h-ds-touch"
                 >
                   {saving
                     ? tr(lang, 'Saving to Database...', 'ڈیٹا بیس میں محفوظ ہو رہا ہے...')

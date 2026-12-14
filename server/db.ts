@@ -475,6 +475,7 @@ export function initDatabase() {
       route_polyline_json TEXT NOT NULL DEFAULT '[]',
       stops_json TEXT NOT NULL DEFAULT '[]',
       seats_json TEXT NOT NULL DEFAULT '[]',
+      vehicle_amenities_json TEXT NOT NULL DEFAULT '{}',
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -572,6 +573,12 @@ export function initDatabase() {
     ['evening_driver_at', `ALTER TABLE monthly_duty_logs ADD COLUMN evening_driver_at TEXT DEFAULT NULL`],
     ['evening_passenger_at', `ALTER TABLE monthly_duty_logs ADD COLUMN evening_passenger_at TEXT DEFAULT NULL`],
   ];
+  const driverRouteCols = new Set(
+    (db.prepare(`PRAGMA table_info(driver_routes)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!driverRouteCols.has('vehicle_amenities_json')) {
+    db.exec(`ALTER TABLE driver_routes ADD COLUMN vehicle_amenities_json TEXT NOT NULL DEFAULT '{}'`);
+  }
   for (const [col, sql] of dutyMigrations) {
     if (!dutyCols.has(col)) db.exec(sql);
   }
@@ -756,7 +763,7 @@ function seedInitialData() {
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       tagline = excluded.tagline,
-      image_url = CASE WHEN fleet_categories.image_url = '' OR fleet_categories.image_url IS NULL OR fleet_categories.image_url LIKE 'https://images.unsplash.com/photo-1541899481282%' OR fleet_categories.image_url LIKE 'https://images.unsplash.com/photo-1559297434%' OR fleet_categories.image_url LIKE 'https://images.unsplash.com/photo-1568605117036%' OR fleet_categories.image_url LIKE 'https://images.unsplash.com/photo-1582639590011%' OR fleet_categories.image_url LIKE 'https://images.unsplash.com/photo-1544620347%' THEN excluded.image_url ELSE fleet_categories.image_url END,
+      image_url = CASE WHEN fleet_categories.image_url = '' OR fleet_categories.image_url IS NULL OR fleet_categories.image_url LIKE 'https://images.unsplash.com/%' THEN excluded.image_url ELSE fleet_categories.image_url END,
       seating_capacity = excluded.seating_capacity,
       base_fare_pkr = excluded.base_fare_pkr,
       per_km_min_pkr = excluded.per_km_min_pkr,
@@ -774,7 +781,7 @@ function seedInitialData() {
       tagline: '3 seats · 1 bags · Hatchback (Alto / Mira / WagonR)',
       image_url: '/src/assets/images/fleet_economy_1794584047757.jpg',
       seating_capacity: 3,
-      base_fare_pkr: 150,
+      base_fare_pkr: 300,
       per_km_min_pkr: 35,
       per_km_max_pkr: 45,
       waiting_charge_per_min: 5,
@@ -790,7 +797,7 @@ function seedInitialData() {
       tagline: '4 seats · 2 bags · Hatchback (+Rs 5/km over base)',
       image_url: '/src/assets/images/fleet_comfort_1794584048991.jpg',
       seating_capacity: 4,
-      base_fare_pkr: 200,
+      base_fare_pkr: 350,
       per_km_min_pkr: 40,
       per_km_max_pkr: 50,
       waiting_charge_per_min: 6,
@@ -804,9 +811,9 @@ function seedInitialData() {
       slug: 'comfort-plus',
       name: 'Comfort Plus · کمفرٹ پلس',
       tagline: '4 seats · 2 bags · Sedan (Yaris / City / Swift)',
-      image_url: 'https://images.unsplash.com/photo-1590362891991-f776e747a588?auto=format&fit=crop&w=600&q=80',
+      image_url: '/src/assets/images/fleet_comfort_plus_1797237226107.jpg',
       seating_capacity: 4,
-      base_fare_pkr: 240,
+      base_fare_pkr: 440,
       per_km_min_pkr: 45,
       per_km_max_pkr: 55,
       waiting_charge_per_min: 7,
@@ -822,7 +829,7 @@ function seedInitialData() {
       tagline: '4 seats · 3 bags · Sedan (+Rs 20/km over base, Corolla / Civic)',
       image_url: '/src/assets/images/fleet_sedan_1794584048087.jpg',
       seating_capacity: 4,
-      base_fare_pkr: 250,
+      base_fare_pkr: 550,
       per_km_min_pkr: 55,
       per_km_max_pkr: 65,
       waiting_charge_per_min: 8,
@@ -836,9 +843,9 @@ function seedInitialData() {
       slug: 'suv',
       name: 'SUV · ایس یو وی',
       tagline: '6 seats · 4 bags · SUV (Sportage / Tucson / BR-V)',
-      image_url: 'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=600&q=80',
+      image_url: '/src/assets/images/fleet_suv_1797237223388.jpg',
       seating_capacity: 6,
-      base_fare_pkr: 350,
+      base_fare_pkr: 650,
       per_km_min_pkr: 60,
       per_km_max_pkr: 75,
       waiting_charge_per_min: 10,
@@ -854,7 +861,7 @@ function seedInitialData() {
       tagline: '4 seats · 3 bags · Executive Sedan (Chauffeur Class)',
       image_url: '/src/assets/images/fleet_premium_1794584050155.jpg',
       seating_capacity: 4,
-      base_fare_pkr: 450,
+      base_fare_pkr: 760,
       per_km_min_pkr: 75,
       per_km_max_pkr: 95,
       waiting_charge_per_min: 12,
@@ -868,9 +875,9 @@ function seedInitialData() {
       slug: 'luxury',
       name: 'Luxury · لگژری',
       tagline: '4 seats · 4 bags · Luxury Sedan / SUV (+10% VIP Tier)',
-      image_url: 'https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=600&q=80',
+      image_url: '/src/assets/images/fleet_luxury_1797237225312.jpg',
       seating_capacity: 4,
-      base_fare_pkr: 600,
+      base_fare_pkr: 870,
       per_km_min_pkr: 100,
       per_km_max_pkr: 130,
       waiting_charge_per_min: 15,
@@ -887,7 +894,7 @@ function seedInitialData() {
       image_url:
         '/assets/aistudio/Meta_AI_925784482_29015387781466701_8792853047057852836_n_20261122_055133.webp_fabebbf9.jpg',
       seating_capacity: 7,
-      base_fare_pkr: 300,
+      base_fare_pkr: 980,
       per_km_min_pkr: 20,
       per_km_max_pkr: 30,
       waiting_charge_per_min: 7,
@@ -903,7 +910,7 @@ function seedInitialData() {
       tagline: '12 seats · 6 bags · Van (12-seater HiAce)',
       image_url: '/assets/aistudio/IMG_20261122_060330_306_a2637dae.jpg',
       seating_capacity: 12,
-      base_fare_pkr: 400,
+      base_fare_pkr: 1090,
       per_km_min_pkr: 18,
       per_km_max_pkr: 28,
       waiting_charge_per_min: 8,
@@ -919,7 +926,7 @@ function seedInitialData() {
       tagline: '15 seats · 8 bags · Van (15-seater Grand Cabin)',
       image_url: '/assets/aistudio/IMG_20261122_060330_306_a2637dae.jpg',
       seating_capacity: 15,
-      base_fare_pkr: 500,
+      base_fare_pkr: 1200,
       per_km_min_pkr: 15,
       per_km_max_pkr: 25,
       waiting_charge_per_min: 10,
@@ -935,7 +942,7 @@ function seedInitialData() {
       tagline: '28 seats · 15 bags · Coaster (28-seater corporate & university)',
       image_url: '/assets/aistudio/IMG_20261122_060311_220_97064aac.jpg',
       seating_capacity: 28,
-      base_fare_pkr: 800,
+      base_fare_pkr: 1360,
       per_km_min_pkr: 12,
       per_km_max_pkr: 25,
       waiting_charge_per_min: 12,
@@ -949,7 +956,7 @@ function seedInitialData() {
       slug: 'bike',
       name: 'Motorcycle / Bike · موٹر سائیکل',
       tagline: '1 seats · 0 bags · Motorcycle (Express single rider)',
-      image_url: 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=600&q=80',
+      image_url: '/src/assets/images/fleet_bike_1797237225540.jpg',
       seating_capacity: 1,
       base_fare_pkr: 60,
       per_km_min_pkr: 10,
@@ -968,7 +975,7 @@ function seedInitialData() {
       image_url:
         '/assets/aistudio/Meta_AI_916953855_971704292372115_7808137350925664173_n_20261122_055146.webp_4961032e.jpg',
       seating_capacity: 3,
-      base_fare_pkr: 80,
+      base_fare_pkr: 120,
       per_km_min_pkr: 15,
       per_km_max_pkr: 22,
       waiting_charge_per_min: 3,
@@ -1098,13 +1105,10 @@ function seedInitialData() {
   insertSetting.run('cancellation_grace_sec', '10');
   insertSetting.run('min_cancellation_fee_pkr', '100');
 
-  // Global Theme & Layout Studio defaults
-  const upsertSetting = db.prepare('INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)');
-  upsertSetting.run('app_theme', 'obsidian-gold');
-  upsertSetting.run('home_layout', 'sovereign');
-  upsertSetting.run('auth_layout', 'hero-sheet');
-  upsertSetting.run('theme_force_global', '0');
-  upsertSetting.run('theme_updated_at', '0');
-  db.prepare("UPDATE platform_settings SET value = 'obsidian-gold' WHERE key = 'app_theme'").run();
-  db.prepare("UPDATE platform_settings SET value = 'sovereign' WHERE key = 'home_layout'").run();
+  // Global Theme & Layout Studio defaults (inserted only if not yet configured by Admin)
+  insertSetting.run('app_theme', 'classic-ivory');
+  insertSetting.run('home_layout', 'onboarding');
+  insertSetting.run('auth_layout', 'onboarding-carousel');
+  insertSetting.run('theme_force_global', '0');
+  insertSetting.run('theme_updated_at', '0');
 }

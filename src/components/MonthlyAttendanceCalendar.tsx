@@ -53,6 +53,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
   const [serverSummary, setServerSummary] = useState<MonthlyScheduleSummary | null>(null);
   const [usingBackend, setUsingBackend] = useState(true);
   const [busyDay, setBusyDay] = useState<number | null>(null);
+  const [showLedgerDetails, setShowLedgerDetails] = useState<boolean>(role === 'admin');
   const [adminActionField, setAdminActionField] = useState<
     'adminVerified' | 'driverCompleted' | 'passengerConfirmed'
   >('adminVerified');
@@ -287,68 +288,51 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
     <div
       className={`rounded-2xl border p-3.5 sm:p-4 space-y-3.5 ${
         isDark
-          ? 'bg-[#16171F] border-[#D4A017]/40 text-zinc-100'
-          : 'bg-[#FFFDF8] border-[#D4A017]/45 text-[#0D0D10]'
+          ? 'bg-ds-obsidian-soft border-ds-gold/40 text-zinc-100'
+          : 'bg-ds-surface-warm border-ds-gold/45 text-ds-text'
       }`}
     >
-      {/* Top Header */}
+      {/* Clean Digital Attendance Header (No duplicate QR clutter — use main bottom Scanner) */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[#D4A017]/15 border border-[#D4A017]/40 flex items-center justify-center shrink-0">
-            <CalendarDays className="w-4 h-4 text-[#D4A017]" />
+          <div className="w-8 h-8 rounded-xl bg-ds-gold/15 border border-ds-gold/40 flex items-center justify-center shrink-0">
+            <CalendarDays className="w-4 h-4 text-ds-gold" />
           </div>
           <div className="min-w-0">
             <h4 className="font-display font-bold text-xs sm:text-sm truncate">
               {tr(
                 lang,
-                `${totalDays}-Day Schedule & Auto-Escrow Ledger`,
-                `${totalDays} دن کا ماہانہ شیڈول اور خودکار حساب`
+                `${totalDays}-Day Digital Attendance`,
+                `${totalDays} دن کی ڈیجیٹل حاضری`
               )}
             </h4>
-            <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-              {role === 'partner'
-                ? tr(
-                    lang,
-                    'Complete daily duty -> Passenger/Admin confirms -> 90% auto-credits to Wallet',
-                    'روزانہ ڈیوٹی مکمل کریں → تصدیق پر 90% خودکار والیٹ میں منتقل'
-                  )
-                : role === 'passenger'
-                ? tr(
-                    lang,
-                    'Tap a day to verify duty & release daily fare from App Escrow',
-                    'ڈیوٹی کی تصدیق کے لیے دن پر کلک کریں، ادائیگی ایپ سے خودکار ریلیز ہوگی'
-                  )
-                : tr(
-                    lang,
-                    'Verify duty days to release daily escrow payout (90% Driver / 10% App)',
-                    'ڈیوٹی کی تصدیق کریں تاکہ روزانہ 90% ڈرائیور اور 10% ایپ کمیشن تقسیم ہو'
-                  )}
+            <p className={`text-ds-micro truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              {tr(
+                lang,
+                'Auto-ticks Day 1 → ' + totalDays + ' via bottom QR Scanner (Morning & Evening)',
+                'نیچے والے مین QR سکینر سے روزانہ خودکار حاضری (دن 1 تا ' + totalDays + ')'
+              )}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {(role === 'passenger' || role === 'partner') && (
-            <button
-              type="button"
-              onClick={() =>
-                window.dispatchEvent(
-                  new CustomEvent('open-prorider-qr-scanner', {
-                    detail: { view: 'scan', purpose: 'monthly' },
-                  })
-                )
-              }
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/60 text-[10px] font-extrabold hover:brightness-110 transition-all"
-            >
-              <ScanLine className="w-3 h-3" />
-              <span>{tr(lang, 'QR Scan', 'کیو آر سکین')}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowLedgerDetails((v) => !v)}
+            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+              isDark
+                ? 'border-zinc-700 bg-zinc-900 text-zinc-300'
+                : 'border-[#DFC06B]/60 bg-white text-zinc-700'
+            }`}
+          >
+            {showLedgerDetails ? tr(lang, 'Hide Ledger', 'حساب چھپائیں') : tr(lang, 'Escrow', 'حساب')}
+          </button>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               aria-label={tr(lang, 'Close calendar', 'کیلنڈر بند کریں')}
-              className={`p-1 rounded-lg ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+              className={`p-1 rounded-lg cursor-pointer ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
             >
               <X className="w-4 h-4" />
             </button>
@@ -356,77 +340,79 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
         </div>
       </div>
 
-      {/* Auto-Calculated Escrow & Commission Ledger */}
-      <div
-        className={`rounded-xl border p-3 space-y-2.5 ${
-          isDark ? 'bg-[#101118] border-[#D4A017]/30' : 'bg-[#FAF5E8] border-[#D4A017]/40'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1.5 font-bold text-[#D4A017]">
-            <Wallet className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {tr(
-                lang,
-                `Rs. ${dailyGrossPkr.toLocaleString()}/day · ${driverSharePct}% Driver (Rs. ${dailyDriverNetPkr.toLocaleString()}) · ${commissionPct}% App Fee`,
-                `روزانہ Rs. ${dailyGrossPkr.toLocaleString()} · ڈرائیور ${driverSharePct}% (Rs. ${dailyDriverNetPkr.toLocaleString()}) · ایپ کمیشن ${commissionPct}%`
-              )}
+      {/* Collapsible Auto-Calculated Escrow & Commission Ledger */}
+      {showLedgerDetails && (
+        <div
+          className={`rounded-xl border p-3 space-y-2.5 ${
+            isDark ? 'bg-[#101118] border-ds-gold/30' : 'bg-[#FAF5E8] border-ds-gold/40'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-ds-micro">
+            <span className="inline-flex items-center gap-1.5 font-bold text-ds-gold">
+              <Wallet className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {tr(
+                  lang,
+                  `Rs. ${dailyGrossPkr.toLocaleString()}/day · ${driverSharePct}% Driver (Rs. ${dailyDriverNetPkr.toLocaleString()}) · ${commissionPct}% App Fee`,
+                  `روزانہ Rs. ${dailyGrossPkr.toLocaleString()} · ڈرائیور ${driverSharePct}% (Rs. ${dailyDriverNetPkr.toLocaleString()}) · ایپ کمیشن ${commissionPct}%`
+                )}
+              </span>
             </span>
-          </span>
-          <span
-            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-              escrowHeldPkr > 0
-                ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
-                : isDark
-                ? 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                : 'bg-white text-zinc-600 border-zinc-300'
-            }`}
-          >
-            {escrowHeldPkr > 0
-              ? tr(lang, 'Escrow Funded', 'ایسکرو فنڈڈ')
-              : tr(lang, 'Awaiting Escrow Deposit', 'ایسکرو ڈپازٹ درکار')}
-          </span>
-        </div>
+            <span
+              className={`px-2 py-0.5 rounded-md text-ds-2xs font-bold border ${
+                escrowHeldPkr > 0
+                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+                  : isDark
+                  ? 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                  : 'bg-white text-zinc-600 border-zinc-300'
+              }`}
+            >
+              {escrowHeldPkr > 0
+                ? tr(lang, 'Escrow Funded', 'ایسکرو فنڈڈ')
+                : tr(lang, 'Awaiting Escrow Deposit', 'ایسکرو ڈپازٹ درکار')}
+            </span>
+          </div>
 
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div
-            className={`rounded-lg border px-2 py-1.5 ${
-              isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-[#E5DECD]'
-            }`}
-          >
-            <div className="text-[10px] font-semibold text-zinc-400 truncate">
-              {tr(lang, 'Held in App', 'ایپ میں محفوظ')}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div
+              className={`rounded-lg border px-2 py-1.5 ${
+                isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-ds-border-warm'
+              }`}
+            >
+              <div className="text-ds-2xs font-semibold text-zinc-400 truncate">
+                {tr(lang, 'Held in App', 'ایپ میں محفوظ')}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-black text-ds-gold tabular-nums">
+                Rs. {escrowHeldPkr.toLocaleString()}
+              </div>
             </div>
-            <div className="font-mono text-xs sm:text-sm font-black text-[#D4A017] tabular-nums">
-              Rs. {escrowHeldPkr.toLocaleString()}
+            <div
+              className={`rounded-lg border px-2 py-1.5 ${
+                isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-ds-border-warm'
+              }`}
+            >
+              <div className="text-ds-2xs font-semibold text-zinc-400 truncate">
+                {tr(lang, `Driver Wallet (${driverSharePct}%)`, `ڈرائیور والیٹ (${driverSharePct}%)`)}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-black text-emerald-500 tabular-nums">
+                Rs. {escrowReleasedToDriverPkr.toLocaleString()}
+              </div>
             </div>
-          </div>
-          <div
-            className={`rounded-lg border px-2 py-1.5 ${
-              isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-[#E5DECD]'
-            }`}
-          >
-            <div className="text-[10px] font-semibold text-zinc-400 truncate">
-              {tr(lang, `Driver Wallet (${driverSharePct}%)`, `ڈرائیور والیٹ (${driverSharePct}%)`)}
-            </div>
-            <div className="font-mono text-xs sm:text-sm font-black text-emerald-500 tabular-nums">
-              Rs. {escrowReleasedToDriverPkr.toLocaleString()}
-            </div>
-          </div>
-          <div
-            className={`rounded-lg border px-2 py-1.5 ${
-              isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-[#E5DECD]'
-            }`}
-          >
-            <div className="text-[10px] font-semibold text-zinc-400 truncate">
-              {tr(lang, `App Fee (${commissionPct}%)`, `ایپ کمیشن (${commissionPct}%)`)}
-            </div>
-            <div className="font-mono text-xs sm:text-sm font-black text-sky-500 tabular-nums">
-              Rs. {escrowCommissionDeductedPkr.toLocaleString()}
+            <div
+              className={`rounded-lg border px-2 py-1.5 ${
+                isDark ? 'bg-[#181924] border-zinc-800' : 'bg-white border-ds-border-warm'
+              }`}
+            >
+              <div className="text-ds-2xs font-semibold text-zinc-400 truncate">
+                {tr(lang, `App Fee (${commissionPct}%)`, `ایپ کمیشن (${commissionPct}%)`)}
+              </div>
+              <div className="font-mono text-xs sm:text-sm font-black text-sky-500 tabular-nums">
+                Rs. {escrowCommissionDeductedPkr.toLocaleString()}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Primary Quick Action Button */}
       {role === 'partner' && nextDriverIncompleteDay !== null && booking.partner_id && (
@@ -434,7 +420,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
           type="button"
           disabled={busyDay === nextDriverIncompleteDay}
           onClick={() => void handleDayClick(nextDriverIncompleteDay)}
-          className="pr-no-recolor w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm hover:brightness-105 disabled:opacity-60 transition-all"
+          className="pr-no-recolor w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm hover:brightness-105 disabled:opacity-60 transition-all"
         >
           <Sparkles className="w-4 h-4 shrink-0" />
           <span>
@@ -472,7 +458,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
             isDark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-white border-zinc-200'
           }`}
         >
-          <div className="text-[10px] font-semibold text-zinc-400">
+          <div className="text-ds-2xs font-semibold text-zinc-400">
             {tr(lang, 'Driver Done', 'ڈرائیور ٹک')}
           </div>
           <div className="font-mono text-xs sm:text-sm font-extrabold text-amber-500 tabular-nums">
@@ -484,7 +470,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
             isDark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-white border-zinc-200'
           }`}
         >
-          <div className="text-[10px] font-semibold text-zinc-400">
+          <div className="text-ds-2xs font-semibold text-zinc-400">
             {tr(lang, 'Passenger Tick', 'مسافر ٹک')}
           </div>
           <div className="font-mono text-xs sm:text-sm font-extrabold text-sky-500 tabular-nums">
@@ -496,7 +482,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
             isDark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-white border-zinc-200'
           }`}
         >
-          <div className="text-[10px] font-semibold text-zinc-400">
+          <div className="text-ds-2xs font-semibold text-zinc-400">
             {tr(lang, 'Settled / Paid', 'والیٹ منتقل')}
           </div>
           <div className="font-mono text-xs sm:text-sm font-extrabold text-emerald-500 tabular-nums">
@@ -509,7 +495,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
       <div className="space-y-1">
         <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`}>
           <div
-            className="h-full bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-emerald-500 transition-all duration-300"
+            className="h-full bg-gradient-to-r from-ds-gold via-ds-gold-bright to-emerald-500 transition-all duration-300"
             style={{ width: `${Math.min(100, Math.max(0, completedRatio))}%` }}
           />
         </div>
@@ -518,7 +504,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
       {/* Admin Action Mode Selector */}
       {role === 'admin' && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mr-1">
+          <span className="text-ds-2xs font-bold uppercase tracking-wider text-zinc-500 mr-1">
             {tr(lang, 'Click action:', 'کلک موڈ:')}
           </span>
           {(
@@ -532,9 +518,9 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
               key={opt.id}
               type="button"
               onClick={() => setAdminActionField(opt.id)}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-ds-2xs font-bold border transition-colors ${
                 adminActionField === opt.id
-                  ? 'bg-[#0D0D10] text-[#F4C430] border-[#D4A017]'
+                  ? 'bg-ds-obsidian text-ds-gold-bright border-ds-gold'
                   : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'
               }`}
             >
@@ -600,15 +586,15 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                     : 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-xs'
                   : myTicked
                   ? isDark
-                    ? 'bg-[#2B2310] border-[#F4C430] text-[#F4C430]'
-                    : 'bg-amber-50 border-[#D4A017] text-amber-950'
+                    ? 'bg-[#2B2310] border-ds-gold-bright text-ds-gold-bright'
+                    : 'bg-amber-50 border-ds-gold text-amber-950'
                   : driverDone || passengerDone
                   ? isDark
                     ? 'bg-sky-950/35 border-sky-500/50 text-sky-300'
                     : 'bg-sky-50 border-sky-300 text-sky-900'
                   : isDark
-                  ? 'bg-zinc-900/60 border-zinc-800 text-zinc-300 hover:border-[#D4A017]/50'
-                  : 'bg-white border-zinc-200 text-zinc-700 hover:border-[#D4A017]'
+                  ? 'bg-zinc-900/60 border-zinc-800 text-zinc-300 hover:border-ds-gold/50'
+                  : 'bg-white border-zinc-200 text-zinc-700 hover:border-ds-gold'
               } ${isBusy ? 'opacity-60' : ''}`}
             >
               {payoutReleased && (
@@ -618,7 +604,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                 />
               )}
               <span className="font-mono text-xs font-extrabold leading-none">D{dayNum}</span>
-              <div className="flex items-center gap-0.5 text-[9px] font-bold leading-none">
+              <div className="flex items-center gap-0.5 text-ds-3xs font-bold leading-none">
                 {payoutReleased ? (
                   <span className="inline-flex items-center gap-0.5 text-emerald-500">
                     <Lock className="w-2.5 h-2.5" />
@@ -639,7 +625,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
                 )}
               </div>
               {(hasMorning || hasEvening) && (
-                <div className="flex items-center gap-1 text-[8px] font-mono font-bold leading-none">
+                <div className="flex items-center gap-1 text-ds-3xs font-mono font-bold leading-none">
                   {hasMorning && (
                     <span
                       className={`px-1 py-0.2 rounded ${
@@ -666,7 +652,7 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
       </div>
 
       {/* Legend */}
-      <div className={`flex flex-wrap items-center gap-3 pt-1 text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+      <div className={`flex flex-wrap items-center gap-3 pt-1 text-ds-2xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
         <span className="inline-flex items-center gap-1">
           <Lock className="w-3 h-3 text-emerald-500" />
           {tr(lang, 'Paid = Settled to Wallet', 'Paid = والیٹ میں منتقل')}

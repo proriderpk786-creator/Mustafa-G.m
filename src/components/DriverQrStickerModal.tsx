@@ -172,13 +172,13 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         className={`pr-print-sheet w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border ${
-          isDark ? 'bg-[#131419] border-[#D4A017]/50 text-zinc-100' : 'bg-white border-zinc-200 text-[#0D0D10]'
+          isDark ? 'bg-ds-obsidian-soft border-ds-gold/50 text-zinc-100' : 'bg-white border-zinc-200 text-ds-text'
         }`}
       >
         {/* Top bar */}
-        <div className="pr-no-print px-5 py-3.5 bg-[#0D0D10] text-white border-b-2 border-[#D4A017] flex items-center justify-between">
+        <div className="pr-no-print px-5 py-3.5 bg-ds-obsidian text-white border-b-2 border-ds-gold flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <QrCode className="w-5 h-5 text-[#F4C430]" />
+            <QrCode className="w-5 h-5 text-ds-gold-bright" />
             <h3 className="font-display font-bold text-sm">
               {tr(lang, 'Vehicle Boarding QR Sticker', 'گاڑی کا کیو آر بورڈنگ اسٹیکر')}
             </h3>
@@ -195,12 +195,12 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
 
         {/* Printable Boarding Card */}
         <div className="p-5 space-y-4">
-          <div className="rounded-3xl border-2 border-[#D4A017] bg-white text-[#0D0D10] overflow-hidden shadow-lg">
-            <div className="bg-[#0D0D10] text-white px-4 py-3 text-center border-b-2 border-[#F4C430]">
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-[#F4C430]">
+          <div className="rounded-3xl border-2 border-ds-gold bg-white text-ds-text overflow-hidden shadow-lg">
+            <div className="bg-ds-obsidian text-white px-4 py-3 text-center border-b-2 border-ds-gold-bright">
+              <div className="text-ds-micro font-extrabold uppercase tracking-widest text-ds-gold-bright">
                 PRO RIDER AI · OFFICIAL VEHICLE QR
               </div>
-              <div className="text-[11px] text-zinc-300 mt-0.5">
+              <div className="text-ds-micro text-zinc-300 mt-0.5">
                 {tr(lang, 'Scan to verify captain bio-data & book immediately', 'سکین کریں، ڈرائیور کی تصدیق دیکھیں اور فوری بک کریں')}
               </div>
             </div>
@@ -212,23 +212,23 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
                   <img
                     src={driver.avatarUrl}
                     alt={driver.fullName}
-                    className="w-12 h-12 rounded-2xl object-cover border border-[#D4A017] shrink-0"
+                    className="w-12 h-12 rounded-2xl object-cover border border-ds-gold shrink-0"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-2xl bg-[#0D0D10] text-[#F4C430] font-display font-extrabold flex items-center justify-center shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-ds-obsidian text-ds-gold-bright font-display font-extrabold flex items-center justify-center shrink-0">
                     {(driver.fullName || 'DR').slice(0, 2).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-display font-extrabold text-sm truncate text-[#0D0D10]">
+                    <span className="font-display font-extrabold text-sm truncate text-ds-text">
                       {driver.fullName}
                     </span>
                     {driver.verificationStatus === 'approved' && (
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     )}
                   </div>
-                  <div className="text-[11px] font-mono text-zinc-600 truncate">
+                  <div className="text-ds-micro font-mono text-zinc-600 truncate">
                     {tr(lang, 'CNIC:', 'شناختی کارڈ:')} {driver.cnicNumber || tr(lang, 'Verified on File', 'تصدیق شدہ')}
                   </div>
                 </div>
@@ -260,7 +260,7 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
 
               {/* Vehicle & Plate Info */}
               <div className="w-full rounded-2xl bg-zinc-50 border border-zinc-200 p-3 space-y-1">
-                <div className="text-sm font-display font-extrabold text-[#0D0D10]">
+                <div className="text-sm font-display font-extrabold text-ds-text">
                   {driver.vehicleName || categoryLabel}
                 </div>
                 <div className="flex items-center justify-center gap-2 text-xs font-mono font-bold text-amber-800">
@@ -270,7 +270,7 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
                   <span className="text-zinc-500">·</span>
                   <span>{categoryLabel}</span>
                 </div>
-                <div className="text-[10px] font-mono text-zinc-500 flex items-center justify-center gap-1 pt-1">
+                <div className="text-ds-2xs font-mono text-zinc-500 flex items-center justify-center gap-1 pt-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                   <span>
                     {driver.id} · {driver.city || 'Pakistan'}
@@ -286,7 +286,7 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
               type="button"
               onClick={handleDownloadSticker}
               disabled={!qrDataUrl}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F4C430] hover:bg-[#e5b522] text-[#0D0D10] text-xs font-extrabold disabled:opacity-50"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-ds-gold-bright hover:bg-[#e5b522] text-ds-text text-xs font-extrabold disabled:opacity-50"
             >
               <Download className="w-4 h-4" />
               {tr(lang, 'Download Sticker', 'اسٹیکر ڈاؤن لوڈ')}
@@ -297,7 +297,7 @@ export const DriverQrStickerModal: React.FC<DriverQrStickerModalProps> = ({
               className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold ${
                 isDark
                   ? 'border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
-                  : 'border-zinc-300 bg-zinc-100 text-[#0D0D10] hover:bg-zinc-200'
+                  : 'border-zinc-300 bg-zinc-100 text-ds-text hover:bg-zinc-200'
               }`}
             >
               <Printer className="w-4 h-4" />

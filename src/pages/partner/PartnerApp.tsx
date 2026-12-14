@@ -36,6 +36,7 @@ import {
   type WalletTopupRequestCloud,
 } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
 import { t, tr, trVerificationStatus } from '../../i18n/translations';
 import type {
   AppNotification,
@@ -265,7 +266,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { themeId, setThemeId, isDark, uiControls } = useTheme();
+  const { themeId, setThemeId, isDark, uiControls, layoutConfig } = useTheme();
+  const toast = useToast();
+  const driverSurfaceStyle = layoutConfig.driverSurfaceStyle;
   const {
     firebaseUser,
     authReady,
@@ -298,11 +301,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     readStoredPartnerDocs(initialStorageUid)
   );
   const [tab, setTab] = useState<PartnerTab>('requests');
-  const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>('requests');
+  const [homeFeedMode, setHomeFeedMode] = useState<'scheduled' | 'instant'>('scheduled');
+  const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>('trips');
   const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(undefined);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
+
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [tab, ridesSection]);
 
   const [requests, setRequests] = useState<Booking[]>([]);
   const [approved, setApproved] = useState<boolean>(
@@ -582,6 +596,27 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       });
     }
 
+    // Handle background push deep-link (?incomingRide=...) when launched from lock-screen notification
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const incomingId = params.get('incomingRide');
+        if (incomingId) {
+          setTab('requests');
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, 5000);
+          }
+          void loadAll();
+          params.delete('incomingRide');
+          const nextSearch = params.toString();
+          const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+          window.history.replaceState({}, '', cleanUrl);
+        }
+      } catch {
+        // ignore URL parsing errors
+      }
+    }
+
     const sw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null;
     if (!sw) return;
     const onSwMessage = (event: MessageEvent) => {
@@ -593,6 +628,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         void loadAll();
       } else if (data.type === 'PR_NOTIFICATION_CLICKED') {
         setTab('requests');
+        if (bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, 4000);
+        }
         void loadAll();
       }
     };
@@ -1667,6 +1705,35 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (nextOnline === Boolean(profile.is_online)) return;
     setAvailabilityError(null);
 
+    // Mandatory Driver Verification Guard: block going Online until vehicle details & required documents are submitted
+    if (nextOnline) {
+      const hasVehicleBasics = Boolean(profile.vehicle_name?.trim() && profile.vehicle_number?.trim());
+      const uploadedDocsCount = Array.isArray(documents)
+        ? documents.filter((d) => Boolean(d?.file_data_url || d?.file_name)).length
+        : 0;
+      const statusLower = String(profile.verification_status || 'incomplete').toLowerCase();
+      const statusBlocked = ['incomplete', 'documents_pending', 'rejected', 'suspended'].includes(statusLower);
+
+      if (!approved && (statusBlocked || !hasVehicleBasics || uploadedDocsCount < 2)) {
+        const msg =
+          statusLower === 'rejected' || statusLower === 'suspended'
+            ? tr(
+                lang,
+                'Your driver documents need attention before going Online. Opening Verification Docs.',
+                'آن لائن ہونے سے پہلے آپ کے دستاویزات کی تصدیق درکار ہے۔ دستاویزات کی اسکرین کھولی جا رہی ہے۔'
+              )
+            : tr(
+                lang,
+                'Complete your Vehicle Details & Driver Documents first before going Online.',
+                'آن لائن ہونے سے پہلے اپنی گاڑی کی تفصیلات اور ضروری دستاویزات مکمل کریں۔'
+              );
+        setAvailabilityError(msg);
+        toast.warning(msg);
+        setTab('documents');
+        return;
+      }
+    }
+
     // Feature Activation Point: Going Online requires Live Location & Notifications
     if (nextOnline) {
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -1948,9 +2015,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   ).length;
 
   const navItems: Array<{ id: PartnerTab; label: string; icon: any; badge?: number }> = [
-    { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: instantRequestsCount || undefined },
+    { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: safeRequests.length || undefined },
     { id: 'routes', label: lang === 'ur' ? 'میرا روٹ اور سیٹیں' : 'My Route & Seats', icon: RouteIcon },
-    { id: 'trips', label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: sharedRequestsCount || undefined },
+    { id: 'trips', label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: activeTripsCount || undefined },
     { id: 'earnings', label: t(lang, 'earnings'), icon: TrendingUp },
     { id: 'wallet', label: t(lang, 'wallet'), icon: WalletIcon },
     { id: 'vehicle', label: t(lang, 'vehicle'), icon: Car },
@@ -1963,13 +2030,26 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
+      data-driver-surface={driverSurfaceStyle}
       className={`min-h-screen w-full max-w-full overflow-x-clip flex flex-col md:flex-row transition-colors ${
-        isDark ? 'bg-[#09090C] text-white' : 'bg-[#FAF7F2] text-[#0D0D10]'
+        driverSurfaceStyle === 'obsidian_gold'
+          ? 'bg-[#0C0D12] text-white'
+          : driverSurfaceStyle === 'studio_clean'
+          ? 'bg-[#F8FAFC] text-[#0F172A]'
+          : isDark
+          ? 'bg-ds-obsidian-deep text-white'
+          : 'bg-ds-surface-warm text-ds-text'
       }`}
     >
       {/* Desktop Theme-Aware Pro Partner Sidebar */}
       <aside className={`hidden md:flex md:w-64 border-r flex-col justify-between p-5 shrink-0 sticky top-0 h-screen shadow-xs transition-colors ${
-        isDark ? 'bg-[#111116] text-white border-white/15' : 'bg-white text-[#0D0D10] border-[#D4A017]/30'
+        driverSurfaceStyle === 'obsidian_gold'
+          ? 'bg-[#101218] text-white border-[#F4C430]/35'
+          : driverSurfaceStyle === 'studio_clean'
+          ? 'bg-white text-[#0F172A] border-slate-200'
+          : isDark
+          ? 'bg-[#111116] text-white border-white/15'
+          : 'bg-white text-ds-text border-ds-gold/30'
       }`}>
         <div className="space-y-5 overflow-y-auto">
           <button type="button" onClick={() => setTab('requests')} className="text-left">
@@ -1983,17 +2063,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               profile.is_online
                 ? 'bg-emerald-50 border-emerald-500/60 text-emerald-800'
                 : isDark
-                ? 'bg-[#1B1B24] border-white/15 text-white hover:border-[#D4A017]'
-                : 'bg-[#FAF7F2] border-[#D4A017]/35 text-[#0D0D10] hover:border-[#D4A017]'
+                ? 'bg-ds-obsidian-elevated border-white/15 text-white hover:border-ds-gold'
+                : 'bg-ds-surface-warm border-ds-gold/35 text-ds-text hover:border-ds-gold'
             }`}
           >
             <span className="flex items-center gap-2">
-              <Power className="w-4 h-4 text-[#D4A017]" />
+              <Power className="w-4 h-4 text-ds-gold" />
               {profile.is_online
                 ? tr(lang, 'Online · Receiving', 'آن لائن · رائیڈز فعال')
                 : tr(lang, 'Offline Mode', 'آف لائن موڈ')}
             </span>
-            <span className="font-mono text-[10px] uppercase text-[#D4A017]">
+            <span className="font-mono text-ds-2xs uppercase text-ds-gold">
               {trVerificationStatus(lang, profile.verification_status)}
             </span>
           </button>
@@ -2008,24 +2088,24 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   type="button"
                   onClick={() => {
                     if (item.id === 'trips') {
-                      setRidesSection('requests');
+                      setRidesSection('trips');
                     }
                     setTab(item.id);
                   }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                     active
-                      ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] font-bold shadow-sm'
+                      ? 'bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text font-bold shadow-sm'
                       : isDark
                       ? 'text-zinc-300 hover:bg-white/5 hover:text-white'
-                      : 'text-zinc-700 hover:bg-[#FAF7F2] hover:text-[#0D0D10]'
+                      : 'text-zinc-700 hover:bg-ds-surface-warm hover:text-ds-text'
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Icon className={`w-4 h-4 ${active ? 'text-[#0D0D10]' : 'text-[#D4A017]'}`} />
+                    <Icon className={`w-4 h-4 ${active ? 'text-ds-text' : 'text-ds-gold'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge ? (
-                    <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
+                    <span className="font-mono text-ds-micro font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
                       {item.badge}
                     </span>
                   ) : null}
@@ -2035,7 +2115,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <button
               type="button"
               onClick={() => setQrScannerOpen(true)}
-              className="pr-no-recolor w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 hover:brightness-110 transition-all shadow-xs"
+              className="pr-no-recolor w-full mt-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 hover:brightness-110 transition-all shadow-xs"
             >
               <span className="flex items-center gap-3">
                 <ScanLine className="w-4 h-4" />
@@ -2045,12 +2125,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </nav>
         </div>
 
-        <div className={`space-y-2 pt-3 border-t ${isDark ? 'border-white/10' : 'border-[#E6DAC0]'}`}>
+        <div className={`space-y-2 pt-3 border-t ${isDark ? 'border-white/10' : 'border-ds-border-warm'}`}>
           <div className={`p-3 rounded-xl border text-xs ${
-            isDark ? 'bg-[#1B1B24] border-white/15' : 'bg-[#FAF7F2] border-[#D4A017]/35'
+            isDark ? 'bg-ds-obsidian-elevated border-white/15' : 'bg-ds-surface-warm border-ds-gold/35'
           }`}>
-            <p className="font-bold text-[#D4A017] truncate">{user.full_name}</p>
-            <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+            <p className="font-bold text-ds-gold truncate">{user.full_name}</p>
+            <p className={`text-ds-micro ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
               {tr(lang, 'Pro Partner', 'پرو پارٹنر')} · {user.city}
             </p>
           </div>
@@ -2058,10 +2138,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-permissions'))}
             className={`w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold ${
-              isDark ? 'text-zinc-300 hover:text-white hover:bg-white/5' : 'text-zinc-700 hover:text-[#0D0D10] hover:bg-[#FAF7F2]'
+              isDark ? 'text-zinc-300 hover:text-white hover:bg-white/5' : 'text-zinc-700 hover:text-ds-text hover:bg-ds-surface-warm'
             }`}
           >
-            <ShieldCheck className="w-4 h-4 text-[#D4A017]" />
+            <ShieldCheck className="w-4 h-4 text-ds-gold" />
             {lang === 'ur' ? 'ایپ پرمیشنز' : 'App Permissions'}
           </button>
           <button
@@ -2083,7 +2163,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           className={`sticky top-0 z-20 px-3 sm:px-6 h-14 sm:h-16 border-b backdrop-blur-md transition-colors ${
             tab === 'requests' ? 'hidden md:flex' : 'flex'
           } items-center justify-between gap-2 w-full ${
-            isDark ? 'bg-[#111116]/95 border-white/15 text-white' : 'bg-white/95 border-[#D4A017]/30 text-[#0D0D10]'
+            driverSurfaceStyle === 'obsidian_gold'
+              ? 'bg-[#101218]/95 border-[#F4C430]/35 text-white'
+              : driverSurfaceStyle === 'studio_clean'
+              ? 'bg-white/95 border-slate-200 text-[#0F172A]'
+              : isDark
+              ? 'bg-[#111116]/95 border-white/15 text-white'
+              : 'bg-white/95 border-ds-gold/30 text-ds-text'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0 shrink">
@@ -2098,15 +2184,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             <button
               type="button"
               onClick={() => void handleToggleOnline()}
-              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
+              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-ds-micro font-bold border whitespace-nowrap shrink-0 transition-colors ${
                 profile.is_online
                   ? 'bg-emerald-50 border-emerald-500/60 text-emerald-800'
                   : isDark
-                  ? 'bg-[#1D1D26] border-white/15 text-white'
-                  : 'bg-[#FAF7F2] border-[#D4A017]/35 text-[#0D0D10]'
+                  ? 'bg-ds-obsidian-elevated border-white/15 text-white'
+                  : 'bg-ds-surface-warm border-ds-gold/35 text-ds-text'
               }`}
             >
-              <Power className="w-3 h-3 text-[#D4A017]" />
+              <Power className="w-3 h-3 text-ds-gold" />
               {profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
             </button>
             <span className={`hidden sm:inline text-xs font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
@@ -2127,21 +2213,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               className="absolute inset-0 bg-black/45 backdrop-blur-xs"
             />
             <div className={`relative w-72 sm:w-80 h-full p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto ${
-              isDark ? 'bg-[#121217] border-white/15 text-white' : 'bg-white border-[#D4A017]/40 text-[#0D0D10]'
+              isDark ? 'bg-ds-obsidian-soft border-white/15 text-white' : 'bg-white border-ds-gold/40 text-ds-text'
             }`}>
               <div className="space-y-4">
-                <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-[#E6DAC0]'}`}>
+                <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-ds-border-warm'}`}>
                   <div className="flex items-center gap-2.5">
                     <LuxuryMonogram size="sm" dark={isDark} />
                     <div>
-                      <div className="font-serif font-bold text-sm tracking-wide text-[#D4A017]">{tr(lang, 'PRO PARTNER', 'پرو پارٹنر')}</div>
-                      <p className={`text-[10px] truncate max-w-[160px] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{user.email || user.phone}</p>
+                      <div className="font-serif font-bold text-sm tracking-wide text-ds-gold">{tr(lang, 'PRO PARTNER', 'پرو پارٹنر')}</div>
+                      <p className={`text-ds-2xs truncate max-w-[10rem] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{user.email || user.phone}</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setQuickMenuOpen(false)}
-                    className="p-1.5 rounded-lg text-zinc-500 hover:text-[#0D0D10]"
+                    className="p-1.5 rounded-lg text-zinc-500 hover:text-ds-text"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -2156,14 +2242,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border transition-colors text-xs font-bold mb-2 ${
                       profile.is_online
                         ? 'bg-emerald-50 border-emerald-500/50 text-emerald-800'
-                        : 'bg-[#FAF7F2] border-[#D4A017]/35 text-[#0D0D10]'
+                        : 'bg-ds-surface-warm border-ds-gold/35 text-ds-text'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <Power className="w-4 h-4 text-[#D4A017]" />
+                      <Power className="w-4 h-4 text-ds-gold" />
                       <span>{profile.is_online ? tr(lang, 'Online · Accepting', 'آن لائن · فعال') : tr(lang, 'Offline Mode', 'آف لائن موڈ')}</span>
                     </div>
-                    <span className="text-[10px] font-mono uppercase">
+                    <span className="text-ds-2xs font-mono uppercase">
                       {profile.is_online ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}
                     </span>
                   </button>
@@ -2174,7 +2260,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       setQrScannerOpen(true);
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#0D0D10] text-[#F4C430] border border-[#D4A017]/50 text-xs font-bold mb-2"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 text-xs font-bold mb-2"
                   >
                     <div className="flex items-center gap-3">
                       <ScanLine className="w-4 h-4" />
@@ -2189,13 +2275,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('wallet');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <WalletIcon className="w-4 h-4 text-[#D4A017]" />
+                      <WalletIcon className="w-4 h-4 text-ds-gold" />
                       <span>{tr(lang, 'Driver Wallet', 'ڈرائیور والیٹ')}</span>
                     </div>
-                    <span className="text-[11px] font-mono font-bold text-[#8C6504]">
+                    <span className="text-ds-micro font-mono font-bold text-ds-gold-dark">
                       Rs. {earnings.availableBalancePkr.toLocaleString()}
                     </span>
                   </button>
@@ -2206,10 +2292,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('vehicle');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <Car className="w-4 h-4 text-[#D4A017]" />
+                      <Car className="w-4 h-4 text-ds-gold" />
                       <span>{t(lang, 'vehicle')}</span>
                     </div>
                     <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -2221,13 +2307,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('documents');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <FileCheck className="w-4 h-4 text-[#D4A017]" />
+                      <FileCheck className="w-4 h-4 text-ds-gold" />
                       <span>{t(lang, 'documents')}</span>
                     </div>
-                    <span className="text-[10px] font-mono text-[#8C6504]">
+                    <span className="text-ds-2xs font-mono text-ds-gold-dark">
                       {trVerificationStatus(lang, profile.verification_status)}
                     </span>
                   </button>
@@ -2238,14 +2324,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('notifications');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <Bell className="w-4 h-4 text-[#D4A017]" />
+                      <Bell className="w-4 h-4 text-ds-gold" />
                       <span>{tr(lang, 'Notifications', 'نوٹیفکیشنز')}</span>
                     </div>
                     {unreadCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-ds-2xs font-bold">
                         {unreadCount}
                       </span>
                     )}
@@ -2256,21 +2342,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     onClick={() => {
                       onChangeLang(lang === 'ur' ? 'en' : 'ur');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
-                      <Globe className="w-4 h-4 text-[#D4A017]" />
+                      <Globe className="w-4 h-4 text-ds-gold" />
                       <span>{tr(lang, 'Language', 'زبان')}</span>
                     </div>
-                    <span className="text-[11px] font-bold text-[#8C6504]">
+                    <span className="text-ds-micro font-bold text-ds-gold-dark">
                       {lang === 'ur' ? 'اردو' : 'English (EN)'}
                     </span>
                   </button>
 
-                  <div className="rounded-xl border border-[#D4A017]/35 bg-[#FAF7F2] p-2.5 space-y-2 mb-1">
+                  <div className="rounded-xl border border-ds-gold/35 bg-ds-surface-warm p-2.5 space-y-2 mb-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-black flex items-center gap-1.5">
-                        <Palette className="w-3.5 h-3.5 text-[#D4A017]" />
+                      <span className="text-ds-micro font-black flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5 text-ds-gold" />
                         {tr(lang, 'Driver Theme', 'ڈرائیور تھیم')}
                       </span>
                       <button
@@ -2279,7 +2365,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                           setQuickMenuOpen(false);
                           window.dispatchEvent(new CustomEvent('open-prorider-theme-modal'));
                         }}
-                        className="text-[10px] font-extrabold text-[#B8860B] hover:underline"
+                        className="text-ds-2xs font-extrabold text-ds-gold-deep hover:underline"
                       >
                         {tr(lang, 'All 5 Themes', 'تمام 5 تھیمز')}
                       </button>
@@ -2297,10 +2383,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                             key={tOpt.id}
                             type="button"
                             onClick={() => setThemeId(tOpt.id)}
-                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+                            className={`px-2 py-1.5 rounded-lg border text-ds-micro font-bold flex items-center justify-center gap-1 transition-all ${
                               active
-                                ? 'bg-gradient-to-r from-[#F4C430] to-[#D4A017] border-[#D4A017] text-[#0D0D10]'
-                                : 'bg-white border-[#E5DECD] text-[#0D0D10] hover:border-[#D4A017]'
+                                ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold border-ds-gold text-ds-text'
+                                : 'bg-white border-ds-border-warm text-ds-text hover:border-ds-gold'
                             }`}
                           >
                             <TIcon className="w-3 h-3 shrink-0" />
@@ -2317,7 +2403,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       window.dispatchEvent(new CustomEvent('open-prorider-permissions'));
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
@@ -2332,7 +2418,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setQuickMenuOpen(false);
                       setTab('support');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#FAF7F2] transition-colors text-xs font-semibold"
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-ds-surface-warm transition-colors text-xs font-semibold"
                   >
                     <div className="flex items-center gap-3">
                       <HelpCircle className="w-4 h-4 text-sky-600" />
@@ -2343,14 +2429,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[#E6DAC0]">
+              <div className="pt-4 border-t border-ds-border-warm">
                 <button
                   type="button"
                   onClick={() => {
                     setQuickMenuOpen(false);
                     handleLogout();
                   }}
-                  className="w-full py-2.5 rounded-xl border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                  className="pr-theme-danger-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>{t(lang, 'logout')}</span>
@@ -2362,7 +2448,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
         <main className="flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4">
           {availabilityError && (
-            <div className="rounded-xl border px-4 py-3 text-xs font-semibold bg-[#FFF8E1] border-[#D4A017]/50 text-[#5C4100]">
+            <div className="rounded-xl border px-4 py-3 text-xs font-semibold bg-ds-surface-gold border-ds-gold/50 text-[#5C4100]">
               {availabilityError}
             </div>
           )}
@@ -2372,7 +2458,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               lang={lang}
               config={config}
               approved={approved}
-              feedScope="instant_only"
+              feedScope={homeFeedMode === 'scheduled' ? 'shared_only' : 'instant_only'}
+              homeFeedMode={homeFeedMode}
+              onChangeHomeFeedMode={setHomeFeedMode}
+              scheduledCount={sharedRequestsCount}
+              instantCount={instantRequestsCount}
               latestNotificationTitle={latestNotif?.title || latestNotif?.body || null}
               isBusy={
                 serverBusy ||
@@ -2466,27 +2556,27 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           {tab === 'trips' && (
             <div className="space-y-4">
               {/* Sub-Navigation inside Rides Tab: Pick & Drop / Ride Share / Fuel Share vs My Trips */}
-              <div className={`max-w-2xl mx-auto grid grid-cols-2 gap-2 p-1.5 rounded-2xl border border-[#D4A017]/35 shadow-xs ${
-                isDark ? 'bg-[#14141A]' : 'bg-white'
+              <div className={`max-w-2xl mx-auto grid grid-cols-2 gap-2 p-1.5 rounded-2xl border border-ds-gold/35 shadow-xs ${
+                isDark ? 'bg-ds-obsidian-soft' : 'bg-white'
               }`}>
                 <button
                   type="button"
                   onClick={() => setRidesSection('requests')}
                   className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
                     ridesSection === 'requests'
-                      ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] shadow-sm'
+                      ? 'bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text shadow-sm'
                       : isDark
                       ? 'text-zinc-300 hover:text-white hover:bg-white/5'
-                      : 'text-zinc-600 hover:text-[#0D0D10] hover:bg-[#FAF7F2]'
+                      : 'text-zinc-600 hover:text-ds-text hover:bg-ds-surface-warm'
                   }`}
                 >
                   <span className="truncate">{tr(lang, 'Pick & Drop · Share', 'پک اینڈ ڈراپ و شیئرنگ')}</span>
                   {sharedRequestsCount > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                      className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-black ${
                         ridesSection === 'requests'
-                          ? 'bg-[#0D0D10] text-[#F4C430]'
-                          : 'bg-[#FFF3CC] text-[#8C6504]'
+                          ? 'bg-ds-obsidian text-ds-gold-bright'
+                          : 'bg-[#FFF3CC] text-ds-gold-dark'
                       }`}
                     >
                       {sharedRequestsCount}
@@ -2498,16 +2588,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   onClick={() => setRidesSection('trips')}
                   className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
                     ridesSection === 'trips'
-                      ? 'bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] shadow-sm'
-                      : 'text-zinc-600 hover:text-[#0D0D10] hover:bg-[#FAF7F2]'
+                      ? 'bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text shadow-sm'
+                      : 'text-zinc-600 hover:text-ds-text hover:bg-ds-surface-warm'
                   }`}
                 >
                   <span className="truncate">{tr(lang, 'My Trips & Schedule', 'میری ٹرپس و شیڈول')}</span>
                   {activeTripsCount > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                      className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-black ${
                         ridesSection === 'trips'
-                          ? 'bg-[#0D0D10] text-[#F4C430]'
+                          ? 'bg-ds-obsidian text-ds-gold-bright'
                           : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
@@ -2724,11 +2814,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       </div>
 
       {/* Mobile Bright Golden & White Bottom Navigation Dock */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors bg-white/95 backdrop-blur-md border-[#D4A017]/40 text-[#0D0D10] shadow-[0_-4px_16px_rgba(212,160,23,0.12)]">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors bg-white/95 backdrop-blur-md border-ds-gold/40 text-ds-text shadow-[0_-4px_16px_rgba(212,160,23,0.12)]">
         {(
           [
-            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: instantRequestsCount || undefined },
-            { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: sharedRequestsCount || undefined },
+            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: safeRequests.length || undefined },
+            { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: activeTripsCount || undefined },
             { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
             { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
             { kind: 'tab', id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
@@ -2742,17 +2832,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 type="button"
                 onClick={() => setQrScannerOpen(true)}
                 aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
-                className={`relative w-full h-full flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 ${
+                className={`relative w-full h-full flex flex-col items-center justify-center gap-0.5 text-ds-2xs transition-colors active:scale-95 ${
                   qrScannerOpen
-                    ? 'text-[#B8860B] font-extrabold'
-                    : 'text-zinc-500 font-semibold hover:text-[#0D0D10]'
+                    ? 'text-ds-gold-deep font-extrabold'
+                    : 'text-zinc-500 font-semibold hover:text-ds-text'
                 }`}
               >
                 {qrScannerOpen && (
-                  <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                  <span className="absolute top-0 w-8 h-0.5 rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
                 )}
                 <div className="relative flex items-center justify-center">
-                  <Icon className="w-[18px] h-[18px]" />
+                  <Icon className="w-[1.125rem] h-[1.125rem]" />
                 </div>
                 <span>{item.label}</span>
               </button>
@@ -2766,23 +2856,23 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               type="button"
               onClick={() => {
                 if (item.id === 'trips') {
-                  setRidesSection('requests');
+                  setRidesSection('trips');
                 }
                 setTab(item.id);
               }}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-ds-2xs transition-colors ${
                 active
-                  ? 'text-[#B8860B] font-extrabold'
-                  : 'text-zinc-500 font-semibold hover:text-[#0D0D10]'
+                  ? 'text-ds-gold-deep font-extrabold'
+                  : 'text-zinc-500 font-semibold hover:text-ds-text'
               }`}
             >
               {active && (
-                <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4A017] shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                <span className="absolute top-0 w-8 h-0.5 rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
               )}
               <div className="relative">
-                <Icon className="w-[18px] h-[18px]" />
+                <Icon className="w-[1.125rem] h-[1.125rem]" />
                 {'badge' in item && item.badge ? (
-                  <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#D4A017] text-[#0D0D10] text-[8px] font-black flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2 min-w-[0.875rem] h-[0.875rem] px-0.5 rounded-full bg-ds-gold text-ds-text text-ds-3xs font-black flex items-center justify-center">
                     {item.badge}
                   </span>
                 ) : null}

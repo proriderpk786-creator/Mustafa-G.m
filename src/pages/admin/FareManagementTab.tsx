@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Car,
   DollarSign,
@@ -38,7 +38,11 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
   const [savingTariff, setSavingTariff] = useState(false);
 
   // Global settings form
-  const [localSettings, setLocalSettings] = useState<Record<string, string>>(() => ({
+  const isDirtyRef = useRef(false);
+  const lastSavedAtRef = useRef(0);
+  const lastSettingsSigRef = useRef('');
+
+  const [localSettings, setLocalSettingsRaw] = useState<Record<string, string>>(() => ({
     go_now_min_offer_pct: settings.go_now_min_offer_pct || '80',
     go_now_max_offer_pct: settings.go_now_max_offer_pct || '135',
     return_journey_multiplier: settings.return_journey_multiplier || '1.85',
@@ -80,10 +84,25 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     monthly_request_expiry_hours: settings.monthly_request_expiry_hours || '24',
     require_driver_proximity_for_arrived: settings.require_driver_proximity_for_arrived || '0',
   }));
+  const setLocalSettings: React.Dispatch<React.SetStateAction<Record<string, string>>> = (updater) => {
+    isDirtyRef.current = true;
+    setLocalSettingsRaw(updater);
+  };
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
-    setLocalSettings((prev) => ({
+    if (isDirtyRef.current) return;
+    if (Date.now() - lastSavedAtRef.current < 18000) return;
+    let sig = '{}';
+    try {
+      sig = JSON.stringify(settings || {});
+    } catch {
+      sig = String(Date.now());
+    }
+    if (sig === lastSettingsSigRef.current) return;
+    lastSettingsSigRef.current = sig;
+
+    setLocalSettingsRaw((prev) => ({
       ...prev,
       ...settings,
       min_cancellation_fee_pkr: settings.min_cancellation_fee_pkr || prev.min_cancellation_fee_pkr || '100',
@@ -162,6 +181,13 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
         role: 'admin',
         body: localSettings,
       });
+      lastSavedAtRef.current = Date.now();
+      isDirtyRef.current = false;
+      try {
+        lastSettingsSigRef.current = JSON.stringify(localSettings);
+      } catch {
+        // ignore
+      }
       onShowToast(
         tr(
           lang,
@@ -186,11 +212,11 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       {/* Header Banner */}
       <div className="bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#D4A017]/15 text-[#8F6400] text-xs font-bold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-ds-gold/15 text-ds-gold-dark text-xs font-bold uppercase tracking-wider mb-2">
             <Sliders className="w-3.5 h-3.5" />
             {tr(lang, 'Super Admin Fare Controls', 'سپر ایڈمن کرایہ کنٹرول')}
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+          <h1 className="font-display text-2xl font-bold text-ds-text">
             {tr(lang, 'Fare Structure & Tariff Management', 'کرایہ ڈھانچہ اور ریٹس کا انتظام')}
           </h1>
           <p className="text-xs text-zinc-500 mt-1 max-w-2xl">
@@ -215,7 +241,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       <div className="bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden">
         <div className="p-5 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="font-display font-bold text-base text-[#0D0D10]">
+            <h2 className="font-display font-bold text-base text-ds-text">
               {tr(lang, 'Vehicle Category Tariff Matrix', 'گاڑی کی اقسام کا کرایہ چارٹ')}
             </h2>
             <p className="text-xs text-zinc-500">
@@ -229,7 +255,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-[10px]">
+            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-ds-2xs">
               <tr>
                 <th className="px-5 py-3.5">{tr(lang, 'Category', 'کیٹیگری')}</th>
                 <th className="px-4 py-3.5 text-right">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</th>
@@ -246,18 +272,18 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
               {fleet.map((f) => (
                 <tr key={f.id} className="hover:bg-zinc-50/70 transition-colors">
                   <td className="px-5 py-4">
-                    <div className="font-bold text-[#0D0D10] text-sm">{f.name}</div>
-                    <div className="text-[11px] text-zinc-400 font-mono">
+                    <div className="font-bold text-ds-text text-sm">{f.name}</div>
+                    <div className="text-ds-micro text-zinc-400 font-mono">
                       {f.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')} · {tr(lang, 'Order', 'ترتیب')} #{f.sort_order ?? 10}
                     </div>
                   </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-[#0D0D10]">
+                  <td className="px-4 py-4 text-right font-mono font-bold text-ds-text">
                     Rs. {Number(f.base_fare_pkr).toLocaleString()}
                   </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-[#8F6400]">
+                  <td className="px-4 py-4 text-right font-mono font-bold text-ds-gold-dark">
                     Rs. {f.per_km_min_pkr}
                   </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-[#8F6400]">
+                  <td className="px-4 py-4 text-right font-mono font-bold text-ds-gold-dark">
                     Rs. {f.per_km_max_pkr}
                   </td>
                   <td className="px-4 py-4 text-right font-mono text-zinc-700">
@@ -271,7 +297,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   </td>
                   <td className="px-4 py-4 text-center">
                     <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-ds-2xs font-bold uppercase ${
                         f.is_active === 1
                           ? 'bg-emerald-100 text-emerald-800'
                           : 'bg-zinc-200 text-zinc-600'
@@ -284,9 +310,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                     <button
                       type="button"
                       onClick={() => openEditTariff(f)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0D0D10] hover:bg-zinc-800 text-white font-bold text-xs transition-colors"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-ds-obsidian hover:bg-zinc-800 text-white font-bold text-xs transition-colors"
                     >
-                      <Edit3 className="w-3 h-3 text-[#D4A017]" />
+                      <Edit3 className="w-3 h-3 text-ds-gold" />
                       {tr(lang, 'Edit Tariff', 'کرایہ ترمیم')}
                     </button>
                   </td>
@@ -301,7 +327,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       <form onSubmit={handleSaveSettings} className="bg-white rounded-3xl border border-zinc-200 shadow-sm p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-100">
           <div>
-            <h2 className="font-display font-bold text-lg text-[#0D0D10]">
+            <h2 className="font-display font-bold text-lg text-ds-text">
               {tr(lang, 'Global Multipliers, Commute Tariffs & Offer Bounds', 'عالمی ریٹس، کمیوٹ قوانین اور آفر کی حدود')}
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
@@ -315,7 +341,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4A017] hover:bg-[#EAB308] text-[#0D0D10] font-bold text-xs shadow-sm transition-colors min-h-[40px]"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-bold text-xs shadow-sm transition-colors min-h-ds-touch"
           >
             <Save className="w-4 h-4" />
             {savingSettings ? tr(lang, 'Saving Settings...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save All Rules', 'تمام قوانین محفوظ کریں')}
@@ -324,13 +350,13 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
           {/* Partner Wallet & Instant Commission Control */}
-          <div className="p-4 rounded-2xl bg-[#0D0D10] text-white border border-zinc-800 space-y-3 md:col-span-2 lg:col-span-3">
+          <div className="p-4 rounded-2xl bg-ds-obsidian text-white border border-zinc-800 space-y-3 md:col-span-2 lg:col-span-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F4C430]">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-bright">
                 <Wallet className="w-4 h-4" />
                 {tr(lang, 'Partner Wallet & Instant Commission Control', 'پارٹنر والیٹ اور فوری کمیشن کنٹرول')}
               </div>
-              <span className="text-[11px] text-zinc-400">
+              <span className="text-ds-micro text-zinc-400">
                 {tr(
                   lang,
                   'Mandatory balance gate + automatic commission deduction on Instant Bookings.',
@@ -354,7 +380,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   }
                   className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
                 />
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Required to accept Instant Rides', 'فوری بکنگ کے لیے لازمی بیلنس')}
                 </span>
               </div>
@@ -371,9 +397,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   onChange={(e) =>
                     setLocalSettings((s) => ({ ...s, instant_commission_pct: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-[#F4C430] font-mono font-bold text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-ds-gold-bright font-mono font-bold text-xs"
                 />
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Applied when Global Override is enabled', 'گلوبل اوور رائیڈ آن ہونے پر لاگو')}
                 </span>
               </div>
@@ -392,7 +418,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   <option value="0">{tr(lang, 'Use Vehicle Category %', 'گاڑی کیٹیگری ٪ استعمال کریں')}</option>
                   <option value="1">{tr(lang, 'Force Global Commission %', 'گلوبل کمیشن ٪ لاگو کریں')}</option>
                 </select>
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Per-vehicle vs uniform rate', 'گاڑی کے لحاظ سے یا یکساں ریٹ')}
                 </span>
               </div>
@@ -411,7 +437,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   <option value="on_accept">{tr(lang, 'Auto-Deduct on Accept', 'قبول کرتے ہی کٹوتی')}</option>
                   <option value="on_complete">{tr(lang, 'Deduct on Trip Completion', 'سفر مکمل ہونے پر کٹوتی')}</option>
                 </select>
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Deducted once per Instant booking', 'فی فوری بکنگ صرف ایک بار کٹوتی')}
                 </span>
               </div>
@@ -430,7 +456,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   }
                   className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
                 />
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, '0 = no balance gate on Monthly apply', '0 = ماہانہ درخواست پر کوئی حد نہیں')}
                 </span>
               </div>
@@ -447,9 +473,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   onChange={(e) =>
                     setLocalSettings((s) => ({ ...s, monthly_commission_pct: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-[#F4C430] font-mono font-bold text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-ds-gold-bright font-mono font-bold text-xs"
                 />
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Default: 10% App Fee · 90% to Driver per duty day', 'ڈیفالٹ: 10% ایپ کمیشن · 90% روزانہ ڈرائیور کو')}
                 </span>
               </div>
@@ -468,7 +494,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   <option value="per_duty_release">{tr(lang, 'Per-Duty Daily Release (Escrow Hold)', 'روزانہ ڈیوٹی تصدیق پر ادائیگی (ایسکرو)')}</option>
                   <option value="manual_admin">{tr(lang, 'Admin Manual Release', 'ایڈمن دستی ریلیز')}</option>
                 </select>
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Unworked day funds remain safely in App Escrow', 'غیر حاضر دن کی رقم ایپ میں محفوظ رہتی ہے')}
                 </span>
               </div>
@@ -487,7 +513,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   }
                   className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
                 />
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Default: 24h auto-purge for unassigned idle rides', 'ڈیفالٹ: 24 گھنٹے بعد غیر تفویض شدہ رائیڈز ختم')}
                 </span>
               </div>
@@ -506,7 +532,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   <option value="0">{tr(lang, 'Disabled (Free testing / instant arrival allowed - Default)', 'غیر فعال (ٹیسٹنگ کے لیے فوری ارائیوڈ کی اجازت - ڈیفالٹ)')}</option>
                   <option value="1">{tr(lang, 'Enabled (Requires driver GPS within 500m of pickup)', 'فعال (ڈرائیور کا پِک اپ سے 500 میٹر کے اندر ہونا لازمی)')}</option>
                 </select>
-                <span className="text-[10px] text-zinc-400 mt-1 block">
+                <span className="text-ds-2xs text-zinc-400 mt-1 block">
                   {tr(lang, 'Keep Disabled during test phase so trips are never blocked.', 'ٹیسٹنگ کے دوران غیر فعال رکھیں تاکہ رائیڈز میں کوئی رکاوٹ نہ آئے۔')}
                 </span>
               </div>
@@ -528,7 +554,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 onChange={(e) =>
                   setLocalSettings((s) => ({ ...s, driver_cancel_enabled: e.target.value }))
                 }
-                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
+                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-ds-text"
               >
                 <option value="0">{tr(lang, 'Disabled on Driver Mode (Admin Panel only - Default)', 'ڈرائیور موڈ پر بند (کنٹرول صرف ایڈمن پینل میں - ڈیفالٹ)')}</option>
                 <option value="1">{tr(lang, 'Enabled (Requires reason + Rs. 100 penalty)', 'فعال (وجہ لازمی + 100 روپے پینلٹی)')}</option>
@@ -543,7 +569,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 onChange={(e) =>
                   setLocalSettings((s) => ({ ...s, cancellation_penalty_enabled: e.target.value }))
                 }
-                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
+                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-ds-text"
               >
                 <option value="1">{tr(lang, 'Enabled (10s grace then Rs. 100 penalty)', 'فعال (10 سیکنڈ رعایت کے بعد 100 روپے پینلٹی)')}</option>
                 <option value="0">{tr(lang, 'Disabled (Free cancellation)', 'غیر فعال (مفت کینسلیشن)')}</option>
@@ -551,7 +577,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-zinc-700 text-[11px] font-semibold mb-1">
+                <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
                   {tr(lang, 'Grace Window (sec)', 'مفت وقت (سیکنڈ)')}
                 </label>
                 <input
@@ -566,7 +592,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-zinc-700 text-[11px] font-semibold mb-1">
+                <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
                   {tr(lang, 'Penalty Fee (PKR)', 'پینلٹی جرمانہ (روپے)')}
                 </label>
                 <input
@@ -585,7 +611,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
           {/* Passenger Offer Negotiation Bounds */}
           <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
               <DollarSign className="w-4 h-4" />
               {tr(lang, 'Passenger Offer Bounds', 'مسافر آفر کی حدود')}
             </div>
@@ -603,7 +629,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
               />
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-ds-2xs text-zinc-400 mt-1 block">
                 {tr(lang, 'Default: 80% (Prevents unfair under-bidding)', 'ڈیفالٹ: 80% (بہت کم کرایہ روکنے کے لیے)')}
               </span>
             </div>
@@ -621,7 +647,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
               />
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-ds-2xs text-zinc-400 mt-1 block">
                 {tr(lang, 'Default: 135% (Max passenger tip/surge cap)', 'ڈیفالٹ: 135% (زیادہ سے زیادہ آفر کی حد)')}
               </span>
             </div>
@@ -629,7 +655,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
           {/* Service Multipliers */}
           <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
               <Percent className="w-4 h-4" />
               {tr(lang, 'Service Multipliers', 'سروس ملٹی پلائرز')}
             </div>
@@ -645,7 +671,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
               />
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-ds-2xs text-zinc-400 mt-1 block">
                 {tr(lang, 'Default: 1.85x (15% discount vs two single trips)', 'ڈیفالٹ: 1.85x (دو الگ رائیڈز کے مقابلے 15% رعایت)')}
               </span>
             </div>
@@ -663,7 +689,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
               />
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-ds-2xs text-zinc-400 mt-1 block">
                 {tr(lang, 'Default: 20% discount for shared seats', 'ڈیفالٹ: شیئرڈ سیٹوں کے لیے 20% رعایت')}
               </span>
             </div>
@@ -671,7 +697,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
           {/* Schedule Commute Defaults */}
           <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
               <TrendingUp className="w-4 h-4" />
               {tr(lang, 'Schedule Commute Defaults', 'شیڈول سفر کے ڈیفالٹ ریٹس')}
             </div>
@@ -687,13 +713,13 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
               />
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-ds-2xs text-zinc-400 mt-1 block">
                 {tr(lang, 'Default: Rs. 38/km for daily recurring rides', 'ڈیفالٹ: روزانہ شیڈول سفر کے لیے 38 روپے/کلومیٹر')}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Pickup Time', 'پک اپ وقت')}</label>
+                <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Pickup Time', 'پک اپ وقت')}</label>
                 <input
                   type="text"
                   value={localSettings.schedule_default_pickup}
@@ -704,7 +730,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-zinc-600 text-[11px] font-semibold mb-1">{tr(lang, 'Drop Time', 'ڈراپ وقت')}</label>
+                <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Drop Time', 'ڈراپ وقت')}</label>
                 <input
                   type="text"
                   value={localSettings.schedule_default_drop}
@@ -718,12 +744,12 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
           </div>
 
           {/* CROSS-CALCULATION RULES: ECONOMY BASE MODES */}
-          <div className="p-4 rounded-2xl bg-amber-50/60 border border-[#D4A017]/40 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
-              <Car className="w-4 h-4 text-[#D4A017]" />
+          <div className="p-4 rounded-2xl bg-amber-50/60 border border-ds-gold/40 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
+              <Car className="w-4 h-4 text-ds-gold" />
               {tr(lang, 'Small Economy Car — Service Rates', 'چھوٹی اکانومی گاڑی — سروس ریٹس')}
             </div>
-            <p className="text-[11px] text-zinc-600">
+            <p className="text-ds-micro text-zinc-600">
               {tr(
                 lang,
                 'Economy Car (Alto / Mira) per-km rate ranges across all 3 mobility modes:',
@@ -810,12 +836,12 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
           </div>
 
           {/* CROSS-CALCULATION RULES: CATEGORY UPGRADES */}
-          <div className="p-4 rounded-2xl bg-amber-50/60 border border-[#D4A017]/40 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
-              <TrendingUp className="w-4 h-4 text-[#D4A017]" />
+          <div className="p-4 rounded-2xl bg-amber-50/60 border border-ds-gold/40 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
+              <TrendingUp className="w-4 h-4 text-ds-gold" />
               {tr(lang, 'Category Upgrades — Comfort / Sedan / Luxury', 'کیٹیگری اضافہ — کمفرٹ / سیڈان / لگژری')}
             </div>
-            <p className="text-[11px] text-zinc-600">
+            <p className="text-ds-micro text-zinc-600">
               {tr(lang, 'Cross-calculation tier markups added on top of the base rate:', 'بنیادی ریٹ پر شامل ہونے والا کیٹیگری اضافہ:')}
             </p>
             <div className="space-y-3">
@@ -835,7 +861,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   />
                   <span className="text-zinc-500 font-mono text-xs">PKR</span>
                 </div>
-                <span className="text-[10px] text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +5 Rs/km', 'معیاری: +5 روپے/کلومیٹر')}</span>
+                <span className="text-ds-2xs text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +5 Rs/km', 'معیاری: +5 روپے/کلومیٹر')}</span>
               </div>
 
               <div>
@@ -854,7 +880,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   />
                   <span className="text-zinc-500 font-mono text-xs">PKR</span>
                 </div>
-                <span className="text-[10px] text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +20 Rs/km', 'معیاری: +20 روپے/کلومیٹر')}</span>
+                <span className="text-ds-2xs text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +20 Rs/km', 'معیاری: +20 روپے/کلومیٹر')}</span>
               </div>
 
               <div>
@@ -873,18 +899,18 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   />
                   <span className="text-zinc-500 font-mono text-xs">%</span>
                 </div>
-                <span className="text-[10px] text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +10% over rate', 'معیاری: +10% اضافی')}</span>
+                <span className="text-ds-2xs text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +10% over rate', 'معیاری: +10% اضافی')}</span>
               </div>
             </div>
           </div>
 
           {/* CROSS-CALCULATION RULES: VANS & COASTERS */}
-          <div className="p-4 rounded-2xl bg-amber-50/60 border border-[#D4A017]/40 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
-              <Users className="w-4 h-4 text-[#D4A017]" />
+          <div className="p-4 rounded-2xl bg-amber-50/60 border border-ds-gold/40 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
+              <Users className="w-4 h-4 text-ds-gold" />
               {tr(lang, 'Vans & Coasters — Group Rates', 'وین اور کوسٹر — وین ریٹس')}
             </div>
-            <p className="text-[11px] text-zinc-600">
+            <p className="text-ds-micro text-zinc-600">
               {tr(lang, 'Vans and Group Transport per-km calculations:', 'وین اور گروپ ٹرانسپورٹ کے فی کلومیٹر ریٹس:')}
             </p>
             <div className="space-y-2">
@@ -974,16 +1000,16 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       {editingFleet && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-zinc-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="px-6 py-5 bg-[#0D0D10] text-white flex items-center justify-between">
+            <div className="px-6 py-5 bg-ds-obsidian text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/40 flex items-center justify-center text-[#F4C430]">
+                <div className="w-9 h-9 rounded-xl bg-ds-gold/20 border border-ds-gold/40 flex items-center justify-center text-ds-gold-bright">
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="font-display font-bold text-base">
                     {tr(lang, 'Edit Tariff:', 'کرایہ ترمیم:')} {editingFleet.name}
                   </h3>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-ds-micro text-zinc-400">
                     {tr(
                       lang,
                       'Saves directly to database and takes effect immediately for new bookings.',
@@ -1042,7 +1068,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                     onChange={(e) =>
                       setEditTariffForm((t) => ({ ...t, per_km_min_pkr: Number(e.target.value) }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-[#8F6400]"
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-ds-gold-dark"
                   />
                 </div>
 
@@ -1056,7 +1082,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                     onChange={(e) =>
                       setEditTariffForm((t) => ({ ...t, per_km_max_pkr: Number(e.target.value) }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-[#8F6400]"
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-ds-gold-dark"
                   />
                 </div>
 
@@ -1101,7 +1127,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 <button
                   type="submit"
                   disabled={savingTariff}
-                  className="px-6 py-2.5 rounded-xl bg-[#0D0D10] text-white font-bold hover:bg-zinc-800 disabled:opacity-50"
+                  className="px-6 py-2.5 rounded-xl bg-ds-obsidian text-white font-bold hover:bg-zinc-800 disabled:opacity-50"
                 >
                   {savingTariff ? tr(lang, 'Saving Tariff...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Tariff Changes', 'تبدیلیاں محفوظ کریں')}
                 </button>

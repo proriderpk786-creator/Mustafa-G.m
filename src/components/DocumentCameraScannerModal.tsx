@@ -257,18 +257,18 @@ export const DocumentCameraScannerModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="pr-no-recolor w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border-2 border-[#D4A017]/60 bg-[#0D0D10] text-white shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col">
+      <div className="pr-no-recolor w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border-2 border-ds-gold/60 bg-ds-obsidian text-white shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col">
         {/* Header */}
-        <div className="px-5 py-3.5 bg-[#15151C] border-b border-[#D4A017]/30 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-5 py-3.5 bg-[#15151C] border-b border-ds-gold/30 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#D4A017]/20 border border-[#D4A017]/50 flex items-center justify-center text-[#F4C430] shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-ds-gold/20 border border-ds-gold/50 flex items-center justify-center text-ds-gold-bright shrink-0">
               <ScanLine className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-sm sm:text-base font-bold truncate text-white">
                 {tr(lang, 'Smart Document Scanner', 'سمارٹ دستاویز کیمرہ اسکینر')}
               </h3>
-              <p className="text-[11px] font-semibold text-[#F4C430] truncate">{docLabel}</p>
+              <p className="text-ds-micro font-semibold text-ds-gold-bright truncate">{docLabel}</p>
             </div>
           </div>
           <button
@@ -293,10 +293,10 @@ export const DocumentCameraScannerModal: React.FC<{
           {/* Live Camera OR Captured Preview */}
           {!capturedDataUrl ? (
             <div className="space-y-3">
-              <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-black border-2 border-[#D4A017]/40 flex items-center justify-center">
+              <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-black border-2 border-ds-gold/40 flex items-center justify-center">
                 {cameraError ? (
                   <div className="p-6 text-center space-y-3">
-                    <Camera className="w-10 h-10 text-[#D4A017] mx-auto opacity-80" />
+                    <Camera className="w-10 h-10 text-ds-gold mx-auto opacity-80" />
                     <p className="text-xs text-zinc-300 leading-relaxed">{cameraError}</p>
                   </div>
                 ) : (
@@ -309,8 +309,8 @@ export const DocumentCameraScannerModal: React.FC<{
                       className="w-full h-full object-cover"
                     />
                     {/* Document Framing Guide Overlay */}
-                    <div className="pointer-events-none absolute inset-4 rounded-2xl border-2 border-dashed border-[#F4C430]/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.32)] flex items-end justify-center pb-2.5">
-                      <span className="px-2.5 py-1 rounded-full bg-black/75 text-[#F4C430] text-[10.5px] font-bold">
+                    <div className="pointer-events-none absolute inset-4 rounded-2xl border-2 border-dashed border-ds-gold-bright/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.32)] flex items-end justify-center pb-2.5">
+                      <span className="px-2.5 py-1 rounded-full bg-black/75 text-ds-gold-bright text-ds-2xs font-bold">
                         {tr(lang, 'Align card / document inside frame', 'شناختی کارڈ یا دستاویز کو فریم کے اندر رکھیں')}
                       </span>
                     </div>
@@ -319,7 +319,7 @@ export const DocumentCameraScannerModal: React.FC<{
 
                 {!cameraReady && !cameraError && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/75 text-xs text-zinc-300">
-                    <Loader2 className="w-6 h-6 animate-spin text-[#F4C430]" />
+                    <Loader2 className="w-6 h-6 animate-spin text-ds-gold-bright" />
                     <span>{tr(lang, 'Starting camera...', 'کیمرہ شروع ہو رہا ہے...')}</span>
                   </div>
                 )}
@@ -331,14 +331,14 @@ export const DocumentCameraScannerModal: React.FC<{
                   onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
                   className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold flex items-center justify-center gap-1.5"
                 >
-                  <RefreshCw className="w-3.5 h-3.5 text-[#F4C430]" />
+                  <RefreshCw className="w-3.5 h-3.5 text-ds-gold-bright" />
                   <span>{tr(lang, 'Flip', 'پلٹیں')}</span>
                 </button>
                 <button
                   type="button"
                   disabled={!cameraReady}
                   onClick={handleCaptureFrame}
-                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-black flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-45"
+                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text text-xs font-black flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-45"
                 >
                   <Camera className="w-4 h-4" />
                   <span>{tr(lang, 'Capture', 'تصویر لیں')}</span>
@@ -348,14 +348,14 @@ export const DocumentCameraScannerModal: React.FC<{
                   onClick={() => fileInputRef.current?.click()}
                   className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold flex items-center justify-center gap-1.5"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#F4C430]" />
+                  <Upload className="w-3.5 h-3.5 text-ds-gold-bright" />
                   <span>{tr(lang, 'Gallery', 'گیلری')}</span>
                 </button>
               </div>
             </div>
           ) : (
             <div className="space-y-3.5">
-              <div className="relative w-full h-52 rounded-2xl overflow-hidden border-2 border-[#D4A017]/50 bg-black flex items-center justify-center">
+              <div className="relative w-full h-52 rounded-2xl overflow-hidden border-2 border-ds-gold/50 bg-black flex items-center justify-center">
                 <img
                   src={capturedDataUrl}
                   alt={docLabel}
@@ -370,20 +370,20 @@ export const DocumentCameraScannerModal: React.FC<{
                   }}
                   className="absolute bottom-2.5 right-2.5 px-3 py-1.5 rounded-xl bg-black/80 border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-black"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#F4C430]" />
+                  <RotateCcw className="w-3.5 h-3.5 text-ds-gold-bright" />
                   <span>{tr(lang, 'Retake', 'دوبارہ لیں')}</span>
                 </button>
               </div>
 
               {/* OCR Status / Extracted Details */}
               {scanningOcr && (
-                <div className="rounded-2xl border border-[#D4A017]/40 bg-[#171720] p-3.5 flex items-center gap-3 text-xs">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#F4C430] shrink-0" />
+                <div className="rounded-2xl border border-ds-gold/40 bg-ds-obsidian-elevated p-3.5 flex items-center gap-3 text-xs">
+                  <Loader2 className="w-5 h-5 animate-spin text-ds-gold-bright shrink-0" />
                   <div>
-                    <div className="font-bold text-[#F4C430]">
+                    <div className="font-bold text-ds-gold-bright">
                       {tr(lang, 'Reading Document Details with Smart OCR...', 'اسمارٹ او سی آر دستاویز پڑھ رہا ہے...')}
                     </div>
-                    <div className="text-[11px] text-zinc-400">
+                    <div className="text-ds-micro text-zinc-400">
                       {tr(lang, 'Auto-extracting ID, dates, and registration details.', 'نام، نمبر اور تاریخیں خودکار نکالی جا رہی ہیں۔')}
                     </div>
                   </div>
@@ -394,19 +394,19 @@ export const DocumentCameraScannerModal: React.FC<{
                 <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/40 p-3.5 space-y-2">
                   <div className="flex items-center justify-between text-xs font-extrabold text-emerald-300">
                     <span className="inline-flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-[#F4C430]" />
+                      <Sparkles className="w-4 h-4 text-ds-gold-bright" />
                       {tr(lang, 'Extracted Form Data (Will Auto-Fill)', 'خودکار پڑھی گئی معلومات')}
                     </span>
                     {ocrData?.imageQuality && (
-                      <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-black/40 text-emerald-200">
+                      <span className="text-ds-2xs font-mono uppercase px-2 py-0.5 rounded bg-black/40 text-emerald-200">
                         {ocrData.imageQuality}
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2 text-ds-micro">
                     {extractedEntries.map((item) => (
                       <div key={item.label} className="rounded-xl bg-black/40 border border-white/10 px-2.5 py-1.5">
-                        <span className="text-[10px] text-zinc-400 block">{item.label}</span>
+                        <span className="text-ds-2xs text-zinc-400 block">{item.label}</span>
                         <span className="font-bold text-white break-words">{item.value}</span>
                       </div>
                     ))}
@@ -415,7 +415,7 @@ export const DocumentCameraScannerModal: React.FC<{
               )}
 
               {!scanningOcr && ocrError && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-[11px] text-amber-200">
+                <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-ds-micro text-amber-200">
                   {ocrError}
                 </div>
               )}
@@ -426,14 +426,14 @@ export const DocumentCameraScannerModal: React.FC<{
                   onClick={() => fileInputRef.current?.click()}
                   className="py-3 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold flex items-center justify-center gap-1.5"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#F4C430]" />
+                  <Upload className="w-3.5 h-3.5 text-ds-gold-bright" />
                   <span>{tr(lang, 'Choose Another', 'دوسری تصویر')}</span>
                 </button>
                 <button
                   type="button"
                   disabled={saving || scanningOcr}
                   onClick={handleConfirmSave}
-                  className="py-3 px-4 rounded-xl bg-gradient-to-r from-[#D4A017] via-[#F4C430] to-[#C9961A] text-[#0D0D10] text-xs font-black flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-50"
+                  className="py-3 px-4 rounded-xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text text-xs font-black flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-50"
                 >
                   {saving ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

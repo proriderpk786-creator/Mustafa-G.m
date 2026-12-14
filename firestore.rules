@@ -435,7 +435,7 @@ service cloud.firestore {
           'returnDepartureTime', 'returnArrivalTime',
           'isRoundTrip', 'scheduleDays', 'packageDays',
           'totalDistanceKm', 'estimatedDurationMin',
-          'vehicleCategoryId', 'vehicleName', 'vehicleNumber',
+          'vehicleCategoryId', 'vehicleName', 'vehicleNumber', 'vehicleAmenities',
           'totalSeats', 'ratePerKmPkr', 'stops', 'seats', 'routePolylineJson',
           'isActive', 'createdAt', 'updatedAt'
         ])
@@ -474,6 +474,17 @@ service cloud.firestore {
         && (!('vehicleCategoryId' in data) || (data.vehicleCategoryId is string && data.vehicleCategoryId.size() <= 64))
         && (!('vehicleName' in data) || (data.vehicleName is string && data.vehicleName.size() <= 120))
         && (!('vehicleNumber' in data) || (data.vehicleNumber is string && data.vehicleNumber.size() <= 40))
+        && (!('vehicleAmenities' in data) || (
+          data.vehicleAmenities is map
+          && data.vehicleAmenities.keys().hasOnly(['ac', 'smoking', 'music', 'ladies_friendly', 'luggage', 'charger', 'custom_offer'])
+          && (!('ac' in data.vehicleAmenities) || data.vehicleAmenities.ac is bool)
+          && (!('smoking' in data.vehicleAmenities) || (data.vehicleAmenities.smoking is string && data.vehicleAmenities.smoking in ['no_smoking', 'allowed']))
+          && (!('music' in data.vehicleAmenities) || data.vehicleAmenities.music is bool)
+          && (!('ladies_friendly' in data.vehicleAmenities) || data.vehicleAmenities.ladies_friendly is bool)
+          && (!('luggage' in data.vehicleAmenities) || data.vehicleAmenities.luggage is bool)
+          && (!('charger' in data.vehicleAmenities) || data.vehicleAmenities.charger is bool)
+          && (!('custom_offer' in data.vehicleAmenities) || (data.vehicleAmenities.custom_offer is string && data.vehicleAmenities.custom_offer.size() <= 120))
+        ))
         && data.totalSeats is number && data.totalSeats >= 1 && data.totalSeats <= 28
         && (!('ratePerKmPkr' in data) || (data.ratePerKmPkr is number && data.ratePerKmPkr >= 0 && data.ratePerKmPkr <= 10000))
         && (!('stops' in data) || (data.stops is list && data.stops.size() <= 12 && (data.stops.size() == 0 || data.stops[0] is map)))
@@ -520,6 +531,24 @@ service cloud.firestore {
         && (!('tidRef' in data) || (data.tidRef is string && data.tidRef.size() <= 80))
         && data.status is string && data.status in ['confirmed', 'cancelled', 'completed']
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicLayoutConfig(data, expectedConfigId) {
+      return data.keys().hasAll([
+          'id', 'themeId', 'homeLayout', 'authLayout', 'forceGlobal', 'clientUpdatedAtMs', 'uiControls', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'themeId', 'homeLayout', 'authLayout', 'forceGlobal', 'clientUpdatedAtMs', 'uiControls', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == expectedConfigId && data.id == 'public_layout'
+        && data.themeId is string && data.themeId.size() >= 1 && data.themeId.size() <= 40
+        && data.homeLayout is string && data.homeLayout.size() >= 1 && data.homeLayout.size() <= 40
+        && data.authLayout is string && data.authLayout.size() >= 1 && data.authLayout.size() <= 40
+        && data.forceGlobal is bool
+        && data.clientUpdatedAtMs is number && data.clientUpdatedAtMs >= 0 && data.clientUpdatedAtMs <= 9999999999999
+        && data.uiControls is map && data.uiControls.keys().size() <= 45
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 180))
         && data.updatedAt is timestamp;
     }
 
@@ -774,6 +803,7 @@ service cloud.firestore {
     // Global Shared Available Rides for Real-Time Pro Partner Dispatch & Admin Management
     match /available_rides/{rideId} {
       allow get: if isValidId(rideId) && isVerifiedUser() && (
+        resource == null ||
         existing().status in ['searching', 'negotiating'] ||
         existing().passengerId == request.auth.uid ||
         existing().partnerId == request.auth.uid ||
@@ -1099,6 +1129,23 @@ service cloud.firestore {
           );
         allow delete: if isValidId(routeId) && isValidId(seatBookingId) && isAdmin();
       }
+    }
+
+    // Global Public Theme, Layout & UI Controls Config (Public single-doc get; Super Admin create/update)
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'public_layout';
+      allow list: if false;
+      allow create: if isValidId(configId)
+        && configId == 'public_layout'
+        && isAdmin()
+        && isValidPublicLayoutConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId)
+        && configId == 'public_layout'
+        && isAdmin()
+        && isValidPublicLayoutConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

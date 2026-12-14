@@ -2,7 +2,9 @@ import type { Booking, Language } from '../types';
 
 export const INSTANT_VALIDITY_MINUTES = 2;
 export const INSTANT_VALIDITY_MS = INSTANT_VALIDITY_MINUTES * 60 * 1000;
-export const SCHEDULED_VALIDITY_HOURS = 24;
+export const INSTANT_RETENTION_MINUTES = 15;
+export const INSTANT_RETENTION_MS = INSTANT_RETENTION_MINUTES * 60 * 1000;
+export const SCHEDULED_VALIDITY_HOURS = 60;
 export const SCHEDULED_VALIDITY_MS = SCHEDULED_VALIDITY_HOURS * 60 * 60 * 1000;
 export const CLEAN_SLATE_STORAGE_FLAG = 'pr_clean_slate_20261130_r3';
 export const OFFICIAL_WHATSAPP_E164 = '923125007782';
@@ -20,11 +22,22 @@ export function parseBookingCreatedMs(createdAt?: string | null): number {
   return Number.isFinite(ms) && ms > 0 ? ms : NaN;
 }
 
+function isEffectiveScheduledBooking(
+  booking: Partial<Pick<Booking, 'booking_mode' | 'package_id' | 'schedule_days' | 'expected_dropoff_time'>> | null | undefined
+): boolean {
+  if (!booking) return false;
+  if (booking.booking_mode === 'schedule') return true;
+  if (booking.package_id) return true;
+  if (booking.booking_mode === 'go_now') return false;
+  if (Array.isArray(booking.schedule_days) && booking.schedule_days.length > 0) return true;
+  return false;
+}
+
 export function isInstantBookingExpired(
-  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> & Partial<Pick<Booking, 'package_id' | 'schedule_days'>> | null | undefined,
   nowMs: number = Date.now()
 ): boolean {
-  if (!booking || booking.booking_mode !== 'go_now') return false;
+  if (!booking || isEffectiveScheduledBooking(booking) || booking.booking_mode !== 'go_now') return false;
   const status = String(booking.status || '').toLowerCase();
   const isOngoingTrip =
     Boolean(booking.partner_id) &&
@@ -33,16 +46,17 @@ export function isInstantBookingExpired(
 
   const createdMs = parseBookingCreatedMs(booking.created_at);
   if (!Number.isFinite(createdMs)) return false;
-  return nowMs - createdMs >= INSTANT_VALIDITY_MS;
+  // Keep searching/negotiating instant rides alive up to 15m so passengers can tap Extend +2 Min or Boost without auto-dismissal
+  return nowMs - createdMs >= INSTANT_RETENTION_MS;
 }
 
 export function isScheduledPendingExpired(
-  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> & Partial<Pick<Booking, 'package_id' | 'schedule_days'>> | null | undefined,
   nowMs: number = Date.now(),
   expiryHours: number = SCHEDULED_VALIDITY_HOURS
 ): boolean {
   if (!booking) return false;
-  if (booking.booking_mode !== 'schedule') return false;
+  if (!isEffectiveScheduledBooking(booking)) return false;
   if (booking.partner_id) return false;
   const status = String(booking.status || '').toLowerCase();
   if (!['searching', 'negotiating', 'pending'].includes(status)) return false;
@@ -54,11 +68,11 @@ export function isScheduledPendingExpired(
 }
 
 export function isScheduledHistoryPurged(
-  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> & Partial<Pick<Booking, 'package_id' | 'schedule_days'>> | null | undefined,
   nowMs: number = Date.now(),
   expiryHours: number = SCHEDULED_VALIDITY_HOURS
 ): boolean {
-  if (!booking || booking.booking_mode !== 'schedule') return false;
+  if (!booking || !isEffectiveScheduledBooking(booking)) return false;
   const status = String(booking.status || '').toLowerCase();
   const isOngoingMonthly =
     Boolean(booking.partner_id) &&
@@ -72,11 +86,11 @@ export function isScheduledHistoryPurged(
 }
 
 export function isRidePurged(
-  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> & Partial<Pick<Booking, 'package_id' | 'schedule_days'>> | null | undefined,
   nowMs: number = Date.now()
 ): boolean {
   if (!booking) return true;
-  if (booking.booking_mode === 'go_now') {
+  if (!isEffectiveScheduledBooking(booking) && booking.booking_mode === 'go_now') {
     return isInstantBookingExpired(booking, nowMs);
   }
   return isScheduledPendingExpired(booking, nowMs) || isScheduledHistoryPurged(booking, nowMs);
@@ -90,7 +104,7 @@ export function isBookingCompleted(
 }
 
 export function isPassengerRideRetentionExpired(
-  booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> | null | undefined,
+  booking: (Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> & Partial<Pick<Booking, 'package_id' | 'schedule_days'>>) | null | undefined,
   nowMs: number = Date.now()
 ): boolean {
   if (!booking) return true;

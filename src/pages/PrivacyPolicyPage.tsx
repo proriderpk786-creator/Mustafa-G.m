@@ -19,27 +19,27 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
   const { isDark } = useTheme();
   const isUr = lang === 'ur';
 
-  const headingColor = isDark ? 'text-white' : 'text-[#0D0D10]';
+  const headingColor = isDark ? 'text-white' : 'text-ds-text';
   const bodyColor = isDark ? 'text-zinc-200' : 'text-zinc-800';
   const mutedColor = isDark ? 'text-zinc-400' : 'text-zinc-600';
-  const kickerColor = isDark ? 'text-[#F4C430]' : 'text-[#8C6200]';
+  const kickerColor = isDark ? 'text-ds-gold-bright' : 'text-[#8C6200]';
   const cardBase = isDark
-    ? 'bg-[#131419] border border-[#D4A017]/30 text-white'
-    : 'bg-white border border-zinc-200 text-[#0D0D10] shadow-[0_1px_3px_rgba(13,13,16,0.05)]';
+    ? 'bg-ds-obsidian-soft border border-ds-gold/30 text-white'
+    : 'bg-white border border-zinc-200 text-ds-text shadow-[0_1px_3px_rgba(13,13,16,0.05)]';
 
   return (
     <div
       dir={isUr ? 'rtl' : 'ltr'}
       className={`min-h-screen flex flex-col transition-colors duration-200 ${
-        isDark ? 'bg-[#08080B] text-white' : 'bg-[#F8F8FA] text-[#0D0D10]'
+        isDark ? 'bg-ds-obsidian-deep text-white' : 'bg-ds-canvas-soft text-ds-text'
       }`}
     >
       {/* Top Navbar */}
       <header
         className={`sticky top-0 z-30 backdrop-blur-md border-b ${
           isDark
-            ? 'bg-[#0D0D10]/95 border-[#D4A017]/30 text-white'
-            : 'bg-white/95 border-zinc-200 text-[#0D0D10] shadow-[0_1px_4px_rgba(13,13,16,0.04)]'
+            ? 'bg-ds-obsidian/95 border-ds-gold/30 text-white'
+            : 'bg-white/95 border-zinc-200 text-ds-text shadow-[0_1px_4px_rgba(13,13,16,0.04)]'
         }`}
       >
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-6">
@@ -53,27 +53,27 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
 
           <nav
             className={`hidden md:flex items-center gap-6 text-sm font-extrabold ${
-              isDark ? 'text-zinc-200' : 'text-[#0D0D10]'
+              isDark ? 'text-zinc-200' : 'text-ds-text'
             }`}
           >
             <button
               type="button"
               onClick={() => onNavigate('/website')}
-              className="whitespace-nowrap shrink-0 hover:text-[#D4A017] transition-colors"
+              className="whitespace-nowrap shrink-0 hover:text-ds-gold transition-colors"
             >
               {tr(lang, 'Website', 'ویب سائٹ')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/about')}
-              className="whitespace-nowrap shrink-0 hover:text-[#D4A017] transition-colors"
+              className="whitespace-nowrap shrink-0 hover:text-ds-gold transition-colors"
             >
               {tr(lang, 'About Us', 'ہمارے بارے میں')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/privacy')}
-              className="whitespace-nowrap shrink-0 text-[#D4A017] underline underline-offset-8"
+              className="whitespace-nowrap shrink-0 text-ds-gold underline underline-offset-8"
             >
               {tr(lang, 'Privacy & Care', 'پرائیویسی اور دیکھ بھال')}
             </button>
@@ -85,10 +85,10 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/passenger')}
-              className={`px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[38px] ${
+              className={`px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-ds-micro sm:text-xs font-extrabold transition-all whitespace-nowrap shrink-0 min-h-ds-touch-sm sm:min-h-ds-touch-sm ${
                 isDark
-                  ? 'bg-gradient-to-r from-[#F4C430] to-[#B8860B] text-[#0D0D10]'
-                  : 'bg-[#0D0D10] text-white hover:bg-zinc-800'
+                  ? 'bg-gradient-to-r from-ds-gold-bright to-ds-gold-deep text-ds-text'
+                  : 'bg-ds-obsidian text-white hover:bg-zinc-800'
               }`}
             >
               {tr(lang, 'Book a Ride', 'سواری بُک کریں')}
@@ -104,8 +104,8 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                   isDark
-                    ? 'bg-[#1D1F27] text-[#F4C430] border border-[#D4A017]/30'
-                    : 'bg-[#0D0D10] text-[#F4C430]'
+                    ? 'bg-ds-obsidian-elevated text-ds-gold-bright border border-ds-gold/30'
+                    : 'bg-ds-obsidian text-ds-gold-bright'
                 }`}
               >
                 <ShieldCheck className="w-5 h-5" />
@@ -169,8 +169,8 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             <div
               className={`rounded-2xl p-5 border space-y-3 ${
                 isDark
-                  ? 'bg-[#181920] border-[#D4A017]/35'
-                  : 'bg-[#FAF8F2] border-[#D4A017]/40'
+                  ? 'bg-[#181920] border-ds-gold/35'
+                  : 'bg-ds-surface-warm border-ds-gold/40'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -195,7 +195,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
                   {tr(lang, 'Request Account Deletion', 'اکاؤنٹ ڈیلیٹ کرنے کی درخواست')}
                 </button>
               </div>
-              <p className={`text-[11px] font-mono ${mutedColor}`}>
+              <p className={`text-ds-micro font-mono ${mutedColor}`}>
                 {tr(lang, 'Public Deletion URL Path:', 'پبلک ڈیلیشن لنک:')} /delete-account
               </p>
             </div>
@@ -207,7 +207,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
                   target="_blank"
                   rel="noreferrer"
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold ${
-                    isDark ? 'bg-[#D4A017] text-[#0D0D10]' : 'bg-[#0D0D10] text-white'
+                    isDark ? 'bg-ds-gold text-ds-text' : 'bg-ds-obsidian text-white'
                   }`}
                 >
                   <PhoneCall className="w-3.5 h-3.5" />
@@ -222,7 +222,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
                 onClick={() => onNavigate('/about')}
                 className={`px-4 py-2 rounded-xl border text-xs font-bold transition-colors ${
                   isDark
-                    ? 'border-zinc-700 text-zinc-200 hover:border-[#D4A017]'
+                    ? 'border-zinc-700 text-zinc-200 hover:border-ds-gold'
                     : 'border-zinc-300 text-zinc-800 hover:bg-zinc-50'
                 }`}
               >
@@ -236,7 +236,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
       {/* Footer */}
       <footer
         className={`w-full border-t py-6 ${
-          isDark ? 'bg-[#08080B] border-[#D4A017]/20 text-zinc-400' : 'bg-white border-zinc-200 text-zinc-700'
+          isDark ? 'bg-ds-obsidian-deep border-ds-gold/20 text-zinc-400' : 'bg-white border-zinc-200 text-zinc-700'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -247,16 +247,16 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs font-extrabold">
-            <button type="button" onClick={() => onNavigate('/website')} className="hover:text-[#D4A017]">
+            <button type="button" onClick={() => onNavigate('/website')} className="hover:text-ds-gold">
               {tr(lang, 'Website', 'ویب سائٹ')}
             </button>
-            <button type="button" onClick={() => onNavigate('/about')} className="hover:text-[#D4A017]">
+            <button type="button" onClick={() => onNavigate('/about')} className="hover:text-ds-gold">
               {tr(lang, 'About Us', 'ہمارے بارے میں')}
             </button>
-            <button type="button" onClick={() => onNavigate('/passenger')} className="hover:text-[#D4A017]">
+            <button type="button" onClick={() => onNavigate('/passenger')} className="hover:text-ds-gold">
               {tr(lang, 'Passenger', 'مسافر')}
             </button>
-            <button type="button" onClick={() => onNavigate('/partner')} className="hover:text-[#D4A017]">
+            <button type="button" onClick={() => onNavigate('/partner')} className="hover:text-ds-gold">
               {tr(lang, 'Pro Partner', 'پرو پارٹنر')}
             </button>
           </div>

@@ -164,11 +164,11 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
       {/* Top Banner */}
       <div className="bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#D4A017]/15 text-[#8F6400] text-xs font-bold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-ds-gold/15 text-ds-gold-dark text-xs font-bold uppercase tracking-wider mb-2">
             <Users className="w-3.5 h-3.5" />
             {tr(lang, 'Super Admin Passenger Management', 'سپر ایڈمن مسافر کنٹرول')}
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
+          <h1 className="font-display text-2xl font-bold text-ds-text">
             {tr(lang, 'Registered Passengers & Accounts', 'رجسٹرڈ مسافر اور اکاؤنٹس')}
           </h1>
           <p className="text-xs text-zinc-500 mt-1 max-w-2xl">
@@ -192,15 +192,15 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
       {/* KPI Counters */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl bg-white border border-zinc-200 p-4">
-          <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+          <span className="text-ds-micro font-semibold text-zinc-500 uppercase tracking-wider">
             {tr(lang, 'Total Passengers', 'کل مسافر')}
           </span>
-          <div className="font-mono text-2xl font-bold text-[#0D0D10] mt-1">
+          <div className="font-mono text-2xl font-bold text-ds-text mt-1">
             {passengers.length}
           </div>
         </div>
         <div className="rounded-2xl bg-white border border-zinc-200 p-4">
-          <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+          <span className="text-ds-micro font-semibold text-zinc-500 uppercase tracking-wider">
             {tr(lang, 'Active Accounts', 'فعال اکاؤنٹس')}
           </span>
           <div className="font-mono text-2xl font-bold text-emerald-700 mt-1">
@@ -208,15 +208,15 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
           </div>
         </div>
         <div className="rounded-2xl bg-white border border-zinc-200 p-4">
-          <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+          <span className="text-ds-micro font-semibold text-zinc-500 uppercase tracking-wider">
             {tr(lang, 'Phone Verified', 'فون تصدیق شدہ')}
           </span>
-          <div className="font-mono text-2xl font-bold text-[#8F6400] mt-1">
+          <div className="font-mono text-2xl font-bold text-ds-gold-dark mt-1">
             {totalVerified}
           </div>
         </div>
         <div className="rounded-2xl bg-white border border-zinc-200 p-4">
-          <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+          <span className="text-ds-micro font-semibold text-zinc-500 uppercase tracking-wider">
             {tr(lang, 'Platform Trips', 'پلیٹ فارم ٹرپس')}
           </span>
           <div className="font-mono text-2xl font-bold text-indigo-700 mt-1">
@@ -234,7 +234,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
             placeholder={tr(lang, 'Search by name, phone, city, email...', 'نام، فون، شہر یا ای میل سے تلاش کریں...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-semibold focus:border-[#D4A017] focus:outline-none"
+            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-semibold focus:border-ds-gold focus:outline-none"
           />
         </div>
 
@@ -247,7 +247,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
               onClick={() => setStatusFilter(st)}
               className={`px-3 py-1.5 rounded-xl font-bold capitalize transition-colors ${
                 statusFilter === st
-                  ? 'bg-[#0D0D10] text-white'
+                  ? 'bg-ds-obsidian text-white'
                   : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
               }`}
             >
@@ -265,7 +265,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
       <div className="bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-[10px]">
+            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-ds-2xs">
               <tr>
                 <th className="px-5 py-3.5">{tr(lang, 'Passenger', 'مسافر')}</th>
                 <th className="px-4 py-3.5">{tr(lang, 'Phone & WhatsApp', 'فون اور واٹس ایپ')}</th>
@@ -296,8 +296,8 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
                       }`}
                     >
                       <td className="px-5 py-4">
-                        <div className="font-bold text-[#0D0D10] text-sm">{p.full_name}</div>
-                        <div className="text-[11px] text-zinc-400 font-mono">
+                        <div className="font-bold text-ds-text text-sm">{p.full_name}</div>
+                        <div className="text-ds-micro text-zinc-400 font-mono">
                           ID: {p.id} {p.email ? `· ${p.email}` : ''}
                         </div>
                       </td>
@@ -305,7 +305,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
                       <td className="px-4 py-4">
                         <div className="font-mono font-bold text-zinc-800">{p.phone}</div>
                         {p.whatsapp && (
-                          <div className="text-[11px] text-emerald-700 font-mono">
+                          <div className="text-ds-micro text-emerald-700 font-mono">
                             WA: {p.whatsapp}
                           </div>
                         )}
@@ -314,7 +314,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
                       <td className="px-4 py-4">
                         <div className="font-semibold text-zinc-700">{p.city || 'Islamabad'}</div>
                         {p.operating_area && (
-                          <div className="text-[11px] text-zinc-400">{p.operating_area}</div>
+                          <div className="text-ds-micro text-zinc-400">{p.operating_area}</div>
                         )}
                       </td>
 
@@ -323,7 +323,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleTogglePhoneVerified(p)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase cursor-pointer hover:opacity-80 ${
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-ds-2xs font-bold uppercase cursor-pointer hover:opacity-80 ${
                             p.phone_verified === 1
                               ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-zinc-100 text-zinc-500'
@@ -360,7 +360,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
 
                       <td className="px-4 py-4 text-center">
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-ds-2xs font-bold uppercase ${
                             isSuspended
                               ? 'bg-red-100 text-red-800'
                               : 'bg-emerald-100 text-emerald-800'
@@ -407,9 +407,9 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
       {editingPassenger && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-white shadow-2xl border border-zinc-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="px-6 py-5 bg-[#0D0D10] text-white flex items-center justify-between">
+            <div className="px-6 py-5 bg-ds-obsidian text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Users className="w-5 h-5 text-[#D4A017]" />
+                <Users className="w-5 h-5 text-ds-gold" />
                 <h3 className="font-display font-bold text-base">{tr(lang, 'Edit Passenger Profile', 'مسافر پروفائل ترمیم کریں')}</h3>
               </div>
               <button
@@ -497,7 +497,7 @@ export const PassengerManagementTab: React.FC<PassengerManagementTabProps> = ({
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="px-5 py-2.5 rounded-xl bg-[#0D0D10] text-white font-bold hover:bg-zinc-800 disabled:opacity-50"
+                  className="px-5 py-2.5 rounded-xl bg-ds-obsidian text-white font-bold hover:bg-zinc-800 disabled:opacity-50"
                 >
                   {savingEdit ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save Profile', 'پروفائل محفوظ کریں')}
                 </button>
