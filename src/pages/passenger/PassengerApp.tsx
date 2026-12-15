@@ -1820,15 +1820,17 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
             <PWAInstallButton dark={isDark} lang={lang} compact />
 
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
-              aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
-              className="md:hidden pr-no-recolor min-h-ds-touch-xs px-2.5 py-1.5 rounded-lg border border-ds-gold/80 bg-ds-obsidian text-ds-gold-bright text-ds-2xs sm:text-xs font-extrabold inline-flex items-center gap-1 shrink-0 shadow-sm"
-            >
-              <Mic className="w-3.5 h-3.5 shrink-0" />
-              <span>{tr(lang, 'AI', 'اے آئی')}</span>
-            </button>
+            {tab !== 'home' && uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }))}
+                aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+                className="md:hidden pr-no-recolor min-h-ds-touch-xs px-2.5 py-1.5 rounded-lg border border-ds-gold/80 bg-ds-obsidian text-ds-gold-bright text-ds-2xs sm:text-xs font-extrabold inline-flex items-center gap-1 shrink-0 shadow-sm"
+              >
+                <Mic className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr(lang, 'AI', 'اے آئی')}</span>
+              </button>
+            )}
 
             {/* Clean 3-Dots Quick Menu Button (holds AI, Bell Tone, Notifications, Permissions, History) */}
             <button

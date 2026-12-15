@@ -11,6 +11,7 @@ import {
   ChevronUp,
   ChevronsUp,
   CigaretteOff,
+  Clock,
   Crosshair,
   Edit3,
   HeartHandshake,
@@ -18,6 +19,7 @@ import {
   Loader2,
   MapPin,
   Maximize2,
+  Mic,
   Minus,
   Music,
   Navigation,
@@ -35,6 +37,7 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
 import type {
+  Booking,
   DriverRoute,
   FleetCategory,
   Language,
@@ -51,7 +54,7 @@ import {
 } from '../utils/instantFarePricing';
 import { VehicleImage } from './BrandMark';
 import { DriverRouteCard, DriverRouteDetailModal } from './DriverRouteSharedViews';
-import { LocationAutocomplete, reverseGeocodePakistan } from './LocationAutocomplete';
+import { LocationAutocomplete, reverseGeocodePakistan, type RecentPlaceOption } from './LocationAutocomplete';
 import { StationaryMapPin } from './StationaryMapPin';
 import { StreetMap, type MapFocusTarget } from './StreetMap';
 
@@ -78,6 +81,7 @@ export interface PassengerHomeScreenProps {
   lang: Language;
   config: PublicConfig | null;
   passengerName: string;
+  passengerBookings?: Booking[];
   activeTripsCount?: number;
   qrLoading?: boolean;
   submittingInstant?: boolean;
@@ -141,6 +145,7 @@ function haversineEstKm(lat1: number, lng1: number, lat2: number, lng2: number):
 export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   lang,
   config,
+  passengerBookings = [],
   activeTripsCount = 0,
   qrLoading = false,
   submittingInstant = false,
@@ -154,7 +159,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   onOpenRouteBrowser,
   onGoToBookings,
 }) => {
-  const { isDark, layoutConfig } = useTheme();
+  const { isDark, layoutConfig, uiControls } = useTheme();
+  const showInlineAiBtn = uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled;
   const homeModeLayout = layoutConfig.passengerHomeModeLayout;
   const swipeStartXRef = useRef<number | null>(null);
 
@@ -224,7 +230,138 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   const [searchFocusTarget, setSearchFocusTarget] = useState<MapFocusTarget | null>(null);
   const [searchDraftPickup, setSearchDraftPickup] = useState<MapPoint | null>(null);
   const [searchDraftDropoff, setSearchDraftDropoff] = useState<MapPoint | null>(null);
+  const [searchInputFocused, setSearchInputFocused] = useState<boolean>(false);
+  const [visualViewportH, setVisualViewportH] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight || 720 : 720
+  );
   const searchGeocodeSeqRef = useRef<number>(0);
+
+  // Track visual viewport height cleanly while search overlay is open so dropdown scrolls inside free space above keypad
+  useEffect(() => {
+    if (!fullSearchStep) {
+      setSearchInputFocused(false);
+      return;
+    }
+    const updateVv = () => {
+      const h = window.visualViewport?.height || window.innerHeight || 720;
+      setVisualViewportH(Math.round(h));
+    };
+    updateVv();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updateVv);
+    window.addEventListener('resize', updateVv);
+    return () => {
+      vv?.removeEventListener('resize', updateVv);
+      window.removeEventListener('resize', updateVv);
+    };
+  }, [fullSearchStep]);
+
+  // Logged-in passenger's own past ride locations & recent routes for instant 1-tap reuse in Search
+  const { recentPlacesForStep, recentTripShortcuts } = useMemo(() => {
+    const sorted = [...(Array.isArray(passengerBookings) ? passengerBookings : [])].sort((a, b) =>
+      String(b.created_at || '').localeCompare(String(a.created_at || ''))
+    );
+
+    const placeList: RecentPlaceOption[] = [];
+    const seenPlaces = new Set<string>();
+    const addPlace = (label?: string, lat?: number, lng?: number, subLabel?: string, badge?: string) => {
+      const clean = (label || '').trim();
+      if (!clean || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+      const key = clean.toLowerCase().slice(0, 64);
+      if (seenPlaces.has(key)) return;
+      seenPlaces.add(key);
+      placeList.push({
+        id: `hist-${placeList.length}-${key.slice(0, 12)}`,
+        label: clean,
+        lat: Number(lat),
+        lng: Number(lng),
+        subLabel,
+        badge,
+      });
+    };
+
+    const tripShortcuts: Array<{
+      id: string;
+      pickup: MapPoint;
+      dropoff: MapPoint;
+      shortRoute: string;
+      farePkr: number;
+    }> = [];
+    const seenTrips = new Set<string>();
+
+    for (const b of sorted) {
+      const fare = Number(b.agreed_fare_pkr || b.total_bill_pkr || b.proposed_fare_pkr || 0);
+      const fareBadge = fare > 0 ? `Rs. ${fare.toLocaleString()}` : tr(lang, 'Past Ride', 'پرانی رائیڈ');
+      const pShort = extractShortAreaName(b.pickup_address, '', lang);
+      const dShort = extractShortAreaName(b.dropoff_address, '', lang);
+
+      if (fullSearchStep === 'pickup') {
+        addPlace(
+          b.pickup_address,
+          b.pickup_lat,
+          b.pickup_lng,
+          dShort ? `${tr(lang, 'To', 'تک')}: ${dShort}` : tr(lang, 'Previous pickup', 'پچھلا پک اپ'),
+          fareBadge
+        );
+        addPlace(
+          b.dropoff_address,
+          b.dropoff_lat,
+          b.dropoff_lng,
+          pShort ? `${tr(lang, 'From', 'از')}: ${pShort}` : tr(lang, 'Previous drop-off', 'پچھلی منزل'),
+          tr(lang, 'Drop-off', 'منزل')
+        );
+      } else {
+        addPlace(
+          b.dropoff_address,
+          b.dropoff_lat,
+          b.dropoff_lng,
+          pShort ? `${tr(lang, 'From', 'از')}: ${pShort}` : tr(lang, 'Previous destination', 'پچھلی منزل'),
+          fareBadge
+        );
+        addPlace(
+          b.pickup_address,
+          b.pickup_lat,
+          b.pickup_lng,
+          dShort ? `${tr(lang, 'To', 'تک')}: ${dShort}` : tr(lang, 'Previous pickup', 'پچھلا پک اپ'),
+          tr(lang, 'Pickup', 'پک اپ')
+        );
+      }
+
+      if (
+        b.pickup_address &&
+        b.dropoff_address &&
+        Number.isFinite(Number(b.pickup_lat)) &&
+        Number.isFinite(Number(b.pickup_lng)) &&
+        Number.isFinite(Number(b.dropoff_lat)) &&
+        Number.isFinite(Number(b.dropoff_lng))
+      ) {
+        const tripKey = `${b.pickup_address.toLowerCase().trim()}__${b.dropoff_address.toLowerCase().trim()}`;
+        if (!seenTrips.has(tripKey) && tripShortcuts.length < 6) {
+          seenTrips.add(tripKey);
+          tripShortcuts.push({
+            id: b.id,
+            pickup: {
+              label: b.pickup_address,
+              lat: Number(b.pickup_lat),
+              lng: Number(b.pickup_lng),
+            },
+            dropoff: {
+              label: b.dropoff_address,
+              lat: Number(b.dropoff_lat),
+              lng: Number(b.dropoff_lng),
+            },
+            shortRoute: `${pShort || 'Pickup'} → ${dShort || 'Drop-off'}`,
+            farePkr: fare,
+          });
+        }
+      }
+    }
+
+    return {
+      recentPlacesForStep: placeList.slice(0, 12),
+      recentTripShortcuts: tripShortcuts,
+    };
+  }, [passengerBookings, fullSearchStep, lang]);
 
   // Full-Width Vertical Scrollable Vehicle Strip Mode (opens immediately after confirming Pickup & Drop-off)
   const [vehicleStripOpen, setVehicleStripOpen] = useState<boolean>(false);
@@ -779,7 +916,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       {/* Supports BOTH typing in dropdown AND placing live pin on full-screen map! */}
       {/* =================================================================== */}
       {fullSearchStep && (
-        <div className="fixed inset-0 z-[90] flex flex-col bg-ds-obsidian overflow-hidden">
+        <div
+          className="fixed top-0 left-0 right-0 z-[90] bg-ds-obsidian overflow-hidden"
+          style={{ height: '100lvh' }}
+        >
           {/* 100% Full-Screen Live Map with Center Pin */}
           <div className="absolute inset-0 z-0">
             <StreetMap
@@ -813,9 +953,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             }
           />
 
-          {/* TOP FLOATING FULL-SCREEN SEARCH BAR (TYPING AUTOCOMPLETE + STEP SWITCHER) */}
-          <div className="relative z-30 w-full max-w-2xl mx-auto px-3 pt-[max(0.75rem,env(safe-area-inset-top))] space-y-2">
-            <div className="pr-preserve-light rounded-ds-2xl shadow-2xl border border-ds-border bg-ds-surface text-ds-text p-3 space-y-2.5">
+          {/* TOP FLOATING FULL-SCREEN SEARCH BAR (LOCKED AT TOP; SCROLLS ONLY INSIDE DROPDOWN ABOVE KEYBOARD) */}
+          <div className="fixed top-0 left-0 right-0 z-40 w-full max-w-2xl mx-auto px-3 pt-[max(0.75rem,env(safe-area-inset-top))] space-y-2 pointer-events-none">
+            <div className="pr-preserve-light pointer-events-auto rounded-ds-2xl shadow-2xl border border-ds-border bg-ds-surface text-ds-text p-3 space-y-2.5">
               {/* Header Row: Back + Step Indicator + Step Pills */}
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -895,7 +1035,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 </button>
               </div>
 
-              {/* Typing Search Autocomplete Input (Dropdown + Instant Map Pin Jump) */}
+              {/* Typing Search Autocomplete Input (Shows Ride History on Focus + Scrolls Internally Without Moving Page) */}
               <div className="flex items-center gap-2">
                 <div className="flex-1 min-w-0">
                   <LocationAutocomplete
@@ -909,6 +1049,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         : tr(lang, 'Type Drop-off destination or drag map pin...', 'منزل کا پتہ لکھیں یا میپ پن ہلائیں...')
                     }
                     value={fullSearchStep === 'pickup' ? searchDraftPickup : searchDraftDropoff}
+                    recentPlaces={recentPlacesForStep}
+                    recentHeaderLabel={tr(lang, 'Your Previous Rides History', 'آپ کی پچھلی رائڈز کی ہسٹری')}
+                    onFocusChange={setSearchInputFocused}
+                    dropdownMaxHeightPx={Math.max(175, Math.min(340, visualViewportH - 185))}
                     onSelect={handleSearchAutocompletePick}
                   />
                 </div>
@@ -929,9 +1073,41 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 )}
               </div>
 
+              {/* Quick 1-Tap Past Rides Strip (Repeat Previous Route Immediately) */}
+              {!searchInputFocused && recentTripShortcuts.length > 0 && (
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5 overscroll-contain">
+                  {recentTripShortcuts.map((trip) => (
+                    <button
+                      key={`trip-hist-${trip.id}`}
+                      type="button"
+                      onClick={() => {
+                        userManuallyPickedPickupRef.current = true;
+                        setPickup(trip.pickup);
+                        setDropoff(trip.dropoff);
+                        setSearchDraftPickup(trip.pickup);
+                        setSearchDraftDropoff(trip.dropoff);
+                        setFullSearchStep(null);
+                        setCustomOfferFare(null);
+                        setVehicleStripOpen(true);
+                        setFocusTarget({
+                          lat: (trip.pickup.lat + trip.dropoff.lat) / 2,
+                          lng: (trip.pickup.lng + trip.dropoff.lng) / 2,
+                          zoom: 13,
+                          ts: Date.now(),
+                        });
+                      }}
+                      className="pr-no-3d shrink-0 px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-ds-gold/45 text-ds-text text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-ds-gold-deep shrink-0" />
+                      <span className="truncate max-w-[14rem]">{trip.shortRoute}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* Popular Quick Destinations (1-Tap on Drop-off Step) */}
-              {fullSearchStep === 'dropoff' && (
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              {!searchInputFocused && fullSearchStep === 'dropoff' && (
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5 overscroll-contain">
                   {QUICK_POPULAR_PLACES.map((place) => (
                     <button
                       key={place.id}
@@ -955,23 +1131,29 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           </div>
 
           {/* RIGHT-SIDE FLOATING GPS BUTTON ON FULL-SCREEN SEARCH MAP */}
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => locateCurrentUser(true, true)}
-              aria-label="Center on my GPS"
-              className="pr-preserve-light pr-no-3d w-11 h-11 rounded-xl shadow-xl border border-ds-border bg-ds-surface/95 backdrop-blur-md text-ds-text flex items-center justify-center hover:border-ds-gold transition-colors"
-            >
-              {locating ? (
-                <Loader2 className="w-5 h-5 animate-spin text-ds-gold" />
-              ) : (
-                <Crosshair className="w-5 h-5 text-ds-text" />
-              )}
-            </button>
-          </div>
+          {!searchInputFocused && (
+            <div className="fixed right-3 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => locateCurrentUser(true, true)}
+                aria-label="Center on my GPS"
+                className="pr-preserve-light pr-no-3d w-11 h-11 rounded-xl shadow-xl border border-ds-border bg-ds-surface/95 backdrop-blur-md text-ds-text flex items-center justify-center hover:border-ds-gold transition-colors"
+              >
+                {locating ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-ds-gold" />
+                ) : (
+                  <Crosshair className="w-5 h-5 text-ds-text" />
+                )}
+              </button>
+            </div>
+          )}
 
-          {/* BOTTOM FLOATING CONFIRMATION CARD ON FULL-SCREEN MAP */}
-          <div className="relative z-30 mt-auto w-full max-w-2xl mx-auto px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+          {/* BOTTOM FLOATING CONFIRMATION CARD ON FULL-SCREEN MAP (Anchored cleanly at bottom, hidden while typing so keyboard never pushes it up) */}
+          <div
+            className={`fixed bottom-0 left-0 right-0 z-30 w-full max-w-2xl mx-auto px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] transition-opacity duration-150 ${
+              searchInputFocused ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
+          >
             <div className="rounded-ds-3xl border border-ds-border bg-ds-surface/92 text-ds-text p-3.5 sm:p-4 shadow-2xl space-y-3 backdrop-blur-md">
               <div className="flex items-start gap-3">
                 <span
@@ -1606,29 +1788,48 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
                 {/* Direct Confirm CTA */}
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={submittingInstant}
-                    onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
-                    className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-ds-cta px-5 py-3 rounded-2xl bg-[#F4C430] hover:bg-[#FFD84D] text-[#09090C] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] disabled:opacity-55"
-                  >
-                    {submittingInstant ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                        <span>{tr(lang, 'Confirming Ride...', 'رائیڈ کنفرم ہو رہی ہے...')}</span>
-                      </>
-                    ) : (
-                      <span>
-                        {dropoff
-                          ? tr(
-                              lang,
-                              `Confirm Ride · Rs. ${activeOfferFare.toLocaleString()}`,
-                              `رائیڈ کنفرم کریں · Rs. ${activeOfferFare.toLocaleString()}`
-                            )
-                          : tr(lang, 'Set Pickup & Drop-off', 'پک اپ اور منزل منتخب کریں')}
-                      </span>
+                  <div className="relative flex-1 min-w-0 flex">
+                    <button
+                      type="button"
+                      disabled={submittingInstant}
+                      onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
+                      className={`pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-ds-cta ${
+                        showInlineAiBtn ? 'ps-4 pe-20' : 'px-5'
+                      } py-3 rounded-2xl bg-[#F4C430] hover:bg-[#FFD84D] text-[#09090C] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] disabled:opacity-55`}
+                    >
+                      {submittingInstant ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span>{tr(lang, 'Confirming Ride...', 'رائیڈ کنفرم ہو رہی ہے...')}</span>
+                        </>
+                      ) : (
+                        <span>
+                          {dropoff
+                            ? tr(
+                                lang,
+                                `Confirm Ride · Rs. ${activeOfferFare.toLocaleString()}`,
+                                `رائیڈ کنفرم کریں · Rs. ${activeOfferFare.toLocaleString()}`
+                              )
+                            : tr(lang, 'Set Pickup & Drop-off', 'پک اپ اور منزل منتخب کریں')}
+                        </span>
+                      )}
+                    </button>
+                    {showInlineAiBtn && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }));
+                        }}
+                        aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+                        className="pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 px-2.5 py-1.5 rounded-xl border border-[#FFE17D] bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_5px_12px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,225,125,0.4)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all"
+                      >
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
+                        <span>{tr(lang, 'AI', 'اے آئی')}</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                   {dropoff && (
                     <button
                       type="button"
@@ -1812,29 +2013,48 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 </p>
 
                 <div className="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    disabled={submittingInstant}
-                    onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
-                    className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-ds-cta px-5 py-3 rounded-full bg-gradient-to-r from-[#F9DD82] via-[#F4C847] to-[#E9B930] hover:brightness-105 text-[#14120C] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-[0_10px_24px_-8px_rgba(212,160,23,0.55)] active:scale-[0.98] disabled:opacity-55 transition-all"
-                  >
-                    {submittingInstant ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                        <span>{tr(lang, 'Confirming Ride...', 'رائیڈ کنفرم ہو رہی ہے...')}</span>
-                      </>
-                    ) : (
-                      <span>
-                        {dropoff
-                          ? tr(
-                              lang,
-                              `Confirm & View Fare · Rs. ${activeOfferFare.toLocaleString()}`,
-                              `کنفرم کریں اور کرایہ دیکھیں · Rs. ${activeOfferFare.toLocaleString()}`
-                            )
-                          : tr(lang, 'Confirm & View Fare', 'پک اپ اور منزل منتخب کریں')}
-                      </span>
+                  <div className="relative flex-1 min-w-0 flex">
+                    <button
+                      type="button"
+                      disabled={submittingInstant}
+                      onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
+                      className={`pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-ds-cta ${
+                        showInlineAiBtn ? 'ps-4 pe-20' : 'px-5'
+                      } py-3 rounded-full bg-gradient-to-r from-[#F9DD82] via-[#F4C847] to-[#E9B930] hover:brightness-105 text-[#14120C] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-[0_10px_24px_-8px_rgba(212,160,23,0.55)] active:scale-[0.98] disabled:opacity-55 transition-all`}
+                    >
+                      {submittingInstant ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span>{tr(lang, 'Confirming Ride...', 'رائیڈ کنفرم ہو رہی ہے...')}</span>
+                        </>
+                      ) : (
+                        <span>
+                          {dropoff
+                            ? tr(
+                                lang,
+                                `Confirm & View Fare · Rs. ${activeOfferFare.toLocaleString()}`,
+                                `کنفرم کریں اور کرایہ دیکھیں · Rs. ${activeOfferFare.toLocaleString()}`
+                              )
+                            : tr(lang, 'Confirm & View Fare', 'پک اپ اور منزل منتخب کریں')}
+                        </span>
+                      )}
+                    </button>
+                    {showInlineAiBtn && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }));
+                        }}
+                        aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+                        className="pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 px-2.5 py-1.5 rounded-full border border-[#FFE17D] bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_5px_12px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,225,125,0.42)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all"
+                      >
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
+                        <span>{tr(lang, 'AI', 'اے آئی')}</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                   {dropoff && (
                     <button
                       type="button"
@@ -2128,33 +2348,52 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     })}
                   </div>
 
-                  {/* SINGLE FULL-WIDTH DIRECT CONFIRM / CONTINUE BUTTON (NO EXTRA BILL SCREEN) */}
-                  <button
-                    type="button"
-                    disabled={submittingInstant}
-                    onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
-                    className="pr-no-3d pr-no-recolor pr-on-accent w-full min-h-ds-cta px-5 py-3 rounded-ds-xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink border border-ds-gold-deep/40 font-extrabold text-ds-sm sm:text-ds-base flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55"
-                  >
-                    {submittingInstant ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                        <span>{tr(lang, 'Confirming Ride...', 'رائیڈ کنفرم ہو رہی ہے...')}</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>
-                          {dropoff
-                            ? tr(
-                                lang,
-                                `Confirm Ride · Rs. ${activeOfferFare.toLocaleString()}`,
-                                `رائیڈ کنفرم کریں · Rs. ${activeOfferFare.toLocaleString()}`
-                              )
-                            : tr(lang, 'Set Pickup & Drop-off', 'پک اپ اور منزل منتخب کریں')}
-                        </span>
-                        <ArrowRight className={`w-4 h-4 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                      </>
+                  {/* SINGLE FULL-WIDTH DIRECT CONFIRM / CONTINUE BUTTON + INLINE AI LAUNCHER */}
+                  <div className="relative w-full">
+                    <button
+                      type="button"
+                      disabled={submittingInstant}
+                      onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
+                      className={`pr-no-3d pr-no-recolor pr-on-accent w-full min-h-ds-cta ${
+                        showInlineAiBtn ? 'ps-4 pe-20' : 'px-5'
+                      } py-3 rounded-ds-xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink border border-ds-gold-deep/40 font-extrabold text-ds-sm sm:text-ds-base flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55`}
+                    >
+                      {submittingInstant ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span>{tr(lang, 'Confirming Ride...', 'رائیڈ کنفرم ہو رہی ہے...')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            {dropoff
+                              ? tr(
+                                  lang,
+                                  `Confirm Ride · Rs. ${activeOfferFare.toLocaleString()}`,
+                                  `رائیڈ کنفرم کریں · Rs. ${activeOfferFare.toLocaleString()}`
+                                )
+                              : tr(lang, 'Set Pickup & Drop-off', 'پک اپ اور منزل منتخب کریں')}
+                          </span>
+                          <ArrowRight className={`w-4 h-4 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                        </>
+                      )}
+                    </button>
+                    {showInlineAiBtn && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }));
+                        }}
+                        aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+                        className="pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 px-2.5 py-1.5 rounded-xl border border-[#FFE17D] bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_5px_12px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,225,125,0.4)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all"
+                      >
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
+                        <span>{tr(lang, 'AI', 'اے آئی')}</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
 
                   {/* EXPANDED DRAWER CONTENT */}
                   {sheetSnap === 'expanded' && (

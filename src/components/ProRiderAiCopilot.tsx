@@ -284,16 +284,21 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const startLiveVoiceRef = useRef<() => Promise<void> | void>(() => {});
 
   useEffect(() => {
-    const onOpen = () => {
-      if (isAiEnabledForPersona) setOpen(true);
+    const onOpen = (ev: Event) => {
+      if (!isAiEnabledForPersona) return;
+      const desiredTab = (ev as CustomEvent<{ tab?: CopilotTab }>)?.detail?.tab;
+      if (desiredTab === 'voice' || desiredTab === 'chat') {
+        setActiveTab(desiredTab);
+      }
+      setOpen(true);
     };
     const onToggleVoice = () => {
       if (isAiEnabledForPersona) void startLiveVoiceRef.current();
     };
-    window.addEventListener('open-prorider-ai-copilot', onOpen);
+    window.addEventListener('open-prorider-ai-copilot', onOpen as EventListener);
     window.addEventListener('toggle-prorider-live-voice', onToggleVoice);
     return () => {
-      window.removeEventListener('open-prorider-ai-copilot', onOpen);
+      window.removeEventListener('open-prorider-ai-copilot', onOpen as EventListener);
       window.removeEventListener('toggle-prorider-live-voice', onToggleVoice);
     };
   }, [isAiEnabledForPersona]);

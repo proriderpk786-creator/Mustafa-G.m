@@ -2336,6 +2336,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           lang={lang}
           config={config}
           passengerName={passengerName}
+          passengerBookings={bookings}
           activeTripsCount={dashboardBookings.length}
           qrLoading={qrLoading}
           submittingInstant={submitting}

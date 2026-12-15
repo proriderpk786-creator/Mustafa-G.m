@@ -1,10 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
-import { Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
+import { Clock, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import type { MapPoint } from '../types';
 import { apiRequest } from '../utils/api';
 import { isGoogleMapsEnabled } from '../utils/mapsConfig';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
+
+export interface RecentPlaceOption {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+  subLabel?: string;
+  badge?: string;
+}
 
 interface LocationAutocompleteProps {
   label?: string;
@@ -17,6 +26,10 @@ interface LocationAutocompleteProps {
   compactBar?: boolean;
   largeBold?: boolean;
   hideInlineMapPick?: boolean;
+  recentPlaces?: RecentPlaceOption[];
+  recentHeaderLabel?: string;
+  onFocusChange?: (focused: boolean) => void;
+  dropdownMaxHeightPx?: number;
 }
 
 interface SearchOption {
@@ -24,6 +37,9 @@ interface SearchOption {
   label: string;
   lat?: number;
   lng?: number;
+  subLabel?: string;
+  badge?: string;
+  isHistory?: boolean;
   suggestion?: google.maps.places.AutocompleteSuggestion;
 }
 
@@ -65,6 +81,10 @@ const LocationAutocompleteInner: React.FC<
   compactBar = false,
   largeBold = false,
   hideInlineMapPick = false,
+  recentPlaces = [],
+  recentHeaderLabel = 'Your Ride History',
+  onFocusChange,
+  dropdownMaxHeightPx,
   hasGoogleKey,
   placesLib,
 }) => {
@@ -78,6 +98,28 @@ const LocationAutocompleteInner: React.FC<
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  const matchingRecentPlaces: SearchOption[] = React.useMemo(() => {
+    if (!recentPlaces || recentPlaces.length === 0) return [];
+    const trimmed = query.trim().toLowerCase();
+    const showingAllOnFocus = !trimmed || (value?.label && trimmed === value.label.trim().toLowerCase());
+    const filtered = showingAllOnFocus
+      ? recentPlaces
+      : recentPlaces.filter(
+          (p) =>
+            p.label.toLowerCase().includes(trimmed) ||
+            (p.subLabel && p.subLabel.toLowerCase().includes(trimmed))
+        );
+    return filtered.slice(0, 8).map((p) => ({
+      id: p.id,
+      label: p.label,
+      lat: p.lat,
+      lng: p.lng,
+      subLabel: p.subLabel,
+      badge: p.badge,
+      isHistory: true,
+    }));
+  }, [recentPlaces, query, value?.label]);
 
   useEffect(() => {
     if (!value) {
@@ -103,18 +145,27 @@ const LocationAutocompleteInner: React.FC<
   }, [value?.lat, value?.lng, value?.label]);
 
   useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
+    const onDocClick = (e: MouseEvent | TouchEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
+        onFocusChange?.(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, []);
+    document.addEventListener('touchstart', onDocClick, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('touchstart', onDocClick);
+    };
+  }, [onFocusChange]);
 
   useEffect(() => {
     const trimmed = query.trim();
     if (!open || trimmed.length < 2 || (value && trimmed === value.label)) {
+      if (!trimmed || (value && trimmed === value.label)) {
+        setResults([]);
+        setLoading(false);
+      }
       return;
     }
 
@@ -201,6 +252,7 @@ const LocationAutocompleteInner: React.FC<
           onSelect({ label: displayLabel, lat, lng });
           setQuery(displayLabel);
           setOpen(false);
+          onFocusChange?.(false);
           setLoading(false);
           return;
         }
@@ -217,6 +269,7 @@ const LocationAutocompleteInner: React.FC<
       onSelect({ label: item.label, lat: latNum, lng: lngNum });
       setQuery(item.label);
       setOpen(false);
+      onFocusChange?.(false);
     }
   };
 
@@ -249,6 +302,10 @@ const LocationAutocompleteInner: React.FC<
   };
 
   if (compactBar) {
+    const hasSearchQuery = query.trim().length >= 2 && !(value?.label && query.trim() === value.label.trim());
+    const showDropdown =
+      open && (matchingRecentPlaces.length > 0 || results.length > 0 || (hasSearchQuery && !loading));
+
     return (
       <div ref={wrapRef} className="relative">
         <div className="relative flex items-center">
@@ -260,13 +317,22 @@ const LocationAutocompleteInner: React.FC<
             placeholder={placeholder}
             onFocus={(e) => {
               setOpen(true);
+              onFocusChange?.(true);
               if (value?.label && e.currentTarget.value === value.label) {
                 e.currentTarget.select();
               }
             }}
+            onBlur={() => {
+              window.setTimeout(() => {
+                if (wrapRef.current && !wrapRef.current.contains(document.activeElement)) {
+                  onFocusChange?.(false);
+                }
+              }, 180);
+            }}
             onChange={(e) => {
               setQuery(e.target.value);
               setOpen(true);
+              onFocusChange?.(true);
             }}
             className="w-full pl-9 pr-24 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-ds-obsidian-soft text-xs font-medium text-ds-text dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-ds-gold shadow-2xs"
           />
@@ -278,6 +344,7 @@ const LocationAutocompleteInner: React.FC<
               onTranscript={(text) => {
                 setQuery(text);
                 setOpen(true);
+                onFocusChange?.(true);
                 setErrorMsg(null);
               }}
               onError={(msg) => setErrorMsg(msg)}
@@ -285,9 +352,12 @@ const LocationAutocompleteInner: React.FC<
             {query && !disabled && (
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   setQuery('');
                   setResults([]);
+                  setOpen(true);
+                  onFocusChange?.(true);
                 }}
                 aria-label="Clear search"
                 className="p-1 text-zinc-400 hover:text-zinc-700"
@@ -298,9 +368,53 @@ const LocationAutocompleteInner: React.FC<
           </div>
         </div>
 
-        {open && (results.length > 0 || (query.trim().length >= 2 && !loading)) && (
-          <div className="absolute left-0 right-0 mt-1.5 z-50 rounded-2xl border border-zinc-200 bg-white shadow-2xl max-h-60 overflow-y-auto divide-y divide-zinc-100">
-            {results.length === 0 ? (
+        {showDropdown && (
+          <div
+            style={dropdownMaxHeightPx ? { maxHeight: `${dropdownMaxHeightPx}px` } : undefined}
+            className="absolute left-0 right-0 mt-1.5 z-50 rounded-2xl border border-zinc-200 bg-white shadow-2xl max-h-60 overflow-y-auto overscroll-contain divide-y divide-zinc-100"
+          >
+            {matchingRecentPlaces.length > 0 && (
+              <div className="bg-amber-50/55">
+                <div className="px-3.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-amber-800 flex items-center gap-1.5 sticky top-0 bg-amber-50/95 backdrop-blur-xs border-b border-amber-200/60">
+                  <Clock className="w-3 h-3 text-ds-gold-deep shrink-0" />
+                  <span>{recentHeaderLabel}</span>
+                </div>
+                <div className="divide-y divide-zinc-100">
+                  {matchingRecentPlaces.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        void handleSelectOption(item);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-amber-50 flex items-start gap-2.5 transition-colors bg-white/85"
+                    >
+                      <Clock className="w-4 h-4 text-ds-gold-deep mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-ds-text leading-snug truncate">
+                            {item.label}
+                          </span>
+                          {item.badge && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9.5px] font-extrabold">
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                        {item.subLabel && (
+                          <span className="block text-[10.5px] text-zinc-500 truncate mt-0.5">
+                            {item.subLabel}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {results.length === 0 && hasSearchQuery && !loading && matchingRecentPlaces.length === 0 ? (
               <div className="px-4 py-3 text-xs text-zinc-500">
                 No matching places found. Drag the map pin to exact spot.
               </div>
@@ -309,6 +423,7 @@ const LocationAutocompleteInner: React.FC<
                 <button
                   key={item.id}
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     void handleSelectOption(item);
                   }}
