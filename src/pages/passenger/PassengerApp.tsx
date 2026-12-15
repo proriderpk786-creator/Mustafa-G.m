@@ -63,11 +63,16 @@ import type {
 import {
   ApiRequestError,
   apiRequest,
+  buildApiUrl,
   getRoleToken,
   getStoredRoleUser,
+  getUnifiedSessionUser,
   isBackendOfflineError,
+  isExplicitlyLoggedOut,
   purgeNonMatchingRoleStorage,
   resolveStorageUid,
+  setExplicitLogout,
+  setLastActivePortal,
   setRoleToken,
   setStoredRoleUser,
   useRoleWebSocket,
@@ -590,7 +595,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setBookings((prev) => [localBooking as Booking, ...(Array.isArray(prev) ? prev : []).filter((b) => b.id !== localBooking.id)]);
       window.dispatchEvent(new CustomEvent('pr:voice-booking-created', { detail: localBooking }));
       void publishAvailableRide(localBooking as Booking).catch(() => {});
-      void fetch('/api/push/dispatch-ride', {
+      void fetch(buildApiUrl('/api/push/dispatch-ride'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(localBooking),
@@ -886,43 +891,123 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return { ok: false, error: `Unknown tool: ${name}` };
   };
 
-  // Enforce strict UID consistency & purge non-matching localStorage/memory state
+  // Seamless Single-Login Persistence & Cross-Portal Hydration (Passenger <-> Driver)
   useEffect(() => {
-    if (!authReady) return;
-    if (
-      token &&
-      user?.firebase_uid &&
-      ((token.startsWith('pr_fb_') && !firebaseUser) ||
-        (firebaseUser && firebaseUser.uid !== user.firebase_uid))
-    ) {
-      const staleUid = resolveStorageUid(user.firebase_uid, user.id);
-      setRoleToken('passenger', null, staleUid);
-      setStoredRoleUser('passenger', null, staleUid);
-      setToken(null);
-      setUser(null);
-      setBookings([]);
-      setWallet({ balancePkr: 0, totalPaymentsPkr: 0, outstandingPkr: 0, transactions: [] });
-      setNotifications([]);
-      setTickets([]);
-      setLivePartnerLocations({});
-      announcedConfirmedIdsRef.current.clear();
-      activeStorageUidRef.current = null;
+    if (isExplicitlyLoggedOut()) return;
+
+    try {
+      const intent = sessionStorage.getItem('pr_mode_switch_intent');
+      if (intent === 'passenger') {
+        sessionStorage.removeItem('pr_mode_switch_intent');
+      }
+    } catch {
+      // ignore
+    }
+
+    setLastActivePortal('passenger');
+
+    // 1. If already authenticated in Passenger, keep session intact (never wipe on transient Firebase state)
+    if (token && user && user.id && user.id !== 'guest') {
+      if (activeStorageUid) {
+        purgePassengerNonMatchingState(activeStorageUid, [user?.id]);
+        activeStorageUidRef.current = activeStorageUid;
+      }
       return;
     }
 
-    if (activeStorageUid) {
-      purgePassengerNonMatchingState(activeStorageUid, [user?.id]);
-      if (activeStorageUidRef.current && activeStorageUidRef.current !== activeStorageUid) {
-        setBookings(readLocalPassengerBookings(activeStorageUid, [user?.id]));
-        setWallet({ balancePkr: 0, totalPaymentsPkr: 0, outstandingPkr: 0, transactions: [] });
-        setNotifications([]);
-        setTickets([]);
-        setLivePartnerLocations({});
-        announcedConfirmedIdsRef.current.clear();
-      }
-      activeStorageUidRef.current = activeStorageUid;
+    // 2. If another portal (Partner) or unified user is already signed in without Firebase, carry over cleanly
+    const partnerTk = getRoleToken('partner');
+    const partnerUsr = getStoredRoleUser<User>('partner') || getUnifiedSessionUser<User>();
+    if ((!authReady || !firebaseUser) && partnerTk && partnerUsr && partnerUsr.id && partnerUsr.id !== 'guest') {
+      const uid = resolveStorageUid(partnerUsr.firebase_uid, partnerUsr.id);
+      const passengerUser: User = {
+        ...partnerUsr,
+        role: 'passenger',
+      };
+      setRoleToken('passenger', partnerTk, uid);
+      setStoredRoleUser('passenger', passengerUser, uid);
+      activeStorageUidRef.current = uid;
+      setToken(partnerTk);
+      setUser(passengerUser);
+      setBookings(readLocalPassengerBookings(uid, [passengerUser.id]));
+      return;
     }
-  }, [authReady, firebaseUser?.uid, user?.firebase_uid, user?.id, token, activeStorageUid]);
+
+    if (!authReady || !firebaseUser) return;
+
+    // 3. Firebase user is signed in — auto-hydrate Passenger session without forcing login screen
+    let cancelled = false;
+    (async () => {
+      const uid = firebaseUser.uid;
+      const existingStored = getStoredRoleUser<User>('passenger', uid);
+      const existingToken = getRoleToken('passenger', uid);
+      if (existingToken && existingStored) {
+        if (!cancelled) {
+          activeStorageUidRef.current = uid;
+          setToken(existingToken);
+          setUser(existingStored);
+          setBookings(readLocalPassengerBookings(uid, [existingStored.id]));
+        }
+        return;
+      }
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        try {
+          const res = await apiRequest<{ token: string; user: User }>('/api/auth/google/firebase', {
+            method: 'POST',
+            body: { idToken, role: 'passenger', city: partnerUsr?.city || 'Islamabad' },
+          });
+          if (!cancelled && res?.token && res?.user) {
+            const enrichedUser: User = { ...res.user, firebase_uid: uid };
+            setRoleToken('passenger', res.token, uid);
+            setStoredRoleUser('passenger', enrichedUser, uid);
+            activeStorageUidRef.current = uid;
+            setToken(res.token);
+            setUser(enrichedUser);
+            setBookings(readLocalPassengerBookings(uid, [enrichedUser.id]));
+            return;
+          }
+        } catch (err) {
+          if (!isBackendOfflineError(err)) {
+            // Fall through to local verified session if backend rejects
+          }
+        }
+        if (cancelled) return;
+        const fallbackToken = `pr_fb_${idToken.slice(0, 32)}`;
+        const fallbackUser: User = {
+          id: uid,
+          firebase_uid: uid,
+          role: 'passenger',
+          full_name:
+            firebaseUser.displayName ||
+            partnerUsr?.full_name ||
+            firebaseUser.email?.split('@')[0] ||
+            'Verified Passenger',
+          phone: firebaseUser.phoneNumber || partnerUsr?.phone || '',
+          whatsapp: firebaseUser.phoneNumber || partnerUsr?.whatsapp || partnerUsr?.phone || '',
+          email: firebaseUser.email || partnerUsr?.email || `${uid}@prorider.pk`,
+          city: partnerUsr?.city || 'Islamabad',
+          phone_verified: 1,
+          notify_push: 1,
+          notify_sms: 1,
+          status: 'active',
+          created_at: new Date().toISOString(),
+        };
+        setRoleToken('passenger', fallbackToken, uid);
+        setStoredRoleUser('passenger', fallbackUser, uid);
+        activeStorageUidRef.current = uid;
+        setToken(fallbackToken);
+        setUser(fallbackUser);
+        setBookings(readLocalPassengerBookings(uid, [fallbackUser.id]));
+      } catch {
+        // ignore transient token fetch errors
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, token, user, activeStorageUid]);
 
   useEffect(() => {
     const pushUserId = user?.id || firebaseUser?.uid;
@@ -1485,8 +1570,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   const handleLogout = () => {
     const staleUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+    setExplicitLogout(true);
     setRoleToken('passenger', null, staleUid);
     setStoredRoleUser('passenger', null, staleUid);
+    setRoleToken('partner', null, staleUid);
+    setStoredRoleUser('partner', null, staleUid);
     setToken(null);
     setUser(null);
     setBookings([]);

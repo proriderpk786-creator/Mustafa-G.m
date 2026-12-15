@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { MonthlyAttendanceCalendar } from '../../components/MonthlyAttendanceCalendar';
+import { TableWindowRows, VirtualWindowList } from '../../components/VirtualList';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
@@ -1190,11 +1191,17 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                         )}
                       </h3>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                      {scheduledList.map((b, idx) =>
+                    <VirtualWindowList
+                      items={scheduledList}
+                      initialCount={15}
+                      stepCount={15}
+                      className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"
+                      getKey={(b) => b.id}
+                      loadMoreLabel={tr(lang, 'Load more routes', 'مزید روٹس دکھائیں')}
+                      renderItem={(b, idx) =>
                         renderBoxCard(b, tr(lang, `Route #${idx + 1}`, `روٹ #${idx + 1}`), false)
-                      )}
-                    </div>
+                      }
+                    />
                   </div>
                 )}
 
@@ -1210,11 +1217,17 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                         )}
                       </h3>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                      {instantList.map((b, idx) =>
+                    <VirtualWindowList
+                      items={instantList}
+                      initialCount={15}
+                      stepCount={15}
+                      className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"
+                      getKey={(b) => b.id}
+                      loadMoreLabel={tr(lang, 'Load more bookings', 'مزید بکنگز دکھائیں')}
+                      renderItem={(b, idx) =>
                         renderBoxCard(b, tr(lang, `Instant #${idx + 1}`, `انسٹنٹ #${idx + 1}`), true)
-                      )}
-                    </div>
+                      }
+                    />
                   </div>
                 )}
               </>
@@ -1248,7 +1261,13 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredBookings.map((b) => {
+                <TableWindowRows
+                  items={filteredBookings}
+                  colSpan={8}
+                  initialCount={20}
+                  stepCount={20}
+                  loadMoreLabel={tr(lang, 'Load more bookings', 'مزید بکنگز دکھائیں')}
+                  renderRow={(b) => {
                   const isBusy = actionBusyId === b.id;
                   const isPaid = (b.payment_status || 'unpaid').toLowerCase() === 'paid';
                   const pendingApplicants =
@@ -1480,7 +1499,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                       </td>
                     </tr>
                   );
-                })
+                  }}
+                />
               )}
             </tbody>
           </table>

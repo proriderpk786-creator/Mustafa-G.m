@@ -217,6 +217,206 @@ const WhatsAppBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-5 
   </span>
 );
 
+const transparentStickerCache = new Map<string, string>();
+const transparentStickerInflight = new Map<string, Promise<string>>();
+
+async function processTransparentSticker(src: string): Promise<string> {
+  if (!src) return src;
+  const cached = transparentStickerCache.get(src);
+  if (cached) return cached;
+  const existingPromise = transparentStickerInflight.get(src);
+  if (existingPromise) return existingPromise;
+
+  const task = (async () => {
+    try {
+      const img = new Image();
+      if (/^https?:\/\//i.test(src) && !src.startsWith(window.location.origin)) {
+        img.crossOrigin = 'anonymous';
+      }
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Sticker image failed to load'));
+        img.src = src;
+        if (img.complete && img.naturalWidth > 0) resolve();
+      });
+
+      const nw = img.naturalWidth;
+      const nh = img.naturalHeight;
+      if (!nw || !nh) return src;
+
+      const maxDim = 920;
+      const scale = Math.min(1, maxDim / Math.max(nw, nh));
+      const w = Math.max(1, Math.round(nw * scale));
+      const h = Math.max(1, Math.round(nh * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return src;
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const data = imageData.data;
+      const total = w * h;
+      const bgMask = new Uint8Array(total);
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
+
+      const isBackdropPixel = (pIdx: number, lumThresh = 218, chromaThresh = 32) => {
+        const o = pIdx * 4;
+        if (data[o + 3] < 20) return true;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+        const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+        const chroma = maxC - minC;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        return lum >= lumThresh && minC >= 204 && chroma <= chromaThresh;
+      };
+
+      const enqueue = (idx: number) => {
+        if (visited[idx]) return;
+        visited[idx] = 1;
+        if (isBackdropPixel(idx)) {
+          bgMask[idx] = 1;
+          queue[tail++] = idx;
+        }
+      };
+
+      for (let x = 0; x < w; x++) {
+        enqueue(x);
+        enqueue((h - 1) * w + x);
+      }
+      for (let y = 1; y < h - 1; y++) {
+        enqueue(y * w);
+        enqueue(y * w + (w - 1));
+      }
+
+      while (head < tail) {
+        const cur = queue[head++];
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx > 0) enqueue(cur - 1);
+        if (cx + 1 < w) enqueue(cur + 1);
+        if (cy > 0) enqueue(cur - w);
+        if (cy + 1 < h) enqueue(cur + w);
+      }
+
+      // Erase flooded exterior white backdrop pixels
+      for (let i = 0; i < total; i++) {
+        if (bgMask[i]) {
+          data[i * 4 + 3] = 0;
+        }
+      }
+
+      // Soft anti-aliased edge feather on immediate boundary pixels to eliminate white halos
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = y * w + x;
+          if (bgMask[idx]) continue;
+          const touchesBg =
+            bgMask[idx - 1] || bgMask[idx + 1] || bgMask[idx - w] || bgMask[idx + w];
+          if (!touchesBg) continue;
+          const o = idx * 4;
+          const r = data[o];
+          const g = data[o + 1];
+          const b = data[o + 2];
+          const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+          const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+          const chroma = maxC - minC;
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (lum >= 188 && chroma <= 42) {
+            const factor = Math.max(0, Math.min(1, (238 - lum) / 50));
+            data[o + 3] = Math.round(data[o + 3] * factor);
+          }
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+
+      const resultUrl = await new Promise<string>((resolve) => {
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve(URL.createObjectURL(blob));
+            } else {
+              resolve(canvas.toDataURL('image/png'));
+            }
+          },
+          'image/png'
+        );
+      });
+
+      transparentStickerCache.set(src, resultUrl);
+      return resultUrl;
+    } catch {
+      return src;
+    } finally {
+      transparentStickerInflight.delete(src);
+    }
+  })();
+
+  transparentStickerInflight.set(src, task);
+  return task;
+}
+
+const TransparentStickerImg: React.FC<{
+  src: string;
+  alt: string;
+  className?: string;
+  onReady?: () => void;
+  preProcessedSrc?: string;
+  isDark?: boolean;
+}> = ({ src, alt, className = '', onReady, preProcessedSrc, isDark = false }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    () => preProcessedSrc || transparentStickerCache.get(src) || ''
+  );
+
+  useEffect(() => {
+    const cached = preProcessedSrc || transparentStickerCache.get(src);
+    if (cached) {
+      setResolvedSrc(cached);
+      onReady?.();
+      return;
+    }
+    let active = true;
+    void processTransparentSticker(src).then((out) => {
+      if (!active) return;
+      setResolvedSrc(out || src);
+      onReady?.();
+    });
+    return () => {
+      active = false;
+    };
+  }, [src, preProcessedSrc]);
+
+  if (!resolvedSrc) {
+    return null;
+  }
+
+  return (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      loading="eager"
+      decoding="async"
+      onLoad={() => onReady?.()}
+      className={className}
+      style={{
+        filter: isDark
+          ? 'drop-shadow(0 12px 24px rgba(244, 196, 48, 0.22)) drop-shadow(0 0 1px rgba(255, 248, 225, 0.35))'
+          : 'drop-shadow(0 12px 22px rgba(180, 130, 18, 0.16))',
+      }}
+      draggable={false}
+    />
+  );
+};
+
 export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   variant = 'onboarding-carousel',
   role,
@@ -279,14 +479,18 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [otpSheetSource, setOtpSheetSource] = useState<'phone' | 'whatsapp' | null>(null);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
+  const [transparentUrls, setTransparentUrls] = useState<Record<string, string>>({});
   const touchStartXRef = useRef<number | null>(null);
   const pauseAutoUntilRef = useRef<number>(0);
 
   const currentSlide = ONBOARDING_SLIDES[slideIdx] || ONBOARDING_SLIDES[0];
   const currentEditorialSlide = EDITORIAL_SLIDES[editorialIdx] || EDITORIAL_SLIDES[0];
-  const fleetOptions = useMemo(() => DEFAULT_PUBLIC_CONFIG.fleet.slice(0, 7), []);
+  const fleetOptions = useMemo(
+    () => DEFAULT_PUBLIC_CONFIG.fleet.filter((f) => f.is_active === 1).slice(0, 7),
+    []
+  );
 
-  // Preload all 5 onboarding illustrations + login hero immediately so slides never collapse or blink
+  // Preload & strip exterior white backgrounds from all 5 onboarding stickers + login hero immediately
   useEffect(() => {
     const urls = [
       ...ONBOARDING_SLIDES.map((s) => s.image),
@@ -294,14 +498,13 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
     ];
     let alive = true;
     urls.forEach((src) => {
-      const img = new Image();
-      img.onload = () => {
-        if (alive) setLoadedMap((prev) => (prev[src] ? prev : { ...prev, [src]: true }));
-      };
-      img.src = src;
-      if (img.complete && img.naturalWidth > 0) {
+      void processTransparentSticker(src).then((transparentUrl) => {
+        if (!alive) return;
+        setTransparentUrls((prev) =>
+          prev[src] === transparentUrl ? prev : { ...prev, [src]: transparentUrl }
+        );
         setLoadedMap((prev) => (prev[src] ? prev : { ...prev, [src]: true }));
-      }
+      });
     });
     return () => {
       alive = false;
@@ -490,14 +693,14 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
               />
             </div>
 
-            {/* Slow, organic screen-emerge depth transition so artwork feels born from inside the screen */}
+            {/* Slow, organic screen-emerge depth transition so sticker floats seamlessly on the canvas */}
             <AnimatePresence initial={false} mode="popLayout">
               <motion.div
                 key={currentSlide.id}
-                initial={{ opacity: 0, scale: 0.78, y: 26, x: 22, filter: 'blur(10px)' }}
-                animate={{ opacity: 1, scale: 1, y: 0, x: 0, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, scale: 1.09, y: -14, x: -22, filter: 'blur(8px)' }}
-                transition={{ duration: 1.08, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, scale: 0.84, y: 20, x: 18 }}
+                animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
+                exit={{ opacity: 0, scale: 1.06, y: -12, x: -18 }}
+                transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
                 className="relative z-10 w-full h-full flex items-center justify-center"
               >
                 <div className="pr-orbital-float relative w-full max-w-[23rem] sm:max-w-[28rem] h-[18.5rem] sm:h-[22.5rem] flex items-center justify-center">
@@ -508,21 +711,19 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                       }`}
                     />
                   )}
-                  <img
+                  <TransparentStickerImg
                     src={currentSlide.image}
+                    preProcessedSrc={transparentUrls[currentSlide.image]}
                     alt={currentSlide.titleEn}
-                    referrerPolicy="no-referrer"
-                    loading="eager"
-                    decoding="async"
-                    onLoad={() =>
+                    isDark={isDark}
+                    onReady={() =>
                       setLoadedMap((prev) =>
                         prev[currentSlide.image] ? prev : { ...prev, [currentSlide.image]: true }
                       )
                     }
-                    className={`w-full h-full object-contain mx-auto transition-opacity duration-500 ${
-                      isDark ? 'pr-art-dark-blend' : 'pr-art-light-blend'
-                    } ${loadedMap[currentSlide.image] ? 'opacity-100' : 'opacity-0'}`}
-                    draggable={false}
+                    className={`w-full h-full object-contain mx-auto transition-opacity duration-300 ${
+                      loadedMap[currentSlide.image] ? 'opacity-100' : 'opacity-0'
+                    }`}
                   />
                 </div>
               </motion.div>
@@ -1109,16 +1310,12 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
               isModal ? 'h-[8.5rem]' : 'h-[15.5rem] sm:h-[19rem]'
             }`}
           >
-            <img
+            <TransparentStickerImg
               src="/assets/aistudio/onboarding_login_hero.webp"
+              preProcessedSrc={transparentUrls['/assets/aistudio/onboarding_login_hero.webp']}
               alt="PRO RIDER AI Passenger and Captain"
-              referrerPolicy="no-referrer"
-              loading="eager"
-              decoding="async"
-              className={`w-full h-full object-contain mx-auto ${
-                isDark ? 'pr-art-dark-blend' : 'pr-art-light-blend'
-              }`}
-              draggable={false}
+              isDark={isDark}
+              className="w-full h-full object-contain mx-auto"
             />
           </div>
         </div>

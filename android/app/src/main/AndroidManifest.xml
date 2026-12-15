@@ -87,6 +87,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="prorider.website" android:pathPrefix="/passenger" />
+                <data android:scheme="https" android:host="prorider.website" android:pathPrefix="/partner" />
+                <data android:scheme="https" android:host="prorider.website" android:pathPrefix="/track" />
                 <data android:scheme="https" android:host="prorider.pk" android:pathPrefix="/passenger" />
                 <data android:scheme="https" android:host="prorider.pk" android:pathPrefix="/partner" />
                 <data android:scheme="https" android:host="prorider.pk" android:pathPrefix="/track" />

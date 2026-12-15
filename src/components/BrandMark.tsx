@@ -565,8 +565,8 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
       className={`${className} ${hasExplicitObjectFit ? '' : 'object-contain object-center'} rounded-xl shrink-0 select-none ${
         isDark
           ? isLocalStudioFleet
-            ? 'bg-[#F5F4F0] p-1'
-            : 'bg-ds-obsidian-soft'
+            ? 'bg-[#EAE6DC]/95 border border-white/10'
+            : 'bg-transparent'
           : isLocalStudioFleet
           ? 'mix-blend-multiply bg-transparent'
           : 'bg-transparent'

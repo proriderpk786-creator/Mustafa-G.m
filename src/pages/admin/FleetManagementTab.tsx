@@ -14,7 +14,7 @@ import {
 import { VehicleImage } from '../../components/BrandMark';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trService } from '../../i18n/translations';
-import { apiRequest } from '../../utils/api';
+import { apiRequest, isNotFoundOrOfflineError } from '../../utils/api';
 import { processVehiclePhotoUpload } from '../../utils/imageUpload';
 import type { FleetCategory, Language, ServiceType } from '../../types';
 
@@ -22,6 +22,7 @@ interface FleetManagementTabProps {
   fleet: FleetCategory[];
   lang?: Language;
   onReload: () => Promise<void>;
+  onSyncDisabledFleetIds?: (disabledCsv: string) => Promise<void> | void;
   onShowToast: (msg: string, type?: ToastType) => void;
 }
 
@@ -62,6 +63,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
   fleet,
   lang = 'en',
   onReload,
+  onSyncDisabledFleetIds,
   onShowToast,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
@@ -201,6 +203,14 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
           'success'
         );
       }
+      if (modalMode === 'edit' && formData.id) {
+        const nextDisabledIds = fleet
+          .map((item) =>
+            item.id === formData.id ? (formData.is_active ? null : item.id) : item.is_active === 1 ? null : item.id
+          )
+          .filter((id): id is string => Boolean(id));
+        await onSyncDisabledFleetIds?.(nextDisabledIds.join(','));
+      }
       setModalOpen(false);
       await onReload();
     } catch (err: any) {
@@ -213,17 +223,32 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
   };
 
   const handleToggleActive = async (item: FleetCategory) => {
+    const nextActive = item.is_active !== 1;
+    const nextDisabledIds = fleet
+      .map((f) => (f.id === item.id ? (nextActive ? null : f.id) : f.is_active === 1 ? null : f.id))
+      .filter((id): id is string => Boolean(id));
+    const disabledCsv = nextDisabledIds.join(',');
     try {
-      const nextActive = item.is_active !== 1;
-      await apiRequest(`/api/admin/fleet/${item.id}`, {
-        method: 'PATCH',
-        role: 'admin',
-        body: { is_active: nextActive },
-      });
+      let savedBackend = false;
+      try {
+        await apiRequest(`/api/admin/fleet/${item.id}`, {
+          method: 'PATCH',
+          role: 'admin',
+          body: { is_active: nextActive },
+        });
+        savedBackend = true;
+      } catch (err: any) {
+        if (!isNotFoundOrOfflineError(err)) {
+          throw err;
+        }
+      }
+      await onSyncDisabledFleetIds?.(disabledCsv);
       onShowToast(
         tr(
           lang,
-          `Category "${item.name}" is now ${nextActive ? 'ACTIVE' : 'DISABLED'}.`,
+          savedBackend
+            ? `Category "${item.name}" is now ${nextActive ? 'ACTIVE' : 'DISABLED'}.`
+            : `Category "${item.name}" is now ${nextActive ? 'ACTIVE' : 'DISABLED'} (Cloud Synced).`,
           `"${item.name}" اب ${nextActive ? 'فعال' : 'بند'} ہے۔`
         ),
         nextActive ? 'success' : 'info'

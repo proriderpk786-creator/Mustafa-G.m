@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { VirtualWindowList } from '../../components/VirtualList';
 import {
   ArrowDown,
   ArrowLeft,
@@ -693,11 +694,16 @@ export const PassengerBookingsView: React.FC<{
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className="grid grid-cols-1 gap-5 py-1"
+            transition={{ duration: 0.14 }}
           >
-            <AnimatePresence mode="popLayout" initial={false}>
-              {filtered.map((b) => {
+            <VirtualWindowList
+              items={filtered}
+              initialCount={14}
+              stepCount={14}
+              className="grid grid-cols-1 gap-5 py-1"
+              getKey={(b) => b.id}
+              loadMoreLabel={tr(lang, 'Load more rides', 'مزید رائیڈز دکھائیں')}
+              renderItem={(b) => {
                 const isExpired60h = isScheduledPendingExpired(b, nowMs);
                 const isPending = isPendingBookingStatus(b.status) && !isExpired60h;
                 const isActive = isActiveBookingStatus(b.status);
@@ -757,14 +763,7 @@ export const PassengerBookingsView: React.FC<{
                   : tr(lang, 'CANCELLED', 'منسوخ');
 
                 return (
-                  <motion.div
-                    layout
-                    key={b.id}
-                    variants={bookingCardVariants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    transition={BOOKING_CARD_SPRING}
+                  <div
                     style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
                     className={`pr-raised-card rounded-3xl border p-4 sm:p-5 space-y-3.5 ${
                       isDark
@@ -1013,10 +1012,10 @@ export const PassengerBookingsView: React.FC<{
                         <ChevronRight className="w-4 h-4 shrink-0" />
                       </button>
                     </div>
-                  </motion.div>
+                  </div>
                 );
-              })}
-            </AnimatePresence>
+              }}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -3238,8 +3237,14 @@ export const NotificationsView: React.FC<{
             {tr(lang, 'No notifications yet.', 'ابھی کوئی نوٹیفکیشن موجود نہیں ہے۔')}
           </div>
         ) : (
-          <div className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}>
-            {items.map((n) => {
+          <VirtualWindowList
+            items={items}
+            initialCount={20}
+            stepCount={20}
+            className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}
+            getKey={(n) => n.id}
+            loadMoreLabel={tr(lang, 'Load more notifications', 'مزید نوٹیفکیشنز دکھائیں')}
+            renderItem={(n) => {
               const isUnread = n.is_read === 0;
               return (
                 <div
@@ -3311,8 +3316,8 @@ export const NotificationsView: React.FC<{
                   </button>
                 </div>
               );
-            })}
-          </div>
+            }}
+          />
         )}
       </div>
 
@@ -3919,8 +3924,14 @@ export const PassengerProfileView: React.FC<{
               </button>
             </div>
           ) : (
-            <div className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}>
-              {completedHistory.map((b) => {
+            <VirtualWindowList
+              items={completedHistory}
+              initialCount={16}
+              stepCount={16}
+              className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}
+              getKey={(b) => b.id}
+              loadMoreLabel={tr(lang, 'Load more history', 'مزید ہسٹری دکھائیں')}
+              renderItem={(b) => {
                 const fareAmount = Number(b.agreed_fare_pkr || b.total_bill_pkr || b.proposed_fare_pkr || 0);
                 const vehicleLabel = formatVehicleLabel(b.vehicle_category_name, lang);
                 const tripDate = b.pickup_date || (b.created_at ? b.created_at.slice(0, 10) : '');
@@ -4111,8 +4122,8 @@ export const PassengerProfileView: React.FC<{
                     )}
                   </div>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </div>
 

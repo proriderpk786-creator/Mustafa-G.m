@@ -19,9 +19,11 @@ import fallbackSedanHeroImg from '../assets/images/fleet_premium_1794584050155.j
 import heroMobilityImg from '../assets/images/hero_mobility_pakistan_1794584048013.jpg';
 import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton, ThemeModeToggle } from '../components/BrandMark';
 import { UnifiedLandingAuth } from '../components/UnifiedLandingAuth';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { t, tr } from '../i18n/translations';
 import type { Language, PublicConfig } from '../types';
+import { getAnyAuthenticatedPortal, getLastActivePortal, isExplicitlyLoggedOut } from '../utils/api';
 
 interface WelcomePageProps {
   config?: PublicConfig;
@@ -32,6 +34,7 @@ interface WelcomePageProps {
 
 export const WelcomePage: React.FC<WelcomePageProps> = ({ config, lang, onChangeLang, onNavigate }) => {
   const { homeLayout, isDark, uiControls } = useTheme();
+  const { firebaseUser, authReady } = useFirebase();
   const effectiveControls = config?.uiControls || uiControls;
   const heroPortalEnabled = effectiveControls.heroWelcomePortalEnabled === true && homeLayout !== 'onboarding';
   const customHeroUrl = (effectiveControls.welcomeHeroImageUrl || '').trim();
@@ -40,6 +43,24 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({ config, lang, onChange
   useEffect(() => {
     setHeroImgStage('primary');
   }, [customHeroUrl, effectiveControls.welcomeHeroStyle]);
+
+  useEffect(() => {
+    if (isExplicitlyLoggedOut()) return;
+    try {
+      if (sessionStorage.getItem('pr_browse_welcome') === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+    const existingSession = getAnyAuthenticatedPortal();
+    if (existingSession) {
+      onNavigate(existingSession.portal === 'partner' ? '/partner' : '/passenger');
+      return;
+    }
+    if (authReady && firebaseUser) {
+      const preferred = getLastActivePortal() || 'passenger';
+      onNavigate(preferred === 'partner' ? '/partner' : '/passenger');
+    }
+  }, [authReady, firebaseUser, onNavigate]);
 
   if (!heroPortalEnabled) {
     return (

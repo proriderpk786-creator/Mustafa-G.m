@@ -58,7 +58,7 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
   const [whatsapp, setWhatsapp] = useState('');
   const [city, setCity] = useState('Islamabad');
   const [operatingArea, setOperatingArea] = useState('');
-  const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-sedan');
+  const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-comfort-plus');
   const [emailVerificationPending, setEmailVerificationPending] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -67,7 +67,10 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
 
   const buildPartnerDefaultProfile = (uid: string): PartnerProfile => {
     const selectedFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+      DEFAULT_PUBLIC_CONFIG.fleet[2];
     return {
       user_id: uid,
       verification_status: 'incomplete',
@@ -134,7 +137,10 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
     fallbackName?: string
   ) => {
     const selectedFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+      DEFAULT_PUBLIC_CONFIG.fleet[2];
     try {
       const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(
         '/api/auth/google/firebase',
@@ -512,7 +518,10 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
         }
       } else {
         const selectedFleet =
-          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+          DEFAULT_PUBLIC_CONFIG.fleet[2];
         if (mode === 'login') {
           try {
             const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(

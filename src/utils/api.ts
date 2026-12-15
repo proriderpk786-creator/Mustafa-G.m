@@ -109,6 +109,87 @@ export function isNotFoundOrOfflineError(err: unknown): boolean {
   return msg.includes('(404)') || msg.includes('not found');
 }
 
+const LAST_ACTIVE_PORTAL_KEY = 'pr_last_active_portal';
+const EXPLICIT_LOGOUT_KEY = 'pr_explicit_logout';
+const UNIFIED_USER_KEY = 'pr_unified_session_user';
+
+export function getLastActivePortal(): 'passenger' | 'partner' | null {
+  try {
+    const val = localStorage.getItem(LAST_ACTIVE_PORTAL_KEY);
+    return val === 'passenger' || val === 'partner' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastActivePortal(portal: 'passenger' | 'partner' | null) {
+  try {
+    if (portal) {
+      localStorage.setItem(LAST_ACTIVE_PORTAL_KEY, portal);
+      localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+    } else {
+      localStorage.removeItem(LAST_ACTIVE_PORTAL_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isExplicitlyLoggedOut(): boolean {
+  try {
+    return localStorage.getItem(EXPLICIT_LOGOUT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setExplicitLogout(loggedOut: boolean) {
+  try {
+    if (loggedOut) {
+      localStorage.setItem(EXPLICIT_LOGOUT_KEY, '1');
+      localStorage.removeItem(LAST_ACTIVE_PORTAL_KEY);
+      localStorage.removeItem(UNIFIED_USER_KEY);
+    } else {
+      localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getUnifiedSessionUser<T = any>(): T | null {
+  try {
+    if (isExplicitlyLoggedOut()) return null;
+    const raw = localStorage.getItem(UNIFIED_USER_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getAnyAuthenticatedPortal(): {
+  portal: 'passenger' | 'partner';
+  token: string;
+  user: any;
+} | null {
+  try {
+    if (isExplicitlyLoggedOut()) return null;
+    const preferred = getLastActivePortal();
+    const order: Array<'passenger' | 'partner'> =
+      preferred === 'partner' ? ['partner', 'passenger'] : ['passenger', 'partner'];
+    for (const r of order) {
+      const tk = getRoleToken(r);
+      const usr = getStoredRoleUser<any>(r);
+      if (tk && usr && usr.id && usr.id !== 'guest') {
+        return { portal: r, token: tk, user: usr };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 export function getRoleToken(role: UserRole, expectedUid?: string | null): string | null {
   try {
     const targetUid = expectedUid || localStorage.getItem(ACTIVE_UID_KEYS[role]);
@@ -133,6 +214,10 @@ export function setRoleToken(role: UserRole, token: string | null, uid?: string 
       const targetUid = cleanUid || localStorage.getItem(ACTIVE_UID_KEYS[role]);
       if (targetUid) {
         localStorage.setItem(`${TOKEN_KEYS[role]}_${targetUid}`, token);
+      }
+      if (role === 'passenger' || role === 'partner') {
+        localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+        localStorage.setItem(LAST_ACTIVE_PORTAL_KEY, role);
       }
     } else {
       const activeUid = uid || localStorage.getItem(ACTIVE_UID_KEYS[role]);
@@ -178,11 +263,8 @@ export function getStoredRoleUser<T = any>(role: UserRole, expectedUid?: string 
         }
       }
     }
-    if (role === 'admin') {
-      const legacyRaw = localStorage.getItem(USER_KEYS[role]);
-      return legacyRaw ? (JSON.parse(legacyRaw) as T) : null;
-    }
-    return null;
+    const legacyRaw = localStorage.getItem(USER_KEYS[role]);
+    return legacyRaw ? (JSON.parse(legacyRaw) as T) : null;
   } catch {
     return null;
   }
@@ -208,7 +290,10 @@ export function setStoredRoleUser(role: UserRole, user: unknown | null, uidOverr
       if (role === 'admin') {
         localStorage.setItem(USER_KEYS[role], JSON.stringify(payload));
       } else {
-        localStorage.removeItem(USER_KEYS[role]);
+        localStorage.setItem(USER_KEYS[role], JSON.stringify(payload));
+        localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+        localStorage.setItem(LAST_ACTIVE_PORTAL_KEY, role);
+        localStorage.setItem(UNIFIED_USER_KEY, JSON.stringify(payload));
       }
     } else {
       const activeUid = uidOverride || localStorage.getItem(ACTIVE_UID_KEYS[role]);
@@ -221,6 +306,20 @@ export function setStoredRoleUser(role: UserRole, user: unknown | null, uidOverr
   } catch {
     // ignore
   }
+}
+
+export function getApiBaseUrl(): string {
+  const raw =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
+  return String(raw).trim().replace(/\/+$/, '');
+}
+
+export function buildApiUrl(path: string): string {
+  if (!path) return getApiBaseUrl();
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getApiBaseUrl();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
 export async function apiRequest<T = any>(
@@ -241,8 +340,7 @@ export async function apiRequest<T = any>(
       headers.Authorization = `Bearer ${token}`;
     }
   }
-  const baseUrl = (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
-  const fullUrl = path.startsWith('http') ? path : `${baseUrl}${path}`;
+  const fullUrl = buildApiUrl(path);
 
   let res: Response;
   try {

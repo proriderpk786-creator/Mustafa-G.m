@@ -1440,9 +1440,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         >
           <div className="max-w-xl mx-auto w-full px-0 sm:px-3">
             {homeModeLayout === 'center_hero_steps' ? (
-              <div className="pr-no-3d pointer-events-auto relative rounded-t-[2rem] sm:rounded-3xl sm:mb-2 border-t sm:border border-ds-border bg-[#FAF5E8]/98 dark:bg-[#101218]/98 backdrop-blur-md text-ds-text shadow-[0_-14px_40px_rgba(13,27,42,0.22)] px-4 pt-12 pb-3.5 space-y-3">
-                {/* Elevated Overlapping Center Vehicle Hero Card */}
-                <div className="relative -mt-20 mx-auto max-w-[20.5rem] w-full rounded-3xl bg-white dark:bg-[#171922] border-2 border-[#E5C158]/80 shadow-[0_14px_34px_rgba(0,0,0,0.18)] p-3.5 text-center space-y-2">
+              <div className="pr-no-3d pointer-events-auto relative rounded-t-[2rem] sm:rounded-3xl sm:mb-2 border-t sm:border border-ds-border bg-[#FAF5E8]/98 dark:bg-[#101218]/98 backdrop-blur-md text-ds-text shadow-[0_-14px_40px_rgba(13,27,42,0.22)] px-4 pt-4 pb-3.5 space-y-3">
+                {/* Clean Unclipped Center Vehicle Hero Card */}
+                <div className="relative mx-auto max-w-[20.5rem] w-full rounded-3xl bg-white dark:bg-[#171922] border-2 border-[#E5C158]/80 shadow-[0_14px_34px_rgba(0,0,0,0.18)] p-3.5 text-center space-y-2 overflow-hidden">
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1457,14 +1457,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       type="button"
                       onClick={() => setExpandedVehicle(selectedVehicle)}
                       aria-label={tr(lang, 'View vehicle details & offers', 'گاڑی کی تفصیل اور آفرز دیکھیں')}
-                      className="pr-no-3d h-22 flex-1 flex items-center justify-center p-1 rounded-2xl hover:bg-ds-surface-alt/60 transition-colors"
+                      className="pr-no-3d h-22 flex-1 flex items-center justify-center p-1.5 rounded-2xl overflow-hidden bg-ds-surface-alt/65 dark:bg-[#11131B] hover:bg-ds-surface-alt transition-colors"
                     >
                       {selectedVehicle.image_url ? (
                         <VehicleImage
                           src={selectedVehicle.image_url}
                           alt={selectedVehicle.name}
                           categorySlug={selectedVehicle.slug}
-                          className="h-20 w-full max-w-[10rem] object-contain"
+                          className="h-20 w-full max-w-[10.5rem] object-contain"
                         />
                       ) : (
                         <CarFront className="w-10 h-10 text-ds-gold" />
@@ -1659,10 +1659,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     setSelectedVehicleId(displayedFleet[nextIdx].id);
                   }
                 }}
-                className="pr-no-3d pointer-events-auto relative rounded-t-[2rem] sm:rounded-3xl sm:mb-2 border-t sm:border border-[#E8D8B5]/80 dark:border-ds-border bg-gradient-to-b from-[#FAF5EA] via-[#F7EFE0] to-[#F4EBD7] dark:from-[#12141B] dark:via-[#0E1016] dark:to-[#0A0B0F] text-ds-text shadow-[0_-16px_42px_rgba(13,27,42,0.22)] px-2 sm:px-4 pt-9 pb-3 space-y-2 overflow-visible"
+                className="pr-no-3d pointer-events-auto relative rounded-t-[2rem] sm:rounded-3xl sm:mb-2 border-t sm:border border-[#E8D8B5]/80 dark:border-ds-border bg-gradient-to-b from-[#FAF5EA] via-[#F7EFE0] to-[#F4EBD7] dark:from-[#12141B] dark:via-[#0E1016] dark:to-[#0A0B0F] text-ds-text shadow-[0_-16px_42px_rgba(13,27,42,0.22)] px-2 sm:px-4 pt-4 sm:pt-6 pb-3 space-y-2 overflow-hidden"
               >
-                {/* 5-Slot Stepped 3D Podium Arc (Center elevated + 2 stepped cars on each side) */}
-                <div className="relative -mt-12 flex items-end justify-center gap-1 sm:gap-2 px-0.5">
+                {/* 5-Slot Cleanly Aligned Vehicle Podium (Straight, unclipped top borders) */}
+                <div className="relative flex items-stretch justify-center gap-1 sm:gap-2 px-0.5">
                   {[-2, -1, 0, 1, 2].map((offset) => {
                     const count = displayedFleet.length;
                     if (count === 0) return null;
@@ -1683,21 +1683,21 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       return (
                         <div
                           key={`podium-center-${veh.id}`}
-                          className="z-30 w-[12.25rem] sm:w-[15rem] shrink-0 rounded-[1.5rem] bg-white dark:bg-[#171A24] border border-[#EFE2C2] dark:border-[#E5C158]/50 shadow-[0_18px_38px_-12px_rgba(15,23,42,0.24)] px-2.5 sm:px-3.5 pt-1 pb-3 text-center space-y-1.5 relative"
+                          className="z-30 w-[12.25rem] sm:w-[15rem] shrink-0 rounded-[1.5rem] bg-white dark:bg-[#171A24] border border-[#EFE2C2] dark:border-[#E5C158]/50 shadow-[0_18px_38px_-12px_rgba(15,23,42,0.24)] px-2.5 sm:px-3.5 pt-2.5 pb-3 text-center space-y-1.5 relative overflow-hidden"
                         >
-                          {/* Floating Center Vehicle Image — Tap to view full showcase & offers */}
+                          {/* Contained Center Vehicle Image — Tap to view full showcase & offers */}
                           <button
                             type="button"
                             onClick={() => setExpandedVehicle(veh)}
                             aria-label={tr(lang, 'View vehicle details & offers', 'گاڑی کی تفصیل اور آفرز دیکھیں')}
-                            className="pr-no-3d -mt-9 sm:-mt-11 h-20 sm:h-24 w-full flex items-center justify-center overflow-visible"
+                            className="pr-no-3d h-20 sm:h-24 w-full flex items-center justify-center overflow-hidden rounded-xl bg-ds-surface-alt/65 dark:bg-[#11131B] p-1.5"
                           >
                             {veh.image_url ? (
                               <VehicleImage
                                 src={veh.image_url}
                                 alt={veh.name}
                                 categorySlug={veh.slug}
-                                className="h-20 sm:h-24 w-36 sm:w-44 object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.22)]"
+                                className="h-full w-full object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.18)]"
                               />
                             ) : (
                               <CarFront className="w-10 h-10 text-ds-gold" />
@@ -1765,29 +1765,25 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         key={`podium-side-${offset}-${veh.id}`}
                         type="button"
                         onClick={() => setSelectedVehicleId(veh.id)}
-                        className={`pr-no-3d relative rounded-2xl bg-[#FFFDF8]/92 dark:bg-[#171A24]/90 border border-[#EAE0C9] dark:border-white/12 shadow-[0_10px_22px_-10px_rgba(0,0,0,0.2)] px-1.5 pb-2 pt-0.5 text-center transition-all hover:border-ds-gold flex flex-col items-center ${
+                        className={`pr-no-3d relative rounded-2xl bg-[#FFFDF8]/92 dark:bg-[#171A24]/90 border border-[#EAE0C9] dark:border-white/12 shadow-[0_10px_22px_-10px_rgba(0,0,0,0.2)] px-1.5 py-2 text-center transition-all hover:border-ds-gold flex flex-col items-center justify-center overflow-hidden ${
                           isOuter
-                            ? 'z-10 w-[3.6rem] sm:w-[5.25rem] opacity-85 translate-y-1 shrink'
-                            : 'z-20 w-[4.45rem] sm:w-[6rem] opacity-95 -translate-y-2 shrink-0'
+                            ? 'z-10 w-[3.6rem] sm:w-[5.25rem] opacity-85 shrink'
+                            : 'z-20 w-[4.45rem] sm:w-[6rem] opacity-95 shrink-0'
                         }`}
                       >
-                        <div className="-mt-4 sm:-mt-5 h-10 sm:h-12 flex items-center justify-center overflow-visible">
+                        <div className="h-11 sm:h-13 w-full flex items-center justify-center rounded-xl overflow-hidden bg-ds-surface-alt/55 dark:bg-[#11131B] p-0.5">
                           {veh.image_url ? (
                             <VehicleImage
                               src={veh.image_url}
                               alt={veh.name}
                               categorySlug={veh.slug}
-                              className={
-                                isOuter
-                                  ? 'h-9 sm:h-11 w-14 sm:w-20 object-contain drop-shadow-sm'
-                                  : 'h-11 sm:h-13 w-18 sm:w-24 object-contain drop-shadow-md'
-                              }
+                              className="h-full w-full object-contain drop-shadow-xs"
                             />
                           ) : (
                             <CarFront className="w-5 h-5 text-ds-text-muted" />
                           )}
                         </div>
-                        <span className="block text-[9.5px] sm:text-[11px] font-extrabold text-ds-text truncate max-w-full mt-0.5 leading-tight">
+                        <span className="block text-[9.5px] sm:text-[11px] font-extrabold text-ds-text truncate max-w-full mt-1 leading-tight">
                           {baseName}
                         </span>
                         <span className="block font-mono text-[8.5px] sm:text-[10px] font-bold text-ds-text-muted tabular-nums leading-tight">
@@ -2285,16 +2281,16 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
               </div>
 
               {/* Header */}
-              <div className="px-5 pt-3 pb-2 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-ds-gold-deep dark:text-ds-gold-bright">
+              <div className="px-5 pt-3.5 pb-2 flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 pr-2 space-y-0.5">
+                  <span className="block text-[10px] font-extrabold uppercase tracking-wider text-ds-gold-deep dark:text-ds-gold-bright">
                     {tr(lang, 'Vehicle Showcase & Ride Offers', 'گاڑی کی مکمل تفصیل اور آفرز')}
                   </span>
-                  <h3 className="font-display text-lg sm:text-xl font-black text-ds-text leading-tight mt-0.5">
+                  <h3 className="font-display text-base sm:text-lg font-black text-ds-text leading-snug break-words">
                     {veh.name}
                   </h3>
                   {veh.models && (
-                    <p className="text-xs text-ds-text-muted mt-0.5">{veh.models}</p>
+                    <p className="text-[11px] text-ds-text-muted leading-tight">{veh.models}</p>
                   )}
                 </div>
                 <button
@@ -2308,7 +2304,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
               </div>
 
               {/* Full Uncropped Studio Vehicle Display (Zero Clipping on all 4 sides) */}
-              <div className="mx-5 my-2 rounded-2xl border border-ds-border bg-ds-surface-alt/70 dark:bg-[#F5F4F0] p-4 flex items-center justify-center h-48 sm:h-56">
+              <div className="mx-5 my-2 rounded-2xl border border-ds-border bg-ds-surface-alt/70 dark:bg-[#12141E] p-4 flex items-center justify-center h-48 sm:h-56 overflow-hidden">
                 {veh.image_url ? (
                   <VehicleImage
                     src={veh.image_url}

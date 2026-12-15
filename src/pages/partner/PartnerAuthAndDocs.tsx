@@ -84,7 +84,7 @@ export const PartnerAuth: React.FC<{
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('Islamabad');
   const [operatingArea, setOperatingArea] = useState('');
-  const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-sedan');
+  const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-comfort-plus');
   const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -136,7 +136,11 @@ export const PartnerAuth: React.FC<{
           localStorage.setItem(`pr_profile_partner_${res.user.id}`, JSON.stringify(res.partnerProfile));
         } catch {}
       }
-      const defaultFleet = DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+      const defaultFleet =
+        DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+        DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+        DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+        DEFAULT_PUBLIC_CONFIG.fleet[2];
       const defaultProf: PartnerProfile = res.partnerProfile || {
         user_id: res.user.id,
         verification_status: 'incomplete',
@@ -227,7 +231,10 @@ export const PartnerAuth: React.FC<{
       created_at: new Date().toISOString(),
     };
     const selectedRegisterFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+      DEFAULT_PUBLIC_CONFIG.fleet[2];
     const profile: PartnerProfile = {
       user_id: fbUser.uid,
       verification_status: 'incomplete',
@@ -257,7 +264,10 @@ export const PartnerAuth: React.FC<{
     fallbackName?: string
   ) => {
     const selectedRegisterFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+      DEFAULT_PUBLIC_CONFIG.fleet[2];
     try {
       const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(
         '/api/auth/google/firebase',
@@ -482,7 +492,10 @@ export const PartnerAuth: React.FC<{
         }
       } else {
         const selectedRegisterFleet =
-          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) || DEFAULT_PUBLIC_CONFIG.fleet[3];
+          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
+          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+          DEFAULT_PUBLIC_CONFIG.fleet[2];
 
         try {
           const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(
@@ -1032,7 +1045,9 @@ export const PartnerAuth: React.FC<{
               {(() => {
                 const selectedFleet =
                   DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-                  DEFAULT_PUBLIC_CONFIG.fleet[3];
+                  DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
+                  DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
+                  DEFAULT_PUBLIC_CONFIG.fleet[2];
                 const formatSeats = (n: number) =>
                   lang === 'ur'
                     ? `${n} ${n === 1 ? 'سیٹ' : 'سیٹیں'}`
@@ -1110,7 +1125,9 @@ export const PartnerAuth: React.FC<{
                           </button>
                         </div>
                         <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pe-0.5">
-                          {DEFAULT_PUBLIC_CONFIG.fleet.map((f) => {
+                          {DEFAULT_PUBLIC_CONFIG.fleet
+                            .filter((f) => f.is_active === 1 || f.id === vehicleCategoryId)
+                            .map((f) => {
                             const active = f.id === vehicleCategoryId;
                             const label = getFleetCategoryShortLabel(f.id, f.name, lang);
                             return (
@@ -1676,7 +1693,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       initialDraft?.vehicleCategoryId ||
       profile.vehicle_category_id ||
       fleetCategories[0]?.id ||
-      'fleet-sedan'
+      'fleet-comfort-plus'
   );
   const [vehicleName, setVehicleName] = useState(
     () => initialDraft?.vehicleName || profile.vehicle_name || ''
@@ -1753,7 +1770,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     setCnicExpiry(d?.cnicExpiry || profile.cnic_expiry || '');
     setLicenceNumber(d?.licenceNumber || profile.licence_number || '');
     setLicenceExpiry(d?.licenceExpiry || profile.licence_expiry || '');
-    setVehicleCategoryId(d?.vehicleCategoryId || profile.vehicle_category_id || fleetCategories[0]?.id || 'fleet-sedan');
+    setVehicleCategoryId(d?.vehicleCategoryId || profile.vehicle_category_id || fleetCategories[0]?.id || 'fleet-comfort-plus');
     setVehicleName(d?.vehicleName || profile.vehicle_name || '');
     setVehicleNumber(d?.vehicleNumber || profile.vehicle_number || '');
     setOwnerName(d?.ownerName || profile.owner_name || '');

@@ -61,6 +61,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
+const SW_PURGE_VERSION = 'pr-sw-20261214-v2';
 
 sw.skipWaiting();
 clientsClaim();
@@ -68,7 +69,31 @@ clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute((self as unknown as SWGlobal).__WB_MANIFEST);
 
+sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>) => void }) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        if (typeof caches !== 'undefined') {
+          const names = await caches.keys();
+          await Promise.all(
+            names
+              .filter((name) => name === 'prorider-media-cache' || /api|runtime|old/i.test(name))
+              .map((name) => caches.delete(name))
+          );
+        }
+        const windowClients = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of windowClients) {
+          client.postMessage({ type: 'PR_SW_CACHE_CLEARED', version: SW_PURGE_VERSION });
+        }
+      } catch {
+        // ignore cache cleanup failures
+      }
+    })()
+  );
+});
+
 registerRoute(({ url }) => url.pathname.startsWith('/api/'), new NetworkOnly());
+registerRoute(({ url }) => url.pathname.startsWith('/.well-known/'), new NetworkOnly());
 
 registerRoute(
   ({ url }) => /^\/assets\/.*\.(?:png|jpg|jpeg|webp|svg)$/i.test(url.pathname),
@@ -125,6 +150,8 @@ sw.addEventListener('push', (event: SWPushEvent) => {
       url: targetUrl,
       bookingId,
       isOfflineNotice: Boolean(payload.isOfflineNotice),
+      callAlertEnabled: payload.callAlertEnabled !== false,
+      ringDurationSec: Number(payload.ringDurationSec ?? 10),
     },
     actions: [
       { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },

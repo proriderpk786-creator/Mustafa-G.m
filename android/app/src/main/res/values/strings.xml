@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">PRO RIDER AI</string>
     <string name="title_activity_main">PRO RIDER AI</string>
-    <string name="package_name">pk.prorider.app</string>
-    <string name="custom_url_scheme">pk.prorider.app</string>
+    <string name="package_name">com.prorider.app</string>
+    <string name="custom_url_scheme">com.prorider.app</string>
 </resources>

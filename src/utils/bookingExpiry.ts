@@ -362,6 +362,9 @@ export function purgeAllLocalRidesCache(): void {
   }
 }
 
+export const MOBILE_CACHE_REFRESH_KEY = 'pr_client_cache_version';
+export const MOBILE_CACHE_REFRESH_VERSION = '20261214_v2';
+
 export function runOneTimeCleanSlatePurge(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -370,6 +373,54 @@ export function runOneTimeCleanSlatePurge(): boolean {
     }
     purgeAllLocalRidesCache();
     window.localStorage.setItem(CLEAN_SLATE_STORAGE_FLAG, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function runMobileCacheRefreshPurge(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.localStorage.getItem(MOBILE_CACHE_REFRESH_KEY) === MOBILE_CACHE_REFRESH_VERSION) {
+      return false;
+    }
+    // Clear only stale cached config & media/workbox caches — NEVER delete pr_token_*, pr_user_*, or persistent login keys
+    const staleKeys = [
+      'pr_cached_public_config',
+      'pr_cached_public_config_sig',
+      'pr_admin_config_lock_until',
+      'pr_client_cache_version_prev',
+    ];
+    for (const k of staleKeys) {
+      window.localStorage.removeItem(k);
+    }
+
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      void window.caches
+        .keys()
+        .then((names) =>
+          Promise.all(
+            names
+              .filter((name) => !/fonts/i.test(name))
+              .map((name) => window.caches.delete(name))
+          )
+        )
+        .catch(() => {});
+    }
+
+    if ('serviceWorker' in navigator && typeof navigator.serviceWorker?.getRegistrations === 'function') {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => {
+          for (const reg of regs) {
+            void reg.update().catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+
+    window.localStorage.setItem(MOBILE_CACHE_REFRESH_KEY, MOBILE_CACHE_REFRESH_VERSION);
     return true;
   } catch {
     return false;

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { VirtualWindowList } from '../../components/VirtualList';
 import {
   Activity,
   AlertTriangle,
@@ -285,6 +286,7 @@ export const PartnerRequestsView: React.FC<{
   requests: Booking[];
   activeMonthlyTrips?: Booking[];
   activeInstantTrips?: Booking[];
+  callAlertEnabled?: boolean;
   driverRingDurationSec?: number;
   walletBalancePkr?: number;
   minRequiredWalletPkr?: number;
@@ -332,7 +334,8 @@ export const PartnerRequestsView: React.FC<{
   requests,
   activeMonthlyTrips = [],
   activeInstantTrips = [],
-  driverRingDurationSec = 5,
+  callAlertEnabled = true,
+  driverRingDurationSec = 10,
   walletBalancePkr = 0,
   instantCommissionPct = 15,
   demandData = null,
@@ -374,9 +377,12 @@ export const PartnerRequestsView: React.FC<{
   const [minimizedInstantTripIds, setMinimizedInstantTripIds] = useState<string[]>([]);
   const [negotiationRide, setNegotiationRide] = useState<Booking | null>(null);
   const [negotiatedFare, setNegotiatedFare] = useState<number>(500);
-  const effectiveRingSec = [5, 10, 15, 20].includes(Number(driverRingDurationSec))
+  const isCallAlertActive = callAlertEnabled !== false && Number(driverRingDurationSec) !== 0;
+  const effectiveRingSec = !isCallAlertActive
+    ? 0
+    : [5, 10, 15, 20].includes(Number(driverRingDurationSec))
     ? Number(driverRingDurationSec)
-    : 5;
+    : 10;
   const [ringSecondsLeft, setRingSecondsLeft] = useState<number>(effectiveRingSec);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const ringedRideIdsRef = useRef<Set<string>>(new Set());
@@ -496,6 +502,8 @@ export const PartnerRequestsView: React.FC<{
 
   useEffect(() => {
     if (
+      isCallAlertActive &&
+      effectiveRingSec > 0 &&
       !effectivelyBusy &&
       profile.is_online === 1 &&
       instantOptIn &&
@@ -519,6 +527,7 @@ export const PartnerRequestsView: React.FC<{
       setRingSecondsLeft(effectiveRingSec);
     }
   }, [
+    isCallAlertActive,
     effectivelyBusy,
     incomingRideNotice?.id,
     profile.is_online,
@@ -541,6 +550,7 @@ export const PartnerRequestsView: React.FC<{
       partnerAcceptLowerCategories: Boolean(profile.accept_lower_categories),
     });
     if (
+      !isCallAlertActive ||
       effectivelyBusy ||
       profile.is_online !== 1 ||
       !instantOptIn ||
@@ -552,6 +562,7 @@ export const PartnerRequestsView: React.FC<{
       onDismissIncomingNotice?.();
     }
   }, [
+    isCallAlertActive,
     effectivelyBusy,
     negotiationRide?.id,
     profile.is_online,
@@ -563,22 +574,24 @@ export const PartnerRequestsView: React.FC<{
     onDismissIncomingNotice,
   ]);
 
-  // Configurable incoming call notification duration (default 5s; admin selectable 5s/10s/15s/20s)
+  // Configurable incoming call notification duration (default 10s; admin ON/OFF + 5s/10s/15s/20s)
   useEffect(() => {
-    if (effectivelyBusy || !negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
+    if (!isCallAlertActive || effectiveRingSec <= 0 || effectivelyBusy || !negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
     const activeRideId = negotiationRide.id;
     const durationSec = effectiveRingSec;
     setRingSecondsLeft(durationSec);
     if (bellSoundRef.current !== 'muted') {
-      playRideBell(bellSoundRef.current, Math.min(durationSec * 1000, 5000));
+      playRideBell(bellSoundRef.current, durationSec * 1000);
     }
-    const ringTimer =
-      durationSec > 5
+    const vibTimer =
+      durationSec > 5 && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
         ? window.setInterval(() => {
-            if (bellSoundRef.current !== 'muted') {
-              playRideBell(bellSoundRef.current, 5000);
+            try {
+              navigator.vibrate([320, 140, 320, 140, 320]);
+            } catch {
+              // ignore vibrate restrictions
             }
-          }, 5000)
+          }, 4200)
         : null;
 
     const secTimer = window.setInterval(() => {
@@ -586,7 +599,7 @@ export const PartnerRequestsView: React.FC<{
     }, 1000);
 
     const stopRingTimeout = window.setTimeout(() => {
-      if (ringTimer !== null) window.clearInterval(ringTimer);
+      if (vibTimer !== null) window.clearInterval(vibTimer);
       window.clearInterval(secTimer);
       stopRideBell();
       ringedRideIdsRef.current.add(activeRideId);
@@ -595,12 +608,12 @@ export const PartnerRequestsView: React.FC<{
     }, durationSec * 1000);
 
     return () => {
-      if (ringTimer !== null) window.clearInterval(ringTimer);
+      if (vibTimer !== null) window.clearInterval(vibTimer);
       window.clearInterval(secTimer);
       window.clearTimeout(stopRingTimeout);
       stopRideBell();
     };
-  }, [negotiationRide?.id, profile.is_online, instantOptIn, effectiveRingSec, onDismissIncomingNotice]);
+  }, [isCallAlertActive, effectivelyBusy, negotiationRide?.id, profile.is_online, instantOptIn, effectiveRingSec, onDismissIncomingNotice]);
 
   useEffect(() => {
     if (negotiationRide && (!incomingRideNotice || incomingRideNotice.id !== negotiationRide.id || incomingRideNotice.partner_id)) {
@@ -2053,11 +2066,16 @@ export const PartnerRequestsView: React.FC<{
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="space-y-4"
+              transition={{ duration: 0.14 }}
             >
-              <AnimatePresence mode="popLayout" initial={false}>
-                {filteredRequests.map((ride) => {
+              <VirtualWindowList
+                items={filteredRequests}
+                initialCount={14}
+                stepCount={14}
+                className="space-y-4"
+                getKey={(ride) => ride.id}
+                loadMoreLabel={tr(lang, 'Load more ride requests', 'مزید درخواستیں دکھائیں')}
+                renderItem={(ride) => {
                   const isInstant = ride.booking_mode === 'go_now';
                   const isMonthly = !isInstant;
                   const isFemale = isFemaleBooking(ride);
@@ -2107,8 +2125,7 @@ export const PartnerRequestsView: React.FC<{
                   const seatsNum = ride.seats_requested || 1;
 
                   return (
-                    <motion.div
-                      key={ride.id}
+                    <div
                       role="button"
                       tabIndex={0}
                       onClick={() => setDetailsRequest(ride)}
@@ -2118,13 +2135,8 @@ export const PartnerRequestsView: React.FC<{
                           setDetailsRequest(ride);
                         }
                       }}
-                      variants={bookingCardVariants}
-                      initial="initial"
-                      animate="animate"
-                      exit="exit"
-                      transition={BOOKING_CARD_SPRING}
                       style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                      className={`pr-no-3d relative rounded-[22px] border px-3.5 py-4 sm:px-5 sm:py-5 space-y-3.5 cursor-pointer select-none transition-all hover:border-[#D4A017]/70 ${
+                      className={`pr-no-3d relative rounded-[22px] border px-3.5 py-4 sm:px-5 sm:py-5 space-y-3.5 cursor-pointer select-none transition-colors hover:border-[#D4A017]/70 ${
                         isDark
                           ? 'bg-ds-obsidian-soft border-white/15 text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)]'
                           : 'bg-white border-zinc-200/90 text-[#0D0D10] shadow-[0_6px_22px_rgba(15,23,42,0.06)]'
@@ -2307,10 +2319,10 @@ export const PartnerRequestsView: React.FC<{
                           </span>
                         </div>
                       )}
-                    </motion.div>
+                    </div>
                   );
-                })}
-              </AnimatePresence>
+                }}
+              />
             </motion.div>
           )}
         </AnimatePresence>
@@ -3055,8 +3067,8 @@ export const PartnerRequestsView: React.FC<{
         </div>
       )}
 
-      {/* DIGITAL FULL-MAP 2-SECOND GLANCEABLE INCOMING RIDE CALL HUD */}
-      {negotiationRide && profile.is_online === 1 && instantOptIn && (() => {
+      {/* DIGITAL FULL-MAP GLANCEABLE INCOMING RIDE CALL HUD */}
+      {isCallAlertActive && effectiveRingSec > 0 && negotiationRide && profile.is_online === 1 && instantOptIn && (() => {
         const driverPickupKm = driverGps
           ? haversineDistanceKm(driverGps.lat, driverGps.lng, negotiationRide.pickup_lat, negotiationRide.pickup_lng).toFixed(1)
           : '1.2';
@@ -3108,7 +3120,7 @@ export const PartnerRequestsView: React.FC<{
                     <div className="flex items-center gap-1.5">
                       <PhoneIncoming className="w-3.5 h-3.5 text-emerald-400 animate-bounce" />
                       <span className="text-[11px] font-black uppercase tracking-wider text-ds-gold-bright">
-                        {tr(lang, 'Go Now Call', 'گو ناؤ کال')}
+                        {tr(lang, 'Incoming Ride Call', 'آنے والی رائیڈ کال')}
                       </span>
                     </div>
                     <p className="font-mono text-[11px] font-bold text-zinc-200 tabular-nums mt-0.5">
@@ -4398,11 +4410,16 @@ export const PartnerTripsView: React.FC<{
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="space-y-4 px-1.5 sm:px-1 py-1"
+              transition={{ duration: 0.14 }}
             >
-              <AnimatePresence mode="popLayout" initial={false}>
-                {filtered.map((trip) => {
+              <VirtualWindowList
+                items={filtered}
+                initialCount={14}
+                stepCount={14}
+                className="space-y-4 px-1.5 sm:px-1 py-1"
+                getKey={(trip) => trip.id}
+                loadMoreLabel={tr(lang, 'Load more trips', 'مزید ٹرپس دکھائیں')}
+                renderItem={(trip) => {
                   const action = nextStepMap[trip.status];
                   const isHighlighted = highlightedTripId === trip.id;
                   const distToPickupKm = driverGps
@@ -4435,17 +4452,9 @@ export const PartnerTripsView: React.FC<{
                       : null;
 
                   return (
-                    <motion.div
-                      layout
-                      key={trip.id}
-                      variants={bookingCardVariants}
-                      initial="initial"
-                      animate="animate"
-                      exit="exit"
-                      whileHover={{ y: -3 }}
-                      whileTap={{ y: -1 }}
-                      transition={BOOKING_CARD_SPRING}
-                      className={`rounded-ds-2xl border p-5 space-y-4 transition-[box-shadow,border-color] duration-200 ease-out ${
+                    <div
+                      style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
+                      className={`rounded-ds-2xl border p-5 space-y-4 transition-[border-color] duration-150 ease-out ${
                         isDark
                           ? 'bg-ds-obsidian-soft text-white shadow-[0_10px_28px_-6px_rgba(0,0,0,0.5)]'
                           : 'bg-white text-ds-text shadow-[0_8px_24px_-6px_rgba(13,13,16,0.11),0_3px_10px_-3px_rgba(212,160,23,0.14)] hover:shadow-[0_16px_36px_-8px_rgba(13,13,16,0.17),0_8px_20px_-4px_rgba(212,160,23,0.22)] ring-1 ring-inset ring-amber-50/70'
@@ -4703,10 +4712,10 @@ export const PartnerTripsView: React.FC<{
                         </motion.div>
                       )}
                     </AnimatePresence>
-                  </motion.div>
+                  </div>
                 );
-              })}
-            </AnimatePresence>
+              }}
+            />
           </motion.div>
         )}
       </AnimatePresence>

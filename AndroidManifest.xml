@@ -2,11 +2,11 @@
 <!--
     PRO RIDER AI — Travel with Trust
     Android Application Manifest (Root Reference, synced with android/app/src/main/AndroidManifest.xml)
-    Package: pk.prorider.app
+    Package: com.prorider.app
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    package="pk.prorider.app">
+    package="com.prorider.app">
 
     <!-- Location Permissions (Android 12+ Coarse & Fine + Android 10+ Background) -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -95,6 +95,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="prorider.website" android:pathPrefix="/passenger" />
+                <data android:scheme="https" android:host="prorider.website" android:pathPrefix="/partner" />
+                <data android:scheme="https" android:host="prorider.website" android:pathPrefix="/track" />
                 <data android:scheme="https" android:host="prorider.pk" android:pathPrefix="/passenger" />
                 <data android:scheme="https" android:host="prorider.pk" android:pathPrefix="/partner" />
                 <data android:scheme="https" android:host="prorider.pk" android:pathPrefix="/track" />

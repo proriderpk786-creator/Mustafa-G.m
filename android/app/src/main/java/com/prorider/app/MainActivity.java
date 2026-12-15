@@ -1,4 +1,4 @@
-package pk.prorider.app;
+package com.prorider.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;

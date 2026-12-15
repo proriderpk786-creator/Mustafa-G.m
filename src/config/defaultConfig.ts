@@ -41,6 +41,9 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   tripTypeLayout: 'dark_gold_glow',
   driverSurfaceStyle: 'default',
   profileHeaderStyle: 'midnight_banner',
+  driverCallAlertEnabled: true,
+  driverRingDurationSec: 10,
+  disabledFleetIdsCsv: 'fleet-sedan,fleet-suv,fleet-luxury',
 };
 
 export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
@@ -50,6 +53,8 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
   supportEmail: 'ProRider.pk786@gmail.com',
   goNowMinOfferPct: 80,
   goNowMaxOfferPct: 135,
+  driverCallAlertEnabled: true,
+  driverRingDurationSec: 10,
   scheduleDefaults: {
     pickupTime: '09:15 AM',
     dropTime: '06:00 PM',
@@ -130,7 +135,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
       extra_stop_pkr: 75,
       commission_pct: 15,
       services_eligible: ['pick_and_drop', 'ride_sharing', 'fuel_sharing'],
-      is_active: 1,
+      is_active: 0,
       sort_order: 4,
     },
     {
@@ -147,7 +152,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
       extra_stop_pkr: 100,
       commission_pct: 16,
       services_eligible: ['pick_and_drop', 'ride_sharing', 'fuel_sharing'],
-      is_active: 1,
+      is_active: 0,
       sort_order: 5,
     },
     {
@@ -181,7 +186,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
       extra_stop_pkr: 150,
       commission_pct: 20,
       services_eligible: ['pick_and_drop', 'fuel_sharing'],
-      is_active: 1,
+      is_active: 0,
       sort_order: 7,
     },
     {
@@ -361,7 +366,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
       id: 'pkg-office-commute',
       name: 'Office Executive Monthly (22 Days)',
       service_type: 'pick_and_drop',
-      vehicle_category_id: 'fleet-sedan',
+      vehicle_category_id: 'fleet-comfort-plus',
       duration_days: 22,
       trips_included: 44,
       discount_pct: 18,

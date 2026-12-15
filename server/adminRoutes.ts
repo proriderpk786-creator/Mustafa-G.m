@@ -631,6 +631,7 @@ function logAdminAudit(
     );
 
     logAdminAudit(req, 'CREATE_VEHICLE_CATEGORY', 'success', `Created vehicle category ${f.name} (${id})`);
+    emitToAll('config:updated', { updatedAt: Date.now(), fleetId: id });
     res.status(201).json({ id, created: true });
   });
 
@@ -670,6 +671,7 @@ function logAdminAudit(
     );
 
     logAdminAudit(req, 'UPDATE_VEHICLE_CATEGORY', 'success', `Updated vehicle category ${req.params.id}`);
+    emitToAll('config:updated', { updatedAt: Date.now(), fleetId: req.params.id });
     res.json({ updated: true });
   });
 
@@ -692,6 +694,7 @@ function logAdminAudit(
 
     db.prepare('DELETE FROM fleet_categories WHERE id = ?').run(id);
     logAdminAudit(req, 'DELETE_VEHICLE_CATEGORY', 'success', `Deleted vehicle category ${id}`);
+    emitToAll('config:updated', { updatedAt: Date.now(), fleetId: id });
     res.json({ deleted: true });
   });
 
@@ -1350,6 +1353,16 @@ function logAdminAudit(
           ['midnight_banner', 'classic'] as const,
           'midnight_banner'
         ),
+        driverCallAlertEnabled: raw.driverCallAlertEnabled !== false,
+        driverRingDurationSec: [5, 10, 15, 20].includes(Number(raw.driverRingDurationSec))
+          ? Number(raw.driverRingDurationSec)
+          : 10,
+        disabledFleetIdsCsv:
+          typeof raw.disabledFleetIdsCsv === 'string'
+            ? raw.disabledFleetIdsCsv.trim().slice(0, 600)
+            : typeof existingControls.disabledFleetIdsCsv === 'string'
+            ? existingControls.disabledFleetIdsCsv
+            : '',
       };
     }
 

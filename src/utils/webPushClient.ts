@@ -1,4 +1,4 @@
-import { getRoleToken } from './api';
+import { buildApiUrl, getRoleToken } from './api';
 
 const PUSH_ENDPOINT_STORAGE_KEY = 'pr_web_push_endpoint';
 const PUSH_USER_STORAGE_KEY = 'pr_web_push_user_id';
@@ -50,7 +50,7 @@ export async function subscribeBrowserWebPush(params: {
   }
 
   try {
-    const keyRes = await fetch('/api/push/vapid-public-key');
+    const keyRes = await fetch(buildApiUrl('/api/push/vapid-public-key'));
     if (!keyRes.ok) return { ok: false, reason: 'vapid_unavailable' };
     const { publicKey } = (await keyRes.json()) as { publicKey?: string };
     if (!publicKey) return { ok: false, reason: 'vapid_missing' };
@@ -81,7 +81,7 @@ export async function subscribeBrowserWebPush(params: {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const saveRes = await fetch('/api/push/subscribe', {
+    const saveRes = await fetch(buildApiUrl('/api/push/subscribe'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -148,7 +148,7 @@ export async function syncWebPushDeviceState(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  await fetch('/api/push/state', {
+  await fetch(buildApiUrl('/api/push/state'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -170,7 +170,7 @@ export async function sendTestPushToSelf(
   const token = getRoleToken(role);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch('/api/push/test', {
+  const res = await fetch(buildApiUrl('/api/push/test'), {
     method: 'POST',
     headers,
     body: JSON.stringify({ role, userId: userId || undefined }),

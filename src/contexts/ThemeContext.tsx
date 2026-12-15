@@ -480,6 +480,14 @@ export const ThemeProvider: React.FC<{
           ? raw.driverSurfaceStyle
           : 'default',
       profileHeaderStyle: raw.profileHeaderStyle === 'classic' ? 'classic' : 'midnight_banner',
+      driverCallAlertEnabled: raw.driverCallAlertEnabled !== false,
+      driverRingDurationSec: [5, 10, 15, 20].includes(Number(raw.driverRingDurationSec))
+        ? Number(raw.driverRingDurationSec)
+        : 10,
+      disabledFleetIdsCsv:
+        typeof raw.disabledFleetIdsCsv === 'string'
+          ? raw.disabledFleetIdsCsv
+          : DEFAULT_UI_CONTROLS.disabledFleetIdsCsv,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawUiControlsJson]);

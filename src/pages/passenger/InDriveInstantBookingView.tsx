@@ -36,7 +36,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import type { Booking, FleetCategory, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
-import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import { apiRequest, buildApiUrl, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
 import {
   buildBookingWhatsAppUrl,
   extractValidGpsCoord,
@@ -554,7 +554,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     } catch {}
 
     if (!apiSucceeded) {
-      void fetch('/api/push/dispatch-ride', {
+      void fetch(buildApiUrl('/api/push/dispatch-ride'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(resolvedBooking),

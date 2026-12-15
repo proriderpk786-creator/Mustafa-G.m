@@ -1,4 +1,4 @@
-package pk.prorider.app;
+package com.prorider.app;
 
 import android.Manifest;
 import android.content.Context;

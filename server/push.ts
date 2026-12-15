@@ -194,6 +194,8 @@ export interface PushNotificationPayload {
   urgent?: boolean;
   isOfflineNotice?: boolean;
   playSound?: boolean;
+  callAlertEnabled?: boolean;
+  ringDurationSec?: number;
 }
 
 async function deliverToRow(
@@ -212,7 +214,7 @@ async function deliverToRow(
       },
       JSON.stringify(payload),
       {
-        TTL: 120,
+        TTL: payload.urgent === false ? 120 : 45,
         urgency: payload.urgent === false ? 'normal' : 'high',
       }
     );
@@ -360,6 +362,14 @@ export async function sendPushToPartnerDispatch(
   let sentOffline = 0;
   const eligibleDrivers = rankedEligible.length;
 
+  const callAlertEnabled = getSetting('driver_call_alert_enabled') !== '0';
+  const rawRingSec = Number(getSetting('driver_ring_duration_sec') || '10');
+  const ringDurationSec = callAlertEnabled
+    ? [5, 10, 15, 20].includes(rawRingSec)
+      ? rawRingSec
+      : 10
+    : 0;
+
   for (const item of rankedEligible) {
     const { row, distKm } = item;
     const isOnlineAndLoggedIn =
@@ -377,7 +387,9 @@ export async function sendPushToPartnerDispatch(
         bookingId: booking.id,
         urgent: true,
         isOfflineNotice: false,
-        playSound: true,
+        playSound: callAlertEnabled,
+        callAlertEnabled,
+        ringDurationSec,
       });
       if (ok) sentOnline += 1;
     } else {
@@ -393,7 +405,9 @@ export async function sendPushToPartnerDispatch(
         bookingId: booking.id,
         urgent: true,
         isOfflineNotice: true,
-        playSound: true,
+        playSound: callAlertEnabled,
+        callAlertEnabled,
+        ringDurationSec,
       });
       if (ok) sentOffline += 1;
     }

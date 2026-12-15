@@ -12,8 +12,40 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
 import type { Language, PublicConfig } from './types';
 import { apiRequest } from './utils/api';
-import { runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
+import { runMobileCacheRefreshPurge, runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
 import { getGoogleMapsApiKey, isGoogleMapsEnabled } from './utils/mapsConfig';
+
+function applyUiControlsOverridesToConfig(cfg: PublicConfig): PublicConfig {
+  const ui = cfg.uiControls;
+  const disabledCsv = typeof ui?.disabledFleetIdsCsv === 'string' ? ui.disabledFleetIdsCsv : null;
+  const disabledSet =
+    disabledCsv !== null
+      ? new Set(
+          disabledCsv
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      : null;
+
+  const callEnabled =
+    typeof ui?.driverCallAlertEnabled === 'boolean'
+      ? ui.driverCallAlertEnabled
+      : cfg.driverCallAlertEnabled !== false;
+  const rawDur = Number(ui?.driverRingDurationSec ?? cfg.driverRingDurationSec ?? 10);
+  const ringDurationSec = [5, 10, 15, 20].includes(rawDur) ? rawDur : 10;
+
+  return {
+    ...cfg,
+    driverCallAlertEnabled: callEnabled,
+    driverRingDurationSec: ringDurationSec,
+    fleet: Array.isArray(cfg.fleet)
+      ? cfg.fleet.map((item) =>
+          disabledSet ? { ...item, is_active: disabledSet.has(item.id) ? 0 : 1 } : item
+        )
+      : cfg.fleet,
+  };
+}
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>,
@@ -118,7 +150,7 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.fleet)) {
-          return { ...DEFAULT_PUBLIC_CONFIG, ...parsed };
+          return applyUiControlsOverridesToConfig({ ...DEFAULT_PUBLIC_CONFIG, ...parsed });
         }
       }
     } catch {
@@ -139,7 +171,12 @@ export default function App() {
         scheduleDefaults: c.scheduleDefaults || null,
         goNowMinOfferPct: c.goNowMinOfferPct,
         goNowMaxOfferPct: c.goNowMaxOfferPct,
+        driverCallAlertEnabled: c.driverCallAlertEnabled !== false,
+        driverRingDurationSec: Number(c.driverRingDurationSec ?? 10),
         fleetCount: Array.isArray(c.fleet) ? c.fleet.length : 0,
+        fleetStatus: Array.isArray(c.fleet)
+          ? c.fleet.map((f) => `${f.id}:${f.is_active}`).join(',')
+          : '',
       });
     } catch {
       return String(Date.now());
@@ -163,6 +200,7 @@ export default function App() {
 
   useEffect(() => {
     runOneTimeCleanSlatePurge();
+    runMobileCacheRefreshPurge();
   }, []);
 
   useEffect(() => {
@@ -171,10 +209,41 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
-    const onPop = () => setPath(resolveCurrentRoute());
+    // Push an initial history state so back button can be intercepted
+    try {
+      if (window.history.state?.prAppInitialized !== true) {
+        window.history.replaceState({ prAppInitialized: true, path }, '');
+      }
+    } catch {
+      // ignore
+    }
+
+    const onPop = (e: PopStateEvent) => {
+      // Check if any active modal or subview is open
+      const modalEl = document.querySelector('[data-pr-modal="true"], div.fixed.inset-0.z-50, div.fixed.inset-0[class*="z-["]');
+      if (modalEl) {
+        // Prevent default exit / pop state and close modal first
+        e.preventDefault();
+        try {
+          window.history.pushState({ prAppInitialized: true, path }, '');
+        } catch {
+          // ignore
+        }
+        const closeBtn = modalEl.querySelector('button[aria-label*="Close"], button[aria-label*="بند"], button.rounded-full') as HTMLButtonElement | null;
+        if (closeBtn) {
+          closeBtn.click();
+        } else {
+          (modalEl as HTMLElement).style.display = 'none';
+        }
+        return;
+      }
+
+      setPath(resolveCurrentRoute());
+    };
+
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [path]);
 
   // Always start every route/view cleanly at the top of the screen
   useEffect(() => {
@@ -276,11 +345,11 @@ export default function App() {
           // Prevent stale server responses from overwriting recent Admin edits (both in-session & during lock window)
           let effectiveConfig: PublicConfig = res;
           if ((Date.now() < lockUntil && !force && resTs <= highestLocalTs) || (cached && cachedTs > resTs)) {
-            effectiveConfig = {
+            effectiveConfig = applyUiControlsOverridesToConfig({
               ...res,
               themeConfig: cached?.themeConfig || res.themeConfig,
               uiControls: cached?.uiControls || res.uiControls,
-            };
+            });
           } else if (resTs > lastAppliedTsRef.current) {
             lastAppliedTsRef.current = resTs;
           }
@@ -320,11 +389,12 @@ export default function App() {
       const incomingTs = Number(detail.themeConfig?.updatedAt || Date.now());
       lastAppliedTsRef.current = Math.max(lastAppliedTsRef.current, incomingTs);
       setConfig((prev) => {
-        const next: PublicConfig = {
+        const merged: PublicConfig = {
           ...prev,
           ...(detail.themeConfig ? { themeConfig: { ...(prev.themeConfig || {}), ...detail.themeConfig, updatedAt: incomingTs } } : {}),
           ...(detail.uiControls ? { uiControls: { ...(prev.uiControls || DEFAULT_PUBLIC_CONFIG.uiControls), ...detail.uiControls } } : {}),
         };
+        const next = applyUiControlsOverridesToConfig(merged);
         lastConfigSigRef.current = buildConfigSig(next);
         try {
           localStorage.setItem('pr_cached_public_config', JSON.stringify(next));

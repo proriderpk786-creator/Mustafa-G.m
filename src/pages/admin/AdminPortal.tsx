@@ -43,9 +43,11 @@ import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandM
 import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
 import { DriverQrStickerModal, type DriverQrStickerTarget } from '../../components/DriverQrStickerModal';
 import { GeminiAutonomousEcosystemModal } from '../../components/GeminiAutonomousEcosystemModal';
+import { TableWindowRows, VirtualWindowList } from '../../components/VirtualList';
 import { GoogleSheetsSyncPanel } from '../../components/GoogleSheetsSyncPanel';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePreferencesPanel, ThemeQuickToggle } from '../../components/ThemeSwitcher';
+import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import {
   mapAvailableRideToBooking,
   useFirebase,
@@ -53,6 +55,7 @@ import {
   type WalletBalanceCloud,
   type WalletTopupRequestCloud,
 } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { inferToastType, type ToastType, useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trVerificationStatus } from '../../i18n/translations';
 import {
@@ -795,6 +798,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     adminClearAllRidesInFirestore,
     savePublicLayoutConfigToFirestore,
   } = useFirebase();
+  const { uiControls: currentUiControls, adminDefaultConfig } = useTheme();
   const [token, setToken] = useState<string | null>(() => getRoleToken('admin'));
   const [adminUser, setAdminUser] = useState<User | null>(() => getStoredRoleUser<User>('admin'));
   const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
@@ -974,7 +978,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [topupBusyId, setTopupBusyId] = useState<string | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [ringModalOpen, setRingModalOpen] = useState(false);
-  const [ringDraftSec, setRingDraftSec] = useState<number>(5);
+  const [ringDraftSec, setRingDraftSec] = useState<number>(10);
+  const [callAlertDraftEnabled, setCallAlertDraftEnabled] = useState<boolean>(true);
   const [savingRingSec, setSavingRingSec] = useState(false);
   const [ecosystemOpen, setEcosystemOpen] = useState(false);
   const [ecosystemPillar, setEcosystemPillar] = useState<1 | 2 | 3 | 4>(1);
@@ -1352,7 +1357,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             ) {
               lastSettingsSigRef.current = sig;
               setSettings(loadedSettings);
-              const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '5');
+              const parsedEnabled = loadedSettings.driver_call_alert_enabled !== '0';
+              setCallAlertDraftEnabled(parsedEnabled);
+              const parsedRing = Number(loadedSettings.driver_ring_duration_sec || '10');
               if ([5, 10, 15, 20].includes(parsedRing)) {
                 setRingDraftSec(parsedRing);
               }
@@ -2745,8 +2752,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           <button
             type="button"
             onClick={() => {
-              const cur = Number(settings.driver_ring_duration_sec || '5');
-              setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
+              const curEnabled =
+                settings.driver_call_alert_enabled !== undefined
+                  ? settings.driver_call_alert_enabled !== '0'
+                  : currentUiControls.driverCallAlertEnabled !== false;
+              const cur = Number(
+                settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec || 10
+              );
+              setCallAlertDraftEnabled(curEnabled);
+              setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 10);
               setRingModalOpen(true);
             }}
             className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-ds-gold/20 border border-ds-gold/50 text-ds-micro font-bold text-ds-gold-bright"
@@ -2754,9 +2768,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           >
             <Timer className="w-3.5 h-3.5" />
             <span className="font-mono">
-              {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
-                ? Number(settings.driver_ring_duration_sec)
-                : 5}s
+              {settings.driver_call_alert_enabled === '0' ||
+              (settings.driver_call_alert_enabled === undefined &&
+                currentUiControls.driverCallAlertEnabled === false)
+                ? 'OFF'
+                : `${
+                    [5, 10, 15, 20].includes(
+                      Number(settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec)
+                    )
+                      ? Number(settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec)
+                      : 10
+                  }s`}
             </span>
           </button>
           <button
@@ -2879,12 +2901,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             })}
           </nav>
 
-          {/* Quick Popup Button: Driver Incoming Call Timer (5s / 10s / 15s / 20s) */}
+          {/* Quick Popup Button: Driver Incoming Call Alert ON/OFF & Duration (10s default) */}
           <button
             type="button"
             onClick={() => {
-              const cur = Number(settings.driver_ring_duration_sec || '5');
-              setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
+              const curEnabled =
+                settings.driver_call_alert_enabled !== undefined
+                  ? settings.driver_call_alert_enabled !== '0'
+                  : currentUiControls.driverCallAlertEnabled !== false;
+              const cur = Number(
+                settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec || 10
+              );
+              setCallAlertDraftEnabled(curEnabled);
+              setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 10);
               setRingModalOpen(true);
               setMobileMenuOpen(false);
             }}
@@ -2895,9 +2924,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <span className="truncate">{tr(lang, 'Driver Call Timer', 'ڈرائیور کال ٹائمر')}</span>
             </span>
             <span className="px-2 py-0.5 rounded-full text-ds-2xs font-mono font-black bg-ds-gold text-ds-text shrink-0">
-              {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
-                ? Number(settings.driver_ring_duration_sec)
-                : 5}s
+              {settings.driver_call_alert_enabled === '0' ||
+              (settings.driver_call_alert_enabled === undefined &&
+                currentUiControls.driverCallAlertEnabled === false)
+                ? 'OFF'
+                : `${
+                    [5, 10, 15, 20].includes(
+                      Number(settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec)
+                    )
+                      ? Number(settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec)
+                      : 10
+                  }s`}
             </span>
           </button>
 
@@ -3679,8 +3716,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {filteredPartners.map((p) => {
+                <VirtualWindowList
+                  items={filteredPartners}
+                  initialCount={15}
+                  stepCount={15}
+                  className="space-y-4"
+                  getKey={(p) => p.user_id}
+                  loadMoreLabel={tr(lang, 'Load more partners', 'مزید پارٹنرز دکھائیں')}
+                  renderItem={(p) => {
                     const docsList = Array.isArray(p.documents) ? p.documents : [];
                     const servicesList = Array.isArray(p.service_eligibility) ? p.service_eligibility : [];
                     const statusColor =
@@ -3999,24 +4042,87 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
                       </div>
                     );
-                  })}
-                </div>
+                  }}
+                />
               )}
             </div>
           );
         })()}
 
-        {/* Fleet Management (Add genuine original photos, edit, delete, tariffs) */}
-        {tab === 'fleet' && (
-          <FleetManagementTab
-            fleet={fleet}
-            lang={lang}
-            onReload={loadAll}
-            onShowToast={(msg: string, type?: ToastType) =>
-              toast.show(msg, { type: type ?? inferToastType(msg) })
-            }
-          />
-        )}
+        {/* Fleet Management (Add genuine original photos, edit, delete, tariffs, enable/disable) */}
+        {tab === 'fleet' && (() => {
+          const disabledSet = new Set(
+            String(currentUiControls.disabledFleetIdsCsv || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          );
+          const effectiveFleet =
+            fleet.length > 0
+              ? fleet
+              : DEFAULT_PUBLIC_CONFIG.fleet.map((f) => ({
+                  ...f,
+                  is_active: disabledSet.has(f.id) ? 0 : 1,
+                }));
+          return (
+            <FleetManagementTab
+              fleet={effectiveFleet}
+              lang={lang}
+              onReload={async () => {
+                await loadAll();
+                await onRefreshConfig?.();
+                window.dispatchEvent(new Event('pr:refresh-config'));
+              }}
+              onSyncDisabledFleetIds={async (disabledCsv) => {
+                const nowTs = Date.now();
+                const nextUiControls = {
+                  ...currentUiControls,
+                  disabledFleetIdsCsv: disabledCsv,
+                };
+                try {
+                  await runAdminApi(() =>
+                    apiRequest('/api/admin/theme', {
+                      method: 'PUT',
+                      role: 'admin',
+                      body: {
+                        themeId: adminDefaultConfig.themeId,
+                        homeLayout: adminDefaultConfig.homeLayout,
+                        authLayout: adminDefaultConfig.authLayout,
+                        forceGlobal: true,
+                        uiControls: nextUiControls,
+                      },
+                    })
+                  );
+                } catch {
+                  // Continue to Firestore + local live sync even in serverless Vercel mode
+                }
+                await savePublicLayoutConfigToFirestore({
+                  themeId: adminDefaultConfig.themeId,
+                  homeLayout: adminDefaultConfig.homeLayout,
+                  authLayout: adminDefaultConfig.authLayout,
+                  forceGlobal: true,
+                  clientUpdatedAtMs: nowTs,
+                  uiControls: nextUiControls,
+                }).catch(() => false);
+                window.dispatchEvent(
+                  new CustomEvent('pr:apply-local-config', {
+                    detail: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      updatedAt: nowTs,
+                      uiControls: nextUiControls,
+                    },
+                  })
+                );
+              }}
+              onShowToast={(msg: string, type?: ToastType) =>
+                toast.show(msg, { type: type ?? inferToastType(msg) })
+              }
+            />
+          );
+        })()}
 
         {/* Fare Management (Base fares, per-km rates, extra stops, waiting, multipliers, negotiation bounds) */}
         {tab === 'fares' && (
@@ -4141,8 +4247,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const cur = Number(settings.driver_ring_duration_sec || '5');
-                  setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 5);
+                  const curEnabled =
+                    settings.driver_call_alert_enabled !== undefined
+                      ? settings.driver_call_alert_enabled !== '0'
+                      : currentUiControls.driverCallAlertEnabled !== false;
+                  const cur = Number(
+                    settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec || 10
+                  );
+                  setCallAlertDraftEnabled(curEnabled);
+                  setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 10);
                   setRingModalOpen(true);
                 }}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold text-xs font-bold hover:brightness-110"
@@ -4150,10 +4263,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <Timer className="w-4 h-4" />
                 <span>
                   {tr(lang, 'Driver Call Timer:', 'ڈرائیور کال ٹائمر:')}{' '}
-                  {[5, 10, 15, 20].includes(Number(settings.driver_ring_duration_sec))
-                    ? Number(settings.driver_ring_duration_sec)
-                    : 5}
-                  s
+                  {settings.driver_call_alert_enabled === '0' ||
+                  (settings.driver_call_alert_enabled === undefined &&
+                    currentUiControls.driverCallAlertEnabled === false)
+                    ? tr(lang, 'OFF', 'بند')
+                    : `${
+                        [5, 10, 15, 20].includes(
+                          Number(settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec)
+                        )
+                          ? Number(settings.driver_ring_duration_sec || currentUiControls.driverRingDurationSec)
+                          : 10
+                      }s`}
                 </span>
               </button>
             </div>
@@ -4450,8 +4570,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   {tr(lang, 'No top-up requests in this queue.', 'اس حصے میں ابھی کوئی ٹاپ اپ درخواست موجود نہیں۔')}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {filteredTopups.map((req) => {
+                <VirtualWindowList
+                  items={filteredTopups}
+                  initialCount={16}
+                  stepCount={16}
+                  className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+                  getKey={(req) => req.id}
+                  loadMoreLabel={tr(lang, 'Load more top-up requests', 'مزید درخواستیں دکھائیں')}
+                  renderItem={(req) => {
                     const statusBadge =
                       req.status === 'approved'
                         ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -4556,8 +4682,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         )}
                       </div>
                     );
-                  })}
-                </div>
+                  }}
+                />
               )}
             </div>
 
@@ -4586,7 +4712,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    transactions.map((tx: any) => (
+                    <TableWindowRows
+                      items={transactions}
+                      colSpan={7}
+                      initialCount={25}
+                      stepCount={25}
+                      loadMoreLabel={tr(lang, 'Load more transactions', 'مزید ٹرانزیکشنز دکھائیں')}
+                      renderRow={(tx: any) => (
                       <tr key={tx.id}>
                         <td className="px-4 py-3 font-mono font-bold">{tx.tx_ref}</td>
                         <td className="px-4 py-3">{tx.full_name}</td>
@@ -4614,7 +4746,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           )}
                         </td>
                       </tr>
-                    ))
+                      )}
+                    />
                   )}
                 </tbody>
               </table>
@@ -4633,8 +4766,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 {tr(lang, 'No open support tickets.', 'اس وقت کوئی سپورٹ ٹکٹ نہیں ہے۔')}
               </div>
             ) : (
-              <div className="space-y-3">
-                {tickets.map((tkt) => (
+              <VirtualWindowList
+                items={tickets}
+                initialCount={16}
+                stepCount={16}
+                className="space-y-3"
+                getKey={(tkt) => tkt.id}
+                loadMoreLabel={tr(lang, 'Load more tickets', 'مزید ٹکٹس دکھائیں')}
+                renderItem={(tkt) => (
                   <div key={tkt.id} className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3">
                     <div className="flex items-center justify-between text-xs text-zinc-500">
                       <span className="font-mono font-bold text-ds-text">
@@ -4672,8 +4811,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
+                )}
+              />
             )}
 
             {/* Account Deletion Requests (Play Store Compliance Queue) */}
@@ -4801,7 +4940,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    securityLogs.map((log: any) => (
+                    <TableWindowRows
+                      items={securityLogs}
+                      colSpan={5}
+                      initialCount={25}
+                      stepCount={25}
+                      loadMoreLabel={tr(lang, 'Load more logs', 'مزید لاگز دکھائیں')}
+                      renderRow={(log: any) => (
                       <tr key={log.id}>
                         <td className="px-4 py-3 font-mono text-zinc-500 whitespace-nowrap">{log.created_at}</td>
                         <td className="px-4 py-3 font-mono font-bold text-ds-text">{log.action}</td>
@@ -4819,7 +4964,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <td className="px-4 py-3 font-mono">{log.email || '—'}</td>
                         <td className="px-4 py-3 text-zinc-600">{log.details || '—'}</td>
                       </tr>
-                    ))
+                      )}
+                    />
                   )}
                 </tbody>
               </table>
@@ -4935,7 +5081,39 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              {/* Master ON / OFF Switch for Driver Incoming Call Alert */}
+              <div className="rounded-2xl border border-ds-gold/40 bg-[#17150E] p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${callAlertDraftEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>
+                    <PhoneCall className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white">
+                      {tr(lang, 'Incoming Ride Call Alert (Ring)', 'آنے والی رائیڈ کال الرٹ (رنگ)')}
+                    </div>
+                    <p className="text-[11px] text-zinc-400 leading-snug">
+                      {callAlertDraftEnabled
+                        ? tr(lang, 'Drivers receive a full-screen call ring when rides arrive.', 'نئی رائیڈ آنے پر ڈرائیور کو فل اسکرین کال اور رنگ ٹون جائے گی۔')
+                        : tr(lang, 'Call popup & ring disabled; drivers only see silent notifications.', 'کال پاپ اپ اور رنگ بند ہے؛ ڈرائیورز کو صرف سادہ نوٹیفیکیشن ملے گا۔')}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={callAlertDraftEnabled}
+                  onClick={() => setCallAlertDraftEnabled((v) => !v)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black tracking-wide shrink-0 transition-all ${
+                    callAlertDraftEnabled
+                      ? 'bg-emerald-500 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+                      : 'bg-zinc-700 text-zinc-200'
+                  }`}
+                >
+                  {callAlertDraftEnabled ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'بند')}
+                </button>
+              </div>
+
+              <div className={`grid grid-cols-2 gap-3 transition-opacity ${callAlertDraftEnabled ? 'opacity-100' : 'opacity-45 pointer-events-none'}`}>
                 {[5, 10, 15, 20].map((sec) => {
                   const selected = ringDraftSec === sec;
                   return (
@@ -4951,8 +5129,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     >
                       <div className="font-display text-2xl font-black tabular-nums">{sec}s</div>
                       <div className={`text-ds-micro font-bold mt-0.5 ${selected ? 'text-ds-text/85' : 'text-zinc-400'}`}>
-                        {sec === 5
-                          ? tr(lang, 'Fast · Recommended', 'تیز · تجویز کردہ')
+                        {sec === 10
+                          ? tr(lang, 'Default · Recommended', 'ڈیفالٹ · تجویز کردہ')
                           : tr(lang, `${sec} Seconds`, `${sec} سیکنڈ`)}
                       </div>
                     </button>
@@ -4974,23 +5152,82 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   disabled={savingRingSec}
                   onClick={async () => {
                     setSavingRingSec(true);
+                    const nowTs = Date.now();
+                    const nextUiControls = {
+                      ...currentUiControls,
+                      driverCallAlertEnabled: callAlertDraftEnabled,
+                      driverRingDurationSec: ringDraftSec,
+                    };
                     try {
-                      await runAdminApi(() =>
-                        apiRequest('/api/admin/settings', {
-                          method: 'PUT',
-                          role: 'admin',
-                          body: { driver_ring_duration_sec: String(ringDraftSec) },
+                      try {
+                        await runAdminApi(() =>
+                          apiRequest('/api/admin/settings', {
+                            method: 'PUT',
+                            role: 'admin',
+                            body: {
+                              driver_call_alert_enabled: callAlertDraftEnabled ? '1' : '0',
+                              driver_ring_duration_sec: String(ringDraftSec),
+                            },
+                          })
+                        );
+                        await runAdminApi(() =>
+                          apiRequest('/api/admin/theme', {
+                            method: 'PUT',
+                            role: 'admin',
+                            body: {
+                              themeId: adminDefaultConfig.themeId,
+                              homeLayout: adminDefaultConfig.homeLayout,
+                              authLayout: adminDefaultConfig.authLayout,
+                              forceGlobal: true,
+                              uiControls: nextUiControls,
+                            },
+                          })
+                        );
+                      } catch (backendErr: any) {
+                        if (!isNotFoundOrOfflineError(backendErr)) {
+                          throw backendErr;
+                        }
+                      }
+                      await savePublicLayoutConfigToFirestore({
+                        themeId: adminDefaultConfig.themeId,
+                        homeLayout: adminDefaultConfig.homeLayout,
+                        authLayout: adminDefaultConfig.authLayout,
+                        forceGlobal: true,
+                        clientUpdatedAtMs: nowTs,
+                        uiControls: nextUiControls,
+                      }).catch(() => false);
+                      setSettings((prev) => ({
+                        ...prev,
+                        driver_call_alert_enabled: callAlertDraftEnabled ? '1' : '0',
+                        driver_ring_duration_sec: String(ringDraftSec),
+                      }));
+                      window.dispatchEvent(
+                        new CustomEvent('pr:apply-local-config', {
+                          detail: {
+                            themeId: adminDefaultConfig.themeId,
+                            homeLayout: adminDefaultConfig.homeLayout,
+                            authLayout: adminDefaultConfig.authLayout,
+                            forceGlobal: true,
+                            updatedAt: nowTs,
+                            uiControls: nextUiControls,
+                          },
                         })
                       );
-                      setSettings((prev) => ({ ...prev, driver_ring_duration_sec: String(ringDraftSec) }));
-                      onRefreshConfig?.();
+                      await onRefreshConfig?.();
+                      window.dispatchEvent(new Event('pr:refresh-config'));
                       await loadAll();
                       toast.success(
-                        tr(
-                          lang,
-                          `Driver incoming call timer set to ${ringDraftSec} seconds (live now).`,
-                          `ڈرائیور کال ٹائمر ${ringDraftSec} سیکنڈ پر سیٹ کر دیا گیا ہے۔`
-                        )
+                        callAlertDraftEnabled
+                          ? tr(
+                              lang,
+                              `Driver call alert ON (${ringDraftSec} seconds live now).`,
+                              `ڈرائیور کال الرٹ آن ہے (${ringDraftSec} سیکنڈ پر سیٹ ہو گیا)۔`
+                            )
+                          : tr(
+                              lang,
+                              'Driver incoming call alert turned OFF (notifications only).',
+                              'ڈرائیور کال الرٹ بند کر دیا گیا (صرف نوٹیفیکیشنز فعال ہیں)۔'
+                            )
                       );
                       setRingModalOpen(false);
                     } catch (err: any) {
@@ -5003,7 +5240,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 >
                   {savingRingSec
                     ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')
-                    : tr(lang, `Save ${ringDraftSec}s Timer`, `${ringDraftSec} سیکنڈ محفوظ کریں`)}
+                    : callAlertDraftEnabled
+                    ? tr(lang, `Save ON · ${ringDraftSec}s`, `آن · ${ringDraftSec} سیکنڈ محفوظ کریں`)
+                    : tr(lang, 'Save OFF', 'بند محفوظ کریں')}
                 </button>
               </div>
             </div>

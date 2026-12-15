@@ -1,0 +1,17 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.prorider.app",
+      "sha256_cert_fingerprints": [
+        "CB:7E:BA:69:04:F0:8B:75:D8:63:1D:38:59:7E:90:87:46:60:AF:60:A1:35:D4:77:36:E0:6F:1A:02:60:2F:EA",
+        "DF:B2:AA:88:40:3E:CD:1E:78:DA:8F:38:3E:A4:D4:B6:F0:ED:2E:98:D2:0E:0A:6F:56:8A:75:23:E1:56:ED:98",
+        "B6:80:F3:76:D7:45:7B:E7:CF:22:51:1B:3B:F0:97:AB:A3:14:2B:E2:11:83:E1:4E:FA:25:E3:57:3F:03:70:BB"
+      ]
+    }
+  }
+]

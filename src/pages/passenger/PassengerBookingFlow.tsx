@@ -89,7 +89,7 @@ import type {
   SeatGender,
   ServiceType,
 } from '../../types';
-import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import { apiRequest, buildApiUrl, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
 import {
   getCurrentGpsPosition,
   matchFleetCategory,
@@ -1410,7 +1410,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           cloudPublish = { ok: false };
         }
         onBookingCreated?.(localBooking);
-        void fetch('/api/push/dispatch-ride', {
+        void fetch(buildApiUrl('/api/push/dispatch-ride'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -3501,8 +3501,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       {Math.max(1, passengersCount)} {tr(lang, 'SEAT', 'سیٹ')}
                     </div>
 
-                    {/* 5-Slot Stepped 3D Podium Arc */}
-                    <div className="relative pt-10 flex items-end justify-center gap-1 sm:gap-2 px-0.5">
+                    {/* 5-Slot Stepped 3D Podium Arc — Straight Unclipped Top Framing */}
+                    <div className="relative pt-2 flex items-stretch justify-center gap-1 sm:gap-2 px-0.5">
                       {offsets.map((offset) => {
                         const v = safeList[(currentIdx + offset + safeList.length) % safeList.length];
                         const isCenter = offset === 0;
@@ -3513,14 +3513,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           return (
                             <div
                               key={`lineup-center-${v.id}`}
-                              className="z-30 w-[13.5rem] sm:w-[16rem] shrink-0 rounded-[1.5rem] bg-white dark:bg-[#171A24] border border-[#EFE2C2] dark:border-[#E5C158]/50 shadow-[0_18px_36px_-12px_rgba(15,23,42,0.24)] px-3 pt-1 pb-3.5 text-center space-y-1.5 relative"
+                              className="z-30 w-[13.5rem] sm:w-[16rem] shrink-0 rounded-[1.5rem] bg-white dark:bg-[#171A24] border border-[#EFE2C2] dark:border-[#E5C158]/50 shadow-[0_18px_36px_-12px_rgba(15,23,42,0.24)] px-3 pt-2.5 pb-3.5 text-center space-y-1.5 relative overflow-hidden"
                             >
-                              <div className="-mt-10 sm:-mt-12 h-22 sm:h-26 flex items-center justify-center overflow-visible pointer-events-none">
+                              <div className="h-22 sm:h-26 w-full flex items-center justify-center rounded-2xl overflow-hidden bg-[#FAF6EC]/70 dark:bg-[#11131B] p-1.5 pointer-events-none">
                                 <VehicleImage
                                   src={v.image_url}
                                   alt={v.name}
                                   categorySlug={v.slug}
-                                  className="h-22 sm:h-26 w-40 sm:w-48 object-contain drop-shadow-[0_12px_16px_rgba(0,0,0,0.22)]"
+                                  className="h-full w-full max-w-[11rem] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.16)]"
                                 />
                               </div>
 
@@ -3568,25 +3568,21 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                               pendingAiOfferFareRef.current = null;
                               setSelectedVehicleId(v.id);
                             }}
-                            className={`pr-no-3d relative rounded-2xl bg-[#FFFDF8]/92 dark:bg-[#171A24]/90 border border-[#EAE0C9] dark:border-white/12 shadow-[0_10px_22px_-10px_rgba(0,0,0,0.2)] px-1.5 pb-2.5 pt-0.5 text-center transition-all hover:border-ds-gold flex flex-col items-center ${
+                            className={`pr-no-3d relative rounded-2xl bg-[#FFFDF8]/92 dark:bg-[#171A24]/90 border border-[#EAE0C9] dark:border-white/12 shadow-[0_10px_22px_-10px_rgba(0,0,0,0.2)] px-1.5 py-2 text-center transition-all hover:border-ds-gold flex flex-col items-center justify-center overflow-hidden ${
                               isOuter
-                                ? 'z-10 w-[3.4rem] sm:w-[5.25rem] opacity-85 translate-y-1 shrink'
-                                : 'z-20 w-[4.35rem] sm:w-[6rem] opacity-95 -translate-y-2 shrink-0'
+                                ? 'z-10 w-[3.4rem] sm:w-[5.25rem] opacity-85 shrink'
+                                : 'z-20 w-[4.35rem] sm:w-[6rem] opacity-95 shrink-0'
                             }`}
                           >
-                            <div className="-mt-4 sm:-mt-5 h-10 sm:h-12 flex items-center justify-center overflow-visible">
+                            <div className="h-11 sm:h-13 w-full flex items-center justify-center rounded-xl overflow-hidden bg-[#FAF6EC]/60 dark:bg-[#11131B] p-0.5">
                               <VehicleImage
                                 src={v.image_url}
                                 alt={v.name}
                                 categorySlug={v.slug}
-                                className={
-                                  isOuter
-                                    ? 'h-9 sm:h-11 w-14 sm:w-20 object-contain drop-shadow-sm'
-                                    : 'h-11 sm:h-13 w-18 sm:w-24 object-contain drop-shadow-md'
-                                }
+                                className="h-full w-full object-contain drop-shadow-xs"
                               />
                             </div>
-                            <span className="block text-[9.5px] sm:text-[11px] font-extrabold text-ds-text truncate max-w-full mt-0.5 leading-tight">
+                            <span className="block text-[9.5px] sm:text-[11px] font-extrabold text-ds-text truncate max-w-full mt-1 leading-tight">
                               {sideName}
                             </span>
                             <span className="block font-mono text-[8.5px] sm:text-[10px] font-bold text-ds-text-muted tabular-nums leading-tight">

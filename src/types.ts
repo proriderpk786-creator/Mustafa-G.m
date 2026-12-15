@@ -283,6 +283,9 @@ export interface UiControlsConfig {
   tripTypeLayout?: TripTypeLayoutId;
   driverSurfaceStyle?: DriverSurfaceStyleId;
   profileHeaderStyle?: 'midnight_banner' | 'classic';
+  driverCallAlertEnabled?: boolean;
+  driverRingDurationSec?: number;
+  disabledFleetIdsCsv?: string;
 }
 
 export interface PublicConfig {
@@ -304,6 +307,7 @@ export interface PublicConfig {
   cancellationPenaltyEnabled?: boolean;
   cancellationGraceSec?: number;
   cancellationPenaltyPkr?: number;
+  driverCallAlertEnabled?: boolean;
   driverRingDurationSec?: number;
   dispatchRadiusKm?: number;
   scheduleDefaults: {

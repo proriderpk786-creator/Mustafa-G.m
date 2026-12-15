@@ -727,9 +727,10 @@ export function registerAppRoutes(app: Express) {
       cancellationPenaltyEnabled: getSetting('cancellation_penalty_enabled', '1') === '1',
       cancellationGraceSec: Math.max(0, Math.min(300, Number(getSetting('cancellation_grace_sec', '10')) || 10)),
       cancellationPenaltyPkr: Math.max(0, Number(getSetting('min_cancellation_fee_pkr', '100')) || 100),
-      driverRingDurationSec: [5, 10, 15, 20].includes(Number(getSetting('driver_ring_duration_sec', '5')))
-        ? Number(getSetting('driver_ring_duration_sec', '5'))
-        : 5,
+      driverCallAlertEnabled: getSetting('driver_call_alert_enabled', '1') !== '0',
+      driverRingDurationSec: [5, 10, 15, 20].includes(Number(getSetting('driver_ring_duration_sec', '10')))
+        ? Number(getSetting('driver_ring_duration_sec', '10'))
+        : 10,
       dispatchRadiusKm: Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10)),
       scheduleDefaults: {
         pickupTime: getSetting('schedule_default_pickup', '08:00 AM'),
@@ -800,6 +801,14 @@ export function registerAppRoutes(app: Express) {
             ? parsed.driverSurfaceStyle
             : 'default',
           profileHeaderStyle: parsed.profileHeaderStyle === 'classic' ? 'classic' : 'midnight_banner',
+          driverCallAlertEnabled: getSetting('driver_call_alert_enabled', '1') !== '0',
+          driverRingDurationSec: [5, 10, 15, 20].includes(Number(getSetting('driver_ring_duration_sec', '10')))
+            ? Number(getSetting('driver_ring_duration_sec', '10'))
+            : 10,
+          disabledFleetIdsCsv: fleet
+            .filter((item: any) => Number(item.is_active) === 0)
+            .map((item: any) => item.id)
+            .join(','),
         };
       })(),
       fleet,

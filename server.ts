@@ -49,6 +49,22 @@ async function startServer() {
     res.json({ status: 'ok', service: 'PRO RIDER AI' });
   });
 
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', '.well-known', 'assetlinks.json'),
+      path.resolve(process.cwd(), 'public', '.well-known', 'assetlinks.json'),
+    ];
+    const targetPath = candidates.find((p) => fs.existsSync(p));
+    if (!targetPath) {
+      res.status(404).json({ error: 'assetlinks.json not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.sendFile(targetPath);
+  });
+
   const httpServer = http.createServer(app);
   attachWebSocketServer(httpServer);
 

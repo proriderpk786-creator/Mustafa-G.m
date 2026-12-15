@@ -769,8 +769,7 @@ function seedInitialData() {
       per_km_min_pkr = excluded.per_km_min_pkr,
       per_km_max_pkr = excluded.per_km_max_pkr,
       services_eligible = excluded.services_eligible,
-      sort_order = excluded.sort_order,
-      is_active = excluded.is_active
+      sort_order = excluded.sort_order
   `);
 
   const initialFleet = [
@@ -836,6 +835,7 @@ function seedInitialData() {
       extra_stop_pkr: 75,
       commission_pct: 15,
       services: ['pick_and_drop', 'ride_sharing', 'fuel_sharing'],
+      is_active: 0,
       sort_order: 4,
     },
     {
@@ -852,6 +852,7 @@ function seedInitialData() {
       extra_stop_pkr: 100,
       commission_pct: 16,
       services: ['pick_and_drop', 'ride_sharing', 'fuel_sharing'],
+      is_active: 0,
       sort_order: 5,
     },
     {
@@ -868,6 +869,7 @@ function seedInitialData() {
       extra_stop_pkr: 120,
       commission_pct: 18,
       services: ['pick_and_drop', 'fuel_sharing'],
+      is_active: 1,
       sort_order: 6,
     },
     {
@@ -884,6 +886,7 @@ function seedInitialData() {
       extra_stop_pkr: 150,
       commission_pct: 20,
       services: ['pick_and_drop', 'fuel_sharing'],
+      is_active: 0,
       sort_order: 7,
     },
     {
@@ -1001,7 +1004,7 @@ function seedInitialData() {
       item.extra_stop_pkr,
       item.commission_pct,
       JSON.stringify(item.services),
-      1,
+      (item as { is_active?: number }).is_active ?? 1,
       item.sort_order
     );
   }
@@ -1031,7 +1034,7 @@ function seedInitialData() {
       'pkg-office-commute',
       'Office Executive Monthly (22 Days)',
       'pick_and_drop',
-      'fleet-sedan',
+      'fleet-comfort-plus',
       22,
       44,
       18,
@@ -1098,7 +1101,8 @@ function seedInitialData() {
   insertSetting.run('monthly_escrow_mode', 'per_duty_release');
   insertSetting.run('monthly_request_expiry_hours', '24');
   insertSetting.run('require_driver_proximity_for_arrived', '0');
-  insertSetting.run('driver_ring_duration_sec', '5');
+  insertSetting.run('driver_call_alert_enabled', '1');
+  insertSetting.run('driver_ring_duration_sec', '10');
   insertSetting.run('dispatch_radius_km', '10');
   insertSetting.run('driver_cancel_enabled', '0');
   insertSetting.run('cancellation_penalty_enabled', '1');
@@ -1111,4 +1115,40 @@ function seedInitialData() {
   insertSetting.run('auth_layout', 'onboarding-carousel');
   insertSetting.run('theme_force_global', '0');
   insertSetting.run('theme_updated_at', '0');
+
+  // One-time idempotent migrations so existing DBs hide Sedan/SUV/Luxury by default
+  // and enable 10s incoming call alerts while preserving any future Admin panel changes.
+  const disableFleetMig = db
+    .prepare('SELECT value FROM platform_settings WHERE key = ?')
+    .get('migration_disable_sedan_suv_luxury_v1') as { value?: string } | undefined;
+  if (!disableFleetMig) {
+    db.prepare(`UPDATE fleet_categories SET is_active = 0 WHERE id IN ('fleet-sedan', 'fleet-suv', 'fleet-luxury')`).run();
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+      'migration_disable_sedan_suv_luxury_v1',
+      '1'
+    );
+  }
+
+  const callAlertMig = db
+    .prepare('SELECT value FROM platform_settings WHERE key = ?')
+    .get('migration_driver_call_10s_v1') as { value?: string } | undefined;
+  if (!callAlertMig) {
+    const existingDur = db
+      .prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .get('driver_ring_duration_sec') as { value?: string } | undefined;
+    if (!existingDur || existingDur.value === '5' || existingDur.value === '0') {
+      db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+        'driver_ring_duration_sec',
+        '10'
+      );
+    }
+    db.prepare(`INSERT OR IGNORE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+      'driver_call_alert_enabled',
+      '1'
+    );
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+      'migration_driver_call_10s_v1',
+      '1'
+    );
+  }
 }

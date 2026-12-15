@@ -55,9 +55,13 @@ import {
   apiRequest,
   getRoleToken,
   getStoredRoleUser,
+  getUnifiedSessionUser,
   isBackendOfflineError,
+  isExplicitlyLoggedOut,
   purgeNonMatchingRoleStorage,
   resolveStorageUid,
+  setExplicitLogout,
+  setLastActivePortal,
   setRoleToken,
   setStoredRoleUser,
   useRoleWebSocket,
@@ -369,6 +373,20 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   profileRef.current = profile;
   const tripsRef = useRef(trips);
   tripsRef.current = trips;
+  const adminCallAlertEnabled =
+    config?.driverCallAlertEnabled !== false && config?.uiControls?.driverCallAlertEnabled !== false;
+  const rawAdminRingSec = Number(
+    config?.driverRingDurationSec ?? config?.uiControls?.driverRingDurationSec ?? 10
+  );
+  const adminRingSec = !adminCallAlertEnabled
+    ? 0
+    : [5, 10, 15, 20].includes(rawAdminRingSec)
+    ? rawAdminRingSec
+    : 10;
+  const adminCallAlertRef = useRef<boolean>(adminCallAlertEnabled);
+  adminCallAlertRef.current = adminCallAlertEnabled;
+  const adminRingMsRef = useRef<number>(adminRingSec * 1000);
+  adminRingMsRef.current = adminRingSec * 1000;
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
@@ -603,8 +621,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         const incomingId = params.get('incomingRide');
         if (incomingId) {
           setTab('requests');
-          if (bellSoundRef.current !== 'muted') {
-            playRideBell(bellSoundRef.current, 5000);
+          if (adminCallAlertRef.current && adminRingMsRef.current > 0 && bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, adminRingMsRef.current);
           }
           void loadAll();
           params.delete('incomingRide');
@@ -622,14 +640,27 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data || {};
       if (data.type === 'PR_PUSH_RIDE') {
-        if (bellSoundRef.current !== 'muted') {
-          playRideBell(bellSoundRef.current, 5000);
+        const payload = data.payload || {};
+        const allowCall = payload.callAlertEnabled !== false && adminCallAlertRef.current;
+        const durationMs =
+          [5, 10, 15, 20].includes(Number(payload.ringDurationSec))
+            ? Number(payload.ringDurationSec) * 1000
+            : adminRingMsRef.current || 10000;
+        if (
+          allowCall &&
+          profileRef.current?.is_online === 1 &&
+          profileRef.current?.instant_booking_enabled !== 0
+        ) {
+          setTab('requests');
+          if (bellSoundRef.current !== 'muted' && durationMs > 0) {
+            playRideBell(bellSoundRef.current, durationMs);
+          }
         }
         void loadAll();
       } else if (data.type === 'PR_NOTIFICATION_CLICKED') {
         setTab('requests');
-        if (bellSoundRef.current !== 'muted') {
-          playRideBell(bellSoundRef.current, 4000);
+        if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, Math.max(4000, adminRingMsRef.current || 10000));
         }
         void loadAll();
       }
@@ -650,46 +681,228 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     firebaseUser?.uid,
   ]);
 
-  // Strict UID enforcement & purgeNonMatchingState across login / account switching
+  const [hydratingSession, setHydratingSession] = useState<boolean>(() => {
+    if (isExplicitlyLoggedOut()) return false;
+    const hasPartner = Boolean(getRoleToken('partner') && getStoredRoleUser('partner'));
+    if (hasPartner) return false;
+    return Boolean(getRoleToken('passenger') || getUnifiedSessionUser());
+  });
+
+  // Seamless Single-Login Persistence & Cross-Portal Hydration (Passenger <-> Driver)
   useEffect(() => {
-    if (!authReady) return;
-    if (
-      token &&
-      user?.firebase_uid &&
-      ((token.startsWith('pr_fb_') && !firebaseUser) ||
-        (firebaseUser && firebaseUser.uid !== user.firebase_uid))
-    ) {
-      const staleUid = resolveStorageUid(user.firebase_uid, user.id);
-      setGpsSharing(false);
-      setRoleToken('partner', null, staleUid);
-      setStoredRoleUser('partner', null, staleUid);
-      setToken(null);
-      setUser(null);
-      setProfile(null);
-      setDocuments([]);
-      setRequests([]);
-      setTrips([]);
-      setApproved(false);
-      setIncomingRideNotice(null);
-      seenRequestIdsRef.current = null;
-      activeStorageUidRef.current = null;
+    if (isExplicitlyLoggedOut()) {
+      setHydratingSession(false);
       return;
     }
 
-    if (activeStorageUid) {
-      purgePartnerNonMatchingState(activeStorageUid, [user?.id]);
-      if (activeStorageUidRef.current && activeStorageUidRef.current !== activeStorageUid) {
-        setRequests([]);
-        setTrips([]);
-        setApproved(false);
-        setDocuments(readStoredPartnerDocs(activeStorageUid));
-        setProfile(readStoredPartnerProfile(activeStorageUid));
-        setIncomingRideNotice(null);
-        seenRequestIdsRef.current = null;
+    try {
+      const intent = sessionStorage.getItem('pr_mode_switch_intent');
+      if (intent === 'partner') {
+        sessionStorage.removeItem('pr_mode_switch_intent');
       }
-      activeStorageUidRef.current = activeStorageUid;
+    } catch {
+      // ignore
     }
-  }, [authReady, firebaseUser?.uid, user?.firebase_uid, user?.id, token, activeStorageUid]);
+
+    setLastActivePortal('partner');
+
+    // 1. If already authenticated in Partner with user + profile, keep session intact
+    if (token && user && user.id && profile) {
+      setHydratingSession(false);
+      if (activeStorageUid) {
+        purgePartnerNonMatchingState(activeStorageUid, [user?.id]);
+        activeStorageUidRef.current = activeStorageUid;
+      }
+      return;
+    }
+
+    // Helper to build a default partner profile if none cached yet
+    const buildHydratedProfile = (uid: string, fallbackCity = 'Islamabad'): PartnerProfile => {
+      const storedProf = readStoredPartnerProfile(uid);
+      if (storedProf) return storedProf;
+      const cloudApp = myPartnerAppCloud;
+      if (cloudApp && cloudApp.uid === uid) {
+        return {
+          user_id: uid,
+          verification_status: cloudApp.verificationStatus || 'incomplete',
+          cnic_number: cloudApp.cnicNumber || '',
+          cnic_expiry: cloudApp.cnicExpiry || '',
+          licence_number: cloudApp.licenceNumber || '',
+          licence_expiry: cloudApp.licenceExpiry || '',
+          vehicle_category_id: cloudApp.vehicleCategoryId || 'fleet-comfort-plus',
+          vehicle_name: cloudApp.vehicleName || '',
+          vehicle_number: cloudApp.vehicleNumber || '',
+          seating_capacity: cloudApp.seatingCapacity || 4,
+          fuel_type: cloudApp.fuelType || 'Petrol',
+          operating_city: cloudApp.operatingCity || fallbackCity,
+          service_eligibility: (Array.isArray(cloudApp.serviceEligibility) && cloudApp.serviceEligibility.length > 0
+            ? cloudApp.serviceEligibility
+            : ['pick_and_drop']) as PartnerProfile['service_eligibility'],
+          is_online: 0,
+          current_lat: null,
+          current_lng: null,
+          last_location_at: null,
+          admin_notes: cloudApp.adminNotes || '',
+        };
+      }
+      return {
+        user_id: uid,
+        verification_status: 'incomplete',
+        cnic_number: '',
+        cnic_expiry: '',
+        licence_number: '',
+        licence_expiry: '',
+        vehicle_category_id: 'fleet-comfort-plus',
+        vehicle_name: '',
+        vehicle_number: '',
+        seating_capacity: 4,
+        fuel_type: 'Petrol',
+        operating_city: fallbackCity,
+        service_eligibility: ['pick_and_drop'],
+        is_online: 0,
+        current_lat: null,
+        current_lng: null,
+        last_location_at: null,
+        admin_notes: '',
+      };
+    };
+
+    // 2. If token & user exist but profile is missing, restore profile silently
+    if (token && user && user.id && !profile) {
+      const uid = resolveStorageUid(user.firebase_uid || firebaseUser?.uid, user.id);
+      const restoredProf = uid ? buildHydratedProfile(uid, user.city || 'Islamabad') : null;
+      if (restoredProf && uid) {
+        writeStoredPartnerProfile(uid, restoredProf);
+        setProfile(restoredProf);
+        setApproved(restoredProf.verification_status === 'approved');
+        setHydratingSession(false);
+        return;
+      }
+    }
+
+    // 3. If Firebase user is signed in, hydrate Partner session without showing Login screen
+    if (authReady && firebaseUser) {
+      let cancelled = false;
+      setHydratingSession(true);
+      (async () => {
+        const uid = firebaseUser.uid;
+        const storedUser = getStoredRoleUser<User>('partner', uid);
+        const storedTk = getRoleToken('partner', uid);
+        const storedProf = readStoredPartnerProfile(uid);
+        if (storedTk && storedUser && storedProf) {
+          if (!cancelled) {
+            activeStorageUidRef.current = uid;
+            setToken(storedTk);
+            setUser(storedUser);
+            setProfile(storedProf);
+            setDocuments(readStoredPartnerDocs(uid));
+            setApproved(storedProf.verification_status === 'approved');
+            setHydratingSession(false);
+          }
+          return;
+        }
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          const fallbackUserHint =
+            getStoredRoleUser<User>('passenger') || getUnifiedSessionUser<User>();
+          try {
+            const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(
+              '/api/auth/google/firebase',
+              {
+                method: 'POST',
+                body: {
+                  idToken,
+                  role: 'partner',
+                  city: fallbackUserHint?.city || 'Islamabad',
+                  vehicleCategoryId: 'fleet-comfort-plus',
+                  seatingCapacity: 4,
+                },
+              }
+            );
+            if (!cancelled && res?.token && res?.user) {
+              const enrichedUser: User = { ...res.user, firebase_uid: uid };
+              const nextProf = res.partnerProfile || buildHydratedProfile(uid, enrichedUser.city || 'Islamabad');
+              setRoleToken('partner', res.token, uid);
+              setStoredRoleUser('partner', enrichedUser, uid);
+              writeStoredPartnerProfile(uid, nextProf);
+              activeStorageUidRef.current = uid;
+              setToken(res.token);
+              setUser(enrichedUser);
+              setProfile(nextProf);
+              setDocuments(readStoredPartnerDocs(uid));
+              setApproved(nextProf.verification_status === 'approved');
+              setHydratingSession(false);
+              return;
+            }
+          } catch {
+            // Fall through to Firestore / local profile hydration
+          }
+          if (cancelled) return;
+          const fallbackTk = `pr_fb_${idToken.slice(0, 32)}`;
+          const fallbackUser: User = {
+            id: uid,
+            firebase_uid: uid,
+            role: 'partner',
+            full_name:
+              firebaseUser.displayName ||
+              fallbackUserHint?.full_name ||
+              firebaseUser.email?.split('@')[0] ||
+              'Pro Partner',
+            phone: firebaseUser.phoneNumber || fallbackUserHint?.phone || '',
+            whatsapp: firebaseUser.phoneNumber || fallbackUserHint?.whatsapp || fallbackUserHint?.phone || '',
+            email: firebaseUser.email || fallbackUserHint?.email || `${uid}@prorider.pk`,
+            city: fallbackUserHint?.city || 'Islamabad',
+            phone_verified: 1,
+            status: 'active',
+            created_at: new Date().toISOString(),
+          };
+          const fallbackProf = buildHydratedProfile(uid, fallbackUser.city || 'Islamabad');
+          setRoleToken('partner', fallbackTk, uid);
+          setStoredRoleUser('partner', fallbackUser, uid);
+          writeStoredPartnerProfile(uid, fallbackProf);
+          activeStorageUidRef.current = uid;
+          setToken(fallbackTk);
+          setUser(fallbackUser);
+          setProfile(fallbackProf);
+          setDocuments(readStoredPartnerDocs(uid));
+          setApproved(fallbackProf.verification_status === 'approved');
+          setHydratingSession(false);
+        } catch {
+          if (!cancelled) setHydratingSession(false);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // 4. If user logged in via Phone OTP / non-Firebase on Passenger portal, carry over cleanly
+    const passengerTk = getRoleToken('passenger');
+    const passengerUsr = getStoredRoleUser<User>('passenger') || getUnifiedSessionUser<User>();
+    if (authReady && !firebaseUser && passengerTk && passengerUsr && passengerUsr.id && passengerUsr.id !== 'guest') {
+      const uid = resolveStorageUid(passengerUsr.firebase_uid, passengerUsr.id) || passengerUsr.id;
+      const carriedUser: User = {
+        ...passengerUsr,
+        role: 'partner',
+      };
+      const carriedProf = buildHydratedProfile(uid, carriedUser.city || 'Islamabad');
+      setRoleToken('partner', passengerTk, uid);
+      setStoredRoleUser('partner', carriedUser, uid);
+      writeStoredPartnerProfile(uid, carriedProf);
+      activeStorageUidRef.current = uid;
+      setToken(passengerTk);
+      setUser(carriedUser);
+      setProfile(carriedProf);
+      setDocuments(readStoredPartnerDocs(uid));
+      setApproved(carriedProf.verification_status === 'approved');
+      setHydratingSession(false);
+      return;
+    }
+
+    if (authReady) {
+      setHydratingSession(false);
+    }
+  }, [authReady, firebaseUser, token, user, profile, activeStorageUid, myPartnerAppCloud]);
 
   // Real-time global Firestore available_rides & partner trips sync (UID/authReady-gated inside FirebaseContext)
   useEffect(() => {
@@ -897,7 +1110,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             cnicExpiry: currentProfile.cnic_expiry || '',
             licenceNumber: currentProfile.licence_number || '',
             licenceExpiry: currentProfile.licence_expiry || '',
-            vehicleCategoryId: currentProfile.vehicle_category_id || 'fleet-sedan',
+            vehicleCategoryId: currentProfile.vehicle_category_id || 'fleet-comfort-plus',
             vehicleName: currentProfile.vehicle_name || '',
             vehicleNumber: currentProfile.vehicle_number || '',
             seatingCapacity: currentProfile.seating_capacity || 4,
@@ -1246,7 +1459,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 cnic_expiry: '',
                 licence_number: '',
                 licence_expiry: '',
-                vehicle_category_id: 'fleet-sedan',
+                vehicle_category_id: 'fleet-comfort-plus',
                 vehicle_name: '',
                 vehicle_number: '',
                 seating_capacity: 4,
@@ -1264,7 +1477,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               cnic_expiry: app.cnicExpiry || localProfile?.cnic_expiry || '',
               licence_number: app.licenceNumber || localProfile?.licence_number || '',
               licence_expiry: app.licenceExpiry || localProfile?.licence_expiry || '',
-              vehicle_category_id: app.vehicleCategoryId || localProfile?.vehicle_category_id || 'fleet-sedan',
+              vehicle_category_id: app.vehicleCategoryId || localProfile?.vehicle_category_id || 'fleet-comfort-plus',
               vehicle_name: app.vehicleName || localProfile?.vehicle_name || '',
               vehicle_number: app.vehicleNumber || localProfile?.vehicle_number || '',
               seating_capacity: app.seatingCapacity || localProfile?.seating_capacity || 4,
@@ -1483,8 +1696,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const isDriverOnline = profileRef.current?.is_online === 1;
 
       if (isDriverOnline && (!isInstant || instantAllowed)) {
-        setIncomingRideNotice(latest);
-        playRideBell(bellSoundRef.current, 5000);
+        if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
+          setIncomingRideNotice(latest);
+          if (isInstant) {
+            setTab('requests');
+          }
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, adminRingMsRef.current);
+          }
+        }
         sendRideBrowserNotification(
           isPnD
             ? `📅 نئی پک اینڈ ڈراپ رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`
@@ -1494,9 +1714,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
         );
       } else {
-        // Offline / Instant-off / all registered phones get alerted about open rides
-        if (bellSoundRef.current !== 'muted') {
-          playRideBell(bellSoundRef.current, 5000);
+        // Offline / Instant-off / all registered phones get alerted about open rides via notification
+        if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, Math.min(5000, adminRingMsRef.current || 5000));
         }
         sendRideBrowserNotification(
           isPnD
@@ -1557,7 +1777,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
     } else if (event === 'booking:priority') {
       if (canRingInstant && matchesWsCategory) {
-        playRideBell(bellSoundRef.current === 'muted' ? 'muted' : 'urgent_dispatch', 5000);
+        if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
+          if (data?.id && data?.pickup_address && (data?.booking_mode ?? 'go_now') === 'go_now') {
+            setIncomingRideNotice(data as Booking);
+          }
+          setTab('requests');
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell('urgent_dispatch', adminRingMsRef.current);
+          }
+        }
         sendRideBrowserNotification(
           tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
           tr(lang, 'You are the nearest eligible Pro Partner! Tap to review & send your offer.', 'آپ سب سے قریبی ڈرائیور ہیں! تفصیل دیکھ کر آفر بھیجنے کے لیے کھولیں۔'),
@@ -1567,7 +1795,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
     } else if (event === 'booking:created') {
       if (canRingInstant && matchesWsCategory) {
-        playRideBell(bellSoundRef.current, 5000);
+        if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
+          if (data?.id && data?.pickup_address && data?.booking_mode === 'go_now') {
+            setIncomingRideNotice(data as Booking);
+          }
+          if ((data?.booking_mode ?? data?.bookingMode) === 'go_now') {
+            setTab('requests');
+          }
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, adminRingMsRef.current);
+          }
+        }
         sendRideBrowserNotification(
           isPickAndDropWs
             ? tr(lang, 'New Pick & Drop Request', 'نئی پک اینڈ ڈراپ رائیڈ درخواست')
@@ -1577,8 +1815,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           { bookingId: data?.id }
         );
       } else if (!hasActiveTripNow && matchesWsCategory) {
-        if (bellSoundRef.current !== 'muted') {
-          playRideBell(bellSoundRef.current, 5000);
+        if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, Math.min(5000, adminRingMsRef.current || 5000));
         }
         sendRideBrowserNotification(
           isPickAndDropWs
@@ -1897,6 +2135,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const handleLogout = () => {
     stopRideBell();
     setGpsSharing(false);
+    setExplicitLogout(true);
     // Keep Web Push active so logged-out driver still receives 10km "New Rides Available" alerts
     void syncWebPushDeviceState({
       role: 'partner',
@@ -1907,6 +2146,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     const staleUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile?.user_id);
     setRoleToken('partner', null, staleUid);
     setStoredRoleUser('partner', null, staleUid);
+    setRoleToken('passenger', null, staleUid);
+    setStoredRoleUser('passenger', null, staleUid);
     try {
       localStorage.removeItem('pr_profile_partner');
     } catch {
@@ -1955,6 +2196,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       `OpenRequests(${requests.length}): ${openReqList.length ? openReqList.join(' | ') : 'None'}`,
     ].join('\n');
   }, [trips, requests, user?.full_name, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
+
+  if (hydratingSession || (!authReady && !isExplicitlyLoggedOut() && !token)) {
+    return (
+      <div className="min-h-screen bg-ds-bg text-ds-text flex flex-col items-center justify-center gap-3 p-6">
+        <div className="w-10 h-10 rounded-full border-2 border-ds-gold/30 border-t-ds-gold animate-spin" />
+        <p className="text-xs font-bold text-ds-text-muted">
+          {tr(lang, 'Restoring your Driver session...', 'آپ کا ڈرائیور اکاؤنٹ کھل رہا ہے...')}
+        </p>
+      </div>
+    );
+  }
 
   if (!token || !user || !profile) {
     return (
@@ -2506,7 +2758,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   tItem.booking_mode === 'go_now' &&
                   ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
               )}
-              driverRingDurationSec={config?.driverRingDurationSec ?? 5}
+              callAlertEnabled={adminCallAlertEnabled}
+              driverRingDurationSec={adminRingSec}
               walletBalancePkr={earnings.availableBalancePkr}
               minRequiredWalletPkr={earnings.minRequiredWalletPkr}
               instantCommissionPct={earnings.instantCommissionPct}
@@ -2519,10 +2772,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 if (next === 'muted') {
                   stopRideBell();
                 } else {
-                  playRideBell(next, 5000);
+                  playRideBell(next, Math.max(5000, adminRingSec * 1000));
                 }
               }}
-              onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 5000)}
+              onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, Math.max(5000, adminRingSec * 1000))}
               incomingRideNotice={incomingRideNotice}
               onDismissIncomingNotice={() => setIncomingRideNotice(null)}
               onRefresh={loadAll}
@@ -2652,7 +2905,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       tItem.booking_mode === 'go_now' &&
                       ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
                   )}
-                  driverRingDurationSec={config?.driverRingDurationSec ?? 5}
+                  callAlertEnabled={adminCallAlertEnabled}
+                  driverRingDurationSec={adminRingSec}
                   walletBalancePkr={earnings.availableBalancePkr}
                   minRequiredWalletPkr={earnings.minRequiredWalletPkr}
                   instantCommissionPct={earnings.instantCommissionPct}
@@ -2665,10 +2919,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     if (next === 'muted') {
                       stopRideBell();
                     } else {
-                      playRideBell(next, 5000);
+                      playRideBell(next, Math.max(5000, adminRingSec * 1000));
                     }
                   }}
-                  onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 5000)}
+                  onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, Math.max(5000, adminRingSec * 1000))}
                   incomingRideNotice={incomingRideNotice}
                   onDismissIncomingNotice={() => setIncomingRideNotice(null)}
                   onRefresh={loadAll}

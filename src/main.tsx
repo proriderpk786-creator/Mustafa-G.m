@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
+import { runMobileCacheRefreshPurge, runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
 import { initPWAInstallCapture } from './utils/pwaInstall';
 import './index.css';
 
@@ -16,7 +16,15 @@ if (typeof window !== 'undefined') {
 
 initPWAInstallCapture();
 runOneTimeCleanSlatePurge();
-registerSW({ immediate: true });
+runMobileCacheRefreshPurge();
+registerSW({
+  immediate: true,
+  onRegisteredSW(_swUrl, registration) {
+    if (registration) {
+      void registration.update().catch(() => {});
+    }
+  },
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
