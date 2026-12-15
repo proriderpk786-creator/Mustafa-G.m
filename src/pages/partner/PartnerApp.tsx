@@ -8,11 +8,14 @@ import {
   Globe,
   HelpCircle,
   Home,
+  Loader2,
   LogOut,
+  Mic,
   Moon,
   MoreVertical,
   Navigation,
   Palette,
+  PhoneOff,
   Power,
   Route as RouteIcon,
   ScanLine,
@@ -58,6 +61,8 @@ import {
   getUnifiedSessionUser,
   isBackendOfflineError,
   isExplicitlyLoggedOut,
+  isLocalOnlySessionToken,
+  isSessionRejectedError,
   purgeNonMatchingRoleStorage,
   resolveStorageUid,
   setExplicitLogout,
@@ -385,6 +390,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     : 10;
   const adminCallAlertRef = useRef<boolean>(adminCallAlertEnabled);
   adminCallAlertRef.current = adminCallAlertEnabled;
+  const [liveVoiceState, setLiveVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+
+  useEffect(() => {
+    const onVoiceState = (ev: Event) => {
+      const next = (ev as CustomEvent<{ state?: 'idle' | 'connecting' | 'live' | 'error' }>)?.detail?.state;
+      if (next) setLiveVoiceState(next);
+    };
+    window.addEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+    return () => window.removeEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+  }, []);
   const adminRingMsRef = useRef<number>(adminRingSec * 1000);
   adminRingMsRef.current = adminRingSec * 1000;
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
@@ -876,7 +891,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       };
     }
 
-    // 4. If user logged in via Phone OTP / non-Firebase on Passenger portal, carry over cleanly
+    // 4. If user logged in via Phone OTP / non-Firebase on Passenger portal, exchange for genuine partner JWT
     const passengerTk = getRoleToken('passenger');
     const passengerUsr = getStoredRoleUser<User>('passenger') || getUnifiedSessionUser<User>();
     if (authReady && !firebaseUser && passengerTk && passengerUsr && passengerUsr.id && passengerUsr.id !== 'guest') {
@@ -885,18 +900,72 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         ...passengerUsr,
         role: 'partner',
       };
-      const carriedProf = buildHydratedProfile(uid, carriedUser.city || 'Islamabad');
-      setRoleToken('partner', passengerTk, uid);
-      setStoredRoleUser('partner', carriedUser, uid);
-      writeStoredPartnerProfile(uid, carriedProf);
-      activeStorageUidRef.current = uid;
-      setToken(passengerTk);
-      setUser(carriedUser);
-      setProfile(carriedProf);
-      setDocuments(readStoredPartnerDocs(uid));
-      setApproved(carriedProf.verification_status === 'approved');
-      setHydratingSession(false);
-      return;
+      if (isLocalOnlySessionToken(passengerTk)) {
+        const carriedProf = buildHydratedProfile(uid, carriedUser.city || 'Islamabad');
+        setRoleToken('partner', passengerTk, uid);
+        setStoredRoleUser('partner', carriedUser, uid);
+        writeStoredPartnerProfile(uid, carriedProf);
+        activeStorageUidRef.current = uid;
+        setToken(passengerTk);
+        setUser(carriedUser);
+        setProfile(carriedProf);
+        setDocuments(readStoredPartnerDocs(uid));
+        setApproved(carriedProf.verification_status === 'approved');
+        setHydratingSession(false);
+        return;
+      }
+      let cancelledSwitch = false;
+      (async () => {
+        try {
+          const switched = await apiRequest<{ token: string; user: User; partnerProfile?: PartnerProfile }>(
+            '/api/auth/switch-portal',
+            {
+              method: 'POST',
+              token: passengerTk,
+              body: { targetRole: 'partner' },
+            }
+          );
+          if (!cancelledSwitch && switched?.token && switched?.user) {
+            const nextUid = resolveStorageUid(passengerUsr.firebase_uid, switched.user.id) || uid;
+            const enrichedUser: User = {
+              ...switched.user,
+              ...(passengerUsr.firebase_uid ? { firebase_uid: passengerUsr.firebase_uid } : {}),
+            };
+            const nextProf =
+              switched.partnerProfile || buildHydratedProfile(nextUid, enrichedUser.city || 'Islamabad');
+            setRoleToken('partner', switched.token, nextUid);
+            setStoredRoleUser('partner', enrichedUser, nextUid);
+            writeStoredPartnerProfile(nextUid, nextProf);
+            activeStorageUidRef.current = nextUid;
+            setToken(switched.token);
+            setUser(enrichedUser);
+            setProfile(nextProf);
+            setDocuments(readStoredPartnerDocs(nextUid));
+            setApproved(nextProf.verification_status === 'approved');
+            setHydratingSession(false);
+            return;
+          }
+        } catch {
+          // Fall back to local-only carry-over token
+        }
+        if (!cancelledSwitch) {
+          const fallbackLocalTk = `pr_otp_${uid}`;
+          const carriedProf = buildHydratedProfile(uid, carriedUser.city || 'Islamabad');
+          setRoleToken('partner', fallbackLocalTk, uid);
+          setStoredRoleUser('partner', carriedUser, uid);
+          writeStoredPartnerProfile(uid, carriedProf);
+          activeStorageUidRef.current = uid;
+          setToken(fallbackLocalTk);
+          setUser(carriedUser);
+          setProfile(carriedProf);
+          setDocuments(readStoredPartnerDocs(uid));
+          setApproved(carriedProf.verification_status === 'approved');
+          setHydratingSession(false);
+        }
+      })();
+      return () => {
+        cancelledSwitch = true;
+      };
     }
 
     if (authReady) {
@@ -1411,7 +1480,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       setTickets(Array.isArray(tkRes?.tickets) ? tkRes.tickets : []);
       void loadDemand();
     } catch (err) {
-      if (isBackendOfflineError(err) || token.startsWith('pr_fb_')) {
+      if (isBackendOfflineError(err) || isLocalOnlySessionToken(token)) {
         const localUser = userRef.current || getStoredRoleUser<User>('partner');
         if (localUser && !userRef.current) setUser(localUser);
         const storageUid = resolveStorageUid(
@@ -1577,10 +1646,42 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         return;
       }
       if (
-        !token.startsWith('pr_fb_') &&
-        err instanceof ApiRequestError &&
-        (err.status === 401 || err.status === 403)
+        !isLocalOnlySessionToken(token) &&
+        isSessionRejectedError(err)
       ) {
+        if (firebaseUser) {
+          try {
+            const freshIdToken = await firebaseUser.getIdToken();
+            const refreshed = await apiRequest<{ token: string; user: User; partnerProfile?: PartnerProfile }>(
+              '/api/auth/google/firebase',
+              {
+                method: 'POST',
+                body: { idToken: freshIdToken, role: 'partner', city: userRef.current?.city || 'Islamabad' },
+              }
+            );
+            if (refreshed?.token && refreshed?.user) {
+              const uid = firebaseUser.uid;
+              const enriched: User = { ...refreshed.user, firebase_uid: uid };
+              setRoleToken('partner', refreshed.token, uid);
+              setStoredRoleUser('partner', enriched, uid);
+              if (refreshed.partnerProfile) writeStoredPartnerProfile(uid, refreshed.partnerProfile);
+              setToken(refreshed.token);
+              setUser(enriched);
+              return;
+            }
+          } catch {
+            // Fall back to local Firebase session instead of wiping auth
+          }
+          try {
+            const fbIdToken = await firebaseUser.getIdToken();
+            const fbTk = `pr_fb_${fbIdToken.slice(0, 32)}`;
+            setRoleToken('partner', fbTk, firebaseUser.uid);
+            setToken(fbTk);
+            return;
+          } catch {
+            // fall through
+          }
+        }
         const staleUid = resolveStorageUid(firebaseUser?.uid || userRef.current?.firebase_uid, userRef.current?.id);
         setRoleToken('partner', null, staleUid);
         setStoredRoleUser('partner', null, staleUid);
@@ -2453,6 +2554,35 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {uiControls.aiAssistantEnabled && uiControls.aiPartnerEnabled && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
+                aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+                className={`pr-no-3d pr-no-recolor inline-flex items-center justify-center gap-1.5 h-9 min-w-[5.75rem] px-3.5 rounded-full border text-xs font-black tracking-wide transition-all active:scale-95 cursor-pointer shadow-sm ${
+                  liveVoiceState === 'live'
+                    ? 'bg-red-600 border-white text-white animate-pulse'
+                    : liveVoiceState === 'connecting'
+                    ? 'bg-[#F4C430] border-white text-[#09090C]'
+                    : 'bg-[#0D0D10] border-[#D4A017] text-[#F5D266] hover:brightness-110'
+                }`}
+              >
+                {liveVoiceState === 'connecting' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : liveVoiceState === 'live' ? (
+                  <PhoneOff className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="whitespace-nowrap">
+                  {liveVoiceState === 'live'
+                    ? tr(lang, 'Stop AI', 'بند')
+                    : liveVoiceState === 'connecting'
+                    ? tr(lang, 'Wait...', 'صبر...')
+                    : tr(lang, 'AI Voice', 'اے آئی وائس')}
+                </span>
+              </button>
+            )}
             <PWAInstallButton dark={isDark} lang={lang} compact />
           </div>
         </header>
@@ -3155,7 +3285,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       <ProRiderAiCopilot
         persona="partner"
         lang={lang}
-        showFloatingOnMobile
+        showFloatingOnMobile={false}
         onExecuteLiveTool={handleExecutePartnerTool}
         liveDispatchAlert={liveDispatchAlert}
         liveContextSummary={partnerLiveContextSummary}

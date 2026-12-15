@@ -69,6 +69,9 @@ import {
   getUnifiedSessionUser,
   isBackendOfflineError,
   isExplicitlyLoggedOut,
+  isLocalOnlySessionToken,
+  isNotFoundOrOfflineError,
+  isSessionRejectedError,
   purgeNonMatchingRoleStorage,
   resolveStorageUid,
   setExplicitLogout,
@@ -839,7 +842,29 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       }
       const reasonCode = String(args.reasonCode || 'plans_changed');
       const reasonText = String(args.reasonText || 'Cancelled via AI Assistant');
+      const finishCancelLocallyAndCloud = async (penaltyPkr = 0) => {
+        await cancelAvailableRideInFirestore(activeOrPending.id).catch(() => false);
+        const cancelledEntry: Booking = {
+          ...activeOrPending,
+          status: 'cancelled',
+          cancelled_by_role: 'passenger',
+          cancellation_reason: reasonText || reasonCode,
+          cancellation_penalty_pkr: penaltyPkr,
+        };
+        saveLocalPassengerBooking(cancelledEntry, activeStorageUid || activeOrPending.passenger_id);
+        setBookings((prev) =>
+          prev.map((b) => (b.id === activeOrPending.id ? cancelledEntry : b))
+        );
+        window.dispatchEvent(
+          new CustomEvent<AiUiActionDetail>('pr:ai-ui-action', { detail: { action: 'booking_cancelled' } })
+        );
+        await loadAll();
+        return { ok: true, bookingId: activeOrPending.id, penaltyPkr };
+      };
       try {
+        if (isLocalOnlySessionToken(token)) {
+          return await finishCancelLocallyAndCloud(0);
+        }
         const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
           `/api/passenger/bookings/${activeOrPending.id}/cancel`,
           {
@@ -848,10 +873,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             body: { reasonCode, reasonText },
           }
         );
-        await cancelAvailableRideInFirestore(activeOrPending.id).catch(() => false);
-        await loadAll();
-        return { ok: true, bookingId: activeOrPending.id, penaltyPkr: res?.penaltyPkr || 0 };
+        return await finishCancelLocallyAndCloud(Number(res?.penaltyPkr || 0));
       } catch (err: any) {
+        if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
+          return await finishCancelLocallyAndCloud(0);
+        }
         return { ok: false, error: err?.message || 'Unable to cancel booking' };
       }
     }
@@ -915,7 +941,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       return;
     }
 
-    // 2. If another portal (Partner) or unified user is already signed in without Firebase, carry over cleanly
+    // 2. If another portal (Partner) or unified user is already signed in without Firebase, exchange for a genuine passenger JWT
     const partnerTk = getRoleToken('partner');
     const partnerUsr = getStoredRoleUser<User>('partner') || getUnifiedSessionUser<User>();
     if ((!authReady || !firebaseUser) && partnerTk && partnerUsr && partnerUsr.id && partnerUsr.id !== 'guest') {
@@ -924,13 +950,53 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         ...partnerUsr,
         role: 'passenger',
       };
-      setRoleToken('passenger', partnerTk, uid);
-      setStoredRoleUser('passenger', passengerUser, uid);
-      activeStorageUidRef.current = uid;
-      setToken(partnerTk);
-      setUser(passengerUser);
-      setBookings(readLocalPassengerBookings(uid, [passengerUser.id]));
-      return;
+      if (isLocalOnlySessionToken(partnerTk)) {
+        setRoleToken('passenger', partnerTk, uid);
+        setStoredRoleUser('passenger', passengerUser, uid);
+        activeStorageUidRef.current = uid;
+        setToken(partnerTk);
+        setUser(passengerUser);
+        setBookings(readLocalPassengerBookings(uid, [passengerUser.id]));
+        return;
+      }
+      let cancelledCarry = false;
+      (async () => {
+        try {
+          const switched = await apiRequest<{ token: string; user: User }>('/api/auth/switch-portal', {
+            method: 'POST',
+            token: partnerTk,
+            body: { targetRole: 'passenger' },
+          });
+          if (!cancelledCarry && switched?.token && switched?.user) {
+            const nextUid = resolveStorageUid(partnerUsr.firebase_uid, switched.user.id) || uid;
+            const enriched: User = {
+              ...switched.user,
+              ...(partnerUsr.firebase_uid ? { firebase_uid: partnerUsr.firebase_uid } : {}),
+            };
+            setRoleToken('passenger', switched.token, nextUid);
+            setStoredRoleUser('passenger', enriched, nextUid);
+            activeStorageUidRef.current = nextUid;
+            setToken(switched.token);
+            setUser(enriched);
+            setBookings(readLocalPassengerBookings(nextUid, [enriched.id]));
+            return;
+          }
+        } catch {
+          // Fall back to local-only carry-over token so offline mode never triggers false 403 logout
+        }
+        if (!cancelledCarry) {
+          const fallbackLocalTk = `pr_otp_${uid || Date.now()}`;
+          setRoleToken('passenger', fallbackLocalTk, uid);
+          setStoredRoleUser('passenger', passengerUser, uid);
+          activeStorageUidRef.current = uid;
+          setToken(fallbackLocalTk);
+          setUser(passengerUser);
+          setBookings(readLocalPassengerBookings(uid, [passengerUser.id]));
+        }
+      })();
+      return () => {
+        cancelledCarry = true;
+      };
     }
 
     if (!authReady || !firebaseUser) return;
@@ -1133,7 +1199,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const localList = readLocalPassengerBookings(storageUid, [activeUserId]);
       const mergedMap = new Map<string, Booking>();
       for (const b of localList) {
-        if (b?.id && b.id.startsWith('BK-')) mergedMap.set(b.id, b);
+        if (b?.id && (b.id.startsWith('BK-') || b.status === 'cancelled')) mergedMap.set(b.id, b);
       }
       for (const b of serverList) {
         if (b?.id) mergedMap.set(b.id, mergeBookingPreservingProgression(mergedMap.get(b.id), b));
@@ -1173,7 +1239,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       });
     } else if (
       bkErr &&
-      (isBackendOfflineError(bkErr) || token.startsWith('pr_fb_'))
+      (isBackendOfflineError(bkErr) || isLocalOnlySessionToken(token))
     ) {
       setBookings(() => {
         const local = readLocalPassengerBookings(storageUid, [activeUserId]);
@@ -1192,20 +1258,37 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       });
       setUser((prev) => prev || getStoredRoleUser<User>('passenger', storageUid));
     } else if (
-      !token.startsWith('pr_fb_') &&
-      bkErr instanceof ApiRequestError &&
-      (bkErr.status === 401 || bkErr.status === 403)
+      !isLocalOnlySessionToken(token) &&
+      (isSessionRejectedError(bkErr) || (isSessionRejectedError(meErr) && bkRes.status !== 'fulfilled'))
     ) {
-      setRoleToken('passenger', null);
-      setToken(null);
-      setUser(null);
-      return;
-    } else if (
-      !token.startsWith('pr_fb_') &&
-      meErr instanceof ApiRequestError &&
-      (meErr.status === 401 || meErr.status === 403) &&
-      bkRes.status !== 'fulfilled'
-    ) {
+      if (firebaseUser) {
+        try {
+          const freshIdToken = await firebaseUser.getIdToken();
+          const refreshed = await apiRequest<{ token: string; user: User }>('/api/auth/google/firebase', {
+            method: 'POST',
+            body: { idToken: freshIdToken, role: 'passenger', city: user?.city || 'Islamabad' },
+          });
+          if (refreshed?.token && refreshed?.user) {
+            const enriched: User = { ...refreshed.user, firebase_uid: firebaseUser.uid };
+            setRoleToken('passenger', refreshed.token, firebaseUser.uid);
+            setStoredRoleUser('passenger', enriched, firebaseUser.uid);
+            setToken(refreshed.token);
+            setUser(enriched);
+            return;
+          }
+        } catch {
+          // Keep Firebase session alive locally instead of logging out on backend restart
+        }
+        try {
+          const fallbackIdToken = await firebaseUser.getIdToken();
+          const fbTk = `pr_fb_${fallbackIdToken.slice(0, 32)}`;
+          setRoleToken('passenger', fbTk, firebaseUser.uid);
+          setToken(fbTk);
+          return;
+        } catch {
+          // fall through
+        }
+      }
       setRoleToken('passenger', null);
       setToken(null);
       setUser(null);
@@ -1823,7 +1906,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             {tab !== 'home' && uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled && (
               <button
                 type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }))}
+                onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
                 aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
                 className="md:hidden pr-no-recolor min-h-ds-touch-xs px-2.5 py-1.5 rounded-lg border border-ds-gold/80 bg-ds-obsidian text-ds-gold-bright text-ds-2xs sm:text-xs font-extrabold inline-flex items-center gap-1 shrink-0 shadow-sm"
               >

@@ -45,6 +45,7 @@ export interface AiUiActionDetail {
     | 'set_offer_fare'
     | 'open_active_trip_map'
     | 'open_cancel_modal'
+    | 'booking_cancelled'
     | 'reset_gps_pickup';
   bookingMode?: 'go_now' | 'schedule';
   serviceType?: ServiceType;
@@ -296,25 +297,165 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 73.0568,
   },
   {
-    keywords: ['chaklala', 'چکلالہ'],
+    keywords: ['chaklala scheme 1', 'chaklala scheme i', 'چکلالہ اسکیم 1', 'چکلالہ سکیم 1'],
+    searchHint: 'Chaklala Scheme 1 Rawalpindi',
+    label: 'Chaklala Scheme 1, Rawalpindi',
+    lat: 33.5988,
+    lng: 73.0815,
+  },
+  {
+    keywords: ['chaklala scheme 2', 'chaklala scheme ii', 'چکلالہ اسکیم 2', 'چکلالہ سکیم 2'],
+    searchHint: 'Chaklala Scheme 2 Rawalpindi',
+    label: 'Chaklala Scheme 2, Rawalpindi',
+    lat: 33.5955,
+    lng: 73.0846,
+  },
+  {
+    keywords: ['chaklala scheme 3', 'chaklala scheme iii', 'چکلالہ اسکیم 3', 'چکلالہ سکیم 3'],
     searchHint: 'Chaklala Scheme 3 Rawalpindi',
     label: 'Chaklala Scheme III, Rawalpindi',
     lat: 33.5923,
     lng: 73.0894,
   },
   {
-    keywords: ['bahria town', 'بحریہ ٹاؤن', 'بحریہ'],
+    keywords: ['bahria civic center', 'civic center bahria', 'bahria phase 4 civic center'],
+    searchHint: 'Civic Center Bahria Town Phase 4 Rawalpindi',
+    label: 'Civic Center, Bahria Town Phase 4, Rawalpindi',
+    lat: 33.5494,
+    lng: 73.1223,
+  },
+  {
+    keywords: ['bahria town phase 1', 'bahria phase 1', 'بحریہ ٹاؤن فیز 1', 'بحریہ فیز 1'],
+    searchHint: 'Bahria Town Phase 1 Rawalpindi',
+    label: 'Bahria Town Phase 1, Rawalpindi',
+    lat: 33.5621,
+    lng: 73.1182,
+  },
+  {
+    keywords: ['bahria town phase 2', 'bahria phase 2', 'بحریہ ٹاؤن فیز 2', 'بحریہ فیز 2'],
+    searchHint: 'Bahria Town Phase 2 Rawalpindi',
+    label: 'Bahria Town Phase 2, Rawalpindi',
+    lat: 33.5533,
+    lng: 73.1246,
+  },
+  {
+    keywords: ['bahria town phase 3', 'bahria phase 3', 'بحریہ ٹاؤن فیز 3', 'بحریہ فیز 3'],
+    searchHint: 'Bahria Town Phase 3 Rawalpindi',
+    label: 'Bahria Town Phase 3, Rawalpindi',
+    lat: 33.5517,
+    lng: 73.1338,
+  },
+  {
+    keywords: ['bahria town phase 4', 'bahria phase 4', 'بحریہ ٹاؤن فیز 4', 'بحریہ فیز 4'],
+    searchHint: 'Bahria Town Phase 4 Rawalpindi',
+    label: 'Bahria Town Phase 4, Rawalpindi',
+    lat: 33.5469,
+    lng: 73.1205,
+  },
+  {
+    keywords: ['bahria town phase 5', 'bahria phase 5', 'بحریہ ٹاؤن فیز 5', 'بحریہ فیز 5'],
+    searchHint: 'Bahria Town Phase 5 Rawalpindi',
+    label: 'Bahria Town Phase 5, Rawalpindi',
+    lat: 33.5396,
+    lng: 73.1112,
+  },
+  {
+    keywords: ['bahria town phase 6', 'bahria phase 6', 'بحریہ ٹاؤن فیز 6', 'بحریہ فیز 6'],
+    searchHint: 'Bahria Town Phase 6 Rawalpindi',
+    label: 'Bahria Town Phase 6, Rawalpindi',
+    lat: 33.5322,
+    lng: 73.1028,
+  },
+  {
+    keywords: ['bahria town phase 7', 'bahria phase 7', 'بحریہ ٹاؤن فیز 7', 'بحریہ فیز 7'],
     searchHint: 'Bahria Town Phase 7 Rawalpindi',
     label: 'Bahria Town Phase 7, Rawalpindi / Islamabad',
     lat: 33.5245,
     lng: 73.0958,
   },
   {
-    keywords: ['dha phase 2', 'dha', 'ڈی ایچ اے'],
+    keywords: ['bahria town phase 8', 'bahria phase 8', 'بحریہ ٹاؤن فیز 8', 'بحریہ فیز 8', 'bahria safari valley', 'bahria springs'],
+    searchHint: 'Bahria Town Phase 8 Rawalpindi',
+    label: 'Bahria Town Phase 8, Rawalpindi',
+    lat: 33.4895,
+    lng: 73.0953,
+  },
+  {
+    keywords: ['bahria enclave', 'بحریہ انکلیو'],
+    searchHint: 'Bahria Enclave Islamabad',
+    label: 'Bahria Enclave, Islamabad',
+    lat: 33.6946,
+    lng: 73.2143,
+  },
+  {
+    keywords: ['bahria town lahore', 'bahria lahore', 'بحریہ ٹاؤن لاہور'],
+    searchHint: 'Bahria Town Lahore',
+    label: 'Bahria Town, Lahore',
+    lat: 31.3688,
+    lng: 74.1818,
+  },
+  {
+    keywords: ['bahria town karachi', 'bahria karachi', 'بحریہ ٹاؤن کراچی'],
+    searchHint: 'Bahria Town Karachi',
+    label: 'Bahria Town, Karachi',
+    lat: 25.0044,
+    lng: 67.3186,
+  },
+  {
+    keywords: ['dha phase 1', 'dha phase 1 islamabad', 'dha phase 1 rawalpindi', 'ڈی ایچ اے فیز 1'],
+    searchHint: 'DHA Phase 1 Islamabad Rawalpindi',
+    label: 'DHA Phase 1, Islamabad / Rawalpindi',
+    lat: 33.5376,
+    lng: 73.1118,
+  },
+  {
+    keywords: ['dha phase 2', 'dha phase 2 islamabad', 'ڈی ایچ اے فیز 2'],
     searchHint: 'DHA Phase 2 Islamabad',
     label: 'DHA Phase 2, Islamabad',
     lat: 33.5276,
     lng: 73.1538,
+  },
+  {
+    keywords: ['dha phase 3', 'dha phase 3 islamabad', 'dha phase 3 rawalpindi', 'ڈی ایچ اے فیز 3'],
+    searchHint: 'DHA Phase 3 Islamabad Rawalpindi',
+    label: 'DHA Phase 3, Islamabad / Rawalpindi',
+    lat: 33.5055,
+    lng: 73.1368,
+  },
+  {
+    keywords: ['dha phase 4', 'dha phase 4 islamabad', 'dha phase 4 rawalpindi', 'ڈی ایچ اے فیز 4'],
+    searchHint: 'DHA Phase 4 Islamabad Rawalpindi',
+    label: 'DHA Phase 4, Islamabad / Rawalpindi',
+    lat: 33.5162,
+    lng: 73.1194,
+  },
+  {
+    keywords: ['dha phase 5', 'dha phase 5 islamabad', 'ڈی ایچ اے فیز 5'],
+    searchHint: 'DHA Phase 5 Islamabad',
+    label: 'DHA Phase 5, Islamabad',
+    lat: 33.5247,
+    lng: 73.2044,
+  },
+  {
+    keywords: ['dha phase 6', 'dha phase 6 islamabad', 'ڈی ایچ اے فیز 6'],
+    searchHint: 'DHA Phase 6 Islamabad',
+    label: 'DHA Phase 6, Islamabad / Rawalpindi',
+    lat: 33.5382,
+    lng: 73.2194,
+  },
+  {
+    keywords: ['dha lahore', 'dha phase 5 lahore', 'ڈی ایچ اے لاہور'],
+    searchHint: 'DHA Lahore',
+    label: 'DHA, Lahore',
+    lat: 31.4718,
+    lng: 74.4063,
+  },
+  {
+    keywords: ['dha karachi', 'dha phase 6 karachi', 'dha phase 8 karachi', 'ڈی ایچ اے کراچی'],
+    searchHint: 'DHA Karachi',
+    label: 'DHA, Karachi',
+    lat: 24.8045,
+    lng: 67.0588,
   },
   {
     keywords: ['giga mall', 'گیگا مال'],
@@ -394,6 +535,20 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 72.8266,
   },
   {
+    keywords: ['d-17', 'd17', 'ڈی 17'],
+    searchHint: 'Sector D-17 Islamabad',
+    label: 'Sector D-17, Islamabad',
+    lat: 33.6665,
+    lng: 72.8124,
+  },
+  {
+    keywords: ['f-17', 'f17', 'ایف 17'],
+    searchHint: 'Sector F-17 Islamabad',
+    label: 'Sector F-17, Islamabad',
+    lat: 33.6455,
+    lng: 72.8615,
+  },
+  {
     keywords: ['park view city', 'park view', 'پارک ویو'],
     searchHint: 'Park View City Islamabad',
     label: 'Park View City, Islamabad',
@@ -406,6 +561,20 @@ const KNOWN_PK_LANDMARKS: Array<{
     label: 'Chak Shahzad, Islamabad',
     lat: 33.6695,
     lng: 73.1566,
+  },
+  {
+    keywords: ['bani gala', 'بنی گالہ'],
+    searchHint: 'Bani Gala Islamabad',
+    label: 'Bani Gala, Islamabad',
+    lat: 33.7132,
+    lng: 73.1616,
+  },
+  {
+    keywords: ['burma town', 'برما ٹاؤن'],
+    searchHint: 'Burma Town Islamabad',
+    label: 'Burma Town, Islamabad',
+    lat: 33.6347,
+    lng: 73.1335,
   },
   {
     keywords: ['tramri', 'tramri chowk', 'ترامڑی'],
@@ -422,11 +591,116 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 72.8851,
   },
   {
+    keywords: ['g-12', 'g12', 'جی 12'],
+    searchHint: 'G-12 Islamabad',
+    label: 'Sector G-12, Islamabad',
+    lat: 33.6606,
+    lng: 72.9822,
+  },
+  {
+    keywords: ['g-14', 'g14', 'جی 14'],
+    searchHint: 'G-14 Islamabad',
+    label: 'Sector G-14, Islamabad',
+    lat: 33.6435,
+    lng: 72.9502,
+  },
+  {
     keywords: ['g-15', 'g15', 'جی 15'],
     searchHint: 'G-15 Islamabad',
     label: 'Sector G-15, Islamabad',
     lat: 33.6311,
     lng: 72.9277,
+  },
+  {
+    keywords: ['i-11', 'i11', 'آئی 11'],
+    searchHint: 'I-11 Islamabad',
+    label: 'Sector I-11, Islamabad',
+    lat: 33.6398,
+    lng: 73.0172,
+  },
+  {
+    keywords: ['i-12', 'i12', 'آئی 12'],
+    searchHint: 'I-12 Islamabad',
+    label: 'Sector I-12, Islamabad',
+    lat: 33.6305,
+    lng: 72.9994,
+  },
+  {
+    keywords: ['i-14', 'i14', 'آئی 14'],
+    searchHint: 'I-14 Islamabad',
+    label: 'Sector I-14, Islamabad',
+    lat: 33.6194,
+    lng: 72.9619,
+  },
+  {
+    keywords: ['i-16', 'i16', 'آئی 16'],
+    searchHint: 'I-16 Islamabad',
+    label: 'Sector I-16, Islamabad',
+    lat: 33.6001,
+    lng: 72.9422,
+  },
+  {
+    keywords: ['h-8', 'h8', 'ایچ 8'],
+    searchHint: 'H-8 Islamabad',
+    label: 'Sector H-8, Islamabad',
+    lat: 33.6813,
+    lng: 73.0668,
+  },
+  {
+    keywords: ['h-9', 'h9', 'ایچ 9'],
+    searchHint: 'H-9 Islamabad',
+    label: 'Sector H-9, Islamabad',
+    lat: 33.6691,
+    lng: 73.0468,
+  },
+  {
+    keywords: ['h-10', 'h10', 'iiui', 'ایچ 10'],
+    searchHint: 'Sector H-10 Islamabad',
+    label: 'Sector H-10 / IIUI, Islamabad',
+    lat: 33.6584,
+    lng: 73.0259,
+  },
+  {
+    keywords: ['h-11', 'h11', 'ایچ 11'],
+    searchHint: 'H-11 Islamabad',
+    label: 'Sector H-11, Islamabad',
+    lat: 33.6496,
+    lng: 73.0055,
+  },
+  {
+    keywords: ['shamsabad', 'شمس آباد'],
+    searchHint: 'Shamsabad Murree Road Rawalpindi',
+    label: 'Shamsabad, Murree Road, Rawalpindi',
+    lat: 33.6502,
+    lng: 73.0788,
+  },
+  {
+    keywords: ['westridge', 'ویسٹ رج'],
+    searchHint: 'Westridge Rawalpindi',
+    label: 'Westridge, Rawalpindi',
+    lat: 33.6056,
+    lng: 73.0238,
+  },
+  {
+    keywords: ['tench bhatta', 'ٹینچ بھٹہ'],
+    searchHint: 'Tench Bhatta Rawalpindi',
+    label: 'Tench Bhatta, Rawalpindi',
+    lat: 33.5882,
+    lng: 73.0315,
+  },
+  {
+    keywords: ['morgah', 'مورگاہ'],
+    searchHint: 'Morgah Rawalpindi',
+    label: 'Morgah, Rawalpindi',
+    lat: 33.5539,
+    lng: 73.0842,
+  },
+  {
+    keywords: ['sowan camp', 'soan camp', 'سوان کیمپ'],
+    searchHint: 'Soan Camp GT Road Rawalpindi',
+    label: 'Soan Camp, GT Road, Rawalpindi',
+    lat: 33.5413,
+    lng: 73.1128,
   },
   {
     keywords: ['gulberg lahore', 'gulberg iii', 'gulberg 3', 'gulberg ii', 'gulberg 2', 'گلبرگ لاہور'],
@@ -443,6 +717,13 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 74.2728,
   },
   {
+    keywords: ['wapda town', 'واپڈا ٹاؤن'],
+    searchHint: 'Wapda Town Lahore',
+    label: 'Wapda Town, Lahore',
+    lat: 31.4309,
+    lng: 74.2654,
+  },
+  {
     keywords: ['model town lahore', 'ماڈل ٹاؤن لاہور'],
     searchHint: 'Model Town Lahore',
     label: 'Model Town, Lahore',
@@ -455,6 +736,13 @@ const KNOWN_PK_LANDMARKS: Array<{
     label: 'Liberty Market, Gulberg III, Lahore',
     lat: 31.5117,
     lng: 74.3416,
+  },
+  {
+    keywords: ['thokar niaz baig', 'ٹھوکر نیاز بیگ'],
+    searchHint: 'Thokar Niaz Baig Lahore',
+    label: 'Thokar Niaz Baig, Lahore',
+    lat: 31.4914,
+    lng: 74.2384,
   },
   {
     keywords: ['clifton', 'کلفٹن'],
@@ -471,11 +759,32 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 67.0971,
   },
   {
+    keywords: ['gulistan-e-johar', 'gulistan e johar', 'گلستان جوہر'],
+    searchHint: 'Gulistan-e-Johar Karachi',
+    label: 'Gulistan-e-Johar, Karachi',
+    lat: 24.9204,
+    lng: 67.1344,
+  },
+  {
+    keywords: ['north nazimabad', 'نارتھ ناظم آباد'],
+    searchHint: 'North Nazimabad Karachi',
+    label: 'North Nazimabad, Karachi',
+    lat: 24.9372,
+    lng: 67.0422,
+  },
+  {
     keywords: ['shahrah-e-faisal', 'شاہراہ فیصل'],
     searchHint: 'Shahrah-e-Faisal Karachi',
     label: 'Shahrah-e-Faisal, Karachi',
     lat: 24.8668,
     lng: 67.0725,
+  },
+  {
+    keywords: ['hayatabad', 'حیات آباد'],
+    searchHint: 'Hayatabad Peshawar',
+    label: 'Hayatabad, Peshawar',
+    lat: 33.9912,
+    lng: 71.4488,
   },
 ];
 
@@ -645,15 +954,142 @@ export function extractFrequentDailyRoutes(bookings: Booking[]): FrequentRouteSu
     .slice(0, 3);
 }
 
+const URDU_DIGIT_MAP: Record<string, string> = {
+  '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+  '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
+  '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+  '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+};
+
+function replaceUrduBoundaryWord(input: string, pattern: string, replacement: string): string {
+  const re = new RegExp(`(^|[\\s,/\\-()،۔])(?:${pattern})(?=$|[\\s,/\\-()،۔])`, 'gi');
+  return input.replace(re, `$1${replacement}`);
+}
+
+export function normalizePakistanPlaceQuery(rawQuery: string): string {
+  let s = String(rawQuery || '').trim();
+  if (!s) return '';
+
+  // 1. Convert Urdu / Arabic numerals to ASCII digits
+  s = s.replace(/[۰-۹٠-٩]/g, (ch) => URDU_DIGIT_MAP[ch] || ch);
+
+  // 2. Convert spoken Urdu & Roman-Urdu number words into digits
+  const numberWords: Array<[string, string]> = [
+    ['ایک|ون', '1'],
+    ['دو|ٹو', '2'],
+    ['تین|تھری', '3'],
+    ['چار|فور|chaar', '4'],
+    ['پانچ|فائیو|paanch', '5'],
+    ['چھ|سکس|cheh', '6'],
+    ['سات|سیون|saat', '7'],
+    ['آٹھ|اٹھ|ایٹ|aath', '8'],
+    ['نو|نائن|nau', '9'],
+    ['دس|ٹین|das', '10'],
+    ['گیارہ|gyarah', '11'],
+    ['بارہ|barah', '12'],
+    ['تیرہ|terah', '13'],
+    ['چودہ|chaudah', '14'],
+    ['پندرہ|pandrah', '15'],
+    ['سولہ|solah', '16'],
+    ['سترہ|satrah', '17'],
+  ];
+  for (const [pat, num] of numberWords) {
+    s = replaceUrduBoundaryWord(s, pat, num);
+  }
+
+  // 3. Normalize common Pakistani society / sector / phase terms across Urdu & Roman-Urdu
+  s = replaceUrduBoundaryWord(s, 'بحریہ\\s*انکلیو', 'Bahria Enclave');
+  s = replaceUrduBoundaryWord(s, 'بحریہ\\s*ٹاؤن|بحریہ\\s*ٹاون|بحریہ', 'Bahria Town');
+  s = replaceUrduBoundaryWord(s, 'ڈی\\s*ایچ\\s*اے|ڈیفنس', 'DHA');
+  s = replaceUrduBoundaryWord(s, 'چکلالہ\\s*اسکیم|چکلالہ\\s*سکیم', 'Chaklala Scheme');
+  s = replaceUrduBoundaryWord(s, 'چکلالہ', 'Chaklala');
+  s = replaceUrduBoundaryWord(s, 'فیز|phaiz|phaze', 'Phase');
+  // Spoken Urdu "فیض" followed by a number (never touch "فیض آباد")
+  s = s.replace(/(^|[\s,/\-()،۔])فیض\s+(\d+[a-z]?)(?=$|[\s,/\-()،۔])/gi, '$1Phase $2');
+
+  s = replaceUrduBoundaryWord(s, 'سیکٹر|سیکتر', 'Sector');
+  s = replaceUrduBoundaryWord(s, 'بلاک', 'Block');
+  s = replaceUrduBoundaryWord(s, 'اسٹریٹ|سٹریٹ|گلی', 'Street');
+  s = replaceUrduBoundaryWord(s, 'مرکز', 'Markaz');
+  s = replaceUrduBoundaryWord(s, 'مارکیٹ', 'Market');
+  s = replaceUrduBoundaryWord(s, 'چوک', 'Chowk');
+  s = replaceUrduBoundaryWord(s, 'موڑ', 'Morr');
+  s = replaceUrduBoundaryWord(s, 'روڈ', 'Road');
+  s = replaceUrduBoundaryWord(s, 'ٹاؤن|ٹاون', 'Town');
+  s = replaceUrduBoundaryWord(s, 'کالونی', 'Colony');
+  s = replaceUrduBoundaryWord(s, 'ہسپتال', 'Hospital');
+  s = replaceUrduBoundaryWord(s, 'یونیورسٹی', 'University');
+  s = replaceUrduBoundaryWord(s, 'ائیرپورٹ|ایئرپورٹ|ہوائی\\s*اڈہ', 'Airport');
+  s = replaceUrduBoundaryWord(s, 'انکلیو', 'Enclave');
+  s = replaceUrduBoundaryWord(s, 'اسکیم|سکیم', 'Scheme');
+
+  // Major Pakistani city names in Urdu
+  s = replaceUrduBoundaryWord(s, 'اسلام\\s*آباد|اسلام\\s*اباد', 'Islamabad');
+  s = replaceUrduBoundaryWord(s, 'راولپنڈی|پنڈی', 'Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'لاہور', 'Lahore');
+  s = replaceUrduBoundaryWord(s, 'کراچی', 'Karachi');
+  s = replaceUrduBoundaryWord(s, 'پشاور', 'Peshawar');
+  s = replaceUrduBoundaryWord(s, 'ملتان', 'Multan');
+  s = replaceUrduBoundaryWord(s, 'فیصل\\s*آباد|فیصل\\s*اباد', 'Faisalabad');
+
+  // Phonetic Roman-Urdu spelling fixes for Bahria
+  s = s.replace(/\b(behria|behrria|bariya|bahriya)\s+enclave\b/gi, 'Bahria Enclave');
+  s = s.replace(/\b(behria|behrria|bariya|bahriya)\b/gi, 'Bahria');
+  s = s.replace(/\bbahria\s+town\s+town\b/gi, 'Bahria Town');
+
+  // Convert Urdu sector letter + number (e.g. "ایف 10", "جی 14", "آئی 14") -> "F-10", "G-14", "I-14"
+  const urduSectorMap: Array<[string, string]> = [
+    ['ایف', 'F'],
+    ['جی', 'G'],
+    ['آئی|ائی', 'I'],
+    ['ایچ', 'H'],
+    ['ای', 'E'],
+    ['ڈی', 'D'],
+    ['بی', 'B'],
+  ];
+  for (const [urLetter, enLetter] of urduSectorMap) {
+    const secRe = new RegExp(`(^|[\\s,/\\-()،۔])(?:${urLetter})\\s*[- ]?\\s*(\\d+(?:\\/\\d+)?)`, 'gi');
+    s = s.replace(secRe, `$1${enLetter}-$2`);
+  }
+
+  // Convert Urdu letter names right after Sector / Block / Phase / Gate (e.g. "Sector ای" -> "Sector E")
+  const urduAlphaMap: Array<[string, string]> = [
+    ['اے|ے', 'A'],
+    ['بی', 'B'],
+    ['سی', 'C'],
+    ['ڈی', 'D'],
+    ['ای', 'E'],
+    ['ایف', 'F'],
+    ['جی', 'G'],
+    ['ایچ', 'H'],
+    ['جے', 'J'],
+    ['کے', 'K'],
+  ];
+  for (const [urAlpha, enAlpha] of urduAlphaMap) {
+    const alphaRe = new RegExp(`\\b(Sector|Block|Phase|Gate)\\s+(?:${urAlpha})(?=$|[\\s,/\\-()،۔])`, 'gi');
+    s = s.replace(alphaRe, `$1 ${enAlpha}`);
+  }
+
+  // Urdu slash ("بٹا" / "بٹہ") between numbers, e.g. "G-9 بٹا 4" -> "G-9/4"
+  s = s.replace(/(\d+)\s*(?:بٹا|بٹہ|by|slash)\s*(\d+)/gi, '$1/$2');
+
+  // Normalize "Bahria 4" or "Bahria Town 8" -> "Bahria Town Phase 4" / "Bahria Town Phase 8"
+  s = s.replace(/\bbahria(?:\s+town)?\s+(\d+)\b/gi, 'Bahria Town Phase $1');
+  s = s.replace(/\bbahria\s+phase\s+(\d+)\b/gi, 'Bahria Town Phase $1');
+  // Normalize "DHA 5" -> "DHA Phase 5"
+  s = s.replace(/\bdha\s+(\d+)\b/gi, 'DHA Phase $1');
+
+  return s.replace(/\s{2,}/g, ' ').trim();
+}
+
 export async function resolvePakistanPlaceQuery(
   query: string,
   fallbackGps?: { lat: number; lng: number } | null
 ): Promise<MapPoint | null> {
-  const q = String(query || '').trim();
-  if (!q) return null;
-  const lower = q.toLowerCase();
+  const rawQ = String(query || '').trim();
+  if (!rawQ) return null;
 
-  if (isGpsPickupAlias(q)) {
+  if (isGpsPickupAlias(rawQ)) {
     const gps = await getCurrentGpsPosition(fallbackGps);
     if (gps) {
       const label = await reverseGeocodeCoordinates(gps.lat, gps.lng);
@@ -666,7 +1102,11 @@ export async function resolvePakistanPlaceQuery(
     return null;
   }
 
-  const coordMatch = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  const normalizedQ = normalizePakistanPlaceQuery(rawQ) || rawQ;
+  const rawLower = rawQ.toLowerCase();
+  const normLower = normalizedQ.toLowerCase();
+
+  const coordMatch = normalizedQ.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (coordMatch) {
     const lat = Number(coordMatch[1]);
     const lng = Number(coordMatch[2]);
@@ -681,35 +1121,100 @@ export async function resolvePakistanPlaceQuery(
 
   // Detect explicit city mention so Islamabad/Rawalpindi queries NEVER jump to Karachi/Lahore
   const mentionedCities: string[] = [];
-  if (/rawalpindi|pindi|راولپنڈی|پنڈی/i.test(lower)) mentionedCities.push('rawalpindi', 'islamabad');
-  if (/islamabad|isb|اسلام آباد/i.test(lower)) mentionedCities.push('islamabad', 'rawalpindi');
-  if (/lahore|lhr|لاہور/i.test(lower)) mentionedCities.push('lahore');
-  if (/karachi|khi|کراچی/i.test(lower)) mentionedCities.push('karachi');
-  if (/peshawar|پشاور/i.test(lower)) mentionedCities.push('peshawar');
-  if (/multan|ملتان/i.test(lower)) mentionedCities.push('multan');
-  if (/faisalabad|فیصل آباد/i.test(lower)) mentionedCities.push('faisalabad');
+  if (/rawalpindi|pindi|راولپنڈی|پنڈی/i.test(normLower)) mentionedCities.push('rawalpindi', 'islamabad');
+  if (/islamabad|isb|اسلام آباد/i.test(normLower)) mentionedCities.push('islamabad', 'rawalpindi');
+  if (/lahore|lhr|لاہور/i.test(normLower)) mentionedCities.push('lahore');
+  if (/karachi|khi|کراچی/i.test(normLower)) mentionedCities.push('karachi');
+  if (/peshawar|پشاور/i.test(normLower)) mentionedCities.push('peshawar');
+  if (/multan|ملتان/i.test(normLower)) mentionedCities.push('multan');
+  if (/faisalabad|فیصل آباد/i.test(normLower)) mentionedCities.push('faisalabad');
 
-  // Check well-known Pakistan landmarks/sectors using longest-keyword-first matching + city consistency
+  // Extract explicit phase / sector / scheme / sub-location qualifiers so generic landmarks NEVER override them
+  const explicitPhaseMatch = normLower.match(/\bphase\s*(\d+[a-z]?)\b/i);
+  const explicitPhaseToken = explicitPhaseMatch ? explicitPhaseMatch[1].toLowerCase() : null;
+  const explicitSectorMatch = normLower.match(/\b([efghidb])-?(\d+(?:\/\d+)?)\b/i);
+  const explicitSectorToken = explicitSectorMatch
+    ? `${explicitSectorMatch[1]}-${explicitSectorMatch[2]}`.toLowerCase()
+    : null;
+  const explicitSchemeMatch = normLower.match(/\bscheme\s*(\d+|i{1,3})\b/i);
+  const explicitSchemeToken = explicitSchemeMatch ? explicitSchemeMatch[1].toLowerCase() : null;
+  const hasGranularSubQualifier =
+    /\b(block\s+[a-z0-9]+|street\s*\d+|st\s*\d+|lane\s*\d+|house\s*\d+|plot\s*\d+|civic\s*center|hospital|plaza|mall|masjid|mosque|school|college|university|gate\s*\d*)\b/i.test(
+      normLower
+    ) ||
+    /\/\d+/.test(normLower) ||
+    Boolean(explicitSectorToken && explicitSectorToken.includes('/'));
+
+  // Boundary-aware keyword matching across both normalized and raw query
+  const keywordMatchesQuery = (text: string, kwLower: string): boolean => {
+    if (/^[a-z0-9\s\-/]+$/i.test(kwLower)) {
+      const escaped = kwLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?:^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, 'i');
+      return re.test(text);
+    }
+    return text.includes(kwLower);
+  };
+
   let landmarkMatch: (typeof KNOWN_PK_LANDMARKS)[number] | undefined;
   let bestKwLen = 0;
   for (const lm of KNOWN_PK_LANDMARKS) {
-    if (mentionedCities.length > 0) {
-      const lmLabelLower = `${lm.label} ${lm.searchHint}`.toLowerCase();
-      if (!mentionedCities.some((c) => lmLabelLower.includes(c))) {
-        continue;
-      }
+    const lmTextLower = `${lm.label} ${lm.searchHint}`.toLowerCase();
+    if (mentionedCities.length > 0 && !mentionedCities.some((c) => lmTextLower.includes(c))) {
+      continue;
+    }
+    // Never pick a landmark whose phase, sector, or scheme conflicts with what the user explicitly spoke
+    if (explicitPhaseToken) {
+      const lmPhase = lmTextLower.match(/\bphase\s*(\d+[a-z]?)\b/i)?.[1]?.toLowerCase();
+      if (!lmPhase || lmPhase !== explicitPhaseToken) continue;
+    }
+    if (explicitSectorToken && explicitSectorToken.includes('/')) {
+      const lmSector = lmTextLower.match(/\b([efghidb]-?\d+(?:\/\d+)?)\b/i)?.[1]?.toLowerCase();
+      if (!lmSector || lmSector !== explicitSectorToken) continue;
+    }
+    if (explicitSchemeToken) {
+      const lmScheme = lmTextLower.match(/\bscheme\s*(\d+|i{1,3})\b/i)?.[1]?.toLowerCase();
+      if (!lmScheme || lmScheme !== explicitSchemeToken) continue;
     }
     for (const kw of lm.keywords) {
       const kwLower = kw.toLowerCase();
-      if (lower.includes(kwLower) && kwLower.length > bestKwLen) {
+      if (
+        (keywordMatchesQuery(normLower, kwLower) || keywordMatchesQuery(rawLower, kwLower)) &&
+        kwLower.length > bestKwLen
+      ) {
         bestKwLen = kwLower.length;
         landmarkMatch = lm;
       }
     }
   }
 
-  // If the query is very close to a known landmark or contains Urdu script, use searchHint for Nominatim or return exact landmark
-  const searchQuery = landmarkMatch ? landmarkMatch.searchHint : `${q}${mentionedCities.length === 0 ? ', Pakistan' : ''}`;
+  // Always preserve user's normalized place query so phases/blocks/streets/sub-sectors are NEVER stripped away!
+  // Only append city/Pakistan context if not already present.
+  const searchQuery =
+    landmarkMatch && !hasGranularSubQualifier && normLower.length <= landmarkMatch.searchHint.length + 4
+      ? landmarkMatch.searchHint
+      : `${normalizedQ}${mentionedCities.length === 0 && !/pakistan/i.test(normLower) ? ', Pakistan' : ''}`;
+
+  const ROMAN_PHASE_MAP: Record<string, string> = {
+    '1': 'i', '2': 'ii', '3': 'iii', '4': 'iv', '5': 'v', '6': 'vi', '7': 'vii', '8': 'viii',
+  };
+
+  const matchesExplicitQualifiers = (candidateLabel: string): boolean => {
+    const lbl = candidateLabel.toLowerCase();
+    if (explicitPhaseToken) {
+      const roman = ROMAN_PHASE_MAP[explicitPhaseToken];
+      const phasePattern = roman ? `(?:${explicitPhaseToken}|${roman})` : explicitPhaseToken;
+      const hasPhase = new RegExp(`\\bphase[\\s-]*${phasePattern}\\b`, 'i').test(lbl);
+      const hasAnyOtherPhase = /\bphase[\s-]*(\d+[a-z]?|i{1,3}|iv|vi{0,3})\b/i.test(lbl);
+      if (hasAnyOtherPhase && !hasPhase) return false;
+      if (!hasPhase && /\bbahria|dha\b/i.test(normLower)) return false;
+    }
+    if (explicitSectorToken) {
+      const bareSector = explicitSectorToken.replace('-', '');
+      const hasSector = lbl.includes(explicitSectorToken) || lbl.replace(/[-\s]/g, '').includes(bareSector);
+      if (!hasSector) return false;
+    }
+    return true;
+  };
 
   try {
     const baseUrl = getApiBaseUrl();
@@ -719,7 +1224,7 @@ export async function resolvePakistanPlaceQuery(
         : '&lat=33.6844&lng=73.0479';
     const res = await fetch(
       `${baseUrl}/api/map/search?q=${encodeURIComponent(searchQuery)}${biasParams}`,
-      { signal: AbortSignal.timeout(3500) }
+      { signal: AbortSignal.timeout(7500) }
     );
     if (res.ok) {
       const json = (await res.json()) as { results?: Array<{ label: string; lat: number; lng: number }> };
@@ -728,11 +1233,19 @@ export async function resolvePakistanPlaceQuery(
       if (results.length > 0) {
         let candidates = results;
         if (mentionedCities.length > 0) {
-          const cityFiltered = results.filter((r) =>
+          const cityFiltered = candidates.filter((r) =>
             mentionedCities.some((c) => String(r.label || '').toLowerCase().includes(c))
           );
           if (cityFiltered.length > 0) candidates = cityFiltered;
         }
+        const qualifierMatched = candidates.filter((r) => matchesExplicitQualifiers(String(r.label || '')));
+        if (qualifierMatched.length > 0) {
+          candidates = qualifierMatched;
+        } else if (landmarkMatch && (explicitPhaseToken || explicitSectorToken || explicitSchemeToken)) {
+          // Map search returned wrong phase/sector (e.g. Phase 7 instead of Phase 4): trust verified exact landmarkMatch
+          return { label: landmarkMatch.label, lat: landmarkMatch.lat, lng: landmarkMatch.lng };
+        }
+
         let best = candidates[0];
         if (fallbackGps && isInsidePakistan(fallbackGps.lat, fallbackGps.lng) && candidates.length > 1) {
           const sorted = [...candidates].sort(
@@ -745,8 +1258,9 @@ export async function resolvePakistanPlaceQuery(
           }
         }
         if (best && isInsidePakistan(best.lat, best.lng)) {
+          const resolvedLabel = String(best.label).split(',').slice(0, 4).join(',').trim();
           return {
-            label: landmarkMatch ? landmarkMatch.label : String(best.label).split(',').slice(0, 4).join(',').trim(),
+            label: resolvedLabel || landmarkMatch?.label || normalizedQ,
             lat: best.lat,
             lng: best.lng,
           };
@@ -754,7 +1268,7 @@ export async function resolvePakistanPlaceQuery(
       }
     }
   } catch {
-    // Fallback to dictionary below
+    // Fallback to verified exact dictionary entry below
   }
 
   if (landmarkMatch) {

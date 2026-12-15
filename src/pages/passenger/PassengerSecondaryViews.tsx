@@ -90,7 +90,14 @@ import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
-import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  apiRequest,
+  getRoleToken,
+  isBackendOfflineError,
+  isLocalOnlySessionToken,
+  isNotFoundOrOfflineError,
+  isSessionRejectedError,
+} from '../../utils/api';
 import {
   buildBookingWhatsAppUrl,
   extractShortAreaName,
@@ -466,16 +473,7 @@ export const PassengerBookingsView: React.FC<{
         // ignore storage errors
       }
     };
-    try {
-      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
-        `/api/passenger/bookings/${bookingId}/cancel`,
-        {
-          method: 'POST',
-          role: 'passenger',
-          body: { reasonCode, reasonText },
-        }
-      );
-      const penaltyPkr = Number(res?.penaltyPkr || 0);
+    const finishLocalAndCloudCancel = async (penaltyPkr = 0) => {
       await cancelAvailableRideInFirestore(bookingId).catch(() => false);
       markLocalCancelled(penaltyPkr);
       setCancelModalBooking(null);
@@ -493,15 +491,25 @@ export const PassengerBookingsView: React.FC<{
       } else {
         toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
       }
+    };
+    try {
+      const passengerTk = getRoleToken('passenger');
+      if (isLocalOnlySessionToken(passengerTk)) {
+        await finishLocalAndCloudCancel(0);
+        return;
+      }
+      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+        `/api/passenger/bookings/${bookingId}/cancel`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { reasonCode, reasonText },
+        }
+      );
+      await finishLocalAndCloudCancel(Number(res?.penaltyPkr || 0));
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err)) {
-        await cancelAvailableRideInFirestore(bookingId).catch(() => false);
-        markLocalCancelled(0);
-        setCancelModalBooking(null);
-        setTrackingBooking(null);
-        await onRefresh();
-        setTab('cancelled');
-        toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
+      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
+        await finishLocalAndCloudCancel(0);
         return;
       }
       toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));

@@ -109,6 +109,14 @@ export function isNotFoundOrOfflineError(err: unknown): boolean {
   return msg.includes('(404)') || msg.includes('not found');
 }
 
+export function isLocalOnlySessionToken(token?: string | null): boolean {
+  return Boolean(token && (token.startsWith('pr_fb_') || token.startsWith('pr_otp_')));
+}
+
+export function isSessionRejectedError(err: unknown): boolean {
+  return err instanceof ApiRequestError && (err.status === 401 || err.status === 403);
+}
+
 const LAST_ACTIVE_PORTAL_KEY = 'pr_last_active_portal';
 const EXPLICIT_LOGOUT_KEY = 'pr_explicit_logout';
 const UNIFIED_USER_KEY = 'pr_unified_session_user';
@@ -328,17 +336,16 @@ export async function apiRequest<T = any>(
     method?: string;
     body?: unknown;
     role?: UserRole;
+    token?: string;
     timeoutMs?: number;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (options.role) {
-    const token = getRoleToken(options.role);
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
+  const bearerToken = options.token || (options.role ? getRoleToken(options.role) : null);
+  if (bearerToken) {
+    headers.Authorization = `Bearer ${bearerToken}`;
   }
   const fullUrl = buildApiUrl(path);
 

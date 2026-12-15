@@ -1158,12 +1158,57 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    const rawLat = Number(req.query.lat);
+    const rawLng = Number(req.query.lng);
+    let biasLat =
+      Number.isFinite(rawLat) && rawLat >= 23.5 && rawLat <= 37.3 ? rawLat : NaN;
+    let biasLng =
+      Number.isFinite(rawLng) && rawLng >= 60.8 && rawLng <= 77.6 ? rawLng : NaN;
+
+    // If query names a specific city far from GPS bias, shift bias toward the named city
+    const CITY_BIAS_CENTERS: Array<{ re: RegExp; lat: number; lng: number }> = [
+      { re: /\b(islamabad|rawalpindi|pindi|isb|rwp)\b/i, lat: 33.63, lng: 73.06 },
+      { re: /\b(lahore|lhr)\b/i, lat: 31.52, lng: 74.35 },
+      { re: /\b(karachi|khi)\b/i, lat: 24.86, lng: 67.01 },
+      { re: /\b(peshawar)\b/i, lat: 34.01, lng: 71.52 },
+      { re: /\b(multan)\b/i, lat: 30.16, lng: 71.52 },
+      { re: /\b(faisalabad)\b/i, lat: 31.45, lng: 73.13 },
+    ];
+    for (const city of CITY_BIAS_CENTERS) {
+      if (city.re.test(q)) {
+        if (
+          !Number.isFinite(biasLat) ||
+          !Number.isFinite(biasLng) ||
+          Math.abs(biasLat - city.lat) > 1.2 ||
+          Math.abs(biasLng - city.lng) > 1.2
+        ) {
+          biasLat = city.lat;
+          biasLng = city.lng;
+        }
+        break;
+      }
+    }
+    const hasBias = Number.isFinite(biasLat) && Number.isFinite(biasLng);
+
     const apiKey = resolveServerMapsKey();
     let results: Array<{ id: string; label: string; lat: number; lng: number }> = [];
 
     // 1. Try Google Places API if key exists
     if (apiKey) {
       try {
+        const searchBody: Record<string, any> = {
+          textQuery: q,
+          regionCode: 'PK',
+          pageSize: 7,
+        };
+        if (hasBias) {
+          searchBody.locationBias = {
+            circle: {
+              center: { latitude: biasLat, longitude: biasLng },
+              radius: 45000.0,
+            },
+          };
+        }
         const upstream = await fetch('https://places.googleapis.com/v1/places:searchText', {
           method: 'POST',
           headers: {
@@ -1171,7 +1216,7 @@ export function registerAppRoutes(app: Express) {
             'X-Goog-Api-Key': apiKey,
             'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
           },
-          body: JSON.stringify({ textQuery: q, regionCode: 'PK', pageSize: 7 }),
+          body: JSON.stringify(searchBody),
           signal: AbortSignal.timeout(5000),
         });
         if (upstream.ok) {
@@ -1191,8 +1236,12 @@ export function registerAppRoutes(app: Express) {
     // 2. Fallback to Nominatim OpenStreetMap Search (Free, zero quota limit, covers Pakistan thoroughly)
     if (results.length === 0) {
       try {
+        const cleanQ = q.replace(/,\s*pakistan\s*$/i, '').trim() || q;
+        const viewboxParam = hasBias
+          ? `&viewbox=${(biasLng - 0.35).toFixed(4)},${(biasLat + 0.35).toFixed(4)},${(biasLng + 0.35).toFixed(4)},${(biasLat - 0.35).toFixed(4)}`
+          : '';
         const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q + ', Pakistan')}&countrycodes=pk&limit=7`,
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(cleanQ + ', Pakistan')}&countrycodes=pk&limit=7${viewboxParam}`,
           {
             headers: { 'User-Agent': 'ProRiderAI-App/1.0' },
             signal: AbortSignal.timeout(6000),
@@ -1212,9 +1261,17 @@ export function registerAppRoutes(app: Express) {
       }
     }
 
-    // 3. Ultimate Pakistan Landmark Dictionary Fallback
+    // 3. Ultimate Pakistan Landmark Dictionary Fallback (ignore generic words so unrelated cities/areas don't falsely match)
     if (results.length === 0) {
       const lower = q.toLowerCase();
+      const genericStopWords = new Set([
+        'pakistan', 'islamabad', 'rawalpindi', 'lahore', 'karachi', 'peshawar', 'multan',
+        'town', 'phase', 'sector', 'block', 'street', 'road', 'markaz', 'market', 'main', 'near',
+      ]);
+      const significantWords = lower
+        .split(/[\s,/]+/)
+        .map((w) => w.trim())
+        .filter((w) => w.length >= 3 && !genericStopWords.has(w));
       const database: Array<{ label: string; lat: number; lng: number }> = [
         { label: 'Islamabad International Airport, Islamabad', lat: 33.5602, lng: 72.8526 },
         { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485 },
@@ -1230,7 +1287,10 @@ export function registerAppRoutes(app: Express) {
         { label: 'Sector G-9 Markaz, Islamabad', lat: 33.6792, lng: 73.0381 },
       ];
       results = database
-        .filter((item) => item.label.toLowerCase().includes(lower) || lower.split(/\s+/).some((w) => item.label.toLowerCase().includes(w)))
+        .filter((item) => {
+          const lbl = item.label.toLowerCase();
+          return lbl.includes(lower) || (significantWords.length > 0 && significantWords.some((w) => lbl.includes(w)));
+        })
         .map((item, idx) => ({
           id: `db_${idx}`,
           label: item.label,
@@ -6168,6 +6228,96 @@ If a field is not present in this specific image, return empty string "" for tha
     } catch {
       res.status(503).json({ error: 'Unable to verify Google Sign-In session right now.' });
     }
+  });
+
+  // Seamless Cross-Portal Session Token Exchange (Passenger <-> Partner)
+  app.post('/api/auth/switch-portal', requireAuth, (req: AuthedRequest, res: Response) => {
+    const targetRole = req.body?.targetRole === 'partner' ? 'partner' : req.body?.targetRole === 'passenger' ? 'passenger' : null;
+    if (!targetRole) {
+      res.status(400).json({ error: 'Valid targetRole (passenger or partner) is required.' });
+      return;
+    }
+
+    const sourceUser = db.prepare('SELECT * FROM users WHERE id = ?').get(req.auth!.sub) as any;
+    if (!sourceUser) {
+      res.status(404).json({ error: 'Authenticated account not found.' });
+      return;
+    }
+
+    let targetUser =
+      sourceUser.role === targetRole
+        ? sourceUser
+        : (sourceUser.email && !sourceUser.email.endsWith('@prorider.pk')
+            ? db.prepare('SELECT * FROM users WHERE role = ? AND lower(email) = lower(?)').get(targetRole, sourceUser.email)
+            : null) ||
+          (sourceUser.phone && !String(sourceUser.phone).startsWith('G-')
+            ? findUserByNormalizedPhone(targetRole, sourceUser.phone)
+            : null);
+
+    if (!targetUser) {
+      const newId = genId(targetRole === 'partner' ? 'PRT' : 'PSG');
+      const safePhone =
+        sourceUser.phone || `G-${crypto.randomBytes(5).toString('hex')}`;
+      const safeEmail =
+        sourceUser.email || `${newId.toLowerCase()}@prorider.pk`;
+      db.transaction(() => {
+        db.prepare(`
+          INSERT INTO users (id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          newId,
+          targetRole,
+          sourceUser.full_name || (targetRole === 'partner' ? 'Pro Partner' : 'Passenger'),
+          safePhone,
+          sourceUser.whatsapp || '',
+          safeEmail,
+          hashPassword(crypto.randomBytes(24).toString('hex')),
+          sourceUser.city || 'Islamabad',
+          sourceUser.phone_verified ? 1 : 0
+        );
+        if (targetRole === 'partner') {
+          db.prepare(`
+            INSERT OR IGNORE INTO partner_profiles (user_id, verification_status, vehicle_category_id, seating_capacity, operating_city)
+            VALUES (?, 'incomplete', 'fleet-comfort-plus', 4, ?)
+          `).run(newId, sourceUser.city || 'Islamabad');
+        }
+      })();
+      targetUser = db.prepare('SELECT * FROM users WHERE id = ?').get(newId) as any;
+    }
+
+    if (targetUser.status === 'suspended') {
+      res.status(403).json({ error: `This ${targetRole} account is suspended.` });
+      return;
+    }
+
+    const token = signAuthToken({
+      sub: targetUser.id,
+      role: targetRole,
+      email: targetUser.email || '',
+      tv: targetUser.token_version || 1,
+    });
+    const { password_hash: _ph, ...safeUser } = targetUser;
+    let partnerProfile: any = undefined;
+    if (targetRole === 'partner') {
+      db.prepare(`INSERT OR IGNORE INTO partner_profiles (user_id, operating_city) VALUES (?, ?)`).run(
+        targetUser.id,
+        targetUser.city || 'Islamabad'
+      );
+      const rawPp = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(targetUser.id) as any;
+      if (rawPp) {
+        let svc: any[] = ['pick_and_drop'];
+        try {
+          svc = JSON.parse(rawPp.service_eligibility || '[]');
+        } catch {
+          svc = ['pick_and_drop'];
+        }
+        partnerProfile = {
+          ...rawPp,
+          service_eligibility: Array.isArray(svc) && svc.length ? svc : ['pick_and_drop'],
+        };
+      }
+    }
+    res.json({ token, user: safeUser, partnerProfile });
   });
 
   // ===========================================================================

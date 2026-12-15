@@ -20,10 +20,12 @@ import {
   FileText,
   Flame,
   Globe,
+  Loader2,
   Lock,
   LogOut,
   MapPin,
   MessageSquare,
+  Mic,
   Minus,
   Moon,
   MoreHorizontal,
@@ -388,6 +390,16 @@ export const PartnerRequestsView: React.FC<{
   const ringedRideIdsRef = useRef<Set<string>>(new Set());
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
+  const [liveVoiceState, setLiveVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+
+  useEffect(() => {
+    const onVoiceState = (ev: Event) => {
+      const next = (ev as CustomEvent<{ state?: 'idle' | 'connecting' | 'live' | 'error' }>)?.detail?.state;
+      if (next) setLiveVoiceState(next);
+    };
+    window.addEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+    return () => window.removeEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+  }, []);
 
   // Pillar 4 (Intelligent Driver Fatigue Assistant) + Masked In-App Comm in Active Ride Overlay
   const onlineStartedAtRef = useRef<number | null>(profile.is_online === 1 ? Date.now() : null);
@@ -1253,27 +1265,57 @@ export const PartnerRequestsView: React.FC<{
             : 'bg-white/96 border-ds-gold/25 text-ds-text shadow-[0_6px_18px_rgba(13,13,16,0.08)]'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 w-full">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
             <LuxuryMonogram size="sm" dark={isDark} className="shrink-0" />
             <div className="inline-flex items-center gap-1 min-w-0 whitespace-nowrap">
-              <span className="pr-no-recolor pr-wordmark-gold-black font-display font-black text-[17px] sm:text-[20px] leading-none tracking-tight">
+              <span className="pr-no-recolor pr-wordmark-gold-black font-display font-black text-[15px] sm:text-[19px] leading-none tracking-tight">
                 PRO RIDER
               </span>
-              <span className="pr-no-recolor inline-flex items-center justify-center px-1.5 py-[2px] rounded-md bg-[#0D0D10] border border-[#D4A017]/75 text-[#F5D266] font-display font-black text-[8.5px] leading-none tracking-wider">
+              <span className="pr-no-recolor hidden sm:inline-flex items-center justify-center px-1.5 py-[2px] rounded-md bg-[#0D0D10] border border-[#D4A017]/75 text-[#F5D266] font-display font-black text-[8.5px] leading-none tracking-wider">
                 AI
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {uiControls.aiAssistantEnabled && uiControls.aiPartnerEnabled && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
+                aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
+                className={`pr-no-3d pr-no-recolor inline-flex items-center justify-center gap-1.5 h-9 min-w-[5.25rem] sm:min-w-[6.25rem] px-3 sm:px-3.5 rounded-full border text-xs font-black tracking-wide transition-all active:scale-95 cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.28)] ${
+                  liveVoiceState === 'live'
+                    ? 'bg-red-600 border-white text-white animate-pulse'
+                    : liveVoiceState === 'connecting'
+                    ? 'bg-[#F4C430] border-white text-[#09090C]'
+                    : 'bg-[#0D0D10] border-[#D4A017] text-[#F5D266] hover:brightness-110'
+                }`}
+              >
+                {liveVoiceState === 'connecting' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : liveVoiceState === 'live' ? (
+                  <PhoneOff className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="whitespace-nowrap">
+                  {liveVoiceState === 'live'
+                    ? tr(lang, 'Stop AI', 'بند')
+                    : liveVoiceState === 'connecting'
+                    ? tr(lang, 'Wait...', 'صبر...')
+                    : tr(lang, 'AI Voice', 'اے آئی')}
+                </span>
+              </button>
+            )}
+
             {/* Compact Online / Offline Pill Switch right beside PRO RIDER AI & 3-Dots */}
             <button
               type="button"
               role="switch"
               aria-checked={Boolean(profile.is_online)}
               onClick={() => void onToggleOnline?.(!profile.is_online)}
-              className={`pr-no-3d pr-no-recolor relative inline-flex items-center gap-1.5 h-9 pl-2.5 pr-2 rounded-full border text-[11px] font-black tracking-tight transition-all active:scale-95 cursor-pointer shadow-xs ${
+              className={`pr-no-3d pr-no-recolor relative inline-flex items-center gap-1 h-9 pl-2 pr-1.5 sm:pl-2.5 sm:pr-2 rounded-full border text-[11px] font-black tracking-tight transition-all active:scale-95 cursor-pointer shadow-xs ${
                 profile.is_online
                   ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 border-emerald-300/80 text-white shadow-[0_3px_12px_rgba(16,185,129,0.38)]'
                   : 'bg-[#12131A] border-[#D4A017]/70 text-[#F5D266] shadow-[0_3px_10px_rgba(0,0,0,0.22)]'

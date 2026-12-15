@@ -36,7 +36,15 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import type { Booking, FleetCategory, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
-import { apiRequest, buildApiUrl, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  apiRequest,
+  buildApiUrl,
+  getRoleToken,
+  isBackendOfflineError,
+  isLocalOnlySessionToken,
+  isNotFoundOrOfflineError,
+  isSessionRejectedError,
+} from '../../utils/api';
 import {
   buildBookingWhatsAppUrl,
   extractValidGpsCoord,
@@ -690,6 +698,11 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       await onRefreshBookings();
     };
     try {
+      const passengerTk = getRoleToken('passenger');
+      if (isLocalOnlySessionToken(passengerTk)) {
+        await finalize(0);
+        return;
+      }
       const res = await apiRequest(`/api/passenger/bookings/${activeBooking.id}/cancel`, {
         method: 'POST',
         role: 'passenger',
@@ -697,7 +710,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       });
       await finalize(Number(res?.penaltyPkr || 0));
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err)) {
+      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
         await finalize(0);
         return;
       }

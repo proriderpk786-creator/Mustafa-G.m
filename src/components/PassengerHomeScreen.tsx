@@ -23,8 +23,10 @@ import {
   Minus,
   Music,
   Navigation,
+  PhoneOff,
   Plus,
   PlusCircle,
+  Radio,
   Route as RouteIcon,
   Search,
   ShieldCheck,
@@ -163,6 +165,16 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   const showInlineAiBtn = uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled;
   const homeModeLayout = layoutConfig.passengerHomeModeLayout;
   const swipeStartXRef = useRef<number | null>(null);
+  const [liveVoiceState, setLiveVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+
+  useEffect(() => {
+    const onVoiceState = (ev: Event) => {
+      const next = (ev as CustomEvent<{ state?: 'idle' | 'connecting' | 'live' | 'error' }>)?.detail?.state;
+      if (next) setLiveVoiceState(next);
+    };
+    window.addEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+    return () => window.removeEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+  }, []);
 
   const fleetCategories = useMemo<FleetCategory[]>(() => {
     return (config?.fleet || []).filter((f) => f && Number(f.is_active) !== 0);
@@ -1794,7 +1806,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       disabled={submittingInstant}
                       onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
                       className={`pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-ds-cta ${
-                        showInlineAiBtn ? 'ps-4 pe-20' : 'px-5'
+                        showInlineAiBtn ? 'ps-4 pe-28' : 'px-5'
                       } py-3 rounded-2xl bg-[#F4C430] hover:bg-[#FFD84D] text-[#09090C] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-md active:scale-[0.98] disabled:opacity-55`}
                     >
                       {submittingInstant ? (
@@ -1820,13 +1832,29 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }));
+                          window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'));
                         }}
                         aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
-                        className="pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 px-2.5 py-1.5 rounded-xl border border-[#FFE17D] bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_5px_12px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,225,125,0.4)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all"
+                        className={`pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 min-w-[4.75rem] px-3.5 py-2 rounded-xl border text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-[0_6px_14px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,225,125,0.45)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all ${
+                          liveVoiceState === 'live'
+                            ? 'border-white bg-red-600 text-white animate-pulse'
+                            : liveVoiceState === 'connecting'
+                            ? 'border-white bg-amber-400 text-[#09090C]'
+                            : 'border-[#FFE17D] bg-[#0D0D10] text-[#F4C430]'
+                        }`}
                       >
-                        <Mic className="w-3.5 h-3.5 shrink-0" />
-                        <span>{tr(lang, 'AI', 'اے آئی')}</span>
+                        {liveVoiceState === 'connecting' ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : liveVoiceState === 'live' ? (
+                          <PhoneOff className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Mic className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {liveVoiceState === 'live'
+                            ? tr(lang, 'Stop', 'بند')
+                            : tr(lang, 'AI', 'اے آئی')}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -2019,7 +2047,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       disabled={submittingInstant}
                       onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
                       className={`pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-ds-cta ${
-                        showInlineAiBtn ? 'ps-4 pe-20' : 'px-5'
+                        showInlineAiBtn ? 'ps-4 pe-28' : 'px-5'
                       } py-3 rounded-full bg-gradient-to-r from-[#F9DD82] via-[#F4C847] to-[#E9B930] hover:brightness-105 text-[#14120C] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-[0_10px_24px_-8px_rgba(212,160,23,0.55)] active:scale-[0.98] disabled:opacity-55 transition-all`}
                     >
                       {submittingInstant ? (
@@ -2045,13 +2073,29 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }));
+                          window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'));
                         }}
                         aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
-                        className="pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 px-2.5 py-1.5 rounded-full border border-[#FFE17D] bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_5px_12px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,225,125,0.42)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all"
+                        className={`pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 min-w-[4.75rem] px-3.5 py-2 rounded-full border text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-[0_6px_14px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,225,125,0.45)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all ${
+                          liveVoiceState === 'live'
+                            ? 'border-white bg-red-600 text-white animate-pulse'
+                            : liveVoiceState === 'connecting'
+                            ? 'border-white bg-amber-400 text-[#09090C]'
+                            : 'border-[#FFE17D] bg-[#0D0D10] text-[#F4C430]'
+                        }`}
                       >
-                        <Mic className="w-3.5 h-3.5 shrink-0" />
-                        <span>{tr(lang, 'AI', 'اے آئی')}</span>
+                        {liveVoiceState === 'connecting' ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : liveVoiceState === 'live' ? (
+                          <PhoneOff className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Mic className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {liveVoiceState === 'live'
+                            ? tr(lang, 'Stop', 'بند')
+                            : tr(lang, 'AI', 'اے آئی')}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -2355,7 +2399,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       disabled={submittingInstant}
                       onClick={() => (dropoff ? handleLaunchInstantSearchNow() : openFullScreenSearch('pickup'))}
                       className={`pr-no-3d pr-no-recolor pr-on-accent w-full min-h-ds-cta ${
-                        showInlineAiBtn ? 'ps-4 pe-20' : 'px-5'
+                        showInlineAiBtn ? 'ps-4 pe-28' : 'px-5'
                       } py-3 rounded-ds-xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink border border-ds-gold-deep/40 font-extrabold text-ds-sm sm:text-ds-base flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55`}
                     >
                       {submittingInstant ? (
@@ -2384,13 +2428,29 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          window.dispatchEvent(new CustomEvent('open-prorider-ai-copilot', { detail: { tab: 'voice' } }));
+                          window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'));
                         }}
                         aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
-                        className="pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 px-2.5 py-1.5 rounded-xl border border-[#FFE17D] bg-[#0D0D10] text-[#F4C430] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_5px_12px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,225,125,0.4)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all"
+                        className={`pr-no-3d pr-no-recolor absolute end-1.5 top-1/2 -translate-y-[54%] z-10 min-w-[4.75rem] px-3.5 py-2 rounded-xl border text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-[0_6px_14px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,225,125,0.45)] hover:brightness-110 active:translate-y-[-48%] active:scale-95 transition-all ${
+                          liveVoiceState === 'live'
+                            ? 'border-white bg-red-600 text-white animate-pulse'
+                            : liveVoiceState === 'connecting'
+                            ? 'border-white bg-amber-400 text-[#09090C]'
+                            : 'border-[#FFE17D] bg-[#0D0D10] text-[#F4C430]'
+                        }`}
                       >
-                        <Mic className="w-3.5 h-3.5 shrink-0" />
-                        <span>{tr(lang, 'AI', 'اے آئی')}</span>
+                        {liveVoiceState === 'connecting' ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : liveVoiceState === 'live' ? (
+                          <PhoneOff className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Mic className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {liveVoiceState === 'live'
+                            ? tr(lang, 'Stop', 'بند')
+                            : tr(lang, 'AI', 'اے آئی')}
+                        </span>
                       </button>
                     )}
                   </div>

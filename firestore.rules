@@ -187,7 +187,16 @@ service cloud.firestore {
         ])
         && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 && data.uid == expectedUid
         && data.docType is string
-        && data.docType in ['profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'vehicle_registration', 'vehicle_photo']
+        && data.docType in [
+          'profile_photo',
+          'cnic_front',
+          'cnic_back',
+          'driving_licence',
+          'driving_licence_back',
+          'vehicle_registration',
+          'vehicle_registration_back',
+          'vehicle_photo'
+        ]
         && data.docType == expectedDocType
         && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
         && data.fileDataUrl is string && data.fileDataUrl.size() >= 1 && data.fileDataUrl.size() <= 800000

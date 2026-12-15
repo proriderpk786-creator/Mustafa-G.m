@@ -129,6 +129,7 @@ ACTION-FIRST BOOKING & UI CONTROL RULES:
 - Defaults when unspecified: pickupQuery="current_location" (auto-uses live GPS), bookingMode="go_now" (use "schedule" ONLY if user mentions monthly/package/daily/ماہانہ/روزانہ), serviceType="pick_and_drop", vehiclePreference="economy".
 - When the user mentions ANY destination (e.g. "Blue Area jana hai", "میری لوکیشن سے سینٹورس کی رائیڈ بک کرو", "airport ride"):
   * IMMEDIATELY call prepare_passenger_ride in this turn!
+  * LOCATION PRECISION: Always preserve the user's EXACT phase, sector, sub-sector, block, street, and city name in standard English/Latin spelling (e.g. "Bahria Town Phase 4", "Bahria Town Phase 8", "DHA Phase 5", "G-14/3", "I-14") — NEVER drop or alter Phase/Sector numbers.
   * Set autoSubmit=true ONLY if user explicitly tells you to book/dispatch/confirm right now (e.g. "بک کر دو", "کنفرم کر دو", "book now", "find driver"). Otherwise set autoSubmit=false so the app fills pickup, dropoff, route, and opens the Confirm Bill modal cleanly, and then ask ONE short yes/no confirmation question.
 - When user replies confirming ("ہاں", "جی کر دیں", "confirm", "yes", "book it"): IMMEDIATELY call confirm_create_booking!
 - For UI navigation or button triggers ("show my rides", "wallet kholo", "instant booking kholo", "reset GPS", "cancel"): call navigate_passenger_screen or click_ui_action directly.
@@ -495,11 +496,13 @@ const PASSENGER_LIVE_TOOLS: FunctionDeclaration[] = [
       properties: {
         pickupQuery: {
           type: Type.STRING,
-          description: 'Pickup sector/landmark or "current_location" to use passenger live GPS.',
+          description:
+            'Pickup sector/phase/landmark in full (preserve exact Phase/Sector/Block/Street numbers like "Bahria Town Phase 4", "G-14/3", "F-10/2"; prefer English/Latin spelling), or "current_location" to use passenger live GPS.',
         },
         dropoffQuery: {
           type: Type.STRING,
-          description: 'Drop-off landmark/sector/destination.',
+          description:
+            'Exact drop-off landmark, society, phase, sector, or address in standard English/Latin spelling (e.g. "Bahria Town Phase 4, Rawalpindi", "Bahria Town Phase 8", "DHA Phase 5", "I-14 Islamabad"). NEVER drop or shorten Phase/Sector/Block numbers.',
         },
         bookingMode: {
           type: Type.STRING,
@@ -780,6 +783,7 @@ CRITICAL ACTION-FIRST RULES:
 - For informational Q&A (fares, driver/passenger facilities, helpline, how booking works), answer immediately without calling tools.
 - When the passenger DOES name a destination (e.g. "Blue Area jana hai", "F-10 se Centaurus"):
   * Default automatically: pickupQuery="current_location" (if pickup not stated), bookingMode="go_now" (unless they ask for monthly/package/schedule), vehiclePreference="economy" (unless stated).
+  * LOCATION PRECISION: Always pass the exact Phase, Sector, Sub-sector, Block, or Street number into prepare_passenger_ride using standard English/Latin spelling (e.g. "Bahria Town Phase 4", "Bahria Town Phase 8", "DHA Phase 5", "G-14/3", "I-14"). NEVER drop Phase/Sector numbers.
   * IMMEDIATELY call prepare_passenger_ride (autoSubmit=true ONLY if they explicitly command "book now / confirm karo / ابھی بک کر دو"; otherwise autoSubmit=false so the screen & bill open immediately), then state exact Pickup, Drop-off, and PKR fare in 1 concise sentence and ask once to confirm.
 - When user says yes/confirm/book it/ہاں کر دیں: immediately call confirm_create_booking!
 - Use navigate_passenger_screen and click_ui_action to switch screens or press buttons on demand.

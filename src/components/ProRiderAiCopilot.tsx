@@ -247,6 +247,10 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const voiceConnectTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent('prorider-live-voice-state', { detail: { state: voiceState } }));
+  }, [voiceState]);
+
+  useEffect(() => {
     if (
       voiceState !== 'live' ||
       !liveDispatchAlert?.id ||
@@ -458,13 +462,22 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               lastSentContextRef.current = initialSummary;
               ws.send(JSON.stringify({ type: 'contextUpdate', systemInstruction: initialSummary }));
             }
-            if (
+            const hasPendingDispatchAlert = Boolean(
               liveDispatchAlert?.id &&
-              liveDispatchAlert?.text &&
-              !sentDispatchAlertIdsRef.current.has(liveDispatchAlert.id)
-            ) {
+                liveDispatchAlert?.text &&
+                !sentDispatchAlertIdsRef.current.has(liveDispatchAlert.id)
+            );
+            if (hasPendingDispatchAlert && liveDispatchAlert?.id && liveDispatchAlert?.text) {
               sentDispatchAlertIdsRef.current.add(liveDispatchAlert.id);
               ws.send(JSON.stringify({ type: 'dispatchAlert', text: liveDispatchAlert.text }));
+            } else {
+              const greetInstruction =
+                lang === 'ur'
+                  ? persona === 'partner'
+                    ? 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتا ہوں؟" پھر فوراً سنیں۔'
+                    : 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آپ کی کیا مدد کر سکتا ہوں؟" پھر فوراً سنیں۔'
+                  : 'Greet the user immediately right now in a warm, natural voice before they speak: "Welcome to PRO RIDER! How can I help you today?" (or in Urdu if preferred), and then listen for their reply.';
+              ws.send(JSON.stringify({ type: 'text', text: greetInstruction }));
             }
           } else if (msg.type === 'audio' && msg.data) {
             enqueuePcm24kAudio(msg.data);

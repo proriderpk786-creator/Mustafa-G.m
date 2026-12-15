@@ -89,7 +89,15 @@ import type {
   SeatGender,
   ServiceType,
 } from '../../types';
-import { apiRequest, buildApiUrl, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  apiRequest,
+  buildApiUrl,
+  getRoleToken,
+  isBackendOfflineError,
+  isLocalOnlySessionToken,
+  isNotFoundOrOfflineError,
+  isSessionRejectedError,
+} from '../../utils/api';
 import {
   getCurrentGpsPosition,
   matchFleetCategory,
@@ -1573,6 +1581,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       if (target) {
         setCancelModalBooking(target);
       }
+    } else if (detail.action === 'booking_cancelled') {
+      setCancelModalBooking(null);
+      setTrackedBookingId(null);
+      setConfirmedBooking(null);
+      setViewActiveTripTab(false);
+      resetWizardInputs(bookingMode);
+      setCurrentStep(0);
     } else if (detail.action === 'reset_gps_pickup') {
       userTouchedPickupRef.current = false;
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -1661,6 +1676,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       await onRefreshBookings();
     };
     try {
+      const passengerTk = getRoleToken('passenger');
+      if (isLocalOnlySessionToken(passengerTk)) {
+        await finalizeCancellation(0);
+        return;
+      }
       const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
         `/api/passenger/bookings/${bookingToCancel.id}/cancel`,
         {
@@ -1671,7 +1691,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       );
       await finalizeCancellation(Number(res?.penaltyPkr || 0));
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err)) {
+      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
         await finalizeCancellation(0);
         return;
       }
@@ -4798,6 +4818,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       ? tr(lang, 'Queued in Rides — Searching Captains', 'رائیڈز میں شامل — کیپٹن تلاش جاری')
                       : liveStage === 'active'
                       ? tr(lang, 'Ride Confirmed — Active!', 'رائیڈ کنفرم ہو گئی — ایکٹیو!')
+                      : liveStage === 'cancelled'
+                      ? tr(lang, 'Ride Cancelled', 'رائیڈ منسوخ ہو گئی')
                       : tr(lang, 'Trip Safely Completed!', 'سفر مکمل ہو گیا!')}
                   </h2>
                   <p className="text-ds-xs mt-1 max-w-md mx-auto leading-relaxed text-ds-text-muted">
@@ -4812,6 +4834,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           lang,
                           `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} has been confirmed by Admin for your ride.` : 'A verified Pro Partner has confirmed your ride.'} Open Active rides to track live arrival.`,
                           `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} کو ایڈمن نے آپ کی رائیڈ کے لیے کنفرم کر دیا ہے۔` : 'تصدیق شدہ پرو پارٹنر آپ کی رائیڈ کے لیے کنفرم ہو چکا ہے۔'} لائیو ٹریکنگ کے لیے ایکٹیو رائیڈز کھولیں۔`
+                        )
+                      : liveStage === 'cancelled'
+                      ? tr(
+                          lang,
+                          'This ride request was cancelled cleanly. You can book a new ride anytime.',
+                          'یہ رائیڈ درخواست منسوخ کر دی گئی ہے۔ آپ کسی بھی وقت نئی رائیڈ بُک کر سکتے ہیں۔'
                         )
                       : tr(
                           lang,

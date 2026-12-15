@@ -380,7 +380,16 @@
         },
         "docType": {
           "type": "string",
-          "enum": ["profile_photo", "cnic_front", "cnic_back", "driving_licence", "vehicle_registration", "vehicle_photo"]
+          "enum": [
+            "profile_photo",
+            "cnic_front",
+            "cnic_back",
+            "driving_licence",
+            "driving_licence_back",
+            "vehicle_registration",
+            "vehicle_registration_back",
+            "vehicle_photo"
+          ]
         },
         "fileName": {
           "type": "string",
