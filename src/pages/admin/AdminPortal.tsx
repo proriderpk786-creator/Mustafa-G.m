@@ -72,7 +72,7 @@ import {
 } from '../../utils/api';
 import { isRidePurged, isScheduledPendingExpired, purgeAllLocalRidesCache } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
-import { playRideBell } from '../../utils/rideBell';
+import { playNotificationBell } from '../../utils/rideBell';
 import type {
   AppThemeId,
   AuthLayoutId,
@@ -952,7 +952,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (fresh.length > 0) {
       fresh.forEach((a) => notifiedAlertKeysRef.current!.add(a.key));
       try {
-        playRideBell(undefined, 1800);
+        playNotificationBell(undefined, 3);
       } catch {
         // ignore autoplay restrictions
       }
@@ -4067,6 +4067,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           return (
             <FleetManagementTab
               fleet={effectiveFleet}
+              settings={settings}
               lang={lang}
               onReload={async () => {
                 await loadAll();

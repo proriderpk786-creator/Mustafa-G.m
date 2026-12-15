@@ -32,7 +32,7 @@ import {
 } from '../utils/permissions';
 import {
   getSavedRideBellSound,
-  playRideBell,
+  playNotificationBell,
   RIDE_BELL_OPTIONS,
   saveRideBellSound,
   type RideBellSoundId,
@@ -210,7 +210,7 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
       void toggleAppPermission('ride_bell', true, role).then((st) => {
         setSnapshot((prev) => ({ ...prev, ride_bell: st }));
       });
-      playRideBell(toneId);
+      playNotificationBell(toneId, 3);
     } else {
       setSnapshot((prev) => ({ ...prev, ride_bell: 'prompt' }));
     }
@@ -409,7 +409,7 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
                     })}
                     <button
                       type="button"
-                      onClick={() => playRideBell(bellTone === 'muted' ? 'soft_gold' : bellTone)}
+                      onClick={() => playNotificationBell(bellTone === 'muted' ? 'soft_gold' : bellTone, 3)}
                       className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-ds-obsidian text-ds-gold-bright text-ds-2xs font-bold"
                     >
                       <Volume2 className="w-3 h-3" />

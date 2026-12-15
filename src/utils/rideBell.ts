@@ -106,6 +106,7 @@ export function saveRideBellSound(sound: RideBellSoundId, role: 'passenger' | 'p
 let sharedAudioCtx: AudioContext | null = null;
 let activeOscillators: OscillatorNode[] = [];
 let activeStopTimer: number | null = null;
+let activeCustomAudio: HTMLAudioElement | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -138,6 +139,15 @@ export function stopRideBell(): void {
   if (activeStopTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(activeStopTimer);
     activeStopTimer = null;
+  }
+  if (activeCustomAudio) {
+    try {
+      activeCustomAudio.pause();
+      activeCustomAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeCustomAudio = null;
   }
   for (const osc of activeOscillators) {
     try {
@@ -182,15 +192,7 @@ function playTone(
   activeOscillators.push(osc);
 }
 
-export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000): boolean {
-  const sound = overrideSound ?? getSavedRideBellSound();
-  if (sound === 'muted') {
-    stopRideBell();
-    return false;
-  }
-
-  stopRideBell();
-
+function tryPlayCustomBellAudio(maxDurationMs: number): boolean {
   try {
     let customAudioUrl = '';
     try {
@@ -201,11 +203,139 @@ export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000)
     if (customAudioUrl && customAudioUrl.startsWith('http')) {
       const audio = new Audio(customAudioUrl);
       audio.volume = 0.9;
+      audio.loop = false;
+      activeCustomAudio = audio;
       void audio.play().catch(() => {});
+      if (typeof window !== 'undefined') {
+        activeStopTimer = window.setTimeout(() => {
+          stopRideBell();
+        }, Math.max(1200, maxDurationMs));
+      }
       return true;
     }
   } catch {
     // fallback to synthesizer
+  }
+  return false;
+}
+
+/**
+ * Plays a strictly bounded notification chime (default: 3 chimes then stops).
+ * Use this for all general notifications (ride updates, offers, confirmations, chat/admin alerts).
+ */
+export function playNotificationBell(overrideSound?: RideBellSoundId, chimes = 3): boolean {
+  const sound = overrideSound ?? getSavedRideBellSound();
+  if (sound === 'muted') {
+    stopRideBell();
+    return false;
+  }
+
+  stopRideBell();
+
+  const count = Math.max(1, Math.min(3, Math.round(chimes || 3)));
+  if (tryPlayCustomBellAudio(3200)) {
+    return true;
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([160, 120, 160, 120, 160]);
+    }
+  } catch {
+    // ignore vibrate restrictions
+  }
+
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+
+  try {
+    let totalSec = 2.4;
+    if (sound === 'slow_gentle') {
+      const step = 0.92;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 523.25, t, 0.36, 'sine', 0.16);
+        playTone(ctx, 659.25, t + 0.18, 0.48, 'sine', 0.15);
+      }
+      totalSec = count * step + 0.5;
+    } else if (sound === 'desi_ghanti') {
+      const step = 0.72;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 740.0, t, 0.45, 'triangle', 0.22);
+        playTone(ctx, 1480.0, t, 0.32, 'sine', 0.11);
+        playTone(ctx, 2217.46, t + 0.01, 0.18, 'sine', 0.07);
+      }
+      totalSec = count * step + 0.4;
+    } else if (sound === 'desi_tabla_chime') {
+      const step = 0.78;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 392.0, t, 0.22, 'triangle', 0.21);
+        playTone(ctx, 659.25, t + 0.14, 0.34, 'sine', 0.2);
+      }
+      totalSec = count * step + 0.4;
+    } else if (sound === 'pak_chime') {
+      const step = 0.76;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 587.33, t, 0.18, 'sine', 0.19);
+        playTone(ctx, 880.0, t + 0.13, 0.28, 'sine', 0.21);
+        playTone(ctx, 1174.66, t + 0.26, 0.36, 'triangle', 0.18);
+      }
+      totalSec = count * step + 0.45;
+    } else if (sound === 'classic_bell') {
+      const step = 0.75;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 587.33, t, 0.22, 'triangle', 0.22);
+        playTone(ctx, 880.0, t + 0.14, 0.36, 'sine', 0.24);
+      }
+      totalSec = count * step + 0.4;
+    } else if (sound === 'urgent_dispatch') {
+      const step = 0.65;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 783.99, t, 0.14, 'triangle', 0.23);
+        playTone(ctx, 1046.5, t + 0.1, 0.22, 'triangle', 0.23);
+      }
+      totalSec = count * step + 0.35;
+    } else {
+      // soft_gold: 3 smooth warm ascending chimes
+      const step = 0.78;
+      for (let i = 0; i < count; i++) {
+        const t = i * step;
+        playTone(ctx, 523.25, t, 0.24, 'sine', 0.19);
+        playTone(ctx, 783.99, t + 0.12, 0.28, 'sine', 0.2);
+        playTone(ctx, 1046.5, t + 0.24, 0.38, 'sine', 0.21);
+      }
+      totalSec = count * step + 0.45;
+    }
+
+    if (typeof window !== 'undefined') {
+      activeStopTimer = window.setTimeout(() => {
+        activeOscillators = [];
+        activeStopTimer = null;
+      }, Math.round(totalSec * 1000) + 120);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000): boolean {
+  const sound = overrideSound ?? getSavedRideBellSound();
+  if (sound === 'muted') {
+    stopRideBell();
+    return false;
+  }
+
+  stopRideBell();
+
+  const totalSec = Math.max(1.2, Math.min(20, durationMs / 1000));
+  if (tryPlayCustomBellAudio(Math.round(totalSec * 1000))) {
+    return true;
   }
 
   try {
@@ -218,8 +348,6 @@ export function playRideBell(overrideSound?: RideBellSoundId, durationMs = 5000)
 
   const ctx = getAudioContext();
   if (!ctx) return false;
-
-  const totalSec = Math.max(1.2, Math.min(20, durationMs / 1000));
 
   try {
     if (sound === 'slow_gentle') {

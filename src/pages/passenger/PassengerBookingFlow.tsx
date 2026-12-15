@@ -14,10 +14,12 @@ import {
   Clock,
   Crosshair,
   Edit2,
+  ExternalLink,
   FileText,
   Info,
   Loader2,
   MapPin,
+  Maximize2,
   MessageCircle,
   MessageSquare,
   Minus,
@@ -125,6 +127,11 @@ import {
   getGoNowOfferBounds,
   getGoNowRatePerKm,
 } from '../../utils/instantFarePricing';
+import {
+  calculateMonthlyScheduleFare,
+  getMonthlyOfferMinFare,
+  PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
+} from '../../utils/scheduledFarePricing';
 import { shareBookingPdf } from '../../utils/pdfGenerator';
 
 const getLocalPassengerBookingsKey = (userId?: string) => `pr_local_bookings_passenger_${userId || 'guest'}`;
@@ -218,8 +225,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     boostAvailableRideFareInFirestore,
     submitAvailableRideRatingInFirestore,
   } = useFirebase();
-  const { isDark, layoutConfig } = useTheme();
-  const fleetStepLayout = layoutConfig.fleetStepLayout;
+  const { isDark } = useTheme();
 
   // Initialize booking mode & service type (supports direct launch from home poster buttons)
   const [bookingMode, setBookingMode] = useState<'go_now' | 'schedule'>(() => {
@@ -327,6 +333,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [lastWhatsAppUrl, setLastWhatsAppUrl] = useState<string | null>(null);
   const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
   const [cancellingTrackingId, setCancellingTrackingId] = useState<string | null>(null);
+  const [homeResetNonce, setHomeResetNonce] = useState<number>(0);
   const [routeBrowserOpen, setRouteBrowserOpen] = useState(false);
   const [matchingRoutesCount, setMatchingRoutesCount] = useState<number | null>(null);
   const [checkingMatchingRoutes, setCheckingMatchingRoutes] = useState(false);
@@ -424,6 +431,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     setSubmitError(null);
     setPredictiveRoute(null);
     setDynamicPricing(null);
+    setHomeResetNonce((n) => n + 1);
+  };
+
+  const handleCancelDraftAndGoHome = () => {
+    setCancelModalBooking(null);
+    setTrackedBookingId(null);
+    setConfirmedBooking(null);
+    setViewActiveTripTab(false);
+    resetWizardInputs(bookingMode);
+    setCurrentStep(0);
+    toast.info(tr(lang, 'Booking cancelled — returned to Home.', 'بُکنگ منسوخ کر دی گئی — ہوم اسکرین پر واپس آ گئے۔'));
   };
 
   // Secondary Active Trip Drawer State
@@ -488,9 +506,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       setDropoff(draft.dropoff);
       setRoute(draft.route);
       setSelectedVehicleId(draft.vehicleCategoryId);
-      const customFare = Number(draft.proposedFarePkr || draft.estimatedFarePkr);
-      pendingAiOfferFareRef.current = customFare > 0 ? customFare : null;
-      setOfferedFare(customFare > 0 ? customFare : draft.estimatedFarePkr);
+      const rawCustomFare = Number(draft.proposedFarePkr || draft.estimatedFarePkr);
+      const safeCustomFare =
+        draft.bookingMode === 'schedule' && draft.serviceType === 'pick_and_drop'
+          ? Math.max(PICK_AND_DROP_MIN_MONTHLY_FARE_PKR, rawCustomFare || PICK_AND_DROP_MIN_MONTHLY_FARE_PKR)
+          : rawCustomFare;
+      pendingAiOfferFareRef.current = safeCustomFare > 0 ? safeCustomFare : null;
+      setOfferedFare(safeCustomFare > 0 ? safeCustomFare : draft.estimatedFarePkr);
       setStartDate(new Date().toISOString().slice(0, 10));
       setPickupTime(draft.pickupTime || '09:00 AM');
       setDropoffTime(draft.dropoffTime || '05:00 PM');
@@ -888,93 +910,26 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         ratePerKm,
         totalKm,
         totalPrice: calculatedTotal,
+        rawTotalPrice: calculatedTotal,
         singleSeatTotal: calculatedTotal,
         rawSeatsTotal: calculatedTotal,
         discountSavings: 0,
+        minFloorPkr: getGoNowMinFareFloor(v),
+        minFloorApplied: false,
         seatPricing: { seats: 1, multiplier: 1, discountPct: 0 },
       };
     }
 
-    // 2. SCHEDULED / MONTHLY PACKAGES (Pick & Drop, Ride Sharing, Fuel Sharing)
-    const dailyTrips = returnJourney ? 2 : 1;
-    const totalKm = Math.round(dist * dailyTrips * selectedPackageDays * 10) / 10;
-    const isDriverRouteSeat = Boolean(selectedRouteSeatContext);
-
-    let ratePerKm = (v.per_km_min_pkr + v.per_km_max_pkr) / 2;
-
-    if (isDriverRouteSeat) {
-      // Booking individual seat(s) on a registered Driver Route uses shared per-seat routine rates,
-      // matching Pick & Drop, Ride Sharing, or Fuel Sharing instead of whole-vehicle charter rates.
-      if (v.slug.includes('economy')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 25 : serviceType === 'ride_sharing' ? 20 : 18;
-      } else if (v.slug.includes('comfort-plus')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 27 : serviceType === 'ride_sharing' ? 22 : 19;
-      } else if (v.slug === 'comfort') {
-        ratePerKm = serviceType === 'pick_and_drop' ? 26 : serviceType === 'ride_sharing' ? 21 : 18.5;
-      } else if (v.slug.includes('sedan')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 28 : serviceType === 'ride_sharing' ? 22 : 19;
-      } else if (v.slug.includes('suv')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 30 : serviceType === 'ride_sharing' ? 24 : 20;
-      } else if (v.slug.includes('premium')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 34 : serviceType === 'ride_sharing' ? 27 : 23;
-      } else if (v.slug.includes('luxury')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 38 : serviceType === 'ride_sharing' ? 30 : 25;
-      } else if (v.slug.includes('van-7')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 22.5 : serviceType === 'ride_sharing' ? 19 : 17;
-      } else if (v.slug.includes('van-12')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 21.25 : serviceType === 'ride_sharing' ? 18 : 16;
-      } else if (v.slug.includes('van-15')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 20.5 : serviceType === 'ride_sharing' ? 17.5 : 15.5;
-      } else if (v.slug.includes('coaster')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 17.25 : serviceType === 'ride_sharing' ? 15 : 13.5;
-      } else if (v.slug.includes('bike')) {
-        ratePerKm = 12;
-      } else if (v.slug.includes('rickshaw')) {
-        ratePerKm = 16;
-      }
-    } else if (v.slug.includes('economy')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 25 : serviceType === 'ride_sharing' ? 20 : 18;
-    } else if (v.slug.includes('comfort-plus')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 40 : serviceType === 'ride_sharing' ? 24 : 21;
-    } else if (v.slug === 'comfort') {
-      ratePerKm = serviceType === 'pick_and_drop' ? 30 : serviceType === 'ride_sharing' ? 22 : 19;
-    } else if (v.slug.includes('sedan')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 60 : serviceType === 'ride_sharing' ? 25 : 22;
-    } else if (v.slug.includes('suv')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 70 : serviceType === 'ride_sharing' ? 28 : 24;
-    } else if (v.slug.includes('premium')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 75 : serviceType === 'ride_sharing' ? 32 : 28;
-    } else if (v.slug.includes('luxury')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 100 : serviceType === 'ride_sharing' ? 38 : 32;
-    } else if (v.slug.includes('van-7')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 22.5 : serviceType === 'ride_sharing' ? 19 : 17;
-    } else if (v.slug.includes('van-12')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 21.25 : serviceType === 'ride_sharing' ? 18 : 16;
-    } else if (v.slug.includes('van-15')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 20.5 : serviceType === 'ride_sharing' ? 17.5 : 15.5;
-    } else if (v.slug.includes('coaster')) {
-      ratePerKm = serviceType === 'pick_and_drop' ? 17.25 : serviceType === 'ride_sharing' ? 15 : 13.5;
-    } else if (v.slug.includes('bike')) {
-      ratePerKm = 12;
-    } else if (v.slug.includes('rickshaw')) {
-      ratePerKm = 16;
-    }
-
-    // Scheduled Monthly Services (Pick & Drop, Ride Sharing, Fuel Sharing):
-    // 1 seat = 1x, 2 seats = 2x (double), 3+ seats = 5% multi-seat discount.
-    const seatPricing = computeSeatFareMultiplier(passengersCount);
-    const singleSeatTotal = Math.round(totalKm * ratePerKm);
-    const rawSeatsTotal = Math.round(totalKm * ratePerKm * seatPricing.seats);
-    const calculatedTotal = Math.round(totalKm * ratePerKm * seatPricing.multiplier);
-    return {
-      ratePerKm,
-      totalKm,
-      totalPrice: calculatedTotal,
-      singleSeatTotal,
-      rawSeatsTotal,
-      discountSavings: Math.max(0, rawSeatsTotal - calculatedTotal),
-      seatPricing,
-    };
+    // 2. SCHEDULED / MONTHLY PACKAGES (Pick & Drop locked >= Rs 15,000; Ride Sharing & Fuel Sharing flexible)
+    return calculateMonthlyScheduleFare({
+      vehicle: v,
+      distanceKm: dist,
+      serviceType,
+      returnJourney,
+      packageDays: selectedPackageDays,
+      seatsRequested: passengersCount,
+      isDriverRouteSeat: Boolean(selectedRouteSeatContext),
+    });
   };
 
   const vehiclesList = useMemo<FleetCategory[]>(() => {
@@ -1013,18 +968,30 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     return vehiclesList.find((v) => v.id === selectedVehicleId) || vehiclesList[0] || null;
   }, [vehiclesList, selectedVehicleId]);
 
-  const referenceFare = useMemo(() => {
-    if (!selectedVehicle) return 20240;
-    return calculateVehiclePrice(selectedVehicle).totalPrice;
+  const selectedVehiclePricing = useMemo(() => {
+    if (!selectedVehicle) return null;
+    return calculateVehiclePrice(selectedVehicle);
   }, [selectedVehicle, route?.distanceKm, returnJourney, selectedPackageDays, serviceType, bookingMode, passengersCount, selectedRouteSeatContext]);
+
+  const referenceFare = selectedVehiclePricing ? selectedVehiclePricing.totalPrice : 20240;
+
+  const isPickAndDropMinLocked =
+    bookingMode === 'schedule' &&
+    serviceType === 'pick_and_drop' &&
+    !selectedRouteSeatContext &&
+    Boolean(selectedVehiclePricing?.minFloorApplied || offeredFare <= PICK_AND_DROP_MIN_MONTHLY_FARE_PKR);
 
   useEffect(() => {
     if (pendingAiOfferFareRef.current && pendingAiOfferFareRef.current > 0) {
-      setOfferedFare(pendingAiOfferFareRef.current);
+      const floor =
+        bookingMode === 'schedule' && serviceType === 'pick_and_drop' && !selectedRouteSeatContext
+          ? PICK_AND_DROP_MIN_MONTHLY_FARE_PKR
+          : 0;
+      setOfferedFare(Math.max(floor, pendingAiOfferFareRef.current));
       return;
     }
     setOfferedFare(referenceFare);
-  }, [referenceFare]);
+  }, [referenceFare, bookingMode, serviceType, selectedRouteSeatContext]);
 
   const minOfferFare =
     bookingMode === 'go_now' && selectedVehicle
@@ -1034,7 +1001,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           (config?.goNowMinOfferPct ?? 80) / 100,
           (config?.goNowMaxOfferPct ?? 135) / 100
         ).minFare
-      : Math.round(referenceFare * 0.9);
+      : getMonthlyOfferMinFare(serviceType, referenceFare, Boolean(selectedRouteSeatContext), 0.9);
 
   const toast = useToast();
 
@@ -1187,6 +1154,22 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const calc = calculateVehiclePrice(effectiveVehicle);
     const effectiveOfferedFare =
       ov?.proposedFarePkr && ov.proposedFarePkr > 0 ? Math.round(ov.proposedFarePkr) : offeredFare;
+    if (
+      effectiveBookingMode === 'schedule' &&
+      effectiveServiceType === 'pick_and_drop' &&
+      !selectedRouteSeatContext &&
+      effectiveOfferedFare < PICK_AND_DROP_MIN_MONTHLY_FARE_PKR
+    ) {
+      const msg = tr(
+        lang,
+        `Pick & Drop monthly fare is locked at minimum Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()}. Bookings below Rs. 15,000 are not available — switch to Ride Sharing or Fuel Sharing for lower shared rates.`,
+        `پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()} پر لاک ہے — اس سے کم کرایہ پر پک اینڈ ڈراپ دستیاب نہیں۔ کم کرایہ کے لیے رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔`
+      );
+      setSubmitError(msg);
+      toast.warning(msg);
+      setSubmitting(false);
+      return;
+    }
     const pickupAddrLabel =
       effectivePickup.label && !isRawCoordsLabel(effectivePickup.label)
         ? effectivePickup.label
@@ -2363,6 +2346,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           passengerLiveLocation={passengerLiveLocation}
           initialPickup={pickup}
           initialDropoff={dropoff}
+          resetNonce={homeResetNonce}
           onStartInstantBooking={(handoff) => {
             setBookingMode('go_now');
             setServiceType('pick_and_drop');
@@ -3014,29 +2998,35 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         />
       )}
 
-      {/* STEP 5: CHOOSE VEHICLE, ADJUST FARE INLINE (- / +) & CONFIRM DIRECTLY */}
+      {/* STEP 5: CHOOSE VEHICLE & FARE — CLEAN HORIZONTAL CARDS WITH INLINE - / + OFFER */}
       {!viewActiveTripTab && currentStep === 5 && (
-        <div className="max-w-5xl w-full mx-auto px-3 sm:px-6 pt-2 sm:pt-3 pb-44 md:pb-32 space-y-4">
-          <div className="rounded-ds-3xl border border-ds-border bg-ds-surface text-ds-text p-4 sm:p-6 space-y-5 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1">
-                <p className="text-ds-micro font-extrabold uppercase tracking-wider text-ds-gold-deep dark:text-ds-gold-bright">
-                  {bookingMode === 'go_now'
-                    ? tr(lang, 'Select Vehicle & Fare', 'گاڑی اور کرایہ منتخب کریں')
-                    : tr(lang, 'Step 2 of 2 · Vehicle & Direct Confirm', 'مرحلہ 2 از 2 · گاڑی اور براہِ راست تصدیق')}
-                </p>
-                <h2 className="font-display text-ds-lg sm:text-ds-xl font-extrabold text-ds-text leading-snug">
-                  {tr(lang, 'Choose Your Car', 'اپنی کار منتخب کریں')}
+        <div className="max-w-2xl w-full mx-auto px-3 sm:px-5 pt-2 sm:pt-3 pb-44 md:pb-32 space-y-3.5">
+          <div className="rounded-3xl border border-[#DDD5C1] dark:border-zinc-800 bg-white dark:bg-ds-surface text-[#0D0D10] dark:text-ds-text p-3.5 sm:p-5 space-y-4 shadow-[0_4px_18px_rgba(13,13,16,0.05)]">
+            <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-[#EFEAD9] dark:border-zinc-800">
+              <div className="min-w-0 space-y-0.5">
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#0D0D10] dark:text-white leading-tight">
+                  {tr(lang, 'Choose Vehicle & Fare', 'گاڑی اور کرایہ منتخب کریں')}
                 </h2>
-                <p className="text-ds-xs text-ds-text-muted leading-snug">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-snug">
                   {tr(
                     lang,
-                    'Adjust fare with - / + right inside your selected vehicle card and confirm directly.',
-                    'منتخب گاڑی کے کارڈ میں ہی - / + سے کرایہ سیٹ کر کے براہِ راست رائیڈ کنفرم کریں۔'
+                    'Adjust fare with - / + right inside the card and confirm directly',
+                    'کارڈ میں ہی - / + سے کرایہ سیٹ کر کے براہِ راست تصدیق کریں'
                   )}
                 </p>
               </div>
-              {pickup?.label && dropoff?.label && (
+              <span className="px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900 font-mono text-xs font-extrabold text-[#0D0D10] dark:text-white tabular-nums shrink-0 whitespace-nowrap">
+                {(route?.distanceKm || 18.4).toFixed(1)} km · ~{route?.durationMin || 21}m
+              </span>
+            </div>
+
+            {pickup?.label && dropoff?.label && (
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">
+                  {bookingMode === 'schedule'
+                    ? `${selectedPackageDays} ${tr(lang, 'Days', 'دن')} · ${returnJourney ? tr(lang, '2-Way', 'دو طرفہ') : tr(lang, '1-Way', 'یک طرفہ')} · ${Math.max(1, passengersCount)} ${tr(lang, 'Seat', 'سیٹ')}`
+                    : tr(lang, 'Instant Ride · Entire Vehicle', 'فوری رائیڈ · مکمل گاڑی')}
+                </span>
                 <button
                   type="button"
                   disabled={predictiveLoading}
@@ -3048,13 +3038,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       route?.durationMin || 21
                     )
                   }
-                  className="pr-no-3d inline-flex items-center gap-1.5 min-h-ds-touch-sm px-3.5 py-2 rounded-ds-xl bg-ds-surface-gold border border-ds-gold/50 text-ds-gold-deep dark:text-ds-gold-bright text-ds-xs font-bold hover:border-ds-gold disabled:opacity-50 transition-colors"
+                  className="pr-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF9E6] dark:bg-ds-surface-gold border border-[#E5CF8B] text-[#7A5700] dark:text-ds-gold-bright text-[11px] font-extrabold hover:border-[#DBA92F] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {predictiveLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                   <span>{tr(lang, 'AI Smart Route Check', 'اے آئی اسمارٹ روٹ چیک')}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {predictiveRoute && (
               <div className="rounded-ds-2xl border border-ds-gold/50 bg-ds-surface-gold text-ds-text p-4 text-ds-xs space-y-1.5">
@@ -3130,617 +3120,216 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </div>
             )}
 
-            {/* Fleet Selection Cards with Switchable Admin Layout Modes + Inline -/+ Fare Controls */}
-            {fleetStepLayout === 'classic' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-                {vehiclesList.map((vehicle) => {
-                  const active = selectedVehicleId === vehicle.id;
-                  const lockedOutByQr = Boolean(lockedQrVehicleCategoryId && vehicle.id !== lockedQrVehicleCategoryId);
-                  const vehicleCalc = calculateVehiclePrice(vehicle);
-                  const fareStep = bookingMode === 'schedule' ? 200 : 50;
-                  const rateExpanded = expandedRateCardId === vehicle.id;
-
-                  return (
-                    <div
-                      key={vehicle.id}
-                      role="button"
-                      tabIndex={lockedOutByQr ? -1 : 0}
-                      aria-disabled={lockedOutByQr}
-                      onClick={() => {
-                        if (lockedOutByQr) return;
-                        pendingAiOfferFareRef.current = null;
-                        setSelectedVehicleId(vehicle.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (lockedOutByQr) return;
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          pendingAiOfferFareRef.current = null;
-                          setSelectedVehicleId(vehicle.id);
-                        }
-                      }}
-                      className={`pr-no-3d text-start p-3.5 sm:p-4 rounded-ds-2xl border-2 transition-colors flex flex-col justify-between gap-2.5 relative overflow-hidden ${
-                        lockedOutByQr
-                          ? 'opacity-40 cursor-not-allowed border-ds-border bg-ds-surface-alt'
-                          : active
-                          ? 'cursor-pointer border-ds-gold bg-ds-surface-gold/55 shadow-sm ring-1 ring-ds-gold/40'
-                          : 'cursor-pointer border-ds-border bg-ds-surface-alt hover:border-ds-border-strong'
-                      }`}
-                    >
-                      {/* Section 1: Enlarged Car Thumbnail + Vehicle Title Side-by-Side + Top-Right Rate Toggle & Check */}
-                      <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <VehicleImage
-                            src={vehicle.image_url}
-                            alt={vehicle.name}
-                            categorySlug={vehicle.slug}
-                            className="w-28 h-[4.5rem] sm:w-32 sm:h-20 rounded-ds-xl object-contain bg-ds-surface border border-ds-border p-1 shrink-0"
-                          />
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <h3 className="font-display font-extrabold text-ds-base sm:text-ds-lg tracking-tight leading-snug line-clamp-2 text-ds-text">
-                              {vehicle.name}
-                            </h3>
-                            {active && (
-                              <span className="block text-ds-2xs font-semibold text-ds-text-muted">
-                                {vehicle.seating_capacity} {tr(lang, 'Seats', 'سیٹ')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Top-Right Compact Rate Dropdown + Check / Seats Badge */}
-                        <div className="relative flex flex-col items-end gap-1 shrink-0">
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setExpandedRateCardId((prev) => (prev === vehicle.id ? null : vehicle.id));
-                              }}
-                              aria-label={tr(lang, 'Show per km rate', 'فی کلومیٹر ریٹ دیکھیں')}
-                              aria-expanded={rateExpanded}
-                              className={`pr-no-3d h-6 px-1.5 rounded-ds-sm border flex items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
-                                rateExpanded
-                                  ? 'border-ds-gold bg-ds-gold/20 text-ds-text'
-                                  : 'border-ds-border bg-ds-surface text-ds-text-muted hover:border-ds-gold/70'
-                              }`}
-                            >
-                              <ChevronDown
-                                className={`w-3 h-3 transition-transform ${rateExpanded ? 'rotate-180' : ''}`}
-                              />
-                            </button>
-                            <span
-                              className={`px-2 py-0.5 rounded-ds-sm text-ds-2xs font-extrabold tabular-nums shrink-0 ${
-                                active
-                                  ? 'bg-ds-gold text-ds-ink'
-                                  : 'bg-ds-surface border border-ds-border text-ds-text-muted'
-                              }`}
-                            >
-                              {lockedOutByQr
-                                ? tr(lang, 'Locked', 'لاک')
-                                : active
-                                ? '✓'
-                                : `${vehicle.seating_capacity} ${tr(lang, 'Seats', 'سیٹ')}`}
-                            </span>
-                          </div>
-                          {rateExpanded && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="px-2 py-0.5 rounded-ds-sm bg-ds-surface border border-ds-gold/60 shadow-xs text-[10px] font-mono font-bold text-ds-text whitespace-nowrap tabular-nums"
-                            >
-                              Rs {vehicleCalc.ratePerKm}/km
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Divider + Centered YOUR FARE Label (Active) / Hairline Divider (Unselected) */}
-                      {active ? (
-                        <>
-                          <div className="relative flex items-center justify-center my-0.5">
-                            <div aria-hidden="true" className="absolute inset-x-0 border-t border-ds-border/80" />
-                            <span className="relative z-10 px-2.5 py-0.5 rounded-full bg-ds-surface border border-ds-gold/40 text-[10px] font-extrabold uppercase tracking-wider text-ds-gold-deep dark:text-ds-gold-bright whitespace-nowrap">
-                              {tr(lang, 'YOUR FARE', 'آپ کا کرایہ')}
-                            </span>
-                          </div>
-
-                          {/* Section 2: Enlarged, Cleanly Proportioned - / Fare / + Controls */}
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 pt-0.5">
-                              <button
-                                type="button"
-                                disabled={submitting || offeredFare <= minOfferFare}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  pendingAiOfferFareRef.current = null;
-                                  setOfferedFare((f) => Math.max(minOfferFare, f - fareStep));
-                                }}
-                                aria-label={tr(lang, 'Decrease fare', 'کرایہ کم کریں')}
-                                className="pr-no-3d w-11 h-11 rounded-ds-xl border-2 border-ds-border-strong bg-ds-surface hover:border-ds-gold text-ds-text flex items-center justify-center font-black shrink-0 disabled:opacity-40 active:scale-95 transition-colors"
-                              >
-                                <Minus className="w-4 h-4" />
-                              </button>
-                              <span className="font-display font-black text-xl sm:text-2xl text-ds-text tabular-nums text-center min-w-0 flex-1 truncate">
-                                Rs {offeredFare.toLocaleString()}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  pendingAiOfferFareRef.current = null;
-                                  setOfferedFare((f) => f + fareStep);
-                                }}
-                                aria-label={tr(lang, 'Increase fare', 'کرایہ بڑھائیں')}
-                                className="pr-no-3d w-11 h-11 rounded-ds-xl border-2 border-ds-border-strong bg-ds-surface hover:border-ds-gold text-ds-text flex items-center justify-center font-black shrink-0 disabled:opacity-40 active:scale-95 transition-colors"
-                              >
-                                <Plus className="w-4 h-4" />
-                              </button>
-                            </div>
-                            {offeredFare !== vehicleCalc.totalPrice && (
-                              <span className="block text-center text-[10px] font-mono text-ds-text-muted tabular-nums">
-                                Est: Rs {vehicleCalc.totalPrice.toLocaleString()}
-                              </span>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="w-full border-t border-ds-border/70 my-0.5" />
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
-                            <span className="font-display font-black text-ds-base sm:text-ds-lg text-ds-text tabular-nums">
-                              Rs. {vehicleCalc.totalPrice.toLocaleString()}
-                            </span>
-                            <span className="px-3 py-1 rounded-ds-lg border border-ds-border-strong bg-ds-surface text-ds-xs font-extrabold shrink-0 text-ds-text">
-                              {tr(lang, 'Select', 'چنیں')}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (() => {
-              const selectableVehicles = lockedQrVehicleCategoryId
-                ? vehiclesList.filter((v) => v.id === lockedQrVehicleCategoryId)
-                : vehiclesList;
-              const safeList = selectableVehicles.length > 0 ? selectableVehicles : vehiclesList;
-              const currentIdx = Math.max(
-                0,
-                safeList.findIndex((v) => v.id === selectedVehicleId)
-              );
-              const centerVeh = safeList[currentIdx] || safeList[0];
-              if (!centerVeh) return null;
-              const centerCalc = calculateVehiclePrice(centerVeh);
-              const fareStep = bookingMode === 'schedule' ? 200 : 50;
-              const selectByOffset = (delta: number) => {
-                if (safeList.length <= 1) return;
-                const next = safeList[(currentIdx + delta + safeList.length) % safeList.length];
-                pendingAiOfferFareRef.current = null;
-                setSelectedVehicleId(next.id);
-              };
-
-              const inlineFareControls = (
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={submitting || offeredFare <= minOfferFare}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      pendingAiOfferFareRef.current = null;
-                      setOfferedFare((f) => Math.max(minOfferFare, f - fareStep));
-                    }}
-                    aria-label={tr(lang, 'Decrease fare', 'کرایہ کم کریں')}
-                    className="pr-no-3d w-8 h-8 rounded-xl border border-ds-border-strong bg-ds-surface-alt hover:border-ds-gold text-ds-text flex items-center justify-center font-black disabled:opacity-40 active:scale-95"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="font-display font-black text-xl sm:text-2xl text-ds-text tabular-nums min-w-[6.5rem] text-center">
-                    Rs. {offeredFare.toLocaleString()}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      pendingAiOfferFareRef.current = null;
-                      setOfferedFare((f) => f + fareStep);
-                    }}
-                    aria-label={tr(lang, 'Increase fare', 'کرایہ بڑھائیں')}
-                    className="pr-no-3d w-8 h-8 rounded-xl border border-ds-border-strong bg-ds-surface-alt hover:border-ds-gold text-ds-text flex items-center justify-center font-black disabled:opacity-40 active:scale-95"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-
-              if (fleetStepLayout === 'carousel_arc') {
-                const prevVeh = safeList[(currentIdx - 1 + safeList.length) % safeList.length];
-                const nextVeh = safeList[(currentIdx + 1) % safeList.length];
-                const prevPrice = calculateVehiclePrice(prevVeh).totalPrice;
-                const nextPrice = calculateVehiclePrice(nextVeh).totalPrice;
-
-                return (
-                  <div className="relative py-3 space-y-4">
-                    <div className="text-center text-xs font-mono font-bold uppercase tracking-wider text-ds-text-muted">
-                      {Math.round((route?.distanceKm || 18.4) * 100) / 100} KM ·{' '}
-                      {bookingMode === 'schedule' ? `${selectedPackageDays} ${tr(lang, 'DAYS', 'دن')}` : tr(lang, 'INSTANT', 'فوری')} ·{' '}
-                      {Math.max(1, passengersCount)} {tr(lang, 'SEAT', 'سیٹ')}
-                    </div>
-
-                    <div className="relative flex items-center justify-center gap-2 sm:gap-4 py-3 overflow-hidden">
-                      {/* Orbital Ring Halo */}
-                      <div className="pointer-events-none absolute inset-x-6 top-2 bottom-2 rounded-full border border-dashed border-ds-border-strong/50" />
-
-                      {safeList.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => selectByOffset(-1)}
-                          className="pr-no-3d relative z-10 w-[6.5rem] sm:w-[9rem] rounded-2xl border border-ds-border bg-ds-surface-alt/90 p-2.5 text-center shadow-sm hover:border-ds-gold transition-all opacity-85 scale-95 shrink-0"
-                        >
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-ds-surface text-[10px] font-bold text-ds-text-muted mb-1">
-                            {prevVeh.seating_capacity} {tr(lang, 'Seats', 'سیٹ')}
-                          </span>
-                          <VehicleImage
-                            src={prevVeh.image_url}
-                            alt={prevVeh.name}
-                            categorySlug={prevVeh.slug}
-                            className="w-full h-16 object-contain mx-auto"
-                          />
-                          <span className="block text-xs font-extrabold text-ds-text truncate mt-1">
-                            {prevVeh.name.split('·')[0].trim()}
-                          </span>
-                          <span className="block font-mono text-[11px] font-bold text-ds-text-muted tabular-nums">
-                            Rs. {prevPrice.toLocaleString()}
-                          </span>
-                        </button>
-                      )}
-
-                      {/* Center Elevated Orbital Card */}
-                      <div className="relative z-20 w-[13.5rem] sm:w-[16.5rem] rounded-3xl border-2 border-[#E5C158] bg-ds-surface p-4 text-center shadow-xl space-y-2 shrink-0">
-                        <div className="h-24 sm:h-28 flex items-center justify-center">
-                          <VehicleImage
-                            src={centerVeh.image_url}
-                            alt={centerVeh.name}
-                            categorySlug={centerVeh.slug}
-                            className="h-24 sm:h-28 w-auto object-contain"
-                          />
-                        </div>
-                        <h3 className="font-display font-extrabold text-sm sm:text-base text-ds-text truncate">
-                          {centerVeh.name}
-                        </h3>
-                        {inlineFareControls}
-                        {offeredFare !== centerCalc.totalPrice && (
-                          <span className="block text-[10px] font-mono text-ds-text-muted">
-                            Est: Rs {centerCalc.totalPrice.toLocaleString()}
-                          </span>
-                        )}
-                        <div className="flex items-center justify-center gap-1.5 pt-1">
-                          <span className="px-3 py-1 rounded-full bg-[#FDE68A] text-[#0D0D10] text-xs font-extrabold">
-                            {tr(lang, 'Selected', 'منتخب')}
-                          </span>
-                          <span className="px-2.5 py-1 rounded-full bg-ds-surface-alt border border-ds-border text-[11px] font-bold text-ds-text-muted">
-                            {centerVeh.seating_capacity} {tr(lang, 'Seats', 'سیٹ')}
-                          </span>
-                        </div>
-                      </div>
-
-                      {safeList.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => selectByOffset(1)}
-                          className="pr-no-3d relative z-10 w-[6.5rem] sm:w-[9rem] rounded-2xl border border-ds-border bg-ds-surface-alt/90 p-2.5 text-center shadow-sm hover:border-ds-gold transition-all opacity-85 scale-95 shrink-0"
-                        >
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-ds-surface text-[10px] font-bold text-ds-text-muted mb-1">
-                            {nextVeh.seating_capacity} {tr(lang, 'Seats', 'سیٹ')}
-                          </span>
-                          <VehicleImage
-                            src={nextVeh.image_url}
-                            alt={nextVeh.name}
-                            categorySlug={nextVeh.slug}
-                            className="w-full h-16 object-contain mx-auto"
-                          />
-                          <span className="block text-xs font-extrabold text-ds-text truncate mt-1">
-                            {nextVeh.name.split('·')[0].trim()}
-                          </span>
-                          <span className="block font-mono text-[11px] font-bold text-ds-text-muted tabular-nums">
-                            Rs. {nextPrice.toLocaleString()}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => selectByOffset(-1)}
-                        className="pr-no-3d w-8 h-8 rounded-full border border-ds-border bg-ds-surface-alt flex items-center justify-center text-ds-text"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                      </button>
-                      <div className="flex items-center gap-1.5">
-                        {safeList.slice(0, 7).map((v) => (
-                          <button
-                            key={v.id}
-                            type="button"
-                            onClick={() => {
-                              pendingAiOfferFareRef.current = null;
-                              setSelectedVehicleId(v.id);
-                            }}
-                            className={`h-2 rounded-full transition-all ${
-                              v.id === centerVeh.id ? 'w-5 bg-[#F4C430]' : 'w-2 bg-ds-border-strong'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => selectByOffset(1)}
-                        className="pr-no-3d w-8 h-8 rounded-full border border-ds-border bg-ds-surface-alt flex items-center justify-center text-ds-text"
-                      >
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              }
-
-              if (fleetStepLayout === 'studio_lineup') {
-                const offsets =
-                  safeList.length >= 5
-                    ? [-2, -1, 0, 1, 2]
-                    : safeList.length >= 3
-                    ? [-1, 0, 1]
-                    : safeList.map((_, i) => i - currentIdx);
-                const centerBaseName = centerVeh.name.split('·')[0].trim();
-                const centerUrduPart = centerVeh.name.includes('·') ? centerVeh.name.split('·')[1]?.trim() : '';
-                const centerHasAc = !centerVeh.slug.includes('bike') && !centerVeh.slug.includes('rickshaw');
-                const centerBags = centerVeh.slug.includes('suv') || centerVeh.slug.includes('van') ? 4 : centerVeh.slug.includes('bike') ? 1 : 3;
+            {/* Clean Horizontal Fleet Selection Cards with Details Toggle, Gold Radio & Inline - / + Fare Offer */}
+            <div className="space-y-2.5">
+              {vehiclesList.map((vehicle, idx) => {
+                const active = selectedVehicleId === vehicle.id;
+                const lockedOutByQr = Boolean(lockedQrVehicleCategoryId && vehicle.id !== lockedQrVehicleCategoryId);
+                const vehicleCalc = calculateVehiclePrice(vehicle);
+                const fareStep = bookingMode === 'schedule' ? 200 : 50;
+                const detailsOpen = expandedRateCardId === vehicle.id;
+                const cleanTitle = lang === 'ur' ? vehicle.name : vehicle.name.split('·')[0].trim();
+                const etaMin = 3 + (idx % 4) * 2;
+                const hasAc = !vehicle.slug.includes('bike') && !vehicle.slug.includes('rickshaw');
+                const bagsCount =
+                  vehicle.slug.includes('suv') || vehicle.slug.includes('van')
+                    ? 4
+                    : vehicle.slug.includes('bike')
+                    ? 1
+                    : 3;
+                const maxRecommendedFare = Math.round(vehicleCalc.totalPrice * 1.35);
 
                 return (
                   <div
-                    onTouchStart={(e) => {
-                      (e.currentTarget as HTMLDivElement & { _swipeStartX?: number })._swipeStartX =
-                        e.touches[0]?.clientX ?? 0;
+                    key={vehicle.id}
+                    role="button"
+                    tabIndex={lockedOutByQr ? -1 : 0}
+                    aria-disabled={lockedOutByQr}
+                    onClick={() => {
+                      if (lockedOutByQr) return;
+                      pendingAiOfferFareRef.current = null;
+                      setSelectedVehicleId(vehicle.id);
                     }}
-                    onTouchEnd={(e) => {
-                      const startX =
-                        (e.currentTarget as HTMLDivElement & { _swipeStartX?: number })._swipeStartX ?? 0;
-                      const endX = e.changedTouches[0]?.clientX ?? 0;
-                      const dx = endX - startX;
-                      if (Math.abs(dx) >= 36 && safeList.length > 1) {
-                        selectByOffset(dx < 0 ? 1 : -1);
+                    onKeyDown={(e) => {
+                      if (lockedOutByQr) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        pendingAiOfferFareRef.current = null;
+                        setSelectedVehicleId(vehicle.id);
                       }
                     }}
-                    className="rounded-[2rem] border border-[#E8D8B5]/85 dark:border-ds-border bg-gradient-to-b from-[#FAF5EA] via-[#F7EFE0] to-[#F3EAD6] dark:from-[#12141B] dark:via-[#0E1016] dark:to-[#0A0B0F] px-2 sm:px-4 pt-4 pb-4 space-y-2.5 shadow-sm overflow-hidden"
+                    className={`pr-no-3d w-full rounded-2xl p-3 sm:p-3.5 transition-all space-y-2.5 ${
+                      lockedOutByQr
+                        ? 'opacity-40 cursor-not-allowed border border-[#DDD5C1] dark:border-zinc-800 bg-[#FAF8F2] dark:bg-zinc-900/50'
+                        : active
+                        ? 'cursor-pointer border-2 border-[#DBA92F] bg-[#FFFDF2] dark:bg-ds-surface-gold/50 shadow-[0_6px_18px_rgba(219,169,47,0.14)]'
+                        : 'cursor-pointer border border-[#DDD5C1] dark:border-zinc-700/90 bg-[#FAF8F2] dark:bg-zinc-900/75 hover:border-[#C89B22]'
+                    }`}
                   >
-                    {/* Compact Route & Package Pill */}
-                    <div className="text-center text-[11px] font-mono font-bold uppercase tracking-wider text-ds-text-muted">
-                      {Math.round((route?.distanceKm || 18.4) * 100) / 100} KM ·{' '}
-                      {bookingMode === 'schedule' ? `${selectedPackageDays} ${tr(lang, 'DAYS', 'دن')}` : tr(lang, 'INSTANT', 'فوری')} ·{' '}
-                      {Math.max(1, passengersCount)} {tr(lang, 'SEAT', 'سیٹ')}
-                    </div>
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+                      {/* Left Framed Vehicle Thumbnail with Expand Trigger */}
+                      <button
+                        type="button"
+                        disabled={lockedOutByQr}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (lockedOutByQr) return;
+                          pendingAiOfferFareRef.current = null;
+                          setSelectedVehicleId(vehicle.id);
+                          setExpandedRateCardId((prev) => (prev === vehicle.id ? null : vehicle.id));
+                        }}
+                        aria-label={tr(lang, `View ${cleanTitle} details`, `${cleanTitle} کی تفصیل دیکھیں`)}
+                        className="pr-no-3d relative w-24 h-16 sm:w-28 sm:h-[4.25rem] rounded-xl bg-white dark:bg-zinc-950 border border-[#E5DEC9] dark:border-zinc-700 flex items-center justify-center shrink-0 overflow-hidden hover:border-[#DBA92F] transition-colors cursor-pointer"
+                      >
+                        <VehicleImage
+                          src={vehicle.image_url}
+                          alt={vehicle.name}
+                          categorySlug={vehicle.slug}
+                          className="w-full h-full object-cover object-center !rounded-none"
+                        />
+                        <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-white/95 dark:bg-zinc-900 border border-[#DDD5C1] dark:border-zinc-700 flex items-center justify-center text-zinc-600 shadow-2xs">
+                          <Maximize2 className="w-2.5 h-2.5" />
+                        </span>
+                      </button>
 
-                    {/* 5-Slot Stepped 3D Podium Arc — Straight Unclipped Top Framing */}
-                    <div className="relative pt-2 flex items-stretch justify-center gap-1 sm:gap-2 px-0.5">
-                      {offsets.map((offset) => {
-                        const v = safeList[(currentIdx + offset + safeList.length) % safeList.length];
-                        const isCenter = offset === 0;
-                        const vCalc = calculateVehiclePrice(v);
-                        const sideName = v.name.split('·')[0].trim();
-
-                        if (isCenter) {
-                          return (
-                            <div
-                              key={`lineup-center-${v.id}`}
-                              className="z-30 w-[13.5rem] sm:w-[16rem] shrink-0 rounded-[1.5rem] bg-white dark:bg-[#171A24] border border-[#EFE2C2] dark:border-[#E5C158]/50 shadow-[0_18px_36px_-12px_rgba(15,23,42,0.24)] px-3 pt-2.5 pb-3.5 text-center space-y-1.5 relative overflow-hidden"
-                            >
-                              <div className="h-22 sm:h-26 w-full flex items-center justify-center rounded-2xl overflow-hidden bg-[#FAF6EC]/70 dark:bg-[#11131B] p-1.5 pointer-events-none">
-                                <VehicleImage
-                                  src={v.image_url}
-                                  alt={v.name}
-                                  categorySlug={v.slug}
-                                  className="h-full w-full max-w-[11rem] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.16)]"
-                                />
-                              </div>
-
-                              <h3 className="font-display text-[14px] sm:text-base font-extrabold text-ds-text truncate leading-tight">
-                                {centerUrduPart ? `${centerBaseName} • ${centerUrduPart}` : centerBaseName}
-                              </h3>
-
-                              {/* Inline - / + Fare Offer Adjuster */}
-                              <div className="pt-0.5">{inlineFareControls}</div>
-
-                              {/* Compact Specs: Seats | AC | Bags */}
-                              <div className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-bold text-ds-text-muted pt-0.5">
-                                <span className="px-2 py-0.5 rounded-md bg-[#F4F2EC] dark:bg-white/10 text-ds-text/80">
-                                  {centerVeh.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')}
-                                </span>
-                                {centerHasAc && (
-                                  <span className="px-2 py-0.5 rounded-md bg-[#F4F2EC] dark:bg-white/10 text-ds-text/80">
-                                    AC
-                                  </span>
-                                )}
-                                <span className="px-2 py-0.5 rounded-md bg-[#F4F2EC] dark:bg-white/10 text-ds-text/80">
-                                  {centerBags} {tr(lang, 'Bags', 'بیگ')}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-md bg-[#F4F2EC] dark:bg-white/10 text-ds-text/80 font-mono">
-                                  Rs {centerCalc.ratePerKm}/km
-                                </span>
-                              </div>
-
-                              {/* Selected Badge */}
-                              <div className="pt-0.5 flex justify-center">
-                                <span className="inline-flex items-center px-3.5 py-0.5 rounded-full bg-[#FBE08B] text-[#1A160C] text-[11px] font-extrabold shadow-xs">
-                                  {tr(lang, 'Selected', 'منتخب')}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        const isOuter = Math.abs(offset) === 2;
-                        return (
+                      {/* Middle Title + Details Pill + Compact Meta */}
+                      <div className="min-w-0 flex-1 space-y-1 text-start">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="block font-display text-[15px] sm:text-base font-extrabold leading-tight truncate text-[#0D0D10] dark:text-white">
+                            {cleanTitle}
+                          </span>
                           <button
-                            key={`lineup-side-${offset}-${v.id}`}
                             type="button"
-                            onClick={() => {
-                              pendingAiOfferFareRef.current = null;
-                              setSelectedVehicleId(v.id);
+                            disabled={lockedOutByQr}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (lockedOutByQr) return;
+                              setExpandedRateCardId((prev) => (prev === vehicle.id ? null : vehicle.id));
                             }}
-                            className={`pr-no-3d relative rounded-2xl bg-[#FFFDF8]/92 dark:bg-[#171A24]/90 border border-[#EAE0C9] dark:border-white/12 shadow-[0_10px_22px_-10px_rgba(0,0,0,0.2)] px-1.5 py-2 text-center transition-all hover:border-ds-gold flex flex-col items-center justify-center overflow-hidden ${
-                              isOuter
-                                ? 'z-10 w-[3.4rem] sm:w-[5.25rem] opacity-85 shrink'
-                                : 'z-20 w-[4.35rem] sm:w-[6rem] opacity-95 shrink-0'
+                            className={`pr-no-3d shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10.5px] font-extrabold transition-colors cursor-pointer ${
+                              detailsOpen
+                                ? 'bg-[#0D0D10] border-[#DBA92F] text-[#F5D680]'
+                                : 'bg-white dark:bg-zinc-950 border-[#E5DEC9] dark:border-zinc-700 text-[#9A6E08] dark:text-[#F5D680] hover:border-[#DBA92F]'
                             }`}
                           >
-                            <div className="h-11 sm:h-13 w-full flex items-center justify-center rounded-xl overflow-hidden bg-[#FAF6EC]/60 dark:bg-[#11131B] p-0.5">
-                              <VehicleImage
-                                src={v.image_url}
-                                alt={v.name}
-                                categorySlug={v.slug}
-                                className="h-full w-full object-contain drop-shadow-xs"
-                              />
-                            </div>
-                            <span className="block text-[9.5px] sm:text-[11px] font-extrabold text-ds-text truncate max-w-full mt-1 leading-tight">
-                              {sideName}
-                            </span>
-                            <span className="block font-mono text-[8.5px] sm:text-[10px] font-bold text-ds-text-muted tabular-nums leading-tight">
-                              Rs. {vCalc.totalPrice.toLocaleString()}
-                            </span>
+                            <Info className="w-3 h-3 shrink-0" />
+                            <span>{tr(lang, 'Details', 'تفصیل')}</span>
                           </button>
-                        );
-                      })}
-                    </div>
+                        </div>
+                        <span className="block text-[11.5px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
+                          {vehicle.seating_capacity} {tr(lang, 'seats', 'سیٹیں')} ·{' '}
+                          {bookingMode === 'schedule'
+                            ? `${selectedPackageDays}d`
+                            : `${etaMin}m`}{' '}
+                          · Rs {vehicleCalc.ratePerKm}/km
+                        </span>
+                      </div>
 
-                    {/* Curved Golden Arc Line */}
-                    <div className="relative h-3 w-full overflow-hidden pointer-events-none -mt-1">
-                      <svg viewBox="0 0 360 18" className="w-full h-full" preserveAspectRatio="none" aria-hidden="true">
-                        <path
-                          d="M 10 15 Q 180 -3 350 15"
-                          fill="none"
-                          stroke="#D4A017"
-                          strokeOpacity="0.55"
-                          strokeWidth="1.4"
-                        />
-                      </svg>
-                    </div>
-
-                    {/* Swipe Hint + Prev/Next Arrows */}
-                    <div className="flex items-center justify-center gap-3">
-                      {safeList.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => selectByOffset(-1)}
-                          aria-label={tr(lang, 'Previous vehicle', 'پچھلی گاڑی')}
-                          className="pr-no-3d w-7 h-7 rounded-full border border-[#D4A017]/45 bg-ds-surface text-ds-text flex items-center justify-center"
-                        >
-                          <ArrowLeft className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <span className="text-[11px] sm:text-xs font-semibold text-ds-text-muted">
-                        ← {tr(lang, 'Swipe Left to see more cars', 'مزید گاڑیاں دیکھنے کے لیے بائیں سوائپ کریں')}
-                      </span>
-                      {safeList.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => selectByOffset(1)}
-                          aria-label={tr(lang, 'Next vehicle', 'اگلی گاڑی')}
-                          className="pr-no-3d w-7 h-7 rounded-full border border-[#D4A017]/45 bg-ds-surface text-ds-text flex items-center justify-center"
-                        >
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Pagination Dots */}
-                    <div className="flex items-center justify-center gap-1.5 pt-0.5">
-                      {safeList.slice(0, 8).map((v) => (
-                        <button
-                          key={`fleet-dot-${v.id}`}
-                          type="button"
-                          aria-label={v.name}
-                          onClick={() => {
-                            pendingAiOfferFareRef.current = null;
-                            setSelectedVehicleId(v.id);
-                          }}
-                          className={`h-1.5 rounded-full transition-all ${
-                            v.id === centerVeh.id ? 'w-4 bg-[#E6B830]' : 'w-1.5 bg-zinc-400/55'
+                      {/* Right Price (Unselected) + Circular Gold Check Radio */}
+                      <div className="shrink-0 flex items-center gap-2">
+                        {!active && (
+                          <span className="font-mono font-black text-xs sm:text-sm text-[#0D0D10] dark:text-white tabular-nums">
+                            Rs. {vehicleCalc.totalPrice.toLocaleString()}
+                          </span>
+                        )}
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center border-2 transition-colors ${
+                            active
+                              ? 'pr-no-recolor bg-[#DBA92F] border-[#B78216] text-[#0D0D10]'
+                              : 'border-[#C9C1AC] dark:border-zinc-600 bg-transparent'
                           }`}
-                        />
-                      ))}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        </span>
+                      </div>
                     </div>
+
+                    {/* Expandable Inline Details Breakdown */}
+                    {detailsOpen && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="rounded-xl border border-[#E5DEC9] dark:border-zinc-700 bg-white dark:bg-zinc-950/90 px-3 py-2 text-[11px] space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#0D0D10] dark:text-zinc-200">
+                          <span className="px-2 py-0.5 rounded-md bg-[#FAF8F2] dark:bg-zinc-900 border border-[#E5DEC9] dark:border-zinc-700">
+                            {vehicle.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')}
+                          </span>
+                          {hasAc && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#FAF8F2] dark:bg-zinc-900 border border-[#E5DEC9] dark:border-zinc-700">
+                              AC
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-md bg-[#FAF8F2] dark:bg-zinc-900 border border-[#E5DEC9] dark:border-zinc-700">
+                            {bagsCount} {tr(lang, 'Bags', 'بیگ')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-[#FFF9E6] dark:bg-zinc-900 border border-[#E5CF8B] text-[#7A5700] dark:text-[#F5D680] font-mono tabular-nums">
+                            Rs {vehicleCalc.ratePerKm}/km
+                          </span>
+                        </div>
+                        <p className="text-zinc-500 dark:text-zinc-400 leading-snug">
+                          {bookingMode === 'schedule'
+                            ? tr(
+                                lang,
+                                `Estimated monthly fare: Rs ${vehicleCalc.totalPrice.toLocaleString()} (${selectedPackageDays} days · ${returnJourney ? '2-Way' : '1-Way'}).`,
+                                `تخمینی ماہانہ کرایہ: ${vehicleCalc.totalPrice.toLocaleString()} روپے (${selectedPackageDays} دن · ${returnJourney ? 'دو طرفہ' : 'یک طرفہ'})۔`
+                              )
+                            : tr(
+                                lang,
+                                `Estimated instant fare: Rs ${vehicleCalc.totalPrice.toLocaleString()} · Verified captain nearby (~${etaMin} min).`,
+                                `تخمینی فوری کرایہ: ${vehicleCalc.totalPrice.toLocaleString()} روپے · قریبی تصدیق شدہ کیپٹن (~${etaMin} منٹ)۔`
+                              )}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Direct Inline YOUR FARE OFFER - / + Controls Inside Selected Card */}
+                    {active && (
+                      <div className="pt-2.5 border-t border-[#E8DEC2] dark:border-zinc-700/80 flex items-center justify-between gap-2">
+                        <div className="min-w-0 text-start">
+                          <span className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#9A6E08] dark:text-[#F5D680]">
+                            {tr(lang, 'Your Fare Offer', 'آپ کا کرایہ')}
+                          </span>
+                          <span className="block text-[10.5px] font-mono font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                            Rs {minOfferFare.toLocaleString()} – Rs {Math.max(offeredFare, maxRecommendedFare).toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={submitting || offeredFare <= minOfferFare}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pendingAiOfferFareRef.current = null;
+                              setOfferedFare((f) => Math.max(minOfferFare, f - fareStep));
+                            }}
+                            aria-label={tr(lang, 'Decrease fare', 'کرایہ کم کریں')}
+                            className="pr-no-3d w-9 h-9 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-[#DBA92F] text-[#0D0D10] dark:text-white flex items-center justify-center font-black disabled:opacity-35 transition-colors active:scale-95 cursor-pointer"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <span className="font-display text-base sm:text-lg font-black tabular-nums min-w-[5.75rem] text-center text-[#0D0D10] dark:text-white">
+                            Rs {offeredFare.toLocaleString()}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pendingAiOfferFareRef.current = null;
+                              setOfferedFare((f) => f + fareStep);
+                            }}
+                            aria-label={tr(lang, 'Increase fare', 'کرایہ بڑھائیں')}
+                            className="pr-no-3d w-9 h-9 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-[#DBA92F] text-[#0D0D10] dark:text-white flex items-center justify-center font-black disabled:opacity-35 transition-colors active:scale-95 cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
-              }
-
-              // HERO CARD + 4-COLUMN MINI GRID ('hero_grid_4')
-              return (
-                <div className="space-y-3.5">
-                  <div className="rounded-3xl border-2 border-[#E5C158] bg-ds-surface p-4 sm:p-5 text-center shadow-md space-y-2.5">
-                    <div className="h-28 sm:h-32 flex items-center justify-center">
-                      <VehicleImage
-                        src={centerVeh.image_url}
-                        alt={centerVeh.name}
-                        categorySlug={centerVeh.slug}
-                        className="h-28 sm:h-32 w-auto object-contain"
-                      />
-                    </div>
-                    <h3 className="font-display text-base sm:text-lg font-extrabold text-ds-text">
-                      {centerVeh.name}
-                    </h3>
-                    {inlineFareControls}
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs font-bold text-ds-text-muted">
-                      <span className="px-2.5 py-0.5 rounded-full bg-ds-surface-alt border border-ds-border">
-                        {centerVeh.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-ds-surface-alt border border-ds-border">
-                        Rs {centerCalc.ratePerKm}/km
-                      </span>
-                      <span className="px-3 py-0.5 rounded-full bg-[#FDE68A] text-[#0D0D10] font-extrabold">
-                        {tr(lang, 'Selected', 'منتخب')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {safeList.map((v) => {
-                      const active = v.id === centerVeh.id;
-                      const vCalc = calculateVehiclePrice(v);
-                      return (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() => {
-                            pendingAiOfferFareRef.current = null;
-                            setSelectedVehicleId(v.id);
-                          }}
-                          className={`pr-no-3d rounded-2xl border-2 p-2.5 text-center transition-all space-y-1 ${
-                            active
-                              ? 'border-[#F4C430] bg-ds-surface-gold/55 shadow-xs'
-                              : 'border-ds-border bg-ds-surface-alt hover:border-ds-border-strong'
-                          }`}
-                        >
-                          <VehicleImage
-                            src={v.image_url}
-                            alt={v.name}
-                            categorySlug={v.slug}
-                            className="w-full h-16 object-contain mx-auto"
-                          />
-                          <span className="block text-xs font-extrabold text-ds-text truncate">
-                            {v.name.split('·')[0].trim()}
-                          </span>
-                          <span className="block font-mono text-[11px] font-bold text-ds-text-muted tabular-nums">
-                            Rs. {vCalc.totalPrice.toLocaleString()}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
+              })}
+            </div>
 
             {/* Compact Inline Payment Selection for Instant Rides only (Scheduled rides use top-right dropdown on Final Review) */}
             {bookingMode === 'go_now' && (
@@ -3904,16 +3493,26 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               <div className="lg:col-span-7">
                 <div className="rounded-ds-2xl border border-ds-border bg-ds-surface-alt overflow-hidden divide-y divide-ds-border">
                   {/* Cohesive Card Header */}
-                  <div className="p-4 sm:p-5 bg-ds-surface flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <span className="block text-ds-micro font-extrabold uppercase tracking-wider text-ds-gold-deep dark:text-ds-gold-bright">
-                        {bookingMode === 'go_now'
-                          ? tr(lang, 'Instant Ride Summary', 'انسٹنٹ رائیڈ کا خلاصہ')
-                          : tr(lang, 'Monthly Commute Summary', 'ماہانہ سفر کا خلاصہ')}
-                      </span>
-                      <h3 className="font-display text-ds-base sm:text-ds-lg font-extrabold text-ds-text truncate">
-                        {selectedVehicle?.name || 'Economy'} · {trService(lang, serviceType)}
-                      </h3>
+                  <div className="p-4 sm:p-5 bg-ds-surface flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-16 h-11 rounded-xl border border-ds-border bg-ds-surface-alt flex items-center justify-center shrink-0 overflow-hidden">
+                        <VehicleImage
+                          src={selectedVehicle?.image_url}
+                          alt={selectedVehicle?.name || 'Vehicle'}
+                          categorySlug={selectedVehicle?.slug || selectedVehicle?.id}
+                          className="w-full h-full object-cover object-center !rounded-none"
+                        />
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="block text-ds-micro font-extrabold uppercase tracking-wider text-ds-gold-deep dark:text-ds-gold-bright">
+                          {bookingMode === 'go_now'
+                            ? tr(lang, 'Instant Ride Summary', 'انسٹنٹ رائیڈ کا خلاصہ')
+                            : tr(lang, 'Monthly Commute Summary', 'ماہانہ سفر کا خلاصہ')}
+                        </span>
+                        <h3 className="font-display text-ds-base sm:text-ds-lg font-extrabold text-ds-text truncate">
+                          {selectedVehicle?.name || 'Economy'} · {trService(lang, serviceType)}
+                        </h3>
+                      </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-ds-lg bg-ds-surface-gold border border-ds-gold/50 text-ds-gold-deep dark:text-ds-gold-bright font-bold text-ds-micro shrink-0">
                       {bookingMode === 'go_now'
@@ -4086,6 +3685,43 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </div>
                     </div>
 
+                    {isPickAndDropMinLocked && (
+                      <div className="rounded-ds-xl border border-amber-400/70 bg-amber-50/90 dark:bg-amber-950/35 px-3 py-2.5 text-ds-micro space-y-2">
+                        <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200 font-semibold leading-snug">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <span>
+                            {tr(
+                              lang,
+                              'Pick & Drop minimum monthly fare is locked at Rs. 15,000 — bookings below Rs. 15,000 are not available. Want a lower fare? Switch to Ride Sharing or Fuel Sharing:',
+                              'پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ 15,000 روپے پر لاک ہے — اس سے کم کرایہ پر سواری دستیاب نہیں ہوگی۔ کم کرایہ کے لیے رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں:'
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 ps-6">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              pendingAiOfferFareRef.current = null;
+                              setServiceType('ride_sharing');
+                            }}
+                            className="pr-no-3d px-2.5 py-1 rounded-lg bg-[#0D0D10] text-[#F5D680] text-[11px] font-extrabold cursor-pointer"
+                          >
+                            {tr(lang, 'Switch to Ride Sharing', 'رائیڈ شیئرنگ چنیں')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              pendingAiOfferFareRef.current = null;
+                              setServiceType('fuel_sharing');
+                            }}
+                            className="pr-no-3d px-2.5 py-1 rounded-lg border border-amber-500/60 bg-white dark:bg-zinc-900 text-amber-900 dark:text-amber-200 text-[11px] font-extrabold cursor-pointer"
+                          >
+                            {tr(lang, 'Switch to Fuel Sharing', 'فیول شیئرنگ چنیں')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Live Gemini Dynamic Fare Check integrated cleanly inside card */}
                     <div className="pt-3 border-t border-ds-border space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -4218,482 +3854,760 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         </div>
       )}
 
-      {/* EXACT FINAL BOOKING REVIEW BILL + TOP-CORNER PAYMENT METHOD DROPDOWN */}
-      {!viewActiveTripTab && showReviewModal && (
-        <div
-          className="fixed inset-0 z-[9995] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5"
-          onClick={() => {
-            if (!submitting) {
-              setReviewPaymentDropdownOpen(false);
-              setShowReviewModal(false);
+      {/* EXACT FINAL BOOKING REVIEW BILL — 2-COLUMN PICK & DROP + VEHICLE & TRIP SHOWCASE */}
+      {!viewActiveTripTab && showReviewModal && (() => {
+        const reviewDistKm = route?.distanceKm || 18.4;
+        const reviewDurMin = route?.durationMin || 21;
+        const reviewRouteUrl =
+          pickup && dropoff
+            ? getGoogleMapsRouteUrl(
+                pickup.lat,
+                pickup.lng,
+                dropoff.lat,
+                dropoff.lng,
+                pickup.label,
+                dropoff.label
+              )
+            : '#';
+
+        const splitAddress = (raw?: string | null) => {
+          const clean = (raw || '').trim();
+          if (!clean) return { street: '—', area: '—', city: 'Pakistan' };
+          const KNOWN_PK_CITIES = [
+            'Islamabad',
+            'Rawalpindi',
+            'Lahore',
+            'Karachi',
+            'Peshawar',
+            'Faisalabad',
+            'Multan',
+            'Quetta',
+            'Sialkot',
+            'Gujranwala',
+            'Abbottabad',
+            'Taxila',
+            'Wah Cantt',
+            'Bahawalpur',
+            'Sargodha',
+            'Hyderabad',
+            'Murree',
+            'Attock',
+            'Jhelum',
+            'Chakwal',
+            'Mardan',
+            'Swat',
+            'Gilgit',
+            'Muzaffarabad',
+          ];
+          const NOISE_TOKENS = /^(pakistan|punjab|sindh|balochistan|khyber pakhtunkhwa|kpk|islamabad capital territory|ict|federal capital|marot|\d{4,6})$/i;
+          const parts = clean
+            .split(',')
+            .map((p) => p.replace(/\b\d{5}\b/g, '').trim())
+            .filter(Boolean);
+
+          const fullLower = clean.toLowerCase();
+          let detectedCity = '';
+          for (const c of KNOWN_PK_CITIES) {
+            if (new RegExp(`\\b${c.replace(/\s+/g, '\\s+')}\\b`, 'i').test(fullLower)) {
+              detectedCity = c;
+              break;
             }
-          }}
-        >
+          }
+          if (!detectedCity) {
+            if (
+              /\b([defghi]-?\d{1,2}|blue area|aabpara|margalla|shakarparian|chak shahzad|bani gala|bahria enclave|dha islamabad|zero point|faizabad|centaurus|faisal mosque|shah faisal|pakistan monument|serena|pims|nust|fast|comsats|air university|bahria university|qau|islamabad capital territory)\b/i.test(
+                clean
+              )
+            ) {
+              detectedCity = 'Islamabad';
+            } else if (
+              /\b(saddar|chaklala|gulzar-?e-?quaid|fazal town|shah khalid|satellite town|pindora|commercial market|adiala|westridge|murree road|raja bazar|kutchery|scheme 3|bahria town phase|dha phase|rawat|chungi 22|tench bhata|committee chowk|waris khan|faizabad rawalpindi)\b/i.test(
+                clean
+              )
+            ) {
+              detectedCity = 'Rawalpindi';
+            }
+          }
+
+          const meaningful = parts.filter((p) => {
+            if (NOISE_TOKENS.test(p)) return false;
+            if (detectedCity && p.toLowerCase() === detectedCity.toLowerCase()) return false;
+            return true;
+          });
+
+          const city =
+            detectedCity ||
+            parts.find((p) => !NOISE_TOKENS.test(p) && p !== parts[0]) ||
+            'Pakistan';
+
+          if (meaningful.length === 0) {
+            return { street: parts[0] || city, area: parts[0] || city, city };
+          }
+          if (meaningful.length === 1) {
+            return { street: meaningful[0], area: meaningful[0], city };
+          }
+          return {
+            street: meaningful[0],
+            area: meaningful.slice(1, 3).join(', '),
+            city,
+          };
+        };
+
+        const pickupAddr = splitAddress(pickup?.label);
+        const dropoffAddr = splitAddress(dropoff?.label);
+        const activeVehCalc = selectedVehicle ? calculateVehiclePrice(selectedVehicle) : null;
+        const billSectionHeading =
+          bookingMode === 'go_now'
+            ? tr(lang, 'INSTANT RIDE', 'انسٹنٹ رائیڈ')
+            : serviceType === 'ride_sharing'
+            ? tr(lang, 'RIDE SHARING', 'رائیڈ شیئرنگ')
+            : serviceType === 'fuel_sharing'
+            ? tr(lang, 'FUEL SHARING', 'فیول شیئرنگ')
+            : tr(lang, 'PICK & DROP', 'پک اینڈ ڈراپ');
+
+        return (
           <div
-            className="w-full sm:max-w-lg h-[95dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden border-t sm:border border-zinc-200 dark:border-zinc-800 bg-[#FAF9F5] dark:bg-ds-obsidian text-[#0D0D10] dark:text-white"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (reviewPaymentDropdownOpen) setReviewPaymentDropdownOpen(false);
+            className="fixed inset-0 z-[9995] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5"
+            onClick={() => {
+              if (!submitting) {
+                setReviewPaymentDropdownOpen(false);
+                setShowReviewModal(false);
+              }
             }}
           >
-            {/* Clean Light Top Navigation Bar with Top-Right Corner Payment Dropdown */}
-            <div className="relative px-4 py-3.5 bg-white dark:bg-ds-obsidian-soft border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setShowReviewModal(false)}
-                  className="w-9 h-9 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                  aria-label="Back"
-                >
-                  <ArrowLeft className={`w-5 h-5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </button>
-                <h3 className="font-display text-base sm:text-lg font-extrabold leading-tight truncate">
-                  {bookingMode === 'go_now'
-                    ? tr(lang, 'Instant Ride Bill', 'انسٹنٹ رائیڈ بل')
-                    : tr(lang, 'Final Booking Review', 'فائنل بُکنگ ریویو')}
-                </h3>
-              </div>
-
-              {/* Top-Right Corner Payment Method Dropdown */}
-              <div
-                className="relative shrink-0"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  onClick={() => setReviewPaymentDropdownOpen((o) => !o)}
-                  className="pr-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DFC06B] bg-[#FFFBEB] dark:bg-zinc-900 text-[#0D0D10] dark:text-[#FFD000] text-xs font-extrabold shadow-2xs hover:bg-[#FDF4D7] transition-colors cursor-pointer"
-                >
-                  {paymentMethod === 'cash' ? (
-                    <Banknote className="w-3.5 h-3.5 text-[#9A6E08] dark:text-[#FFD000] shrink-0" />
-                  ) : paymentMethod === 'wallet' ? (
-                    <Wallet className="w-3.5 h-3.5 text-[#9A6E08] dark:text-[#FFD000] shrink-0" />
-                  ) : (
-                    <Smartphone className="w-3.5 h-3.5 text-[#9A6E08] dark:text-[#FFD000] shrink-0" />
-                  )}
-                  <span className="whitespace-nowrap">
-                    {paymentMethod === 'cash'
-                      ? tr(lang, 'Cash', 'نقد')
-                      : paymentMethod === 'wallet'
-                      ? tr(lang, 'Wallet', 'والٹ')
-                      : tr(lang, 'JazzCash', 'جاز کیش')}
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 shrink-0 transition-transform ${
-                      reviewPaymentDropdownOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {reviewPaymentDropdownOpen && (
-                  <div className="absolute end-0 top-[calc(100%+0.4rem)] z-50 w-56 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#14151C] shadow-xl p-1.5 space-y-1">
-                    <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
-                      {tr(lang, 'Select Payment Method', 'ادائیگی کا طریقہ منتخب کریں')}
-                    </div>
-                    {(
-                      [
-                        {
-                          id: 'cash',
-                          label: tr(lang, 'Cash', 'نقد ادائیگی (Cash)'),
-                          sub: tr(lang, 'Pay captain directly · No fees', 'ڈرائیور کو نقد ادائیگی'),
-                          Icon: Banknote,
-                        },
-                        {
-                          id: 'jazzcash_easypaisa',
-                          label: tr(lang, 'JazzCash / EasyPaisa', 'جاز کیش / ایزی پیسہ'),
-                          sub: tr(lang, 'Mobile wallet or bank transfer', 'موبائل والٹ یا بینک'),
-                          Icon: Smartphone,
-                        },
-                        {
-                          id: 'wallet',
-                          label: tr(lang, 'PRO RIDER Wallet', 'پرو رائیڈر والٹ'),
-                          sub: tr(lang, 'Pay via app wallet balance', 'ایپ والٹ بیلنس سے'),
-                          Icon: Wallet,
-                        },
-                      ] as const
-                    ).map(({ id, label, sub, Icon }) => {
-                      const active = paymentMethod === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            setPaymentMethod(id);
-                            setReviewPaymentDropdownOpen(false);
-                          }}
-                          className={`pr-no-3d w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-start transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#FFFBEB] dark:bg-zinc-800 text-[#0D0D10] dark:text-white'
-                              : 'hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                active
-                                  ? 'bg-[#FFD000] text-[#0D0D10]'
-                                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500'
-                              }`}
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                            </span>
-                            <div className="min-w-0">
-                              <span className="block text-xs font-extrabold truncate">{label}</span>
-                              <span className="block text-[10px] text-zinc-500 truncate">{sub}</span>
-                            </div>
-                          </div>
-                          {active && <Check className="w-4 h-4 text-[#B8860B] dark:text-[#FFD000] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Cohesive Final Bill Body — Exact Match to User's Reference Design */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5">
-              {/* Intro Shield Badge Row */}
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-[#DFB753] text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <div className="min-w-0">
-                  <div className="font-display text-lg font-black leading-tight">
-                    {bookingMode === 'go_now'
-                      ? tr(lang, 'Instant Ride Bill', 'انسٹنٹ رائیڈ بل')
-                      : tr(lang, 'Final Booking Review', 'فائنل بُکنگ ریویو')}
-                  </div>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5 leading-snug">
-                    {tr(
-                      lang,
-                      'Verify pickup, drop-off & fare before confirming.',
-                      'پِک اپ، ڈراپ آف اور کرایہ چیک کر کے کنفرم کریں۔'
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              {qrDriverBio && (
-                <div className="rounded-2xl border-2 border-[#E5C158] bg-[#FDF4D7] text-[#0D0D10] p-3.5 flex items-center gap-3">
-                  <QrCode className="w-5 h-5 text-[#9A6E08] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-extrabold text-xs sm:text-sm leading-snug">
-                      {tr(lang, 'Direct QR Priority Booking:', 'QR اسکین ڈائریکٹ بُکنگ:')}{' '}
-                      {qrDriverBio.full_name}
-                    </div>
-                    <div className="text-[11px] font-mono mt-0.5 text-zinc-700">
-                      {qrDriverBio.vehicle_name || 'Verified Car'}
-                      {qrDriverBio.vehicle_number ? ` · ${qrDriverBio.vehicle_number}` : ''}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* SINGLE UNIFIED ELEVATED TRIP SUMMARY CARD WITH CRISP INNER BOXES */}
-              <div className="rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-ds-obsidian-soft shadow-sm overflow-hidden p-3.5 space-y-3">
-                {/* Box 1: Route Pickup (A) → Drop-off (B) */}
-                <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-[#FAF9F5] dark:bg-zinc-900/60 p-3 space-y-2">
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-1 w-2.5 h-2.5 rounded-full bg-[#C89B22] ring-4 ring-[#C89B22]/20 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#9A6E08] dark:text-[#F1CA64]">
-                        {tr(lang, 'Pickup (A)', 'پِک اپ (A)')}
-                      </span>
-                      <p className="text-xs sm:text-sm font-extrabold leading-snug mt-0.5 break-words">
-                        {pickup?.label}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="ms-1 h-3.5 border-s-2 border-dashed border-[#C89B22]/45" />
-
-                  <div className="flex items-start gap-2.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#0D0D10] dark:text-[#F1CA64] shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                        {tr(lang, 'Drop-off (B)', 'ڈراپ آف (B)')}
-                      </span>
-                      <p className="text-xs sm:text-sm font-extrabold leading-snug mt-0.5 break-words">
-                        {dropoff?.label}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Box 2: 2-Column Aligned Info Grid (Distance & Vehicle) */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-2.5 space-y-1">
-                    <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                      <Route className="w-3 h-3 text-[#C89B22] shrink-0" />
-                      {tr(lang, 'Distance & Time', 'فاصلہ اور وقت')}
-                    </span>
-                    <div className="font-mono text-xs sm:text-sm font-black tabular-nums leading-tight">
-                      {route?.distanceKm || 18.4} km
-                    </div>
-                    <span className="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                      ~{route?.durationMin || 21} {tr(lang, 'min trip', 'منٹ سفر')}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-2.5 space-y-1">
-                    <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                      <CarFront className="w-3 h-3 text-[#C89B22] shrink-0" />
-                      {tr(lang, 'Vehicle & Seats', 'گاڑی اور سیٹیں')}
-                    </span>
-                    <div className="text-xs sm:text-sm font-black leading-tight truncate">
-                      {selectedVehicle?.name}
-                    </div>
-                    <span className="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                      {Math.max(1, passengersCount)} {Math.max(1, passengersCount) === 1 ? tr(lang, 'Seat', 'سیٹ') : tr(lang, 'Seats', 'سیٹیں')}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Box 3: Structured Schedule Grid (Service Type / Timing / Package) */}
-                {bookingMode === 'schedule' && (
-                  <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-[#FAF9F5] dark:bg-zinc-900/50 p-2.5 space-y-2">
-                    {/* 1-Tap Service Type Selector directly on Final Bill */}
-                    <div className="space-y-1">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                        {tr(lang, 'Ride Service Type', 'رائیڈ کی قسم')}
-                      </span>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { id: 'pick_and_drop', label: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ') },
-                            { id: 'ride_sharing', label: tr(lang, 'Ride Sharing', 'رائیڈ شیئرنگ') },
-                            { id: 'fuel_sharing', label: tr(lang, 'Fuel Sharing', 'فیول شیئرنگ') },
-                          ] as const
-                        ).map((opt) => {
-                          const active = serviceType === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                pendingAiOfferFareRef.current = null;
-                                setServiceType(opt.id);
-                              }}
-                              className={`pr-no-3d py-1.5 px-1.5 rounded-lg border text-[11px] font-extrabold text-center transition-all cursor-pointer truncate ${
-                                active
-                                  ? 'pr-no-recolor bg-[#0D0D10] text-[#F5D680] border-[#0D0D10] dark:bg-[#DFB44B] dark:text-[#0D0D10] dark:border-[#DFB44B] shadow-2xs'
-                                  : 'bg-white dark:bg-zinc-950/70 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-[#C89B22]'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-lg bg-white dark:bg-zinc-950/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-2">
-                        <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                          <Clock className="w-3 h-3 text-[#C89B22] shrink-0" />
-                          {tr(lang, 'Timings', 'اوقات')}
-                        </span>
-                        <span className="block font-mono text-xs font-extrabold tabular-nums mt-0.5 leading-snug">
-                          {pickupTime || '09:00 AM'}
-                          {returnJourney && dropoffTime ? ` → ${dropoffTime}` : ''}
-                        </span>
-                      </div>
-
-                      <div className="rounded-lg bg-white dark:bg-zinc-950/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-2">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                          {tr(lang, 'Package & Days', 'پیکیج اور دن')}
-                        </span>
-                        <span className="block text-xs font-extrabold tabular-nums mt-0.5 leading-snug">
-                          {selectedPackageDays} {tr(lang, 'Days', 'دن')} ·{' '}
-                          {returnJourney ? tr(lang, '2-Way', 'دو طرفہ') : tr(lang, '1-Way', 'یک طرفہ')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Box 4: Interactive Payment Selector Row */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setReviewPaymentDropdownOpen((o) => !o);
-                  }}
-                  className="w-full rounded-xl border border-[#DFC06B]/70 bg-[#FFFDF5] dark:bg-zinc-900/80 px-3 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:border-[#C89B22] transition-colors"
-                >
-                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                    {tr(lang, 'Payment Method', 'ادائیگی کا طریقہ')}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold">
-                    <Banknote className="w-4 h-4 text-[#B58918] dark:text-[#F1CA64]" />
-                    <span>
-                      {paymentMethod === 'cash'
-                        ? tr(lang, 'Cash', 'نقد')
-                        : paymentMethod === 'wallet'
-                        ? tr(lang, 'Wallet', 'والٹ')
-                        : tr(lang, 'JazzCash / Bank', 'جاز کیش / بینک')}
-                    </span>
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-                  </span>
-                </button>
-              </div>
-
-              {/* Exact Soft Gold Upfront Fare Box with Left White (-) & Right Obsidian (+) */}
-              <div className="pr-no-recolor rounded-2xl bg-gradient-to-b from-[#FDF5D9] to-[#F7E5AE] border border-[#DFC06B] shadow-xs px-4 py-4 flex items-center justify-between gap-3 text-[#0D0D10]">
-                <button
-                  type="button"
-                  disabled={submitting || offeredFare <= minOfferFare}
-                  onClick={() =>
-                    setOfferedFare((f) =>
-                      Math.max(minOfferFare, f - (bookingMode === 'schedule' ? 200 : 50))
-                    )
-                  }
-                  className="pr-no-3d w-11 h-11 rounded-full bg-white hover:bg-zinc-50 border border-zinc-200/80 shadow-sm text-[#0D0D10] flex items-center justify-center shrink-0 disabled:opacity-40 active:scale-95 transition-all cursor-pointer"
-                  aria-label="Decrease offered fare"
-                >
-                  <Minus className="w-5 h-5" />
-                </button>
-
-                <div className="text-center min-w-0 flex-1">
-                  <span className="font-display text-3xl sm:text-[32px] font-black tabular-nums tracking-tight block leading-none">
-                    Rs {offeredFare.toLocaleString()}
-                  </span>
-                  <span className="block text-[11px] font-medium text-[#6B5A28] mt-1.5">
-                    {tr(lang, 'Upfront fare · Includes all taxes & fees', 'حتمی کرایہ · تمام ٹیکس اور فیس شامل')}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() =>
-                    setOfferedFare((f) => f + (bookingMode === 'schedule' ? 200 : 50))
-                  }
-                  className="pr-no-3d w-11 h-11 rounded-full bg-[#161922] hover:bg-black text-white shadow-sm flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
-                  aria-label="Increase offered fare"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Soft Cream 60h Info Box */}
-              {bookingMode === 'schedule' && (
-                <div className="pr-no-recolor rounded-2xl border border-[#EEDFA8] bg-[#FDF7E2] px-4 py-3 text-xs font-medium leading-relaxed text-[#3F3A26]">
-                  {tr(
-                    lang,
-                    'Stays active in My Rides for 60h. Accepting Captains are routed to Admin Panel for confirmation.',
-                    'یہ درخواست 60 گھنٹے تک مائی رائیڈز میں فعال رہے گی۔ قبول کرنے والے کیپٹن کی تصدیق ایڈمن پینل سے ہوگی۔'
-                  )}
-                </div>
-              )}
-
-              {submitError && (
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/40 text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{submitError}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Sticky Footer — Exact Gold Confirm Button + 3 Equal Outlined Actions */}
-            <div className="px-4 sm:px-5 pt-3 pb-4 border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-ds-obsidian-soft space-y-2.5 shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              {isAuthenticated === false && (
-                <div className="rounded-xl border border-[#EED78E] bg-[#FDF4D7] px-3.5 py-2 text-xs font-semibold leading-snug text-[#524317]">
-                  {tr(
-                    lang,
-                    'Sign in or register below to confirm & send your ride live.',
-                    'رائیڈ کنفرم کرنے کے لیے سائن ان یا رجسٹر کریں — تفصیلات محفوظ ہیں۔'
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => {
-                  if (bookingMode === 'schedule' && isAuthenticated !== false) {
-                    setPendingScheduleConfirm({ viaWhatsApp: false });
-                  } else {
-                    void handleConfirmBooking({ viaWhatsApp: false });
-                  }
-                }}
-                className="pr-no-3d pr-no-recolor w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#F3D37A] via-[#DBA92F] to-[#B78216] hover:brightness-105 text-[#0D0D10] font-extrabold text-[15px] flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(212,160,23,0.34)] transition-all active:scale-[0.985] disabled:opacity-55 cursor-pointer"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                    <span>{tr(lang, 'Saving Booking...', 'بُکنگ محفوظ ہو رہی ہے...')}</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-5 h-5 shrink-0" />
-                    <span>
-                      {isAuthenticated === false
-                        ? tr(lang, 'Sign In & Confirm Booking', 'سائن ان اور بُکنگ کنفرم کریں')
-                        : bookingMode === 'schedule'
-                        ? tr(lang, 'Review Agreement & Confirm', 'ایگریمنٹ دیکھیں اور کنفرم کریں')
-                        : tr(lang, 'Confirm Booking in App', 'ایپ میں بُکنگ کنفرم کریں')}
-                    </span>
-                  </>
-                )}
-              </button>
-
-              {bookingMode === 'schedule' ? (
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => {
-                      if (isAuthenticated !== false) {
-                        setPendingScheduleConfirm({ viaWhatsApp: true });
-                      } else {
-                        void handleConfirmBooking({ viaWhatsApp: true });
-                      }
-                    }}
-                    className="pr-no-3d w-full py-2.5 px-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 text-[#0D0D10] dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 leading-tight text-center transition-colors cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                    <span>{tr(lang, 'WhatsApp PDF', 'واٹس ایپ PDF')}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => {
-                      setShowReviewModal(false);
-                      setScheduleSubStep('time');
-                      setCurrentStep(3);
-                    }}
-                    className="pr-no-3d w-full py-2.5 px-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 text-[#0D0D10] dark:text-white font-bold text-xs leading-tight text-center transition-colors cursor-pointer"
-                  >
-                    {tr(lang, 'Edit Schedule', 'شیڈول بدلیں')}
-                  </button>
-
+            <div
+              className="w-full sm:max-w-lg max-h-[95dvh] sm:max-h-[92dvh] h-auto flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden border-t sm:border border-[#DDD5C1] dark:border-zinc-800 bg-[#F7F5EE] dark:bg-ds-obsidian text-[#0D0D10] dark:text-white"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (reviewPaymentDropdownOpen) setReviewPaymentDropdownOpen(false);
+              }}
+            >
+              {/* Top Navigation Bar: Back, Title, Route Link & Golden Payment Dropdown */}
+              <div className="relative px-3.5 sm:px-4 py-3 bg-white dark:bg-ds-obsidian-soft border-b border-[#DDD5C1] dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => setShowReviewModal(false)}
-                    className="pr-no-3d w-full py-2.5 px-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 text-[#0D0D10] dark:text-white font-bold text-xs leading-tight text-center transition-colors cursor-pointer"
+                    className="w-9 h-9 rounded-full border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900 hover:bg-[#EFEAD9] dark:hover:bg-zinc-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                    aria-label="Back"
                   >
-                    {tr(lang, 'Edit Vehicle', 'گاڑی بدلیں')}
+                    <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </button>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-[15px] sm:text-lg font-extrabold leading-tight truncate">
+                      {bookingMode === 'go_now'
+                        ? tr(lang, 'Instant Ride Bill', 'انسٹنٹ رائیڈ بل')
+                        : tr(lang, 'Final Booking Review', 'فائنل بُکنگ ریویو')}
+                    </h3>
+                    <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate leading-tight">
+                      {tr(lang, 'Verify route, car & fare before confirming', 'روٹ، گاڑی اور کرایہ چیک کر کے کنفرم کریں')}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Top-Right Controls: Google Route Shortcut + Golden Cash Dropdown */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {pickup && dropoff && (
+                    <a
+                      href={reviewRouteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={tr(lang, 'Open route on Google Maps', 'گوگل میپس پر روٹ دیکھیں')}
+                      className="w-9 h-9 rounded-full border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900 hover:bg-[#EFEAD9] dark:hover:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-200 transition-colors"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  )}
+
+                  <div
+                    className="relative shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setReviewPaymentDropdownOpen((o) => !o)}
+                      className="pr-no-3d pr-no-recolor inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#C69218]/70 bg-gradient-to-r from-[#F3D37A] via-[#E1B43F] to-[#C8961D] text-[#0D0D10] text-xs font-extrabold shadow-xs hover:brightness-105 transition-all cursor-pointer min-h-[36px]"
+                    >
+                      {paymentMethod === 'cash' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#0D0D10] shrink-0" />
+                      ) : paymentMethod === 'wallet' ? (
+                        <Wallet className="w-3.5 h-3.5 text-[#0D0D10] shrink-0" />
+                      ) : (
+                        <Smartphone className="w-3.5 h-3.5 text-[#0D0D10] shrink-0" />
+                      )}
+                      <span className="whitespace-nowrap">
+                        {paymentMethod === 'cash'
+                          ? tr(lang, 'Cash', 'نقد')
+                          : paymentMethod === 'wallet'
+                          ? tr(lang, 'Wallet', 'والٹ')
+                          : tr(lang, 'JazzCash', 'جاز کیش')}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                          reviewPaymentDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {reviewPaymentDropdownOpen && (
+                      <div className="absolute end-0 top-[calc(100%+0.4rem)] z-50 w-56 rounded-2xl border border-[#DDD5C1] dark:border-zinc-700 bg-white dark:bg-[#14151C] shadow-xl p-1.5 space-y-1">
+                        <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                          {tr(lang, 'Select Payment Method', 'ادائیگی کا طریقہ منتخب کریں')}
+                        </div>
+                        {(
+                          [
+                            {
+                              id: 'cash',
+                              label: tr(lang, 'Cash', 'نقد ادائیگی (Cash)'),
+                              sub: tr(lang, 'Pay captain directly · No fees', 'ڈرائیور کو نقد ادائیگی'),
+                              Icon: Banknote,
+                            },
+                            {
+                              id: 'jazzcash_easypaisa',
+                              label: tr(lang, 'JazzCash / EasyPaisa', 'جاز کیش / ایزی پیسہ'),
+                              sub: tr(lang, 'Mobile wallet or bank transfer', 'موبائل والٹ یا بینک'),
+                              Icon: Smartphone,
+                            },
+                            {
+                              id: 'wallet',
+                              label: tr(lang, 'PRO RIDER Wallet', 'پرو رائیڈر والٹ'),
+                              sub: tr(lang, 'Pay via app wallet balance', 'ایپ والٹ بیلنس سے'),
+                              Icon: Wallet,
+                            },
+                          ] as const
+                        ).map(({ id, label, sub, Icon }) => {
+                          const active = paymentMethod === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                setPaymentMethod(id);
+                                setReviewPaymentDropdownOpen(false);
+                              }}
+                              className={`pr-no-3d w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-start transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#FFFBEB] dark:bg-zinc-800 text-[#0D0D10] dark:text-white'
+                                  : 'hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                    active
+                                      ? 'bg-[#FFD000] text-[#0D0D10]'
+                                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500'
+                                  }`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <span className="block text-xs font-extrabold truncate">{label}</span>
+                                  <span className="block text-[10px] text-zinc-500 truncate">{sub}</span>
+                                </div>
+                              </div>
+                              {active && <Check className="w-4 h-4 text-[#B8860B] dark:text-[#FFD000] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Scrollable Executive Bill Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-4 py-3 space-y-3">
+                {/* 1. Compact Live Mini Route Map Frame + Pick & Drop 2-Column Structured Card */}
+                <div className="rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] shadow-[0_4px_14px_rgba(13,13,16,0.05)] overflow-hidden">
+                  {pickup && dropoff && (
+                    <div className="relative border-b border-[#DDD5C1] dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
+                      <StreetMap
+                        center={[(pickup.lat + dropoff.lat) / 2, (pickup.lng + dropoff.lng) / 2]}
+                        zoom={12}
+                        pickup={pickup}
+                        dropoff={dropoff}
+                        route={route}
+                        onRouteComputed={setRoute}
+                        showDemandLayer={false}
+                        hideMapControls={false}
+                        controlsLayout="review-zoom"
+                        hideDistanceOverlay
+                        heightClass="h-[13.5rem] sm:h-[15rem]"
+                      />
+
+                      {/* Top-Left Schedule / Instant Chip */}
+                      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 dark:bg-[#14141A]/95 border border-[#DFC06B]/80 text-[#0D0D10] dark:text-[#FFD000] text-[11px] font-extrabold shadow-sm">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#B8860B] dark:text-[#FFD000] shrink-0" />
+                        <span>
+                          {bookingMode === 'go_now'
+                            ? tr(lang, 'Instant Ride', 'انسٹنٹ رائیڈ')
+                            : tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
+                        </span>
+                      </div>
+
+                      {/* Top-Right Maps Launch */}
+                      <a
+                        href={reviewRouteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1 rounded-full bg-white/95 dark:bg-[#14141A]/95 border border-[#DDD5C1] dark:border-zinc-700 text-[#0D0D10] dark:text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm hover:bg-white"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span>{tr(lang, 'Maps', 'میپس')}</span>
+                      </a>
+
+                      {/* Bottom-Center Warm Golden Distance Pill */}
+                      <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-20">
+                        <span className="pr-no-recolor inline-flex items-center gap-1.5 px-3.5 py-0.5 rounded-full bg-gradient-to-r from-[#E6BD54] via-[#CFA02E] to-[#B68618] text-white text-[11.5px] font-extrabold shadow-md tabular-nums whitespace-nowrap">
+                          {reviewDistKm} {tr(lang, 'km', 'کلومیٹر')} · ~{reviewDurMin} {tr(lang, 'mins', 'منٹ')}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* PICK & DROP Header + Side-by-Side Pickup (A) | Drop-off (B) Street / Area / City */}
+                  <div className="p-3 sm:p-3.5 space-y-2.5">
+                    <div className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-[#B78216] dark:text-[#F5D680] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <h4 className="font-display text-base sm:text-[17px] font-black tracking-tight leading-none uppercase">
+                          {billSectionHeading}
+                        </h4>
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#9A6E08] dark:text-[#F1CA64] mt-0.5">
+                          {tr(lang, 'Verify Route, Car & Fare Before Confirm', 'روٹ، گاڑی اور کرایہ کی تصدیق کریں')}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-0 relative">
+                      {/* Left Column: PICKUP (A) */}
+                      <div className="pe-2.5 border-e border-[#D8B454]/65 space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="pr-no-recolor w-5 h-5 rounded-full bg-[#B78216] text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
+                            A
+                          </span>
+                          <span className="text-xs font-black tracking-tight uppercase truncate">
+                            {tr(lang, 'Pickup (A)', 'پِک اپ (A)')}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                            {tr(lang, 'Street', 'گلی / مقام')}
+                          </span>
+                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
+                            {pickupAddr.street}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                            {tr(lang, 'Area', 'علاقہ')}
+                          </span>
+                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
+                            {pickupAddr.area}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                            {tr(lang, 'City', 'شہر')}
+                          </span>
+                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
+                            {pickupAddr.city}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Right Column: DROP-OFF (B) */}
+                      <div className="ps-2.5 space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="pr-no-recolor w-5 h-5 rounded-full bg-[#B78216] text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
+                            B
+                          </span>
+                          <span className="text-xs font-black tracking-tight uppercase truncate">
+                            {tr(lang, 'Drop-off (B)', 'ڈراپ آف (B)')}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                            {tr(lang, 'Street', 'گلی / مقام')}
+                          </span>
+                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
+                            {dropoffAddr.street}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                            {tr(lang, 'Area', 'علاقہ')}
+                          </span>
+                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
+                            {dropoffAddr.area}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                            {tr(lang, 'City', 'شہر')}
+                          </span>
+                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
+                            {dropoffAddr.city}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {qrDriverBio && (
+                  <div className="rounded-2xl border-2 border-[#E5C158] bg-[#FDF4D7] text-[#0D0D10] p-3 flex items-center gap-3">
+                    <QrCode className="w-5 h-5 text-[#9A6E08] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-xs sm:text-sm leading-snug">
+                        {tr(lang, 'Direct QR Priority Booking:', 'QR اسکین ڈائریکٹ بُکنگ:')}{' '}
+                        {qrDriverBio.full_name}
+                      </div>
+                      <div className="text-[11px] font-mono mt-0.5 text-zinc-700">
+                        {qrDriverBio.vehicle_name || 'Verified Car'}
+                        {qrDriverBio.vehicle_number ? ` · ${qrDriverBio.vehicle_number}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. VEHICLE & TRIP SHOWCASE CARD (2-Column Asymmetric Layout) */}
+                <div className="rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] shadow-[0_4px_14px_rgba(13,13,16,0.05)] p-3 sm:p-3.5 space-y-2.5">
+                  {/* Centered Vehicle & Trip Header */}
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="pr-no-recolor w-6 h-6 rounded-full bg-[#B78216] text-white flex items-center justify-center shrink-0">
+                      <CarFront className="w-3.5 h-3.5" />
+                    </span>
+                    <h4 className="font-display text-[15px] sm:text-base font-black tracking-tight uppercase">
+                      {tr(lang, 'Vehicle & Trip', 'گاڑی اور سفر')}
+                    </h4>
+                  </div>
+
+                  <div className="grid grid-cols-12 gap-2.5 items-stretch">
+                    {/* LEFT COLUMN (5 cols): Tall Framed VEHICLE & SEATS Photo Showcase */}
+                    <div className="col-span-5 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FFFDF8] dark:bg-zinc-900/70 p-2.5 flex flex-col justify-between text-center gap-2">
+                      <div className="flex items-center justify-center gap-1 text-[9.5px] font-extrabold uppercase tracking-wider text-[#9A6E08] dark:text-[#F1CA64]">
+                        <CarFront className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{tr(lang, 'Vehicle & Seats', 'گاڑی اور سیٹ')}</span>
+                      </div>
+
+                      <div className="flex-1 flex items-center justify-center">
+                        <div className="w-full aspect-[16/10] rounded-xl overflow-hidden border border-[#E5DEC9] dark:border-zinc-700 bg-white dark:bg-zinc-950 flex items-center justify-center">
+                          <VehicleImage
+                            src={selectedVehicle?.image_url}
+                            alt={selectedVehicle?.name || 'Vehicle'}
+                            categorySlug={selectedVehicle?.slug || selectedVehicle?.id}
+                            className="w-full h-full object-cover object-center !rounded-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <div className="text-xs sm:text-[13px] font-black leading-tight text-[#0D0D10] dark:text-white line-clamp-2">
+                          {selectedVehicle?.name || 'Economy'}
+                        </div>
+                        <span className="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+                          {Math.max(1, passengersCount)}{' '}
+                          {Math.max(1, passengersCount) === 1 ? tr(lang, 'Seat', 'سیٹ') : tr(lang, 'Seats', 'سیٹیں')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* RIGHT COLUMN (7 cols): Timings, Package & Days, Distance Gold Strip, Ride Service Type */}
+                    <div className="col-span-7 space-y-2 flex flex-col justify-between min-w-0">
+                      {/* Timings Box */}
+                      <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-white dark:bg-zinc-950/75 px-2.5 py-1.5">
+                        <span className="flex items-center gap-1 text-[9.5px] font-extrabold uppercase tracking-wider text-[#9A6E08] dark:text-[#F1CA64]">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>{tr(lang, 'Timings', 'اوقات')}</span>
+                        </span>
+                        <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums text-[#0D0D10] dark:text-white mt-0.5 truncate">
+                          {bookingMode === 'schedule'
+                            ? `${pickupTime || '09:00 AM'}${returnJourney && dropoffTime ? ` to ${dropoffTime}` : ''}`
+                            : tr(lang, 'Instant Pickup', 'فوری پِک اپ')}
+                        </span>
+                      </div>
+
+                      {/* Package & Days Box */}
+                      <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-white dark:bg-zinc-950/75 px-2.5 py-1.5">
+                        <span className="flex items-center gap-1 text-[9.5px] font-extrabold uppercase tracking-wider text-[#9A6E08] dark:text-[#F1CA64]">
+                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span>{tr(lang, 'Package & Days', 'پیکیج اور دن')}</span>
+                        </span>
+                        <span className="flex items-center gap-1 text-[11.5px] sm:text-xs font-extrabold text-[#0D0D10] dark:text-white mt-0.5 truncate">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#B78216] shrink-0" />
+                          <span className="truncate">
+                            {bookingMode === 'schedule'
+                              ? `${selectedPackageDays} ${tr(lang, 'Days', 'دن')} · ${returnJourney ? tr(lang, '2-Way', 'دو طرفہ') : tr(lang, '1-Way', 'یک طرفہ')}`
+                              : tr(lang, 'Instant Trip · 1-Way', 'فوری سفر')}
+                          </span>
+                        </span>
+                      </div>
+
+                      {/* Warm Gold Summary Strip */}
+                      <div className="pr-no-recolor rounded-xl border border-[#DFC06B] bg-[#F7E5AE] px-2 py-1 text-center font-mono text-[9.5px] sm:text-[10px] font-extrabold text-[#2B2108] tabular-nums truncate">
+                        {reviewDistKm} km · ~{reviewDurMin}m
+                        {activeVehCalc ? ` · Rs ${activeVehCalc.ratePerKm}/km` : ''}
+                        {bookingMode === 'schedule' ? ` · ${selectedPackageDays}d` : ''}
+                      </div>
+
+                      {/* Stacked Ride Service Type Selector (Exclusively here on Final Bill!) */}
+                      {bookingMode === 'schedule' && (
+                        <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/75 p-1.5 space-y-1">
+                          <span className="block text-center text-[9px] font-extrabold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                            {tr(lang, 'Ride Service Type', 'رائیڈ سروس کی قسم')}
+                          </span>
+                          {(
+                            [
+                              { id: 'pick_and_drop', label: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ') },
+                              { id: 'ride_sharing', label: tr(lang, 'Ride Sharing', 'رائیڈ شیئرنگ') },
+                              { id: 'fuel_sharing', label: tr(lang, 'Fuel Sharing', 'فیول شیئرنگ') },
+                            ] as const
+                          ).map(({ id, label }) => {
+                            const active = serviceType === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => {
+                                  pendingAiOfferFareRef.current = null;
+                                  setServiceType(id);
+                                }}
+                                className={`pr-no-3d w-full px-2 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer ${
+                                  active
+                                    ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-white shadow-2xs'
+                                    : 'bg-white dark:bg-zinc-950 border-[#DDD5C1] dark:border-zinc-700 text-[#0D0D10] dark:text-zinc-200 hover:border-[#C89B22]'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                                  <span
+                                    className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                                      active
+                                        ? 'border-[#F5D680] bg-[#DBA92F] text-[#0D0D10]'
+                                        : 'border-zinc-400 dark:border-zinc-600'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                  </span>
+                                  <span className="truncate">{label}</span>
+                                </span>
+                                {active && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-[#E6BC4C] text-[#0D0D10] text-[9px] font-black shrink-0 leading-none">
+                                    {tr(lang, 'Selected', 'منتخب')}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Soft Gold Upfront Fare Box with Left White (-) & Right Obsidian (+) */}
+                <div className="pr-no-recolor rounded-2xl bg-gradient-to-b from-[#FDF5D9] to-[#F7E5AE] border border-[#DFC06B] shadow-xs px-4 py-3 flex items-center justify-between gap-3 text-[#0D0D10]">
+                  <button
+                    type="button"
+                    disabled={submitting || offeredFare <= minOfferFare}
+                    onClick={() =>
+                      setOfferedFare((f) =>
+                        Math.max(minOfferFare, f - (bookingMode === 'schedule' ? 200 : 50))
+                      )
+                    }
+                    className="pr-no-3d w-10 h-10 rounded-full bg-white hover:bg-zinc-50 border border-zinc-200/80 shadow-sm text-[#0D0D10] flex items-center justify-center shrink-0 disabled:opacity-40 active:scale-95 transition-all cursor-pointer"
+                    aria-label="Decrease offered fare"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+
+                  <div className="text-center min-w-0 flex-1">
+                    <span className="font-display text-2xl sm:text-[30px] font-black tabular-nums tracking-tight block leading-none">
+                      Rs {offeredFare.toLocaleString()}
+                    </span>
+                    <span className="block text-[10.5px] font-semibold text-[#6B5A28] mt-1">
+                      {tr(lang, 'Upfront fare · Includes all taxes & fees', 'حتمی کرایہ · تمام ٹیکس اور فیس شامل')}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() =>
+                      setOfferedFare((f) => f + (bookingMode === 'schedule' ? 200 : 50))
+                    }
+                    className="pr-no-3d w-10 h-10 rounded-full bg-[#161922] hover:bg-black text-white shadow-sm flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                    aria-label="Increase offered fare"
+                  >
+                    <Plus className="w-4 h-4" />
                   </button>
                 </div>
-              ) : (
+
+                {/* Concise Pick & Drop Minimum Rs. 15,000 Lock Notice (No Duplicate Buttons) */}
+                {isPickAndDropMinLocked && (
+                  <div className="pr-no-recolor rounded-xl border border-[#E5C158] bg-[#FFFBEB] px-3 py-2 text-[#4A3205]">
+                    <div className="flex items-start gap-2 text-[11px] font-bold leading-snug">
+                      <AlertTriangle className="w-4 h-4 text-[#B78216] shrink-0 mt-0.5" />
+                      <span>
+                        {tr(
+                          lang,
+                          'Pick & Drop minimum fare is locked at Rs. 15,000/month — no Pick & Drop ride is available below Rs. 15,000. Select Ride Sharing or Fuel Sharing above for lower fares.',
+                          'پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ 15,000 روپے پر لاک ہے — اس سے کم پر پک اینڈ ڈراپ دستیاب نہیں۔ کم کرایہ کے لیے اوپر رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔'
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {bookingMode === 'schedule' && (
+                  <div className="pr-no-recolor rounded-xl border border-[#EEDFA8] bg-[#FDF7E2] px-3 py-2 text-[11px] font-medium leading-relaxed text-[#3F3A26]">
+                    {tr(
+                      lang,
+                      'Stays active in My Rides for 60h. Accepting Captains are routed to Admin Panel for confirmation.',
+                      'یہ درخواست 60 گھنٹے تک مائی رائیڈز میں فعال رہے گی۔ قبول کرنے والے کیپٹن کی تصدیق ایڈمن پینل سے ہوگی۔'
+                    )}
+                  </div>
+                )}
+
+                {submitError && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/40 text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{submitError}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom Sticky Footer — Dominant Gold CTA + Subtle Edit Links + Clean 2-Button WhatsApp PDF / Cancel Row */}
+              <div className="px-4 sm:px-5 pt-2.5 pb-3 border-t border-[#DDD5C1] dark:border-zinc-800 bg-white dark:bg-ds-obsidian-soft space-y-2 shrink-0 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+                {isAuthenticated === false && (
+                  <div className="rounded-xl border border-[#EED78E] bg-[#FDF4D7] px-3.5 py-2 text-xs font-semibold leading-snug text-[#524317]">
+                    {tr(
+                      lang,
+                      'Sign in or register below to confirm & send your ride live.',
+                      'رائیڈ کنفرم کرنے کے لیے سائن ان یا رجسٹر کریں — تفصیلات محفوظ ہیں۔'
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => setShowReviewModal(false)}
-                  className="pr-no-3d w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[#0D0D10] dark:text-white font-bold text-sm transition-colors cursor-pointer"
+                  onClick={() => {
+                    if (bookingMode === 'schedule' && isAuthenticated !== false) {
+                      setPendingScheduleConfirm({ viaWhatsApp: false });
+                    } else {
+                      void handleConfirmBooking({ viaWhatsApp: false });
+                    }
+                  }}
+                  className="pr-no-3d pr-no-recolor w-full min-h-[48px] py-3 px-5 rounded-2xl bg-gradient-to-r from-[#F3D37A] via-[#DBA92F] to-[#B78216] hover:brightness-105 text-[#0D0D10] border border-[#C69218]/60 font-extrabold text-[15px] flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(212,160,23,0.34)] transition-all active:scale-[0.985] disabled:opacity-55 cursor-pointer"
                 >
-                  {tr(lang, 'Cancel / Edit Details', 'واپس جائیں / تفصیلات بدلیں')}
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      <span>{tr(lang, 'Saving Booking...', 'بُکنگ محفوظ ہو رہی ہے...')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-5 h-5 shrink-0" />
+                      <span>
+                        {isAuthenticated === false
+                          ? tr(lang, 'Sign In & Confirm Booking', 'سائن ان اور بُکنگ کنفرم کریں')
+                          : bookingMode === 'schedule'
+                          ? tr(lang, 'Review Agreement & Confirm', 'ایگریمنٹ دیکھیں اور کنفرم کریں')
+                          : tr(lang, 'Confirm Booking in App', 'ایپ میں بُکنگ کنفرم کریں')}
+                      </span>
+                    </>
+                  )}
                 </button>
-              )}
+
+                {bookingMode === 'schedule' ? (
+                  <>
+                    {/* Clean Subtle Underlined Edit Links */}
+                    <div className="flex items-center justify-center gap-6 py-0.5">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setShowReviewModal(false);
+                          setScheduleSubStep('time');
+                          setCurrentStep(3);
+                        }}
+                        className="pr-no-3d text-xs font-extrabold underline underline-offset-4 text-[#0D0D10] dark:text-zinc-200 hover:text-[#9A6E08] cursor-pointer"
+                      >
+                        {tr(lang, 'Edit Schedule', 'شیڈول بدلیں')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => setShowReviewModal(false)}
+                        className="pr-no-3d text-xs font-extrabold underline underline-offset-4 text-[#0D0D10] dark:text-zinc-200 hover:text-[#9A6E08] cursor-pointer"
+                      >
+                        {tr(lang, 'Edit Vehicle', 'گاڑی بدلیں')}
+                      </button>
+                    </div>
+
+                    {/* Clean 2-Button Bottom Row: Mint WhatsApp PDF | Soft Rose Cancel Ride */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          if (isAuthenticated !== false) {
+                            setPendingScheduleConfirm({ viaWhatsApp: true });
+                          } else {
+                            void handleConfirmBooking({ viaWhatsApp: true });
+                          }
+                        }}
+                        className="pr-no-3d pr-no-recolor min-h-[44px] py-2.5 px-3 rounded-xl border border-[#A7DFC0] bg-[#E7F8EE] hover:bg-[#D7F3E3] text-[#0D4A28] font-extrabold text-xs sm:text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MessageCircle className="w-4 h-4 text-[#16A34A] shrink-0" />
+                        <span>{tr(lang, 'WhatsApp PDF', 'واٹس ایپ PDF')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleCancelDraftAndGoHome}
+                        className="pr-no-3d pr-no-recolor min-h-[44px] py-2.5 px-3 rounded-xl border border-[#F1C5C9] bg-[#FCEEEF] hover:bg-[#F9DFE2] text-[#8F1D2C] font-extrabold text-xs sm:text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <span>{tr(lang, 'Cancel Ride', 'رائیڈ کینسل')}</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setShowReviewModal(false)}
+                      className="pr-no-3d min-h-[44px] py-2.5 px-3 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900 hover:bg-[#F1ECE0] text-[#0D0D10] dark:text-white font-extrabold text-xs sm:text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5 text-[#9A6E08] dark:text-[#F1CA64] shrink-0" />
+                      <span>{tr(lang, 'Edit Details', 'تفصیلات بدلیں')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleCancelDraftAndGoHome}
+                      className="pr-no-3d pr-no-recolor min-h-[44px] py-2.5 px-3 rounded-xl border border-[#F1C5C9] bg-[#FCEEEF] hover:bg-[#F9DFE2] text-[#8F1D2C] font-extrabold text-xs sm:text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{tr(lang, 'Cancel Ride', 'رائیڈ کینسل')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* STEP 7: LIVE STATUS RECEIPT (PENDING -> ACTIVE -> COMPLETED) & WHATSAPP / PDF */}
       {!viewActiveTripTab && currentStep === 7 && (() => {
@@ -4743,7 +4657,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               }}
               route={route}
               livePartnerLocations={livePartnerLocations}
-              onCancelBooking={handleCancelBooking}
+              onCancelBooking={() => handleCancelBooking(liveConfirmed)}
               onBoostFare={handleBoostFare}
               onDismissOrBack={() => {
                 resetWizardInputs(bookingMode);
@@ -5050,6 +4964,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <span className="truncate">{tr(lang, 'Back to Home', 'ہوم پر واپس جائیں')}</span>
                 </button>
               </div>
+
+              {liveConfirmed && ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(liveConfirmed.status) && (
+                <button
+                  type="button"
+                  disabled={cancellingTrackingId === liveConfirmed.id}
+                  onClick={() => setCancelModalBooking(liveConfirmed)}
+                  className="pr-no-3d w-full min-h-ds-touch py-2.5 px-4 rounded-ds-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 font-bold text-ds-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-55"
+                >
+                  <X className="w-4 h-4 shrink-0" />
+                  <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
+                </button>
+              )}
             </motion.div>
           </div>
         );

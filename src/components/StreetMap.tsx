@@ -127,7 +127,8 @@ interface StreetMapProps {
   centerPinMode?: boolean;
   hideMarkers?: boolean;
   hideMapControls?: boolean;
-  controlsLayout?: 'default' | 'compact-picker' | 'side-rail';
+  hideDistanceOverlay?: boolean;
+  controlsLayout?: 'default' | 'compact-picker' | 'side-rail' | 'review-zoom';
   sideRailClass?: string;
   onMapPick?: (lat: number, lng: number) => void;
   onCenterChange?: (lat: number, lng: number) => void;
@@ -722,19 +723,40 @@ const MapController: React.FC<{
         }
       }
 
+      const mapDiv = typeof map.getDiv === 'function' ? map.getDiv() : null;
+      const containerH = mapDiv?.clientHeight || 220;
+      const containerW = mapDiv?.clientWidth || 320;
+      const padY = Math.max(16, Math.min(44, Math.round(containerH * 0.14)));
+      const padX = Math.max(18, Math.min(48, Math.round(containerW * 0.12)));
+      const padObj = { top: padY, bottom: padY, left: padX, right: padX };
+
       if (hasBoundsPts) {
-        map.fitBounds(bounds, 64);
+        map.fitBounds(bounds, padObj);
         const gEvent = (window as any).google?.maps?.event;
         if (gEvent?.addListenerOnce) {
           gEvent.addListenerOnce(map, 'bounds_changed', () => {
-            if ((map.getZoom() ?? 15) > 16) {
+            const z = map.getZoom();
+            if (typeof z !== 'number') return;
+            if (z > 16) {
               map.setZoom(16);
+              return;
+            }
+            if (pickup && dropoff && isValidGpsCoord(pickup.lat, pickup.lng) && isValidGpsCoord(dropoff.lat, dropoff.lng)) {
+              const spanKm = haversineKmQuick(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
+              const minSafeZoom = spanKm <= 25 ? 11 : spanKm <= 75 ? 10 : 0;
+              if (minSafeZoom > 0 && z < minSafeZoom) {
+                map.setZoom(minSafeZoom);
+                map.setCenter({
+                  lat: (pickup.lat + dropoff.lat) / 2,
+                  lng: (pickup.lng + dropoff.lng) / 2,
+                });
+              }
             }
           });
         }
       }
     } else if (routeViewport) {
-      map.fitBounds(routeViewport, 56);
+      map.fitBounds(routeViewport, { top: 24, bottom: 24, left: 24, right: 24 });
     }
   };
 
@@ -982,7 +1004,7 @@ const MapController: React.FC<{
           const bounds = new BoundsCtor();
           bounds.extend({ lat: pickup.lat, lng: pickup.lng });
           bounds.extend({ lat: livePartner.lat, lng: livePartner.lng });
-          map.fitBounds(bounds, 64);
+          map.fitBounds(bounds, { top: 28, bottom: 28, left: 28, right: 28 });
         } else if (pickup && !dropoff) {
           map.panTo({ lat: pickup.lat, lng: pickup.lng });
           map.setZoom(14);
@@ -1017,24 +1039,68 @@ const MapController: React.FC<{
       }
     };
 
+    let delayedFitTimer: number | null = null;
+    const scheduleRefit = (coords?: Array<[number, number]>) => {
+      fitMapBounds(coords);
+      if (delayedFitTimer !== null) window.clearTimeout(delayedFitTimer);
+      delayedFitTimer = window.setTimeout(() => {
+        if (!cancelled) fitMapBounds(coords);
+      }, 240);
+    };
+
+    const drawStyledMainRoute = (coords: Array<[number, number]>) => {
+      clearMainLines();
+      if (!mapsLib || coords.length < 2) return;
+      const path = coords.map(([lat, lng]) => ({ lat, lng }));
+      const created: google.maps.Polyline[] = [];
+      if (!activeNavTargetKey) {
+        created.push(
+          new mapsLib.Polyline({
+            path,
+            strokeColor: '#93C5FD',
+            strokeWeight: 9,
+            strokeOpacity: 0.7,
+            zIndex: 14,
+            map,
+          })
+        );
+      }
+      created.push(
+        new mapsLib.Polyline({
+          path,
+          strokeColor: activeNavTargetKey ? '#64748B' : '#1D4ED8',
+          strokeWeight: activeNavTargetKey ? 4 : 5,
+          strokeOpacity: activeNavTargetKey ? 0.55 : 0.98,
+          zIndex: 15,
+          map,
+        })
+      );
+      polylinesRef.current = created;
+    };
+
     const drawPrecomputedFallback = () => {
       if (cancelled) return;
-      clearMainLines();
       const existing = routeRef.current;
       if (!mapsLib || !existing || existing.coordinates.length < 2) {
-        fitMapBounds();
+        // Draw direct connecting guide line between pickup and dropoff until road route resolves
+        if (mapsLib && pickup && dropoff) {
+          drawStyledMainRoute([
+            [pickup.lat, pickup.lng],
+            [dropoff.lat, dropoff.lng],
+          ]);
+        }
+        scheduleRefit();
         return;
       }
-      const line = new mapsLib.Polyline({
-        path: existing.coordinates.map(([lat, lng]) => ({ lat, lng })),
-        strokeColor: activeNavTargetKey ? '#9CA3AF' : '#1E40AF',
-        strokeWeight: activeNavTargetKey ? 4 : 5,
-        strokeOpacity: activeNavTargetKey ? 0.65 : 0.9,
-        map,
-      });
-      fallbackPolylineRef.current = line;
-      fitMapBounds(existing.coordinates);
+      drawStyledMainRoute(existing.coordinates);
+      scheduleRefit(existing.coordinates);
     };
+
+    // Paint precomputed route immediately so modal maps show the blue navigation route without delay
+    if (routeRef.current && routeRef.current.coordinates.length >= 2) {
+      drawStyledMainRoute(routeRef.current.coordinates);
+      scheduleRefit(routeRef.current.coordinates);
+    }
 
     const runMainRoute = async () => {
       try {
@@ -1043,19 +1109,9 @@ const MapController: React.FC<{
         );
         if (cancelled) return;
         if (json && Array.isArray(json.coordinates) && json.coordinates.length >= 2) {
-          clearMainLines();
-          if (mapsLib) {
-            const polyline = new mapsLib.Polyline({
-              path: json.coordinates.map(([lat, lng]) => ({ lat, lng })),
-              strokeColor: activeNavTargetKey ? '#64748B' : '#1E40AF',
-              strokeWeight: activeNavTargetKey ? 4 : 5.5,
-              strokeOpacity: activeNavTargetKey ? 0.55 : 0.95,
-              map,
-            });
-            polylinesRef.current = [polyline];
-          }
+          drawStyledMainRoute(json.coordinates);
           lastFetchedMainKeyRef.current = mainKey;
-          fitMapBounds(json.coordinates);
+          scheduleRefit(json.coordinates);
           if (onRouteComputedRef.current && json.distanceKm > 0) {
             onRouteComputedRef.current(json);
           }
@@ -1077,6 +1133,7 @@ const MapController: React.FC<{
 
     return () => {
       cancelled = true;
+      if (delayedFitTimer !== null) window.clearTimeout(delayedFitTimer);
       if (inFlightMainKeyRef.current === mainKey) {
         inFlightMainKeyRef.current = null;
       }
@@ -1139,6 +1196,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   centerPinMode = false,
   hideMarkers = false,
   hideMapControls = false,
+  hideDistanceOverlay = false,
   controlsLayout = 'default',
   sideRailClass = 'left-3 top-1/2 -translate-y-1/2',
   onMapPick = undefined,
@@ -1832,7 +1890,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
-        {hasGoogleKey && !mapAuthError && liveRouteTarget && navMetrics && !pickMode && !centerPinMode && (
+        {hasGoogleKey && !mapAuthError && !hideDistanceOverlay && liveRouteTarget && navMetrics && !pickMode && !centerPinMode && (
           <div className="absolute bottom-4 left-3 z-20 inline-flex items-center gap-2 rounded-xl bg-ds-obsidian/95 text-white border border-ds-gold-bright/60 px-3 py-1.5 shadow-lg text-ds-micro font-bold">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
@@ -1855,6 +1913,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
 
         {hasGoogleKey &&
           !mapAuthError &&
+          !hideDistanceOverlay &&
           route &&
           !(liveRouteTarget && navMetrics) &&
           controlsLayout === 'default' &&
@@ -1943,6 +2002,25 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 className="w-9 h-9 rounded-full bg-white/95 backdrop-blur border border-zinc-200 shadow-lg flex items-center justify-center text-ds-text hover:bg-white font-bold active:scale-95 transition-transform"
               >
                 <Minus className="w-4 h-4" />
+              </button>
+            </div>
+          ) : controlsLayout === 'review-zoom' ? (
+            <div className="absolute right-2.5 bottom-2.5 z-20 flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => mapActionsRef.current?.zoomIn()}
+                aria-label="Zoom in"
+                className="w-8 h-8 rounded-lg bg-white/95 border border-[#DDD5C1] shadow-md flex items-center justify-center text-[#0D0D10] hover:bg-white font-bold active:scale-95 transition-transform"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => mapActionsRef.current?.zoomOut()}
+                aria-label="Zoom out"
+                className="w-8 h-8 rounded-lg bg-white/95 border border-[#DDD5C1] shadow-md flex items-center justify-center text-[#0D0D10] hover:bg-white font-bold active:scale-95 transition-transform"
+              >
+                <Minus className="w-3.5 h-3.5" />
               </button>
             </div>
           ) : controlsLayout === 'compact-picker' ? (

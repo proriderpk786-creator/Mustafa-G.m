@@ -119,7 +119,7 @@ import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import { downloadWalletStatementPdf } from '../../utils/pdfGenerator';
 import {
   getSavedRideBellSound,
-  playRideBell,
+  playNotificationBell,
   RIDE_BELL_OPTIONS,
   saveRideBellSound,
   type RideBellSoundId,
@@ -3038,7 +3038,7 @@ export const NotificationsView: React.FC<{
     onChangeBellSound?.(next);
     window.dispatchEvent(new CustomEvent('pr:bell-updated', { detail: { role, sound: next } }));
     if (next !== 'muted') {
-      playRideBell(next);
+      playNotificationBell(next, 3);
     }
     toast.info(
       next === 'muted'
@@ -3203,7 +3203,7 @@ export const NotificationsView: React.FC<{
             <button
               type="button"
               onClick={() => {
-                playRideBell(activeBell === 'muted' ? 'slow_gentle' : activeBell);
+                playNotificationBell(activeBell === 'muted' ? 'slow_gentle' : activeBell, 3);
                 toast.info(tr(lang, 'Playing ride bell preview.', 'رائیڈ بیل کی آواز سنائی جا رہی ہے۔'));
               }}
               className={primaryBtn}

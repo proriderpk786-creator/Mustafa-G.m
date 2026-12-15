@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { auth } from '../firebase';
 import type { UserRole } from '../types';
 
 const TOKEN_KEYS: Record<UserRole, string> = {
@@ -330,6 +331,71 @@ export function buildApiUrl(path: string): string {
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
+const inFlightSessionRefresh: Partial<Record<UserRole, Promise<string | null>>> = {};
+
+export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<string | null> {
+  if (inFlightSessionRefresh[role]) {
+    return inFlightSessionRefresh[role]!;
+  }
+  const run = (async (): Promise<string | null> => {
+    try {
+      const fbUser = auth.currentUser;
+      if (!fbUser) return null;
+      const idToken = await fbUser.getIdToken(true);
+      if (!idToken) return null;
+      const storedUser = getStoredRoleUser<any>(role, fbUser.uid);
+      const res = await fetch(buildApiUrl('/api/auth/google/firebase'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          role,
+          city: storedUser?.city || 'Islamabad',
+          phone: storedUser?.phone || fbUser.phoneNumber || '',
+        }),
+        signal:
+          typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(9000)
+            : undefined,
+      });
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => null)) as {
+        token?: string;
+        user?: Record<string, any>;
+        partnerProfile?: Record<string, any>;
+      } | null;
+      if (!data?.token) return null;
+
+      const uid = resolveStorageUid(fbUser.uid, data.user?.id);
+      setRoleToken(role, data.token, uid);
+      let enrichedUser = data.user;
+      if (data.user) {
+        enrichedUser = { ...data.user, firebase_uid: fbUser.uid };
+        setStoredRoleUser(role, enrichedUser, uid);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('pr:session-token-refreshed', {
+            detail: {
+              role,
+              token: data.token,
+              user: enrichedUser,
+              partnerProfile: data.partnerProfile,
+            },
+          })
+        );
+      }
+      return data.token;
+    } catch {
+      return null;
+    } finally {
+      delete inFlightSessionRefresh[role];
+    }
+  })();
+  inFlightSessionRefresh[role] = run;
+  return run;
+}
+
 export async function apiRequest<T = any>(
   path: string,
   options: {
@@ -340,27 +406,46 @@ export async function apiRequest<T = any>(
     timeoutMs?: number;
   } = {}
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  const bearerToken = options.token || (options.role ? getRoleToken(options.role) : null);
-  if (bearerToken) {
-    headers.Authorization = `Bearer ${bearerToken}`;
-  }
   const fullUrl = buildApiUrl(path);
+  const canAutoRefresh =
+    !options.token &&
+    Boolean(options.role) &&
+    !path.includes('/api/auth/google/firebase') &&
+    !path.includes('/api/auth/login');
 
-  let res: Response;
-  try {
+  let bearerToken = options.token || (options.role ? getRoleToken(options.role) : null);
+
+  // Proactively upgrade local-only pr_fb_ / pr_otp_ tokens when Firebase user is available
+  if (canAutoRefresh && options.role && bearerToken && isLocalOnlySessionToken(bearerToken) && auth.currentUser) {
+    const upgraded = await refreshSessionTokenFromFirebase(options.role);
+    if (upgraded) {
+      bearerToken = upgraded;
+    }
+  }
+
+  const executeFetch = async (activeToken: string | null): Promise<Response> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (activeToken) {
+      headers.Authorization = `Bearer ${activeToken}`;
+    }
     const timeoutMs = Math.max(2000, Number(options.timeoutMs || 20000));
-    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(timeoutMs)
-      : undefined;
-    res = await fetch(fullUrl, {
+    const signal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
+    return await fetch(fullUrl, {
       method: options.method || 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       ...(signal ? { signal } : {}),
     });
+  };
+
+  let res: Response;
+  try {
+    res = await executeFetch(bearerToken);
   } catch (networkErr: any) {
     const isTimeout = networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError';
     throw new ApiRequestError(
@@ -368,6 +453,23 @@ export async function apiRequest<T = any>(
       isTimeout ? 504 : 0,
       !isTimeout
     );
+  }
+
+  // Transparently refresh and retry once on 401 Invalid or expired session
+  if (res.status === 401 && canAutoRefresh && options.role) {
+    const refreshed = await refreshSessionTokenFromFirebase(options.role);
+    if (refreshed && refreshed !== bearerToken) {
+      try {
+        res = await executeFetch(refreshed);
+      } catch (networkErr: any) {
+        const isTimeout = networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError';
+        throw new ApiRequestError(
+          isTimeout ? 'Request timed out. Please try again.' : networkErr?.message || 'Backend server unreachable',
+          isTimeout ? 504 : 0,
+          !isTimeout
+        );
+      }
+    }
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();

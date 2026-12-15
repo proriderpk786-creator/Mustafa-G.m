@@ -56,6 +56,12 @@ import {
   triggerExternalUrl,
 } from '../utils/bookingExpiry';
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+import {
+  clearPendingPartnerRouteAiCommand,
+  peekPendingPartnerRouteAiCommand,
+  subscribePartnerRouteAiCommand,
+  type PartnerRouteAiCommand,
+} from '../utils/partnerAiBridge';
 import { AnalogClockPicker } from './AnalogClockPicker';
 import { VehicleImage } from './BrandMark';
 import { DriverRoutePublishPopup } from './DriverRoutePublishPopup';
@@ -362,7 +368,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
       });
       const list = Array.isArray(data?.routes) ? data.routes : [];
       setRoutes(list);
-      if (list.length === 0 && myPartnerRoutes.length === 0) {
+      if (list.length === 0 && myPartnerRoutes.length === 0 && !peekPendingPartnerRouteAiCommand()) {
         setEditorOpen(true);
       }
     } catch {
@@ -530,6 +536,97 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     );
     setEditorOpen(true);
   };
+
+  const applyAiRouteCommand = useCallback(
+    (cmd: PartnerRouteAiCommand, currentMerged: DriverRoute[]) => {
+      if (cmd.type === 'open_route_builder') {
+        clearPendingPartnerRouteAiCommand();
+        setGuideRouteId(null);
+        resetForm();
+        setEditorOpen(true);
+        return;
+      }
+      if (cmd.type === 'prefill_route_builder') {
+        clearPendingPartnerRouteAiCommand();
+        const d = cmd.draft;
+        setGuideRouteId(null);
+        setEditingRouteId(null);
+        setPublishedSummary(null);
+        setWorkflowStep(1);
+        setScheduleMode(d.scheduleDays.length >= 5 ? 'daily' : 'weekly');
+        setTitle(d.title || '');
+        setServiceTypes(d.serviceTypes.length > 0 ? d.serviceTypes : ['pick_and_drop', 'ride_sharing']);
+        setPickupPoint(d.pickup);
+        setEndPoint(d.dropoff);
+        setWaypoints(
+          (d.waypoints || []).slice(0, MAX_WAYPOINTS).map((w, idx) => ({
+            id: `WP-AI-${Date.now()}-${idx}`,
+            point: w.point,
+            time: w.time,
+          }))
+        );
+        setPickupTime(d.pickupTime);
+        setEndArrivalTime(d.endArrivalTime);
+        setReturnDepartureTime(d.returnDepartureTime);
+        setReturnArrivalTime(d.returnArrivalTime);
+        setIsRoundTrip(d.isRoundTrip);
+        setScheduleDays(d.scheduleDays);
+        setPackageDays(d.packageDays);
+        setTotalSeats(d.totalSeats);
+        setSeats(d.seats);
+        setTotalDistanceKm(d.distanceKm);
+        setEstimatedDurationMin(d.durationMin);
+        setPolyline(d.polyline);
+        setEditorOpen(true);
+        return;
+      }
+      if (cmd.type === 'refresh_routes') {
+        clearPendingPartnerRouteAiCommand();
+        void loadRoutes();
+        if (cmd.highlightRouteId) {
+          setGuideRouteId(cmd.highlightRouteId);
+        }
+        return;
+      }
+      if (cmd.type === 'open_route_details') {
+        const found = currentMerged.find((r) => r.id === cmd.routeId) || cmd.route;
+        if (found) {
+          clearPendingPartnerRouteAiCommand();
+          if (!currentMerged.some((r) => r.id === found.id)) {
+            setRoutes((prev) => [found, ...prev.filter((r) => r.id !== found.id)]);
+          }
+          setEditorOpen(false);
+          setGuideRouteId(found.id);
+        }
+        return;
+      }
+      if (cmd.type === 'edit_route') {
+        const found = currentMerged.find((r) => r.id === cmd.routeId) || cmd.route;
+        if (found) {
+          clearPendingPartnerRouteAiCommand();
+          setGuideRouteId(null);
+          openEditRoute(found);
+        }
+      }
+    },
+    [loadRoutes]
+  );
+
+  const mergedRoutesRef = useRef<DriverRoute[]>(mergedRoutes);
+  mergedRoutesRef.current = mergedRoutes;
+
+  useEffect(() => {
+    const pending = peekPendingPartnerRouteAiCommand();
+    if (pending) {
+      applyAiRouteCommand(pending, mergedRoutes);
+    }
+  }, [mergedRoutes, applyAiRouteCommand]);
+
+  useEffect(() => {
+    return subscribePartnerRouteAiCommand((cmd) => {
+      applyAiRouteCommand(cmd, mergedRoutesRef.current);
+    });
+  }, [applyAiRouteCommand]);
 
   const handleScheduleModeChange = (mode: ScheduleMode) => {
     setScheduleMode(mode);

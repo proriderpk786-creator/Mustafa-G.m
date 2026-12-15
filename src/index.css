@@ -103,27 +103,27 @@ html[data-theme="classic-ivory"] {
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-urdu: 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', serif;
 
-  /* Core Global Design Tokens (Classic Ivory — Pure White & Black) */
-  --ds-bg: #ffffff;
+  /* Core Global Design Tokens (PRO RIDER AI Unified Warm Ivory & Obsidian Gold) */
+  --ds-bg: #f7f5ee;
   --ds-surface: #ffffff;
-  --ds-surface-alt: #f4f4f6;
+  --ds-surface-alt: #faf8f2;
   --ds-surface-elevated: #ffffff;
-  --ds-surface-warm: #faf7f2;
-  --ds-surface-gold: #fff8e1;
-  --ds-canvas-soft: #f8f8fa;
+  --ds-surface-warm: #f3efe4;
+  --ds-surface-gold: #fff9e6;
+  --ds-canvas-soft: #f7f5ee;
 
   --ds-text: #0d0d10;
   --ds-text-muted: #52525b;
   --ds-ink: #0d0d10;
   --ds-on-accent: #0d0d10;
 
-  --ds-border: #e4e4e7;
-  --ds-border-strong: #d4d4d8;
-  --ds-border-warm: #e5decd;
+  --ds-border: #ddd5c1;
+  --ds-border-strong: #c9bfaa;
+  --ds-border-warm: #ddd5c1;
 
-  --ds-gold: #d4a017;
+  --ds-gold: #dba92f;
   --ds-gold-bright: #f4c430;
-  --ds-gold-deep: #b8860b;
+  --ds-gold-deep: #b78216;
   --ds-gold-dark: #8f6400;
   --ds-gold-soft: #e5b83b;
 

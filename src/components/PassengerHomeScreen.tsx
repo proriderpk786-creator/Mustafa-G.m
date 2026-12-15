@@ -90,6 +90,7 @@ export interface PassengerHomeScreenProps {
   passengerLiveLocation?: { lat: number; lng: number } | null;
   initialPickup?: MapPoint | null;
   initialDropoff?: MapPoint | null;
+  resetNonce?: number;
   onStartInstantBooking: (handoff?: HomeBookingHandoff) => void;
   onStartScheduleRide: (handoff?: HomeBookingHandoff) => void;
   onPublishCustomRide: (searchHint?: string) => void;
@@ -154,6 +155,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   passengerLiveLocation = null,
   initialPickup = null,
   initialDropoff = null,
+  resetNonce = 0,
   onStartInstantBooking,
   onStartScheduleRide,
   onPublishCustomRide,
@@ -387,6 +389,19 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     const timer = window.setTimeout(() => setExpandedMapPill(null), 4500);
     return () => window.clearTimeout(timer);
   }, [expandedMapPill]);
+
+  useEffect(() => {
+    if (!resetNonce) return;
+    setDropoff(null);
+    setRouteResult(null);
+    setVehicleStripOpen(false);
+    setFullSearchStep(null);
+    setCustomOfferFare(null);
+    setExpandedVehicle(null);
+    setPreviewDriverRoute(null);
+    setSheetSnap('default');
+    setExpandedMapPill(null);
+  }, [resetNonce]);
 
   // Expanded home drawer: live published driver routes across Pakistan
   const [liveDriverRoutes, setLiveDriverRoutes] = useState<DriverRoute[]>([]);
@@ -2602,14 +2617,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 </button>
               </div>
 
-              {/* Full Uncropped Studio Vehicle Display (Zero Clipping on all 4 sides) */}
-              <div className="mx-5 my-2 rounded-2xl border border-ds-border bg-ds-surface-alt/70 dark:bg-[#12141E] p-4 flex items-center justify-center h-48 sm:h-56 overflow-hidden">
+              {/* Full-Bleed Balanced Vehicle Display (Edge-to-Edge Even Framing) */}
+              <div className="mx-5 my-2 rounded-2xl border border-ds-border bg-ds-surface dark:bg-[#12141E] aspect-[16/10] overflow-hidden relative flex items-center justify-center shadow-2xs">
                 {veh.image_url ? (
                   <VehicleImage
                     src={veh.image_url}
                     alt={veh.name}
                     categorySlug={veh.slug}
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover object-center !rounded-none"
                   />
                 ) : (
                   <CarFront className="w-16 h-16 text-ds-gold" />

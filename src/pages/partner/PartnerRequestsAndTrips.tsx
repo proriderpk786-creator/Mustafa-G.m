@@ -78,6 +78,10 @@ import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
 import { apiRequest, getRoleToken, isNotFoundOrOfflineError } from '../../utils/api';
 import {
+  consumePendingPartnerRideDetailsAiCommand,
+  subscribePartnerRideDetailsAiCommand,
+} from '../../utils/partnerAiBridge';
+import {
   extractShortAreaName,
   formatShortcutDaysRange,
   formatSimpleTimeRange,
@@ -398,7 +402,19 @@ export const PartnerRequestsView: React.FC<{
       if (next) setLiveVoiceState(next);
     };
     window.addEventListener('prorider-live-voice-state', onVoiceState as EventListener);
-    return () => window.removeEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+    const pendingDetails = consumePendingPartnerRideDetailsAiCommand();
+    if (pendingDetails?.booking) {
+      setDetailsRequest(pendingDetails.booking);
+    }
+    const unsubRideDetails = subscribePartnerRideDetailsAiCommand((cmd) => {
+      if (cmd?.booking) {
+        setDetailsRequest(cmd.booking);
+      }
+    });
+    return () => {
+      window.removeEventListener('prorider-live-voice-state', onVoiceState as EventListener);
+      unsubRideDetails();
+    };
   }, []);
 
   // Pillar 4 (Intelligent Driver Fatigue Assistant) + Masked In-App Comm in Active Ride Overlay
@@ -2620,6 +2636,7 @@ export const PartnerRequestsView: React.FC<{
                     demandData={demandData}
                     demandAudience="partner"
                     showDemandLayer={false}
+                    hideDistanceOverlay
                     heightClass="h-[13rem] sm:h-[15.5rem]"
                   />
 

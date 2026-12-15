@@ -5,7 +5,7 @@ import type { Language } from '../types';
 import { isEmbeddedIframe, queryAllAppPermissions, requestAppPermission, type PermissionGrantState } from '../utils/permissions';
 import {
   getSavedRideBellSound,
-  playRideBell,
+  playNotificationBell,
   RIDE_BELL_OPTIONS,
   saveRideBellSound,
   type RideBellSoundId,
@@ -42,7 +42,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
     saveRideBellSound(next, role);
     onChangeBellSound?.(next);
     if (next !== 'muted') {
-      playRideBell(next);
+      playNotificationBell(next, 3);
     }
   };
 
@@ -238,7 +238,7 @@ export const PermissionsRequestBanner: React.FC<PermissionsRequestBannerProps> =
 
         <button
           type="button"
-          onClick={() => playRideBell(activeBell === 'muted' ? 'soft_gold' : activeBell)}
+          onClick={() => playNotificationBell(activeBell === 'muted' ? 'soft_gold' : activeBell, 3)}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-ds-gold-bright text-ds-micro font-bold transition-colors"
         >
           <Volume2 className="w-3.5 h-3.5" />

@@ -1,5 +1,5 @@
 import type { Booking, FleetCategory, MapPoint, PublicConfig, RouteResult, ServiceType } from '../types';
-import { computeSeatFareMultiplier } from './fleetCategory';
+import { calculateMonthlyScheduleFare } from './scheduledFarePricing';
 
 export interface FrequentRouteSummary {
   pickupAddress: string;
@@ -29,6 +29,8 @@ export interface VoicePreparedRideDraft {
   pickupTime: string;
   dropoffTime: string;
   estimatedFarePkr: number;
+  rawEstimatedFarePkr?: number;
+  minFloorApplied?: boolean;
   ratePerKmPkr: number;
   proposedFarePkr?: number;
   autoSubmit?: boolean;
@@ -1373,7 +1375,14 @@ export function computeVoiceEstimate(params: {
   returnJourney: boolean;
   packageDays: number;
   config?: PublicConfig | null;
-}): { distanceKm: number; durationMin: number; farePkr: number; ratePerKmPkr: number } {
+}): {
+  distanceKm: number;
+  durationMin: number;
+  farePkr: number;
+  ratePerKmPkr: number;
+  rawFarePkr: number;
+  minFloorApplied: boolean;
+} {
   const straight = haversineDistanceKm(
     params.pickup.lat,
     params.pickup.lng,
@@ -1402,30 +1411,23 @@ export function computeVoiceEstimate(params: {
     else if (slug.includes('van-7')) rate = 180;
     else if (slug.includes('coaster')) rate = 250;
     const farePkr = Math.max(150, Math.round(distanceKm * rate));
-    return { distanceKm, durationMin, farePkr, ratePerKmPkr: rate };
+    return { distanceKm, durationMin, farePkr, ratePerKmPkr: rate, rawFarePkr: farePkr, minFloorApplied: false };
   }
 
-  let rate = 25;
-  if (slug.includes('economy')) {
-    rate = params.serviceType === 'pick_and_drop' ? 25 : params.serviceType === 'ride_sharing' ? 20 : 18;
-  } else if (slug.includes('comfort-plus')) {
-    rate = params.serviceType === 'pick_and_drop' ? 40 : params.serviceType === 'ride_sharing' ? 24 : 21;
-  } else if (slug === 'comfort') {
-    rate = params.serviceType === 'pick_and_drop' ? 30 : params.serviceType === 'ride_sharing' ? 22 : 19;
-  } else if (slug.includes('sedan')) {
-    rate = params.serviceType === 'pick_and_drop' ? 60 : params.serviceType === 'ride_sharing' ? 25 : 22;
-  } else if (slug.includes('suv')) {
-    rate = params.serviceType === 'pick_and_drop' ? 70 : params.serviceType === 'ride_sharing' ? 28 : 24;
-  } else if (slug.includes('van-7')) {
-    rate = params.serviceType === 'pick_and_drop' ? 22.5 : params.serviceType === 'ride_sharing' ? 19 : 17;
-  } else if (slug.includes('coaster')) {
-    rate = params.serviceType === 'pick_and_drop' ? 17.25 : params.serviceType === 'ride_sharing' ? 15 : 13.5;
-  } else if (slug.includes('bike')) rate = 12;
-  else if (slug.includes('rickshaw')) rate = 16;
-
-  const dailyTrips = params.returnJourney ? 2 : 1;
-  const totalKm = distanceKm * dailyTrips * params.packageDays;
-  const seatPricing = computeSeatFareMultiplier(params.seatsRequested);
-  const farePkr = Math.max(500, Math.round(totalKm * rate * seatPricing.multiplier));
-  return { distanceKm, durationMin, farePkr, ratePerKmPkr: rate };
+  const monthlyCalc = calculateMonthlyScheduleFare({
+    vehicle: params.fleet,
+    distanceKm,
+    serviceType: params.serviceType,
+    returnJourney: params.returnJourney,
+    packageDays: params.packageDays,
+    seatsRequested: params.seatsRequested,
+  });
+  return {
+    distanceKm,
+    durationMin,
+    farePkr: monthlyCalc.totalPrice,
+    ratePerKmPkr: monthlyCalc.ratePerKm,
+    rawFarePkr: monthlyCalc.rawTotalPrice,
+    minFloorApplied: monthlyCalc.minFloorApplied,
+  };
 }

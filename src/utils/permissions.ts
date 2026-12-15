@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Camera } from '@capacitor/camera';
 import { Geolocation } from '@capacitor/geolocation';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { getSavedRideBellSound, playRideBell, saveRideBellSound, type RideBellSoundId } from './rideBell';
+import { getSavedRideBellSound, playNotificationBell, saveRideBellSound, type RideBellSoundId } from './rideBell';
 
 export type AppPermissionKey =
   | 'location'
@@ -430,7 +430,7 @@ export async function requestAppPermission(
       // ignore
     }
     saveRideBellSound(restoreTone, role);
-    playRideBell(restoreTone);
+    playNotificationBell(restoreTone, 3);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('pr:bell-updated', { detail: { role, sound: restoreTone } }));
     }

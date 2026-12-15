@@ -39,6 +39,10 @@ import {
   type AiUiActionDetail,
   type VoicePreparedRideDraft,
 } from '../../utils/voiceAgentActions';
+import {
+  calculateMonthlyScheduleFare,
+  PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
+} from '../../utils/scheduledFarePricing';
 import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
 import {
   mapAvailableRideToBooking,
@@ -82,6 +86,7 @@ import {
 } from '../../utils/api';
 import {
   getSavedRideBellSound,
+  playNotificationBell,
   playRideBell,
   RIDE_BELL_OPTIONS,
   saveRideBellSound,
@@ -505,7 +510,21 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         modelGuidance: 'Do NOT report any error. Tell the user briefly that their route and fare are prepared on screen and ask them to sign in on the popup to send the booking.',
       };
     }
-    const proposedFare = Number(customFarePkr) > 0 ? Number(customFarePkr) : draft.estimatedFarePkr;
+    const rawProposedFare = Number(customFarePkr) > 0 ? Math.round(Number(customFarePkr)) : draft.estimatedFarePkr;
+    const isPickAndDropMonthly = draft.bookingMode === 'schedule' && draft.serviceType === 'pick_and_drop';
+    if (isPickAndDropMonthly && rawProposedFare < PICK_AND_DROP_MIN_MONTHLY_FARE_PKR) {
+      return {
+        ok: false,
+        proposedFareBelowMinBlocked: true,
+        minFarePkr: PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
+        error: `Minimum Pick & Drop monthly fare is locked at Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()}.`,
+        modelGuidance:
+          'Tell the passenger politely in ONE short sentence that Monthly Pick & Drop is strictly locked at a minimum of Rs. 15,000 and cannot be booked below Rs. 15,000, and offer Ride Sharing or Fuel Sharing if they want a lower monthly fare.',
+      };
+    }
+    const proposedFare = isPickAndDropMonthly
+      ? Math.max(PICK_AND_DROP_MIN_MONTHLY_FARE_PKR, rawProposedFare)
+      : rawProposedFare;
     const codeSuffix = String(Date.now()).slice(-6);
     const storageUid = resolveStorageUid(firebaseUser?.uid, effectiveUser.id);
 
@@ -641,6 +660,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const serviceType = (args.serviceType as any) || 'pick_and_drop';
       const vehiclePref = String(args.vehiclePreference || 'economy');
       const seatsRequested = Math.max(1, Number(args.seatsRequested || 1));
+      const hasExplicitDirection = typeof args.returnJourney === 'boolean';
       const returnJourney = args.returnJourney !== false;
       const packageDays = Number(args.packageDays || 22);
       const autoSubmit = Boolean(args.autoSubmit);
@@ -651,6 +671,17 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           needsDropoff: true,
           modelGuidance:
             'Ask the passenger politely in ONE short sentence where they want to go (destination/drop-off sector or landmark).',
+        };
+      }
+
+      if (bookingMode === 'schedule' && !hasExplicitDirection) {
+        return {
+          ok: false,
+          needsTripDirection: true,
+          pickupQuery: pickupQuery || 'current_location',
+          dropoffQuery,
+          modelGuidance:
+            'Ask the passenger politely in ONE short sentence whether they want 2-Way (آنا جانا / Return) or 1-Way (یک طرفہ) for this monthly package before calculating the fare.',
         };
       }
 
@@ -718,8 +749,38 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         packageDays,
         config,
       });
-      const finalOfferedFare =
-        Number(args.proposedFarePkr) > 0 ? Math.round(Number(args.proposedFarePkr)) : estimate.farePkr;
+      const isPickAndDropMonthly = bookingMode === 'schedule' && serviceType === 'pick_and_drop';
+      const requestedCustomFare = Number(args.proposedFarePkr) > 0 ? Math.round(Number(args.proposedFarePkr)) : 0;
+      const proposedFareBelowMinBlocked =
+        isPickAndDropMonthly && requestedCustomFare > 0 && requestedCustomFare < PICK_AND_DROP_MIN_MONTHLY_FARE_PKR;
+      const finalOfferedFare = isPickAndDropMonthly
+        ? Math.max(PICK_AND_DROP_MIN_MONTHLY_FARE_PKR, requestedCustomFare > 0 ? requestedCustomFare : estimate.farePkr)
+        : requestedCustomFare > 0
+        ? requestedCustomFare
+        : estimate.farePkr;
+
+      const rideSharingAlt =
+        bookingMode === 'schedule'
+          ? calculateMonthlyScheduleFare({
+              vehicle: matchedFleet,
+              distanceKm: estimate.distanceKm,
+              serviceType: 'ride_sharing',
+              returnJourney,
+              packageDays,
+              seatsRequested,
+            }).totalPrice
+          : undefined;
+      const fuelSharingAlt =
+        bookingMode === 'schedule'
+          ? calculateMonthlyScheduleFare({
+              vehicle: matchedFleet,
+              distanceKm: estimate.distanceKm,
+              serviceType: 'fuel_sharing',
+              returnJourney,
+              packageDays,
+              seatsRequested,
+            }).totalPrice
+          : undefined;
 
       const draft: VoicePreparedRideDraft = {
         bookingMode,
@@ -735,10 +796,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         pickupTime: String(args.pickupTime || '09:00 AM'),
         dropoffTime: String(args.dropoffTime || '05:00 PM'),
         estimatedFarePkr: estimate.farePkr,
+        rawEstimatedFarePkr: estimate.rawFarePkr,
+        minFloorApplied: estimate.minFloorApplied,
         proposedFarePkr: finalOfferedFare,
         ratePerKmPkr: estimate.ratePerKmPkr,
-        autoSubmit,
-        openReviewModal: !autoSubmit,
+        autoSubmit: autoSubmit && !proposedFareBelowMinBlocked,
+        openReviewModal: !autoSubmit || proposedFareBelowMinBlocked,
       };
 
       preparedVoiceDraftRef.current = draft;
@@ -753,7 +816,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         firePrepare();
       }
 
-      if (autoSubmit) {
+      const floorNoticeGuidance =
+        estimate.minFloorApplied || proposedFareBelowMinBlocked
+          ? `IMPORTANT: Tell the passenger clearly that Monthly Pick & Drop is strictly locked at a minimum of Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()} (no Pick & Drop booking is available below Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()} so captains accept reliably). Also let them know that for a lower monthly fare they can switch to Ride Sharing (~Rs. ${rideSharingAlt?.toLocaleString()}) or Fuel Sharing (~Rs. ${fuelSharingAlt?.toLocaleString()}).`
+          : undefined;
+
+      if (autoSubmit && !proposedFareBelowMinBlocked) {
         const submitRes = await dispatchVoiceBookingCreation(draft, finalOfferedFare);
         return {
           ...submitRes,
@@ -764,7 +832,15 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           durationMin: estimate.durationMin,
           vehicleName: draft.vehicleCategoryName,
           farePkr: finalOfferedFare,
+          rawFarePkr: estimate.rawFarePkr,
+          minFloorApplied: estimate.minFloorApplied,
+          minFloorPkr: isPickAndDropMonthly ? PICK_AND_DROP_MIN_MONTHLY_FARE_PKR : undefined,
+          returnJourney,
           bookingMode,
+          serviceType,
+          ...(rideSharingAlt ? { rideSharingEstimatePkr: rideSharingAlt } : {}),
+          ...(fuelSharingAlt ? { fuelSharingEstimatePkr: fuelSharingAlt } : {}),
+          ...(floorNoticeGuidance ? { modelGuidance: floorNoticeGuidance } : {}),
         };
       }
 
@@ -777,7 +853,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         durationMin: estimate.durationMin,
         vehicleName: draft.vehicleCategoryName,
         farePkr: finalOfferedFare,
+        rawFarePkr: estimate.rawFarePkr,
+        minFloorApplied: estimate.minFloorApplied,
+        proposedFareBelowMinBlocked,
+        minFloorPkr: isPickAndDropMonthly ? PICK_AND_DROP_MIN_MONTHLY_FARE_PKR : undefined,
+        returnJourney,
         bookingMode,
+        serviceType,
+        ...(rideSharingAlt ? { rideSharingEstimatePkr: rideSharingAlt } : {}),
+        ...(fuelSharingAlt ? { fuelSharingEstimatePkr: fuelSharingAlt } : {}),
+        ...(floorNoticeGuidance ? { modelGuidance: floorNoticeGuidance } : {}),
       };
     }
     if (name === 'confirm_create_booking') {
@@ -917,6 +1002,18 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return { ok: false, error: `Unknown tool: ${name}` };
   };
 
+  useEffect(() => {
+    const onTokenRefreshed = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ role?: string; token?: string; user?: User }>)?.detail;
+      if (detail?.role === 'passenger' && detail?.token) {
+        setToken(detail.token);
+        if (detail.user) setUser(detail.user);
+      }
+    };
+    window.addEventListener('pr:session-token-refreshed', onTokenRefreshed as EventListener);
+    return () => window.removeEventListener('pr:session-token-refreshed', onTokenRefreshed as EventListener);
+  }, []);
+
   // Seamless Single-Login Persistence & Cross-Portal Hydration (Passenger <-> Driver)
   useEffect(() => {
     if (isExplicitlyLoggedOut()) return;
@@ -1007,7 +1104,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const uid = firebaseUser.uid;
       const existingStored = getStoredRoleUser<User>('passenger', uid);
       const existingToken = getRoleToken('passenger', uid);
-      if (existingToken && existingStored) {
+      if (existingToken && existingStored && !isLocalOnlySessionToken(existingToken)) {
         if (!cancelled) {
           activeStorageUidRef.current = uid;
           setToken(existingToken);
@@ -1096,7 +1193,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     if (next === 'muted') {
       stopRideBell();
     } else {
-      playRideBell(next, 5000);
+      playNotificationBell(next, 3);
     }
   }, []);
 
@@ -1228,7 +1325,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         );
         if (newlyConfirmedBooking) {
           announcedConfirmedIdsRef.current.add(newlyConfirmedBooking.id);
-          playRideBell(bellSoundRef.current);
+          playNotificationBell(bellSoundRef.current, 3);
           sendRideBrowserNotification(
             tr(lang, 'Ride Confirmed & Active!', 'آپ کی رائیڈ کنفرم ہو کر ایکٹیو ہو گئی!'),
             `${newlyConfirmedBooking.pickup_address} → ${newlyConfirmedBooking.dropoff_address}`,
@@ -1257,13 +1354,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       });
       setUser((prev) => prev || getStoredRoleUser<User>('passenger', storageUid));
-    } else if (
-      !isLocalOnlySessionToken(token) &&
-      (isSessionRejectedError(bkErr) || (isSessionRejectedError(meErr) && bkRes.status !== 'fulfilled'))
-    ) {
+    } else if (isSessionRejectedError(bkErr) || (isSessionRejectedError(meErr) && bkRes.status !== 'fulfilled')) {
       if (firebaseUser) {
         try {
-          const freshIdToken = await firebaseUser.getIdToken();
+          const freshIdToken = await firebaseUser.getIdToken(true);
           const refreshed = await apiRequest<{ token: string; user: User }>('/api/auth/google/firebase', {
             method: 'POST',
             body: { idToken: freshIdToken, role: 'passenger', city: user?.city || 'Islamabad' },
@@ -1375,7 +1469,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       );
       if (newlyConfirmed) {
         announcedConfirmedIdsRef.current.add(newlyConfirmed.id);
-        playRideBell(bellSoundRef.current);
+        playNotificationBell(bellSoundRef.current, 3);
         sendRideBrowserNotification(
           tr(lang, 'Ride Confirmed & Active!', 'آپ کی رائیڈ کنفرم ہو کر ایکٹیو ہو گئی!'),
           `${newlyConfirmed.pickup_address} → ${newlyConfirmed.dropoff_address}`,
@@ -1505,7 +1599,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
-      playRideBell(bellSoundRef.current);
+      playRideBell(bellSoundRef.current, 15000);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
     } else if (event === 'map:viewport' && data?.bookingId && data?.viewport) {
       setBookings((prev) =>
@@ -1550,7 +1644,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         );
       }
       if (event === 'booking:offer' || event === 'booking:updated' || event === 'booking:chain_promoted') {
-        playRideBell(bellSoundRef.current);
+        playNotificationBell(bellSoundRef.current, 3);
         if ((event === 'booking:updated' || event === 'booking:chain_promoted') && data?.status === 'confirmed') {
           sendRideBrowserNotification(
             tr(lang, 'Booking Confirmed!', 'بُکنگ کنفرم ہو گئی!'),
@@ -2056,7 +2150,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       <span className="text-ds-gold">{tr(lang, 'Ride Notification Sound', 'نوٹیفکیشن بیل آواز')}</span>
                       <button
                         type="button"
-                        onClick={() => playRideBell(bellSound === 'muted' ? 'soft_gold' : bellSound)}
+                        onClick={() => playNotificationBell(bellSound === 'muted' ? 'soft_gold' : bellSound, 3)}
                         className="px-2 py-0.5 rounded-lg bg-ds-gold text-ds-text text-ds-2xs font-extrabold"
                       >
                         {tr(lang, 'Test', 'ٹیسٹ')}

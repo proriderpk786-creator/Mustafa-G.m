@@ -45,7 +45,11 @@ import type {
   AppNotification,
   Booking,
   DemandMapData,
+  DriverRoute,
+  DriverRouteSeat,
+  DriverRouteStop,
   Language,
+  MapPoint,
   PartnerDocument,
   PartnerProfile,
   PublicConfig,
@@ -53,6 +57,18 @@ import type {
   User,
   WalletTransaction,
 } from '../../types';
+import { normalizeSeatGrid } from '../../components/SeatMapSelector';
+import {
+  dispatchPartnerRideDetailsAiCommand,
+  dispatchPartnerRouteAiCommand,
+  type PartnerRouteRideServiceId,
+} from '../../utils/partnerAiBridge';
+import {
+  fetchRoadRoute,
+  haversineDistanceKm,
+  resolvePakistanPlaceQuery,
+  resolvePickupPoint,
+} from '../../utils/voiceAgentActions';
 import {
   ApiRequestError,
   apiRequest,
@@ -73,6 +89,7 @@ import {
 } from '../../utils/api';
 import {
   getSavedRideBellSound,
+  playNotificationBell,
   playRideBell,
   saveRideBellSound,
   sendRideBrowserNotification,
@@ -250,6 +267,84 @@ function mergeWalletTransactions(
   );
 }
 
+function addMinutesToRouteTime(timeStr: string, addMinutes: number): string {
+  const raw = String(timeStr || '').trim();
+  const match12 = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(raw);
+  const match24 = /^(\d{1,2}):(\d{2})$/.exec(raw);
+  let h = 8;
+  let m = 30;
+  if (match12) {
+    h = Number.parseInt(match12[1], 10);
+    m = Number.parseInt(match12[2], 10);
+    const ampm = match12[3].toUpperCase();
+    if (ampm === 'PM' && h < 12) h += 12;
+    if (ampm === 'AM' && h === 12) h = 0;
+  } else if (match24) {
+    h = Number.parseInt(match24[1], 10);
+    m = Number.parseInt(match24[2], 10);
+  }
+  const total = (h * 60 + m + addMinutes + 24 * 60) % (24 * 60);
+  const nextH24 = Math.floor(total / 60);
+  const nextM = total % 60;
+  const nextAmpm = nextH24 >= 12 ? 'PM' : 'AM';
+  const nextH12 = nextH24 % 12 || 12;
+  return `${nextH12}:${String(nextM).padStart(2, '0')} ${nextAmpm}`;
+}
+
+function normalizeAiTimeLabel(rawTime: unknown, fallback: string): string {
+  const s = String(rawTime || '').trim();
+  if (!s) return fallback;
+  const m12 = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i.exec(s);
+  if (m12) {
+    const hh = Math.max(1, Math.min(12, Number.parseInt(m12[1], 10)));
+    const mm = m12[2] ? Math.min(59, Number.parseInt(m12[2], 10)) : 0;
+    return `${hh}:${String(mm).padStart(2, '0')} ${m12[3].toUpperCase()}`;
+  }
+  const m24 = /^(\d{1,2}):(\d{2})$/.exec(s);
+  if (m24) {
+    const h24 = Number.parseInt(m24[1], 10);
+    const mm = Number.parseInt(m24[2], 10);
+    if (h24 >= 0 && h24 <= 23 && mm >= 0 && mm <= 59) {
+      return `${h24 % 12 || 12}:${String(mm).padStart(2, '0')} ${h24 >= 12 ? 'PM' : 'AM'}`;
+    }
+  }
+  return fallback;
+}
+
+function summarizeRouteForAi(rt: DriverRoute) {
+  const seats = Array.isArray(rt.seats) ? rt.seats : [];
+  const availSeats = seats.filter((s) => s.status === 'available').length || Number(rt.available_seats_count || 0);
+  return {
+    id: rt.id,
+    title: rt.title,
+    isActive: rt.is_active !== false,
+    startAddress: rt.start_address,
+    endAddress: rt.end_address,
+    stops: (rt.stops || []).map((st) => ({
+      order: st.order,
+      address: st.address,
+      etaTime: st.eta_time,
+      kmFromStart: st.km_from_start,
+    })),
+    distanceKm: rt.total_distance_km,
+    durationMin: rt.estimated_duration_min,
+    pickupTime: rt.pickup_first_time || rt.leave_home_time,
+    arrivalTime: rt.end_arrival_time,
+    isRoundTrip: Boolean(rt.is_round_trip),
+    returnDepartureTime: rt.return_departure_time,
+    returnArrivalTime: rt.return_arrival_time,
+    scheduleDays: rt.schedule_days,
+    packageDays: rt.package_days,
+    serviceTypes: rt.service_types,
+    totalSeats: rt.total_seats,
+    availableSeats: availSeats,
+    bookedLadiesSeats: seats.filter((s) => s.status === 'booked' && s.gender === 'ladies').length,
+    bookedGentsSeats: seats.filter((s) => s.status === 'booked' && s.gender === 'gents').length,
+    vehicleName: rt.vehicle_name,
+    vehicleNumber: rt.vehicle_number,
+  };
+}
+
 type PartnerTab =
   | 'requests'
   | 'routes'
@@ -292,6 +387,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     myTopupRequestsCloud,
     availableRides,
     myPartnerTrips,
+    myPartnerRoutes,
     ridesSyncReady,
     updateOnlinePartnerLocationInFirestore,
     clearOnlinePartnerInFirestore,
@@ -299,6 +395,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     applyToMonthlyRideInFirestore,
     updateAvailableRideStatusInFirestore,
     cancelAvailableRideInFirestore,
+    syncDriverRouteToFirestore,
+    toggleDriverRouteActiveInFirestore,
+    deleteDriverRouteFromFirestore,
   } = useFirebase();
   const [token, setToken] = useState<string | null>(() => getRoleToken('partner'));
   const [user, setUser] = useState<User | null>(() => getStoredRoleUser<User>('partner'));
@@ -368,6 +467,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [serverBusy, setServerBusy] = useState<boolean>(false);
   const watchIdRef = useRef<number | null>(null);
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
+  const requestsHydratedRef = useRef<boolean>(false);
   const seenCloudRideIdsRef = useRef<Set<string>>(new Set());
   const lastCloudLocPushRef = useRef<number>(0);
   const bellSoundRef = useRef(bellSound);
@@ -421,6 +521,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const activeTrips = trips.filter((tItem) =>
         ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
       );
+      let liveRoutes: DriverRoute[] = Array.isArray(myPartnerRoutes) ? myPartnerRoutes : [];
+      try {
+        const res = await apiRequest<{ routes: DriverRoute[] }>('/api/partner/routes', {
+          role: 'partner',
+          timeoutMs: 5000,
+        });
+        if (Array.isArray(res?.routes) && res.routes.length > 0) {
+          liveRoutes = res.routes;
+        }
+      } catch {
+        // fallback cleanly to Firestore routes
+      }
       return {
         isOnline: profile?.is_online === 1,
         approved,
@@ -428,14 +540,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         activeTrips,
         chainedRide,
         incomingRideNotice,
-        openRequests: requests.slice(0, 5).map((r) => ({
+        openRequests: requests.slice(0, 6).map((r) => ({
           id: r.id,
           pickup: r.pickup_address,
           dropoff: r.dropoff_address,
           farePkr: r.proposed_fare_pkr,
           bookingMode: r.booking_mode,
+          serviceType: r.service_type,
           vehicleCategory: r.vehicle_category_name,
+          distanceKm: r.distance_km,
+          pickupTime: r.pickup_time,
+          expectedDropoffTime: r.expected_dropoff_time,
+          scheduleDays: r.schedule_days,
+          seatsRequested: r.seats_requested,
         })),
+        publishedRoutes: liveRoutes.slice(0, 8).map(summarizeRouteForAi),
         modelGuidance: 'Context loaded successfully. Respond immediately without calling get_driver_context again or reporting any error.',
       };
     }
@@ -568,7 +687,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
     if (name === 'navigate_partner_screen') {
       const target = String(args.target || 'requests').toLowerCase();
-      if (target.includes('trip')) {
+      if (target.includes('route')) {
+        setTab('routes');
+      } else if (target.includes('trip')) {
         setRidesSection('trips');
         setTab('trips');
       } else if (target.includes('ride') || target.includes('share') || target.includes('pick')) {
@@ -582,6 +703,480 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       else setTab('requests');
       return { ok: true, activeTab: target };
     }
+    if (name === 'schedule_driver_route') {
+      const startQuery = String(args.startQuery || '').trim();
+      const endQuery = String(args.endQuery || '').trim();
+      if (!startQuery || !endQuery) {
+        return {
+          ok: false,
+          modelGuidance: 'Politely ask the driver for both starting area and destination area of the route.',
+        };
+      }
+      const cachedGps =
+        profile?.current_lat && profile?.current_lng
+          ? { lat: Number(profile.current_lat), lng: Number(profile.current_lng) }
+          : null;
+
+      const [startPoint, endPoint] = await Promise.all([
+        resolvePickupPoint(startQuery, cachedGps),
+        resolvePakistanPlaceQuery(endQuery, cachedGps),
+      ]);
+      if (!startPoint || !endPoint) {
+        return {
+          ok: false,
+          startResolved: Boolean(startPoint),
+          endResolved: Boolean(endPoint),
+          modelGuidance: 'Ask the driver politely to clarify the starting point or destination sector/society name.',
+        };
+      }
+
+      const rawStopQueries = Array.isArray(args.stopsQueries)
+        ? args.stopsQueries.map((s: any) => String(s || '').trim()).filter(Boolean).slice(0, 6)
+        : [];
+      const resolvedStopPts = (
+        await Promise.all(rawStopQueries.map((q) => resolvePakistanPlaceQuery(q, cachedGps)))
+      ).filter((pt): pt is MapPoint => Boolean(pt));
+
+      const leaveTime = normalizeAiTimeLabel(args.pickupTime, '8:30 AM');
+      const retDeparture = normalizeAiTimeLabel(args.returnDepartureTime, '5:30 PM');
+      const isRound = args.isRoundTrip !== false;
+
+      let polyline: Array<[number, number]> = [
+        [startPoint.lat, startPoint.lng],
+        ...resolvedStopPts.map((s) => [s.lat, s.lng] as [number, number]),
+        [endPoint.lat, endPoint.lng],
+      ];
+      let distanceKm = 0;
+      let durationMin = 0;
+      try {
+        const preview = await apiRequest<{
+          coordinates?: Array<[number, number]>;
+          distanceKm?: number;
+          durationMin?: number;
+        }>('/api/map/route-preview', {
+          method: 'POST',
+          role: 'partner',
+          timeoutMs: 6000,
+          body: {
+            points: [
+              { address: startPoint.label, lat: startPoint.lat, lng: startPoint.lng },
+              ...resolvedStopPts.map((s) => ({ address: s.label, lat: s.lat, lng: s.lng })),
+              { address: endPoint.label, lat: endPoint.lat, lng: endPoint.lng },
+            ],
+            leaveHomeTime: leaveTime,
+            returnDepartureTime: retDeparture,
+            autoDetectStops: false,
+          },
+        });
+        if (Array.isArray(preview?.coordinates) && preview.coordinates.length >= 2) {
+          polyline = preview.coordinates;
+        }
+        if (Number(preview?.distanceKm) > 0) distanceKm = Number(preview.distanceKm);
+        if (Number(preview?.durationMin) > 0) durationMin = Number(preview.durationMin);
+      } catch {
+        // fallback below
+      }
+      if (!distanceKm || distanceKm <= 0) {
+        const road = await fetchRoadRoute(startPoint, endPoint);
+        distanceKm = road.distanceKm;
+        durationMin = road.durationMin;
+        if (resolvedStopPts.length === 0 && Array.isArray(road.coordinates) && road.coordinates.length >= 2) {
+          polyline = road.coordinates;
+        }
+      }
+      if (!durationMin || durationMin <= 0) {
+        durationMin = Math.max(10, Math.round(distanceKm * 2.1));
+      }
+
+      const endArrTime = addMinutesToRouteTime(leaveTime, durationMin);
+      const retArrTime = addMinutesToRouteTime(retDeparture, durationMin);
+
+      const allowedDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      let scheduleDays: string[] = Array.isArray(args.scheduleDays)
+        ? args.scheduleDays
+            .map((d: any) => String(d || '').trim().slice(0, 3))
+            .map((d: string) => d.charAt(0).toUpperCase() + d.slice(1).toLowerCase())
+            .filter((d: string) => allowedDays.includes(d))
+        : [];
+      if (scheduleDays.length === 0) {
+        scheduleDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+      }
+      const pkgDays = [22, 26, 30].includes(Number(args.packageDays))
+        ? Number(args.packageDays)
+        : scheduleDays.length >= 6
+        ? 26
+        : 22;
+
+      const allowedServices: PartnerRouteRideServiceId[] = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'];
+      let serviceTypes: PartnerRouteRideServiceId[] = Array.isArray(args.serviceTypes)
+        ? args.serviceTypes
+            .map((s: any) => String(s || '').trim().toLowerCase() as PartnerRouteRideServiceId)
+            .filter((s) => allowedServices.includes(s))
+        : [];
+      if (serviceTypes.length === 0) {
+        serviceTypes = ['pick_and_drop', 'ride_sharing'];
+      }
+
+      const totalCap = Math.max(1, Math.min(28, Number(profile?.seating_capacity || 4)));
+      const seats: DriverRouteSeat[] = normalizeSeatGrid([], totalCap);
+      const ladiesBooked = Math.max(0, Math.min(totalCap, Number(args.bookedLadiesSeats || 0)));
+      const gentsBooked = Math.max(0, Math.min(totalCap - ladiesBooked, Number(args.bookedGentsSeats || 0)));
+      const requestedAvail =
+        Number.isFinite(Number(args.availableSeats)) && Number(args.availableSeats) > 0
+          ? Math.max(1, Math.min(totalCap, Math.round(Number(args.availableSeats))))
+          : totalCap - ladiesBooked - gentsBooked;
+      let bookedRemaining = Math.max(ladiesBooked + gentsBooked, totalCap - requestedAvail);
+      let lLeft = ladiesBooked;
+      let gLeft = gentsBooked;
+      for (let i = seats.length - 1; i >= 0 && bookedRemaining > 0; i -= 1) {
+        seats[i].status = 'booked';
+        seats[i].manual_override = true;
+        if (lLeft > 0) {
+          seats[i].gender = 'ladies';
+          lLeft -= 1;
+        } else {
+          seats[i].gender = 'gents';
+          if (gLeft > 0) gLeft -= 1;
+        }
+        bookedRemaining -= 1;
+      }
+
+      const stopsPayload: DriverRouteStop[] = resolvedStopPts.map((pt, idx) => ({
+        id: `STP-${idx + 1}`,
+        order: idx + 1,
+        address: pt.label,
+        lat: pt.lat,
+        lng: pt.lng,
+        eta_time: addMinutesToRouteTime(leaveTime, Math.round(((idx + 1) / (resolvedStopPts.length + 1)) * durationMin)),
+        return_eta_time: addMinutesToRouteTime(retDeparture, Math.round(((resolvedStopPts.length - idx) / (resolvedStopPts.length + 1)) * durationMin)),
+        km_from_start: Number(haversineDistanceKm(startPoint.lat, startPoint.lng, pt.lat, pt.lng).toFixed(1)),
+        is_auto_detected: false,
+      }));
+
+      const routeTitle =
+        String(args.title || '').trim() ||
+        `${startPoint.label.split(',')[0]} → ${endPoint.label.split(',')[0]}`;
+
+      if (args.autoPublish === false) {
+        setTab('routes');
+        dispatchPartnerRouteAiCommand({
+          type: 'prefill_route_builder',
+          draft: {
+            title: routeTitle,
+            pickup: startPoint,
+            dropoff: endPoint,
+            waypoints: stopsPayload.map((st) => ({
+              point: { label: st.address, lat: st.lat, lng: st.lng },
+              time: st.eta_time,
+            })),
+            pickupTime: leaveTime,
+            endArrivalTime: endArrTime,
+            returnDepartureTime: retDeparture,
+            returnArrivalTime: retArrTime,
+            isRoundTrip: isRound,
+            scheduleDays,
+            packageDays: pkgDays,
+            serviceTypes,
+            totalSeats: totalCap,
+            seats,
+            distanceKm,
+            durationMin,
+            polyline,
+          },
+        });
+        return {
+          ok: true,
+          mode: 'builder_prefilled',
+          title: routeTitle,
+          startAddress: startPoint.label,
+          endAddress: endPoint.label,
+          stopsCount: stopsPayload.length,
+          distanceKm,
+          pickupTime: leaveTime,
+          returnDepartureTime: retDeparture,
+          scheduleDays,
+          availableSeats: seats.filter((s) => s.status === 'available').length,
+          modelGuidance: 'The Route Builder form is now prefilled on screen. Summarize the route and ask driver to confirm & tap Publish.',
+        };
+      }
+
+      const vehicleAmenities = {
+        ac: true,
+        smoking: 'no_smoking' as const,
+        music: false,
+        ladies_friendly: true,
+        luggage: true,
+        charger: false,
+        custom_offer: '',
+      };
+
+      let savedRoute: DriverRoute | null = null;
+      try {
+        const res = await apiRequest<{ route: DriverRoute }>('/api/partner/routes', {
+          method: 'POST',
+          role: 'partner',
+          body: {
+            title: routeTitle,
+            serviceTypes,
+            startAddress: startPoint.label,
+            startLat: startPoint.lat,
+            startLng: startPoint.lng,
+            endAddress: endPoint.label,
+            endLat: endPoint.lat,
+            endLng: endPoint.lng,
+            leaveHomeTime: leaveTime,
+            pickupFirstTime: leaveTime,
+            endArrivalTime: endArrTime,
+            returnDepartureTime: retDeparture,
+            returnArrivalTime: retArrTime,
+            isRoundTrip: isRound,
+            scheduleDays,
+            packageDays: pkgDays,
+            totalDistanceKm: distanceKm,
+            estimatedDurationMin: durationMin,
+            vehicleCategoryId: profile?.vehicle_category_id,
+            vehicleName: profile?.vehicle_name,
+            vehicleNumber: profile?.vehicle_number,
+            vehicleAmenities,
+            totalSeats: totalCap,
+            routePolyline: polyline,
+            stops: stopsPayload,
+            seats,
+          },
+        });
+        if (res?.route) savedRoute = res.route;
+      } catch {
+        // Firestore fallback below
+      }
+
+      const firestorePayload: DriverRoute = savedRoute || {
+        id: `DRT-${Date.now()}`,
+        partner_id: firebaseUser?.uid || user.id,
+        partner_name: firebaseUser?.displayName || profile?.owner_name || user.full_name || 'Pro Partner',
+        partner_avatar_url: profile?.avatar_url || null,
+        partner_verification_status: profile?.verification_status,
+        title: routeTitle,
+        service_types: serviceTypes,
+        start_address: startPoint.label,
+        start_lat: startPoint.lat,
+        start_lng: startPoint.lng,
+        end_address: endPoint.label,
+        end_lat: endPoint.lat,
+        end_lng: endPoint.lng,
+        leave_home_time: leaveTime,
+        pickup_first_time: leaveTime,
+        end_arrival_time: endArrTime,
+        return_departure_time: retDeparture,
+        return_arrival_time: retArrTime,
+        is_round_trip: isRound,
+        schedule_days: scheduleDays,
+        package_days: pkgDays,
+        total_distance_km: distanceKm,
+        estimated_duration_min: durationMin,
+        vehicle_category_id: profile?.vehicle_category_id || 'fleet-comfort',
+        vehicle_name: profile?.vehicle_name || 'Verified Car',
+        vehicle_number: profile?.vehicle_number || '',
+        vehicle_amenities: vehicleAmenities,
+        total_seats: totalCap,
+        rate_per_km_pkr: 30,
+        route_polyline: polyline,
+        stops: stopsPayload,
+        seats,
+        available_seats_count: seats.filter((s) => s.status === 'available').length,
+        booked_ladies_count: seats.filter((s) => s.status === 'booked' && s.gender === 'ladies').length,
+        booked_gents_count: seats.filter((s) => s.status === 'booked' && s.gender === 'gents').length,
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      const cloudOk = await syncDriverRouteToFirestore(firestorePayload);
+      if (!savedRoute && !cloudOk) {
+        return { ok: false, error: 'Unable to publish route right now.' };
+      }
+
+      setTab('routes');
+      dispatchPartnerRouteAiCommand({
+        type: 'open_route_details',
+        routeId: firestorePayload.id,
+        route: firestorePayload,
+      });
+      void loadAll();
+      toast.success(tr(lang, 'Route published live!', 'آپ کا روٹ لائیو پبلش ہو گیا!'));
+
+      return {
+        ok: true,
+        mode: 'published',
+        ...summarizeRouteForAi(firestorePayload),
+        screenOpened: 'DriverRouteDetailModal',
+        modelGuidance: 'Route published and Details screen is now open on driver screen. Summarize start, destination, stops, distance, timings, days, and available seats in natural Urdu/English.',
+      };
+    }
+    if (name === 'manage_driver_route') {
+      const action = String(args.action || 'view_details').toLowerCase();
+      if (action === 'open_builder') {
+        setTab('routes');
+        dispatchPartnerRouteAiCommand({ type: 'open_route_builder' });
+        return { ok: true, action: 'open_builder', modelGuidance: 'Route Builder popup is now open on screen.' };
+      }
+
+      let routeList: DriverRoute[] = Array.isArray(myPartnerRoutes) ? [...myPartnerRoutes] : [];
+      try {
+        const res = await apiRequest<{ routes: DriverRoute[] }>('/api/partner/routes', {
+          role: 'partner',
+          timeoutMs: 5000,
+        });
+        if (Array.isArray(res?.routes)) {
+          const map = new Map<string, DriverRoute>();
+          for (const r of routeList) if (r?.id) map.set(r.id, r);
+          for (const r of res.routes) if (r?.id) map.set(r.id, r);
+          routeList = Array.from(map.values());
+        }
+      } catch {
+        // use Firestore routes
+      }
+
+      if (routeList.length === 0) {
+        return {
+          ok: false,
+          noRoutes: true,
+          modelGuidance: 'Tell the driver politely they do not have any published routes yet and ask if they want to create one.',
+        };
+      }
+
+      const routeIdArg = String(args.routeId || '').trim();
+      const queryArg = String(args.routeQuery || '').trim().toLowerCase();
+      let target = routeIdArg ? routeList.find((r) => r.id === routeIdArg) : undefined;
+      if (!target && queryArg) {
+        target = routeList.find((r) =>
+          `${r.title} ${r.start_address} ${r.end_address}`.toLowerCase().includes(queryArg)
+        );
+      }
+      if (!target) {
+        target = routeList[0];
+      }
+
+      if (action === 'toggle_active') {
+        const nextFallback = !(target.is_active !== false);
+        let nextState = nextFallback;
+        try {
+          const res = await apiRequest<{ is_active: boolean }>(`/api/partner/routes/${target.id}/toggle`, {
+            method: 'PATCH',
+            role: 'partner',
+          });
+          nextState = Boolean(res.is_active);
+        } catch {}
+        await toggleDriverRouteActiveInFirestore(target.id, nextState);
+        setTab('routes');
+        dispatchPartnerRouteAiCommand({ type: 'refresh_routes', highlightRouteId: target.id });
+        return {
+          ok: true,
+          action: 'toggle_active',
+          routeId: target.id,
+          title: target.title,
+          isActive: nextState,
+        };
+      }
+
+      if (action === 'delete') {
+        try {
+          await apiRequest(`/api/partner/routes/${target.id}`, { method: 'DELETE', role: 'partner' });
+        } catch {}
+        await deleteDriverRouteFromFirestore(target.id);
+        setTab('routes');
+        dispatchPartnerRouteAiCommand({ type: 'refresh_routes' });
+        return {
+          ok: true,
+          action: 'delete',
+          routeId: target.id,
+          title: target.title,
+        };
+      }
+
+      if (action === 'edit') {
+        setTab('routes');
+        dispatchPartnerRouteAiCommand({ type: 'edit_route', routeId: target.id, route: target });
+        return {
+          ok: true,
+          action: 'edit',
+          route: summarizeRouteForAi(target),
+          modelGuidance: 'Route Editor is now open on screen with this route preloaded.',
+        };
+      }
+
+      // Default: view_details
+      setTab('routes');
+      dispatchPartnerRouteAiCommand({ type: 'open_route_details', routeId: target.id, route: target });
+      return {
+        ok: true,
+        action: 'view_details',
+        route: summarizeRouteForAi(target),
+        modelGuidance: 'Route Details popup is now open visually on the driver screen. Inspect and clearly read out all details (route name, start, stops, end, distance, departure/return timings, active days, available/booked seats, and status).',
+      };
+    }
+    if (name === 'open_ride_details') {
+      const bookingIdArg = String(args.bookingId || '').trim();
+      const allCandidates: Booking[] = [
+        ...(incomingRideNotice ? [incomingRideNotice] : []),
+        ...requests,
+        ...trips,
+        ...(chainedRide ? [chainedRide] : []),
+      ];
+      let target = bookingIdArg
+        ? allCandidates.find((b) => b.id === bookingIdArg)
+        : undefined;
+      if (!target) {
+        target =
+          incomingRideNotice ||
+          requests[0] ||
+          trips.find((tItem) =>
+            ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+          ) ||
+          trips[0] ||
+          chainedRide ||
+          undefined;
+      }
+
+      if (!target) {
+        return {
+          ok: false,
+          noRideFound: true,
+          modelGuidance: 'Tell the driver politely there are no open ride requests or active rides to inspect right now.',
+        };
+      }
+
+      setTab('requests');
+      setHomeFeedMode(target.booking_mode === 'schedule' ? 'scheduled' : 'instant');
+      dispatchPartnerRideDetailsAiCommand({ type: 'open_ride_details', booking: target });
+
+      return {
+        ok: true,
+        screenOpened: 'RideRequestDetailsModal',
+        rideDetails: {
+          bookingId: target.id,
+          status: target.status,
+          bookingMode: target.booking_mode,
+          serviceType: target.service_type,
+          pickupAddress: target.pickup_address,
+          dropoffAddress: target.dropoff_address,
+          distanceKm: target.distance_km,
+          durationMin: target.duration_min,
+          proposedFarePkr: target.proposed_fare_pkr,
+          agreedFarePkr: target.agreed_fare_pkr,
+          vehicleCategory: target.vehicle_category_name,
+          seatsRequested: target.seats_requested,
+          returnJourney: Boolean(target.return_journey),
+          pickupTime: target.pickup_time,
+          expectedDropoffTime: target.expected_dropoff_time,
+          scheduleDays: target.schedule_days,
+          packageId: target.package_id,
+          packageDays: target.booking_mode === 'schedule' ? (Array.isArray(target.schedule_days) && target.schedule_days.length >= 6 ? 26 : 22) : undefined,
+          passengerName: target.passenger_name,
+          notes: target.notes,
+        },
+        modelGuidance: 'Ride Request Details modal is now open visually on the driver screen. Inspect and clearly read out pickup, dropoff, distance, fare PKR, booking type, timing, days, seats, vehicle, and notes for the driver.',
+      };
+    }
     return { ok: false, error: `Unknown partner tool: ${name}` };
   };
 
@@ -589,12 +1184,30 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     const onBellUpdated = () => {
       setBellSound(getSavedRideBellSound('partner'));
     };
+    const onTokenRefreshed = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        role?: string;
+        token?: string;
+        user?: User;
+        partnerProfile?: PartnerProfile;
+      }>)?.detail;
+      if (detail?.role === 'partner' && detail?.token) {
+        setToken(detail.token);
+        if (detail.user) setUser(detail.user);
+        if (detail.partnerProfile) {
+          setProfile(detail.partnerProfile);
+          setApproved(detail.partnerProfile.verification_status === 'approved');
+        }
+      }
+    };
     const unlockOnce = () => unlockRideBellAudio();
     window.addEventListener('pr:bell-updated', onBellUpdated);
+    window.addEventListener('pr:session-token-refreshed', onTokenRefreshed as EventListener);
     window.addEventListener('pointerdown', unlockOnce, { passive: true });
     window.addEventListener('keydown', unlockOnce, { passive: true });
     return () => {
       window.removeEventListener('pr:bell-updated', onBellUpdated);
+      window.removeEventListener('pr:session-token-refreshed', onTokenRefreshed as EventListener);
       window.removeEventListener('pointerdown', unlockOnce);
       window.removeEventListener('keydown', unlockOnce);
     };
@@ -804,7 +1417,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         const storedUser = getStoredRoleUser<User>('partner', uid);
         const storedTk = getRoleToken('partner', uid);
         const storedProf = readStoredPartnerProfile(uid);
-        if (storedTk && storedUser && storedProf) {
+        if (storedTk && storedUser && storedProf && !isLocalOnlySessionToken(storedTk)) {
           if (!cancelled) {
             activeStorageUidRef.current = uid;
             setToken(storedTk);
@@ -1420,6 +2033,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             matchesActiveCat(b)
         )
       );
+      requestsHydratedRef.current = true;
 
       // Auto-dismiss incoming ride popup if any driver accepts, ride expires, or category mismatches
       setIncomingRideNotice((prev) => {
@@ -1632,6 +2246,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 })
             )
         );
+        requestsHydratedRef.current = true;
         setTrips(myPartnerTrips.map(mapAvailableRideToBooking).filter((tItem) => !isRidePurged(tItem)));
         setEarnings((prev) => ({
           ...prev,
@@ -1645,13 +2260,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         }));
         return;
       }
-      if (
-        !isLocalOnlySessionToken(token) &&
-        isSessionRejectedError(err)
-      ) {
+      if (isSessionRejectedError(err)) {
         if (firebaseUser) {
           try {
-            const freshIdToken = await firebaseUser.getIdToken();
+            const freshIdToken = await firebaseUser.getIdToken(true);
             const refreshed = await apiRequest<{ token: string; user: User; partnerProfile?: PartnerProfile }>(
               '/api/auth/google/firebase',
               {
@@ -1745,10 +2357,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     return () => clearInterval(pruneTimer);
   }, [token]);
 
-  // Trigger audible Ride Bell + browser notification when new passenger requests arrive (only when Instant Opt-In + Online)
+  // Trigger audible Ride Bell + browser notification when new passenger requests arrive (never on initial startup load)
   useEffect(() => {
     if (!token) {
       seenRequestIdsRef.current = null;
+      requestsHydratedRef.current = false;
+      return;
+    }
+    if (!requestsHydratedRef.current) {
       return;
     }
     if (seenRequestIdsRef.current === null) {
@@ -1796,32 +2412,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const isPnD = isMonthlyPickAndDropRide(latest.booking_mode, latest.service_type);
       const isDriverOnline = profileRef.current?.is_online === 1;
 
-      if (isDriverOnline && (!isInstant || instantAllowed)) {
+      if (isDriverOnline && isInstant && instantAllowed) {
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           setIncomingRideNotice(latest);
-          if (isInstant) {
-            setTab('requests');
-          }
-          if (bellSoundRef.current !== 'muted') {
-            playRideBell(bellSoundRef.current, adminRingMsRef.current);
-          }
+          setTab('requests');
         }
         sendRideBrowserNotification(
-          isPnD
-            ? `📅 نئی پک اینڈ ڈراپ رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`
-            : `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
+          `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
           `${latest.pickup_address} → ${latest.dropoff_address}`,
           'new_ride_requests',
           { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
         );
       } else {
-        // Offline / Instant-off / all registered phones get alerted about open rides via notification
+        // Schedule / Pick & Drop / Offline ride notifications chime strictly 3 times then stop
         if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
-          playRideBell(bellSoundRef.current, Math.min(5000, adminRingMsRef.current || 5000));
+          playNotificationBell(bellSoundRef.current, 3);
         }
         sendRideBrowserNotification(
           isPnD
-            ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`
+            ? `📅 نئی پک اینڈ ڈراپ رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`
             : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
           `${latest.pickup_address} → ${latest.dropoff_address} — قبول کرنے کے لیے ایپ کھولیں`,
           'new_ride_requests',
@@ -1860,18 +2469,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
-      playRideBell(bellSoundRef.current, 5000);
+      playRideBell(bellSoundRef.current, 15000);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
     } else if (event === 'booking:chained' && data?.booking) {
       setChainedRide(data.booking as Booking);
-      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 5000);
+      playNotificationBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 3);
       sendRideBrowserNotification(
         tr(lang, 'Next Predictive Ride Queued!', 'اگلی متوقع رائیڈ لائن میں لگ گئی!'),
         `${data.booking.pickup_address} → ${data.booking.dropoff_address}`
       );
     } else if (event === 'booking:chain_promoted' && data?.booking) {
       setChainedRide(null);
-      playRideBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 5000);
+      playNotificationBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 3);
       sendRideBrowserNotification(
         tr(lang, 'Next Chained Ride Auto-Activated!', 'اگلی چینڈ رائیڈ خودکار فعال ہو گئی!'),
         `${data.booking.pickup_address} → ${data.booking.dropoff_address}`
@@ -1881,11 +2490,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address && (data?.booking_mode ?? 'go_now') === 'go_now') {
             setIncomingRideNotice(data as Booking);
-          }
-          setTab('requests');
-          if (bellSoundRef.current !== 'muted') {
+          } else if (bellSoundRef.current !== 'muted') {
             playRideBell('urgent_dispatch', adminRingMsRef.current);
           }
+          setTab('requests');
         }
         sendRideBrowserNotification(
           tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
@@ -1895,29 +2503,24 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
     } else if (event === 'booking:created') {
-      if (canRingInstant && matchesWsCategory) {
+      if (canRingInstant && matchesWsCategory && (data?.booking_mode ?? data?.bookingMode) === 'go_now') {
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
-          if (data?.id && data?.pickup_address && data?.booking_mode === 'go_now') {
+          if (data?.id && data?.pickup_address) {
             setIncomingRideNotice(data as Booking);
-          }
-          if ((data?.booking_mode ?? data?.bookingMode) === 'go_now') {
-            setTab('requests');
-          }
-          if (bellSoundRef.current !== 'muted') {
+          } else if (bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
           }
+          setTab('requests');
         }
         sendRideBrowserNotification(
-          isPickAndDropWs
-            ? tr(lang, 'New Pick & Drop Request', 'نئی پک اینڈ ڈراپ رائیڈ درخواست')
-            : tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
+          tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
           tr(lang, 'Open PRO RIDER Driver Home to view ride details.', 'تفصیل دیکھنے کے لیے پرو رائیڈر ڈرائیور ہوم کھولیں۔'),
           'new_ride_requests',
           { bookingId: data?.id }
         );
       } else if (!hasActiveTripNow && matchesWsCategory) {
         if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
-          playRideBell(bellSoundRef.current, Math.min(5000, adminRingMsRef.current || 5000));
+          playNotificationBell(bellSoundRef.current, 3);
         }
         sendRideBrowserNotification(
           isPickAndDropWs
@@ -2265,6 +2868,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     setTickets([]);
     setIncomingRideNotice(null);
     seenRequestIdsRef.current = null;
+    requestsHydratedRef.current = false;
     activeStorageUidRef.current = null;
     void signOutFirebase().catch(() => {});
   };
@@ -2285,6 +2889,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         (r) =>
           `${r.id} (${r.booking_mode}, ${r.pickup_address} -> ${r.dropoff_address}, Rs.${r.proposed_fare_pkr}, ${r.vehicle_category_name})`
       );
+    const publishedRoutesSummary = (myPartnerRoutes || [])
+      .slice(0, 4)
+      .map(
+        (rt) =>
+          `${rt.id} (${rt.is_active !== false ? 'Active' : 'Paused'}: ${rt.start_address} -> ${rt.end_address}, ${rt.pickup_first_time || rt.leave_home_time})`
+      );
     return [
       `Role: Pro Partner Driver`,
       `Name: ${user?.full_name || 'Partner'}`,
@@ -2295,8 +2905,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       `IncomingCallNotice: ${incomingRideNotice ? `${incomingRideNotice.id} (${incomingRideNotice.pickup_address} -> ${incomingRideNotice.dropoff_address}, Rs.${incomingRideNotice.proposed_fare_pkr})` : 'None'}`,
       `ActiveTrips: ${activeTripsList.length ? activeTripsList.join(' | ') : 'None'}`,
       `OpenRequests(${requests.length}): ${openReqList.length ? openReqList.join(' | ') : 'None'}`,
+      `PublishedRoutes(${(myPartnerRoutes || []).length}): ${publishedRoutesSummary.length ? publishedRoutesSummary.join(' | ') : 'None'}`,
     ].join('\n');
-  }, [trips, requests, user?.full_name, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
+  }, [trips, requests, myPartnerRoutes, user?.full_name, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
 
   if (hydratingSession || (!authReady && !isExplicitlyLoggedOut() && !token)) {
     return (
@@ -2350,6 +2961,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           setTickets([]);
           setIncomingRideNotice(null);
           seenRequestIdsRef.current = null;
+          requestsHydratedRef.current = false;
         }}
         onBackWelcome={() => onNavigate('/')}
       />
@@ -2902,10 +3514,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 if (next === 'muted') {
                   stopRideBell();
                 } else {
-                  playRideBell(next, Math.max(5000, adminRingSec * 1000));
+                  playNotificationBell(next, 3);
                 }
               }}
-              onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, Math.max(5000, adminRingSec * 1000))}
+              onTestBell={() => playNotificationBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 3)}
               incomingRideNotice={incomingRideNotice}
               onDismissIncomingNotice={() => setIncomingRideNotice(null)}
               onRefresh={loadAll}
@@ -3049,10 +3661,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     if (next === 'muted') {
                       stopRideBell();
                     } else {
-                      playRideBell(next, Math.max(5000, adminRingSec * 1000));
+                      playNotificationBell(next, 3);
                     }
                   }}
-                  onTestBell={() => playRideBell(bellSound === 'muted' ? 'classic_bell' : bellSound, Math.max(5000, adminRingSec * 1000))}
+                  onTestBell={() => playNotificationBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 3)}
                   incomingRideNotice={incomingRideNotice}
                   onDismissIncomingNotice={() => setIncomingRideNotice(null)}
                   onRefresh={loadAll}

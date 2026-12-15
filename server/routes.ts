@@ -41,6 +41,10 @@ import {
   getGoNowMinFareFloor,
 } from '../src/utils/instantFarePricing.ts';
 import {
+  calculateMonthlyScheduleFare,
+  PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
+} from '../src/utils/scheduledFarePricing.ts';
+import {
   getGeminiClient,
   runAiChat,
   runDriverAssistanceAnalysis,
@@ -2628,7 +2632,6 @@ export function registerAppRoutes(app: Express) {
       goNowCategoryFloor = getGoNowMinFareFloor(fleet);
       estimatedFare = calculateGoNowEstimate(fleet, dist);
     } else {
-      const dailyTrips = returnJourney ? 2 : 1;
       const inferredPkgDays =
         Number(packageDays) > 0
           ? Number(packageDays)
@@ -2637,37 +2640,15 @@ export function registerAppRoutes(app: Express) {
           : packageId === 'pkg-22-days'
           ? 22
           : 22;
-      let ratePerKm = (Number(fleet.per_km_min_pkr) + Number(fleet.per_km_max_pkr)) / 2;
-      if (fleet.slug.includes('economy')) {
-        ratePerKm = serviceType === 'pick_and_drop' ? 25 : serviceType === 'ride_sharing' ? 20 : 18;
-      } else if (fleet.slug.includes('comfort-plus')) {
-        ratePerKm = 40;
-      } else if (fleet.slug === 'comfort') {
-        ratePerKm = 30;
-      } else if (fleet.slug.includes('sedan')) {
-        ratePerKm = 60;
-      } else if (fleet.slug.includes('suv')) {
-        ratePerKm = 70;
-      } else if (fleet.slug.includes('premium')) {
-        ratePerKm = 75;
-      } else if (fleet.slug.includes('luxury')) {
-        ratePerKm = 100;
-      } else if (fleet.slug.includes('van-7')) {
-        ratePerKm = 22.5;
-      } else if (fleet.slug.includes('van-12')) {
-        ratePerKm = 21.25;
-      } else if (fleet.slug.includes('van-15')) {
-        ratePerKm = 20.5;
-      } else if (fleet.slug.includes('coaster')) {
-        ratePerKm = 17.25;
-      } else if (fleet.slug.includes('bike')) {
-        ratePerKm = 12;
-      } else if (fleet.slug.includes('rickshaw')) {
-        ratePerKm = 16;
-      }
-      const totalKm = Math.round(dist * dailyTrips * inferredPkgDays * 10) / 10;
-      const seatPricing = computeSeatFareMultiplier(seats);
-      estimatedFare = Math.max(100, Math.round(totalKm * ratePerKm * seatPricing.multiplier));
+      const scheduleCalc = calculateMonthlyScheduleFare({
+        vehicle: fleet,
+        distanceKm: dist,
+        serviceType: serviceType as 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing',
+        returnJourney: Boolean(returnJourney),
+        packageDays: inferredPkgDays,
+        seatsRequested: seats,
+      });
+      estimatedFare = scheduleCalc.totalPrice;
     }
 
     if (packageId && !['pkg-22-days', 'pkg-26-days', 'pkg-custom'].includes(String(packageId))) {
@@ -2681,14 +2662,22 @@ export function registerAppRoutes(app: Express) {
 
     const minPct = Number(getSetting('go_now_min_offer_pct', '80')) / 100;
     const maxPct = Number(getSetting('go_now_max_offer_pct', '135')) / 100;
+    const schedulePickAndDropFloor =
+      bookingMode === 'schedule' && serviceType === 'pick_and_drop' ? PICK_AND_DROP_MIN_MONTHLY_FARE_PKR : 0;
     const minAllowedFare =
       bookingMode === 'go_now'
         ? Math.max(goNowCategoryFloor, Math.floor(estimatedFare * minPct))
-        : Math.floor(estimatedFare * minPct);
+        : Math.max(schedulePickAndDropFloor, Math.floor(estimatedFare * minPct));
     const maxAllowedFare = Math.max(minAllowedFare, Math.ceil(estimatedFare * maxPct));
     let proposed = estimatedFare;
     if (proposedFarePkr && Number.isFinite(Number(proposedFarePkr))) {
       const candidate = Math.round(Number(proposedFarePkr));
+      if (schedulePickAndDropFloor > 0 && candidate < schedulePickAndDropFloor) {
+        res.status(400).json({
+          error: `Minimum Pick & Drop monthly fare is locked at Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()}. Switch to Ride Sharing or Fuel Sharing for lower shared rates.`,
+        });
+        return;
+      }
       if (candidate < minAllowedFare || candidate > maxAllowedFare) {
         res.status(400).json({
           error: `Proposed fare must stay within Admin limits (Rs. ${minAllowedFare} – Rs. ${maxAllowedFare}).`,
@@ -6091,17 +6080,34 @@ If a field is not present in this specific image, return empty string "" for tha
           localId?: string;
           email?: string;
           emailVerified?: boolean;
+          phoneNumber?: string;
           displayName?: string;
+          providerUserInfo?: Array<{ providerId?: string }>;
         }>;
       };
       const fbUser = verifyData.users?.[0];
-      if (!fbUser || !fbUser.email || !fbUser.emailVerified) {
-        res.status(403).json({ error: 'Verified Google email address is required.' });
+      const targetRole = role as 'passenger' | 'partner' | 'admin';
+      const hasVerifiedEmail = Boolean(fbUser?.email && fbUser?.emailVerified);
+      const hasVerifiedPhone = Boolean(fbUser?.phoneNumber && fbUser.phoneNumber.trim());
+      const hasGoogleProvider = Boolean(
+        fbUser?.email &&
+          Array.isArray(fbUser?.providerUserInfo) &&
+          fbUser.providerUserInfo.some((p) => p?.providerId === 'google.com' || p?.providerId === 'apple.com')
+      );
+
+      if (targetRole === 'admin') {
+        if (!fbUser || !hasVerifiedEmail) {
+          res.status(403).json({ error: 'Verified Google email address is required.' });
+          return;
+        }
+      } else if (!fbUser || (!hasVerifiedEmail && !hasVerifiedPhone && !hasGoogleProvider)) {
+        res.status(403).json({ error: 'Verified email address or phone number is required.' });
         return;
       }
 
-      const cleanEmail = fbUser.email.trim().toLowerCase();
-      const targetRole = role as 'passenger' | 'partner' | 'admin';
+      const rawEmail = fbUser.email ? fbUser.email.trim().toLowerCase() : '';
+      const rawPhone = fbUser.phoneNumber ? fbUser.phoneNumber.trim() : '';
+      const cleanEmail = rawEmail || `${(fbUser.localId || crypto.randomBytes(4).toString('hex')).slice(0, 32)}@phone.prorider.pk`;
 
       if (targetRole === 'admin') {
         if (!SUPER_ADMIN_ALLOWLIST.has(cleanEmail)) {
@@ -6147,37 +6153,50 @@ If a field is not present in this specific image, return empty string "" for tha
         return;
       }
 
-      let existing = db
-        .prepare('SELECT * FROM users WHERE role = ? AND lower(email) = lower(?)')
-        .get(targetRole, cleanEmail) as any;
+      let existing = rawEmail
+        ? (db
+            .prepare('SELECT * FROM users WHERE role = ? AND lower(email) = lower(?)')
+            .get(targetRole, rawEmail) as any)
+        : undefined;
 
-      if (!existing && req.body?.phone) {
-        existing = findUserByNormalizedPhone(targetRole, String(req.body.phone));
-        if (existing && (!existing.email || existing.email.trim() === '')) {
-          db.prepare('UPDATE users SET email = ? WHERE id = ?').run(cleanEmail, existing.id);
+      const phoneLookupCandidate = rawPhone || (req.body?.phone ? String(req.body.phone).trim() : '');
+      if (!existing && phoneLookupCandidate) {
+        existing = findUserByNormalizedPhone(targetRole, phoneLookupCandidate);
+        if (existing && rawEmail && (!existing.email || existing.email.trim() === '' || existing.email.endsWith('@phone.prorider.pk'))) {
+          db.prepare('UPDATE users SET email = ? WHERE id = ?').run(rawEmail, existing.id);
           existing = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id) as any;
         }
+      }
+      if (!existing) {
+        existing = db
+          .prepare('SELECT * FROM users WHERE role = ? AND lower(email) = lower(?)')
+          .get(targetRole, cleanEmail) as any;
       }
 
       if (!existing) {
         const newId = genId(targetRole === 'passenger' ? 'PSG' : 'PRT');
-        const syntheticPhone = `G-${fbUser.localId?.slice(0, 14) || crypto.randomBytes(4).toString('hex')}`;
-        const safeName = (fbUser.displayName || cleanEmail.split('@')[0] || 'Google User').trim();
+        const syntheticPhone = rawPhone || `G-${fbUser.localId?.slice(0, 14) || crypto.randomBytes(4).toString('hex')}`;
+        const safeName = (
+          fbUser.displayName ||
+          (rawEmail ? rawEmail.split('@')[0] : '') ||
+          (rawPhone ? `User ${rawPhone.slice(-4)}` : 'Pro Rider User')
+        ).trim();
         const chosenCity = city ? String(city).trim() : 'Islamabad';
 
         db.transaction(() => {
           db.prepare(`
             INSERT INTO users (id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
             newId,
             targetRole,
             safeName,
             syntheticPhone,
-            '',
+            rawPhone,
             cleanEmail,
             hashPassword(crypto.randomBytes(24).toString('hex')),
-            chosenCity
+            chosenCity,
+            hasVerifiedPhone ? 1 : 0
           );
 
           if (targetRole === 'partner') {
@@ -6202,7 +6221,12 @@ If a field is not present in this specific image, return empty string "" for tha
         return;
       }
 
-      const token = signAuthToken({ sub: existing.id, role: targetRole, email: cleanEmail });
+      const token = signAuthToken({
+        sub: existing.id,
+        role: targetRole,
+        email: cleanEmail,
+        tv: existing.token_version || 1,
+      });
       const { password_hash: _ph, ...safeUser } = existing;
       let partnerProfile: any = undefined;
       if (targetRole === 'partner') {

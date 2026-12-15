@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Calendar,
   Car,
   DollarSign,
   Edit3,
   Percent,
   RefreshCw,
   Save,
+  ShieldCheck,
   Sliders,
   TrendingUp,
   Users,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
@@ -32,6 +35,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
   onReload,
   onShowToast,
 }) => {
+  // Separate Instant Booking vs Monthly Pick & Drop Fare Controls
+  const [fareScope, setFareScope] = useState<'instant' | 'monthly'>('instant');
+
   // Editing a single vehicle's tariff
   const [editingFleet, setEditingFleet] = useState<FleetCategory | null>(null);
   const [editTariffForm, setEditTariffForm] = useState<Partial<FleetCategory>>({});
@@ -207,794 +213,967 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     }
   };
 
+  const sampleMonthlyReturnMult = Number(localSettings.return_journey_multiplier || 1.85);
+  const sampleEconPickDropMid = Math.round(
+    (Number(localSettings.rate_economy_pick_drop_min || 35) + Number(localSettings.rate_economy_pick_drop_max || 45)) / 2
+  );
+  const sampleEconRideShareMid = Math.round(
+    (Number(localSettings.rate_economy_ride_share_min || 30) + Number(localSettings.rate_economy_ride_share_max || 40)) / 2
+  );
+  const sampleEconFuelShareMid = Math.round(
+    (Number(localSettings.rate_economy_fuel_share_min || 20) + Number(localSettings.rate_economy_fuel_share_max || 30)) / 2
+  );
+  const preview18kmPickDrop = Math.max(15000, Math.round(18 * sampleEconPickDropMid * sampleMonthlyReturnMult * 22));
+  const preview18kmRideShare = Math.round(18 * sampleEconRideShareMid * sampleMonthlyReturnMult * 22);
+  const preview18kmFuelShare = Math.round(18 * sampleEconFuelShareMid * sampleMonthlyReturnMult * 22);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header Banner */}
-      <div className="bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white p-6 rounded-3xl border border-[#DDD5C1] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-ds-gold/15 text-ds-gold-dark text-xs font-bold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#FFF9E6] border border-[#E5CF8B] text-[#8F6400] text-xs font-bold uppercase tracking-wider mb-2">
             <Sliders className="w-3.5 h-3.5" />
             {tr(lang, 'Super Admin Fare Controls', 'سپر ایڈمن کرایہ کنٹرول')}
           </div>
-          <h1 className="font-display text-2xl font-bold text-ds-text">
+          <h1 className="font-display text-2xl font-bold text-[#0D0D10]">
             {tr(lang, 'Fare Structure & Tariff Management', 'کرایہ ڈھانچہ اور ریٹس کا انتظام')}
           </h1>
-          <p className="text-xs text-zinc-500 mt-1 max-w-2xl">
+          <p className="text-xs text-zinc-600 mt-1 max-w-2xl">
             {tr(
               lang,
-              'Super Admin independently controls base fares, per-km rates, extra stops, waiting charges, commissions, and passenger offer negotiation bounds.',
-              'سپر ایڈمن بنیادی کرایہ، فی کلومیٹر ریٹ، اضافی اسٹاپس، انتظار چارجز، کمیشن اور مسافر آفر کی حدود خود کنٹرول کرتا ہے۔'
+              'Instant Booking (Go Now) fares and Monthly Pick & Drop tariffs are cleanly separated below so rates never mix up.',
+              'فوری رائیڈ (Go Now) اور ماہانہ پک اینڈ ڈراپ کے کرایے الگ الگ سیکشنز میں رکھے گئے ہیں تاکہ کسی قسم کی کنفیوژن نہ ہو۔'
             )}
           </p>
         </div>
         <button
           type="button"
           onClick={() => onReload()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#DDD5C1] bg-[#FAF8F2] text-xs font-semibold text-[#0D0D10] hover:bg-[#F3EFE4] shrink-0 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           {tr(lang, 'Refresh Fares', 'کرایے تازہ کریں')}
         </button>
       </div>
 
-      {/* SECTION 1: PER-VEHICLE FARE TARIFF TABLE */}
-      <div className="bg-white rounded-3xl border border-zinc-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display font-bold text-base text-ds-text">
-              {tr(lang, 'Vehicle Category Tariff Matrix', 'گاڑی کی اقسام کا کرایہ چارٹ')}
-            </h2>
-            <p className="text-xs text-zinc-500">
-              {tr(lang, 'Live rates used to compute distance-based fares across Pakistan.', 'پاکستان بھر میں فاصلے کے مطابق کرایہ حساب کرنے کے لائیو ریٹس۔')}
-            </p>
+      {/* Dedicated Instant Booking vs Monthly Pick & Drop Switcher */}
+      <div className="bg-white p-2 rounded-2xl border border-[#DDD5C1] shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => setFareScope('instant')}
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-left transition-all cursor-pointer ${
+            fareScope === 'instant'
+              ? 'bg-[#0D0D10] border-[#DBA92F] text-white shadow-sm'
+              : 'bg-[#FAF8F2] border-transparent text-[#0D0D10] hover:border-[#DDD5C1]'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                fareScope === 'instant'
+                  ? 'bg-[#DBA92F] text-[#0D0D10]'
+                  : 'bg-white border border-[#DDD5C1] text-[#8F6400]'
+              }`}
+            >
+              <Zap className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <span className="block font-display font-extrabold text-sm leading-tight truncate">
+                {tr(lang, 'Instant Booking Fares (Go Now)', 'فوری بکنگ کے کرایے (Instant)')}
+              </span>
+              <span
+                className={`block text-[11px] truncate mt-0.5 ${
+                  fareScope === 'instant' ? 'text-zinc-300' : 'text-zinc-500'
+                }`}
+              >
+                {tr(lang, 'Vehicle base fare, Go Now per-km, wallet gate & commission', 'گاڑی کا بنیادی کرایہ، فی کلومیٹر ریٹ، والیٹ اور کمیشن')}
+              </span>
+            </div>
           </div>
-          <span className="text-xs font-mono font-bold text-zinc-600 bg-zinc-100 px-3 py-1 rounded-lg">
-            {fleet.length} {tr(lang, 'Categories Configured', 'اقسام شامل ہیں')}
-          </span>
-        </div>
+          {fareScope === 'instant' && (
+            <span className="px-2 py-0.5 rounded-md bg-[#F4C430] text-[#0D0D10] text-[10px] font-black uppercase shrink-0">
+              {tr(lang, 'Active', 'منتخب')}
+            </span>
+          )}
+        </button>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 uppercase tracking-wider text-ds-2xs">
-              <tr>
-                <th className="px-5 py-3.5">{tr(lang, 'Category', 'کیٹیگری')}</th>
-                <th className="px-4 py-3.5 text-right">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</th>
-                <th className="px-4 py-3.5 text-right">{tr(lang, 'Min Rate/km', 'کم از کم ریٹ/کلومیٹر')}</th>
-                <th className="px-4 py-3.5 text-right">{tr(lang, 'Max Rate/km', 'زیادہ سے زیادہ ریٹ/کلومیٹر')}</th>
-                <th className="px-4 py-3.5 text-right">{tr(lang, 'Wait / min', 'انتظار / منٹ')}</th>
-                <th className="px-4 py-3.5 text-right">{tr(lang, 'Extra Stop', 'اضافی اسٹاپ')}</th>
-                <th className="px-4 py-3.5 text-right">{tr(lang, 'Commission', 'کمیشن')}</th>
-                <th className="px-4 py-3.5 text-center">{tr(lang, 'Status', 'حالت')}</th>
-                <th className="px-5 py-3.5 text-right">{tr(lang, 'Action', 'کارروائی')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {fleet.map((f) => (
-                <tr key={f.id} className="hover:bg-zinc-50/70 transition-colors">
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-ds-text text-sm">{f.name}</div>
-                    <div className="text-ds-micro text-zinc-400 font-mono">
-                      {f.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')} · {tr(lang, 'Order', 'ترتیب')} #{f.sort_order ?? 10}
-                    </div>
-                  </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-ds-text">
-                    Rs. {Number(f.base_fare_pkr).toLocaleString()}
-                  </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-ds-gold-dark">
-                    Rs. {f.per_km_min_pkr}
-                  </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-ds-gold-dark">
-                    Rs. {f.per_km_max_pkr}
-                  </td>
-                  <td className="px-4 py-4 text-right font-mono text-zinc-700">
-                    Rs. {f.waiting_charge_per_min}
-                  </td>
-                  <td className="px-4 py-4 text-right font-mono text-zinc-700">
-                    Rs. {f.extra_stop_pkr}
-                  </td>
-                  <td className="px-4 py-4 text-right font-mono font-bold text-emerald-700">
-                    {f.commission_pct}%
-                  </td>
-                  <td className="px-4 py-4 text-center">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-ds-2xs font-bold uppercase ${
-                        f.is_active === 1
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-zinc-200 text-zinc-600'
-                      }`}
-                    >
-                      {f.is_active === 1 ? tr(lang, 'Active', 'فعال') : tr(lang, 'Disabled', 'بند')}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditTariff(f)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-ds-obsidian hover:bg-zinc-800 text-white font-bold text-xs transition-colors"
-                    >
-                      <Edit3 className="w-3 h-3 text-ds-gold" />
-                      {tr(lang, 'Edit Tariff', 'کرایہ ترمیم')}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <button
+          type="button"
+          onClick={() => setFareScope('monthly')}
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-left transition-all cursor-pointer ${
+            fareScope === 'monthly'
+              ? 'bg-[#0D0D10] border-[#DBA92F] text-white shadow-sm'
+              : 'bg-[#FAF8F2] border-transparent text-[#0D0D10] hover:border-[#DDD5C1]'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                fareScope === 'monthly'
+                  ? 'bg-[#DBA92F] text-[#0D0D10]'
+                  : 'bg-white border border-[#DDD5C1] text-[#8F6400]'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <span className="block font-display font-extrabold text-sm leading-tight truncate">
+                {tr(lang, 'Monthly Pick & Drop Fares', 'ماہانہ پک اینڈ ڈراپ کرایے')}
+              </span>
+              <span
+                className={`block text-[11px] truncate mt-0.5 ${
+                  fareScope === 'monthly' ? 'text-zinc-300' : 'text-zinc-500'
+                }`}
+              >
+                {tr(lang, 'Pick & Drop (Rs 15k min), Ride/Fuel Sharing, Vans & Escrow', 'پک اینڈ ڈراپ (15 ہزار لاک)، رائیڈ/فیول شیئرنگ اور ایسکرو')}
+              </span>
+            </div>
+          </div>
+          {fareScope === 'monthly' && (
+            <span className="px-2 py-0.5 rounded-md bg-[#F4C430] text-[#0D0D10] text-[10px] font-black uppercase shrink-0">
+              {tr(lang, 'Active', 'منتخب')}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* SECTION 2: GLOBAL FARE RULES, PASSENGER NEGOTIATION & COMMUTE MULTIPLIERS */}
-      <form onSubmit={handleSaveSettings} className="bg-white rounded-3xl border border-zinc-200 shadow-sm p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-100">
-          <div>
-            <h2 className="font-display font-bold text-lg text-ds-text">
-              {tr(lang, 'Global Multipliers, Commute Tariffs & Offer Bounds', 'عالمی ریٹس، کمیوٹ قوانین اور آفر کی حدود')}
-            </h2>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {tr(
-                lang,
-                'Rules governing Passenger price counter-offers, shared seating splits, and round trips.',
-                'مسافر کرایہ آفر، شیئرڈ سیٹوں اور دو طرفہ سفر کے قوانین۔'
-              )}
-            </p>
-          </div>
-          <button
-            type="submit"
-            disabled={savingSettings}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-bold text-xs shadow-sm transition-colors min-h-ds-touch"
-          >
-            <Save className="w-4 h-4" />
-            {savingSettings ? tr(lang, 'Saving Settings...', 'محفوظ ہو رہا ہے...') : tr(lang, 'Save All Rules', 'تمام قوانین محفوظ کریں')}
-          </button>
-        </div>
+      {/* =====================================================================
+          TAB 1: INSTANT BOOKING (GO NOW) VEHICLE TARIFFS & RULES
+         ===================================================================== */}
+      {fareScope === 'instant' && (
+        <>
+          <div className="bg-white rounded-3xl border border-[#DDD5C1] shadow-sm overflow-hidden">
+            <div className="p-5 border-b border-[#ECE6D8] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display font-bold text-base text-[#0D0D10]">
+                  {tr(lang, 'Instant Ride (Go Now) — Vehicle Tariff Matrix', 'فوری رائیڈ (Go Now) — گاڑیوں کا کرایہ چارٹ')}
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  {tr(lang, 'Used exclusively for on-demand Instant Bookings (Go Now). Does not overwrite Monthly Pick & Drop per-km formulas.', 'یہ ریٹس صرف فوری بکنگ (Go Now) کے لیے استعمال ہوتے ہیں۔ ماہانہ پک اینڈ ڈراپ کے ریٹس الگ ٹیب میں ہیں۔')}
+                </p>
+              </div>
+              <span className="text-xs font-mono font-bold text-[#8F6400] bg-[#FFF9E6] border border-[#E5CF8B] px-3 py-1 rounded-lg">
+                {fleet.length} {tr(lang, 'Instant Categories', 'فوری کیٹیگریز')}
+              </span>
+            </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
-          {/* Partner Wallet & Instant Commission Control */}
-          <div className="p-4 rounded-2xl bg-ds-obsidian text-white border border-zinc-800 space-y-3 md:col-span-2 lg:col-span-3">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#FAF8F2] border-b border-[#DDD5C1] text-zinc-500 uppercase tracking-wider text-ds-2xs">
+                  <tr>
+                    <th className="px-5 py-3.5">{tr(lang, 'Category', 'کیٹیگری')}</th>
+                    <th className="px-4 py-3.5 text-right">{tr(lang, 'Base Fare', 'بنیادی کرایہ')}</th>
+                    <th className="px-4 py-3.5 text-right">{tr(lang, 'Min / km', 'کم از کم/کلومیٹر')}</th>
+                    <th className="px-4 py-3.5 text-right">{tr(lang, 'Max / km', 'زیادہ/کلومیٹر')}</th>
+                    <th className="px-4 py-3.5 text-right">{tr(lang, 'Est. 10 km', 'تخمینہ 10 کلومیٹر')}</th>
+                    <th className="px-4 py-3.5 text-right">{tr(lang, 'Wait / min', 'انتظار / منٹ')}</th>
+                    <th className="px-4 py-3.5 text-right">{tr(lang, 'Commission', 'کمیشن')}</th>
+                    <th className="px-4 py-3.5 text-center">{tr(lang, 'Status', 'حالت')}</th>
+                    <th className="px-5 py-3.5 text-right">{tr(lang, 'Action', 'کارروائی')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECE6D8]">
+                  {fleet.map((f) => {
+                    const est10km = Math.round(
+                      Number(f.base_fare_pkr || 0) +
+                        10 * ((Number(f.per_km_min_pkr || 0) + Number(f.per_km_max_pkr || 0)) / 2)
+                    );
+                    return (
+                      <tr key={f.id} className="hover:bg-[#FAF8F2]/80 transition-colors">
+                        <td className="px-5 py-4">
+                          <div className="font-bold text-[#0D0D10] text-sm">{f.name}</div>
+                          <div className="text-ds-micro text-zinc-500 font-mono">
+                            {f.seating_capacity} {tr(lang, 'Seats', 'سیٹیں')} · #{f.sort_order ?? 10}
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono font-bold text-[#0D0D10] tabular-nums">
+                          Rs. {Number(f.base_fare_pkr).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono font-bold text-[#8F6400] tabular-nums">
+                          Rs. {f.per_km_min_pkr}
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono font-bold text-[#8F6400] tabular-nums">
+                          Rs. {f.per_km_max_pkr}
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono font-bold text-[#0D0D10] tabular-nums">
+                          Rs. {est10km.toLocaleString()}
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono text-zinc-700 tabular-nums">
+                          Rs. {f.waiting_charge_per_min}
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono font-bold text-emerald-700 tabular-nums">
+                          {f.commission_pct}%
+                        </td>
+                        <td className="px-4 py-4 text-center">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-full text-ds-2xs font-bold uppercase ${
+                              f.is_active === 1
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-zinc-200 text-zinc-600'
+                            }`}
+                          >
+                            {f.is_active === 1 ? tr(lang, 'Active', 'فعال') : tr(lang, 'Disabled', 'بند')}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openEditTariff(f)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0D0D10] hover:bg-zinc-800 text-white font-bold text-xs transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3 text-[#F4C430]" />
+                            {tr(lang, 'Edit Tariff', 'کرایہ ترمیم')}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveSettings} className="bg-white rounded-3xl border border-[#DDD5C1] shadow-sm p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#ECE6D8]">
+              <div>
+                <h2 className="font-display font-bold text-lg text-[#0D0D10]">
+                  {tr(lang, 'Instant Ride Rules, Wallet Gate & Penalties', 'فوری رائیڈ قوانین، والیٹ حد اور پینلٹی')}
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {tr(lang, 'Controls Instant Ride commission, driver wallet balance gate, Go Now offer bounds, and cancellation rules.', 'فوری رائیڈ کمیشن، ڈرائیور والیٹ بیلنس، گو ناؤ آفر حدود اور کینسلیشن قوانین۔')}
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DBA92F] hover:bg-[#e5b83b] text-[#0D0D10] font-bold text-xs shadow-sm transition-colors min-h-ds-touch cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                {savingSettings
+                  ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')
+                  : tr(lang, 'Save Instant Rules', 'فوری قوانین محفوظ کریں')}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+              {/* Instant Partner Wallet & Commission Control (Clean Unified Ivory-Gold Card) */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3 md:col-span-2 lg:col-span-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#ECE6D8]">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                    <Wallet className="w-4 h-4 text-[#B78216]" />
+                    {tr(lang, 'Instant Partner Wallet & Commission Control', 'فوری پارٹنر والیٹ اور کمیشن کنٹرول')}
+                  </div>
+                  <span className="text-ds-micro text-zinc-500">
+                    {tr(lang, 'Mandatory wallet gate + commission deduction on Instant Bookings only.', 'صرف فوری بکنگز کے لیے لازمی والیٹ بیلنس اور کمیشن کٹوتی۔')}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Min Partner Wallet (PKR)', 'کم از کم والیٹ حد (روپے)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={localSettings.min_partner_wallet_pkr}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, min_partner_wallet_pkr: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white text-[#0D0D10] font-mono font-bold text-xs"
+                    />
+                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                      {tr(lang, 'Required to accept Instant Rides', 'فوری بکنگ کے لیے لازمی بیلنس')}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Global Instant Commission (%)', 'گلوبل فوری کمیشن (%)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={localSettings.instant_commission_pct}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, instant_commission_pct: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white text-[#8F6400] font-mono font-bold text-xs"
+                    />
+                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                      {tr(lang, 'Applied when Global Override is enabled', 'گلوبل اوور رائیڈ آن ہونے پر لاگو')}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Commission Rate Mode', 'کمیشن ریٹ موڈ')}
+                    </label>
+                    <select
+                      value={localSettings.use_global_instant_commission}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, use_global_instant_commission: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white text-[#0D0D10] font-semibold text-xs"
+                    >
+                      <option value="0">{tr(lang, 'Use Vehicle Category %', 'گاڑی کیٹیگری ٪ استعمال کریں')}</option>
+                      <option value="1">{tr(lang, 'Force Global Commission %', 'گلوبل کمیشن ٪ لاگو کریں')}</option>
+                    </select>
+                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                      {tr(lang, 'Per-vehicle vs uniform rate', 'گاڑی کے لحاظ سے یا یکساں ریٹ')}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Commission Deduction Timing', 'کمیشن کٹوتی کا وقت')}
+                    </label>
+                    <select
+                      value={localSettings.commission_deduction_mode}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, commission_deduction_mode: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white text-[#0D0D10] font-semibold text-xs"
+                    >
+                      <option value="on_accept">{tr(lang, 'Auto-Deduct on Accept', 'قبول کرتے ہی کٹوتی')}</option>
+                      <option value="on_complete">{tr(lang, 'Deduct on Trip Completion', 'سفر مکمل ہونے پر کٹوتی')}</option>
+                    </select>
+                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                      {tr(lang, 'Deducted once per Instant booking', 'فی فوری بکنگ صرف ایک بار کٹوتی')}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Driver Arrival GPS Check', 'ڈرائیور آمد GPS تصدیق')}
+                    </label>
+                    <select
+                      value={localSettings.require_driver_proximity_for_arrived}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, require_driver_proximity_for_arrived: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white text-[#0D0D10] font-semibold text-xs"
+                    >
+                      <option value="0">{tr(lang, 'Disabled (Instant arrival allowed)', 'غیر فعال (فوری ارائیوڈ کی اجازت)')}</option>
+                      <option value="1">{tr(lang, 'Enabled (Within 500m of pickup)', 'فعال (پِک اپ سے 500 میٹر اندر)')}</option>
+                    </select>
+                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                      {tr(lang, 'Controls Mark Arrived GPS radius', 'مارک ارائیوڈ کے لیے GPS فاصلہ')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Passenger Offer Negotiation Bounds */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <DollarSign className="w-4 h-4" />
+                  {tr(lang, 'Go Now Offer Bounds', 'گو ناؤ آفر کی حدود')}
+                </div>
+                <div>
+                  <label className="block text-zinc-700 font-semibold mb-1">
+                    {tr(lang, 'Go Now Min Offer (% of base fare)', 'گو ناؤ کم از کم آفر (بنیادی کرایہ کا ٪)')}
+                  </label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={100}
+                    value={localSettings.go_now_min_offer_pct}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, go_now_min_offer_pct: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
+                  />
+                  <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                    {tr(lang, 'Default: 80% (Prevents unfair under-bidding)', 'ڈیفالٹ: 80% (بہت کم کرایہ روکنے کے لیے)')}
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-zinc-700 font-semibold mb-1">
+                    {tr(lang, 'Go Now Max Offer (% of base fare)', 'گو ناؤ زیادہ سے زیادہ آفر (بنیادی کرایہ کا ٪)')}
+                  </label>
+                  <input
+                    type="number"
+                    min={100}
+                    max={250}
+                    value={localSettings.go_now_max_offer_pct}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, go_now_max_offer_pct: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
+                  />
+                  <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                    {tr(lang, 'Default: 135% (Max passenger tip/surge cap)', 'ڈیفالٹ: 135% (زیادہ سے زیادہ آفر کی حد)')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Cancellation & Penalty Policy Rules */}
+              <div className="p-4 rounded-2xl bg-red-50/70 border border-red-200 space-y-3 md:col-span-1 lg:col-span-2">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-800">
+                  <X className="w-4 h-4 text-red-600" />
+                  {tr(lang, 'Cancellation & Rs. 100 Penalty Rules', 'کینسلیشن اور 100 روپے پینلٹی قوانین')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
+                    </label>
+                    <select
+                      value={localSettings.driver_cancel_enabled}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, driver_cancel_enabled: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
+                    >
+                      <option value="0">{tr(lang, 'Disabled on Driver Mode (Admin only)', 'ڈرائیور موڈ پر بند (صرف ایڈمن)')}</option>
+                      <option value="1">{tr(lang, 'Enabled (Requires reason + penalty)', 'فعال (وجہ لازمی + پینلٹی)')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Cancellation Penalty Enforcement', 'کینسلیشن پینلٹی کا نفاذ')}
+                    </label>
+                    <select
+                      value={localSettings.cancellation_penalty_enabled}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, cancellation_penalty_enabled: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
+                    >
+                      <option value="1">{tr(lang, 'Enabled (10s grace then Rs. 100 penalty)', 'فعال (10 سیکنڈ رعایت کے بعد 100 روپے پینلٹی)')}</option>
+                      <option value="0">{tr(lang, 'Disabled (Free cancellation)', 'غیر فعال (مفت کینسلیشن)')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                      {tr(lang, 'Grace Window (sec)', 'مفت وقت (سیکنڈ)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={localSettings.cancellation_grace_sec}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, cancellation_grace_sec: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                      {tr(lang, 'Penalty Fee (PKR)', 'پینلٹی جرمانہ (روپے)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5000}
+                      value={localSettings.min_cancellation_fee_pkr}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, min_cancellation_fee_pkr: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </form>
+        </>
+      )}
+
+      {/* =====================================================================
+          TAB 2: MONTHLY PICK & DROP / RIDE SHARING / FUEL SHARING TARIFFS
+         ===================================================================== */}
+      {fareScope === 'monthly' && (
+        <>
+          {/* Live 18 km · 22-Day · 2-Way Monthly Calculation Preview & Rs. 15,000 Floor Notice */}
+          <div className="bg-white rounded-3xl border border-[#DDD5C1] shadow-sm p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-bright">
-                <Wallet className="w-4 h-4" />
-                {tr(lang, 'Partner Wallet & Instant Commission Control', 'پارٹنر والیٹ اور فوری کمیشن کنٹرول')}
+              <div>
+                <h2 className="font-display font-bold text-base text-[#0D0D10]">
+                  {tr(lang, 'Monthly Pick & Drop — Live Fare Preview (18 km · 22 Days · 2-Way)', 'ماہانہ پک اینڈ ڈراپ — لائیو کرایہ حساب (18 کلومیٹر · 22 دن · دو طرفہ)')}
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  {tr(lang, 'Verify exact Economy monthly totals before saving. Pick & Drop is strictly locked at minimum Rs. 15,000/month.', 'محفوظ کرنے سے پہلے اکانومی گاڑی کا ماہانہ کرایہ چیک کریں۔ پک اینڈ ڈراپ کم از کم 15,000 روپے پر لاک ہے۔')}
+                </p>
               </div>
-              <span className="text-ds-micro text-zinc-400">
-                {tr(
-                  lang,
-                  'Mandatory balance gate + automatic commission deduction on Instant Bookings.',
-                  'فوری رائیڈ قبول کرنے کے لیے لازمی والیٹ حد اور خودکار کمیشن کٹوتی۔'
-                )}
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FFF9E6] border border-[#E5CF8B] text-[#8F6400] text-xs font-extrabold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {tr(lang, 'Pick & Drop Lock: Min Rs. 15,000', 'پک اینڈ ڈراپ لاک: کم از کم 15,000 روپے')}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Min Partner Wallet (PKR)', 'کم از کم والیٹ حد (روپے)')}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100000}
-                  value={localSettings.min_partner_wallet_pkr}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, min_partner_wallet_pkr: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
-                />
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Required to accept Instant Rides', 'فوری بکنگ کے لیے لازمی بیلنس')}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-2xl border border-[#E5CF8B] bg-[#FFF9E6] p-3.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#8F6400] block">
+                  {tr(lang, 'Pick & Drop (Economy)', 'پک اینڈ ڈراپ (اکانومی)')}
+                </span>
+                <span className="font-mono font-black text-lg text-[#0D0D10] tabular-nums block mt-0.5">
+                  Rs. {preview18kmPickDrop.toLocaleString()}/mo
+                </span>
+                <span className="text-[11px] text-zinc-600 font-mono">
+                  Rs {localSettings.rate_economy_pick_drop_min}–{localSettings.rate_economy_pick_drop_max}/km · Min Rs 15,000
                 </span>
               </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Global Instant Commission (%)', 'گلوبل فوری کمیشن (%)')}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={localSettings.instant_commission_pct}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, instant_commission_pct: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-ds-gold-bright font-mono font-bold text-xs"
-                />
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Applied when Global Override is enabled', 'گلوبل اوور رائیڈ آن ہونے پر لاگو')}
+              <div className="rounded-2xl border border-[#DDD5C1] bg-[#FAF8F2] p-3.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 block">
+                  {tr(lang, 'Ride Sharing (Economy)', 'رائیڈ شیئرنگ (اکانومی)')}
+                </span>
+                <span className="font-mono font-black text-lg text-[#0D0D10] tabular-nums block mt-0.5">
+                  Rs. {preview18kmRideShare.toLocaleString()}/mo
+                </span>
+                <span className="text-[11px] text-zinc-600 font-mono">
+                  Rs {localSettings.rate_economy_ride_share_min}–{localSettings.rate_economy_ride_share_max}/km
                 </span>
               </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Commission Rate Mode', 'کمیشن ریٹ موڈ')}
-                </label>
-                <select
-                  value={localSettings.use_global_instant_commission}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, use_global_instant_commission: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-semibold text-xs"
-                >
-                  <option value="0">{tr(lang, 'Use Vehicle Category %', 'گاڑی کیٹیگری ٪ استعمال کریں')}</option>
-                  <option value="1">{tr(lang, 'Force Global Commission %', 'گلوبل کمیشن ٪ لاگو کریں')}</option>
-                </select>
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Per-vehicle vs uniform rate', 'گاڑی کے لحاظ سے یا یکساں ریٹ')}
+              <div className="rounded-2xl border border-[#DDD5C1] bg-[#FAF8F2] p-3.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 block">
+                  {tr(lang, 'Fuel Sharing (Economy)', 'فیول شیئرنگ (اکانومی)')}
                 </span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Commission Deduction Timing', 'کمیشن کٹوتی کا وقت')}
-                </label>
-                <select
-                  value={localSettings.commission_deduction_mode}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, commission_deduction_mode: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-semibold text-xs"
-                >
-                  <option value="on_accept">{tr(lang, 'Auto-Deduct on Accept', 'قبول کرتے ہی کٹوتی')}</option>
-                  <option value="on_complete">{tr(lang, 'Deduct on Trip Completion', 'سفر مکمل ہونے پر کٹوتی')}</option>
-                </select>
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Deducted once per Instant booking', 'فی فوری بکنگ صرف ایک بار کٹوتی')}
+                <span className="font-mono font-black text-lg text-[#0D0D10] tabular-nums block mt-0.5">
+                  Rs. {preview18kmFuelShare.toLocaleString()}/mo
                 </span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Monthly Min Wallet (PKR)', 'ماہانہ کم از کم والیٹ (روپے)')}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100000}
-                  value={localSettings.min_monthly_partner_wallet_pkr}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, min_monthly_partner_wallet_pkr: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
-                />
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, '0 = no balance gate on Monthly apply', '0 = ماہانہ درخواست پر کوئی حد نہیں')}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Monthly App Commission (%)', 'ماہانہ ایپ کمیشن (%)')}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={localSettings.monthly_commission_pct}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, monthly_commission_pct: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-ds-gold-bright font-mono font-bold text-xs"
-                />
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Default: 10% App Fee · 90% to Driver per duty day', 'ڈیفالٹ: 10% ایپ کمیشن · 90% روزانہ ڈرائیور کو')}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Monthly Escrow Mode', 'ماہانہ ایسکرو موڈ')}
-                </label>
-                <select
-                  value={localSettings.monthly_escrow_mode}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, monthly_escrow_mode: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-semibold text-xs"
-                >
-                  <option value="per_duty_release">{tr(lang, 'Per-Duty Daily Release (Escrow Hold)', 'روزانہ ڈیوٹی تصدیق پر ادائیگی (ایسکرو)')}</option>
-                  <option value="manual_admin">{tr(lang, 'Admin Manual Release', 'ایڈمن دستی ریلیز')}</option>
-                </select>
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Unworked day funds remain safely in App Escrow', 'غیر حاضر دن کی رقم ایپ میں محفوظ رہتی ہے')}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Monthly Request Expiry (Hours)', 'ماہانہ درخواست ختم ہونے کی مدت (گھنٹے)')}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={72}
-                  value={localSettings.monthly_request_expiry_hours}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, monthly_request_expiry_hours: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
-                />
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Default: 24h auto-purge for unassigned idle rides', 'ڈیفالٹ: 24 گھنٹے بعد غیر تفویض شدہ رائیڈز ختم')}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-300 font-semibold mb-1">
-                  {tr(lang, 'Driver Proximity Verification (Mark Arrived)', 'ڈرائیور پِک اپ پر پہنچنے کی تصدیق (Arrived)')}
-                </label>
-                <select
-                  value={localSettings.require_driver_proximity_for_arrived}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, require_driver_proximity_for_arrived: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-mono font-bold text-xs"
-                >
-                  <option value="0">{tr(lang, 'Disabled (Free testing / instant arrival allowed - Default)', 'غیر فعال (ٹیسٹنگ کے لیے فوری ارائیوڈ کی اجازت - ڈیفالٹ)')}</option>
-                  <option value="1">{tr(lang, 'Enabled (Requires driver GPS within 500m of pickup)', 'فعال (ڈرائیور کا پِک اپ سے 500 میٹر کے اندر ہونا لازمی)')}</option>
-                </select>
-                <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                  {tr(lang, 'Keep Disabled during test phase so trips are never blocked.', 'ٹیسٹنگ کے دوران غیر فعال رکھیں تاکہ رائیڈز میں کوئی رکاوٹ نہ آئے۔')}
+                <span className="text-[11px] text-zinc-600 font-mono">
+                  Rs {localSettings.rate_economy_fuel_share_min}–{localSettings.rate_economy_fuel_share_max}/km
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Cancellation & Penalty Policy Rules */}
-          <div className="p-4 rounded-2xl bg-red-50/70 border border-red-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-800">
-              <X className="w-4 h-4 text-red-600" />
-              {tr(lang, 'Cancellation & Rs. 100 Penalty Rules', 'کینسلیشن اور 100 روپے پینلٹی قوانین')}
-            </div>
-            <div>
-              <label className="block text-zinc-700 font-semibold mb-1">
-                {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
-              </label>
-              <select
-                value={localSettings.driver_cancel_enabled}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, driver_cancel_enabled: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-ds-text"
+          <form onSubmit={handleSaveSettings} className="bg-white rounded-3xl border border-[#DDD5C1] shadow-sm p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#ECE6D8]">
+              <div>
+                <h2 className="font-display font-bold text-lg text-[#0D0D10]">
+                  {tr(lang, 'Monthly Pick & Drop, Ride/Fuel Sharing & Escrow Rules', 'ماہانہ پک اینڈ ڈراپ، رائیڈ/فیول شیئرنگ اور ایسکرو قوانین')}
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {tr(lang, 'Dedicated monthly per-km rates, category upgrades, group vans/coasters, and escrow payout rules.', 'ماہانہ فی کلومیٹر ریٹس، گاڑی کیٹیگری اضافہ، وین/کوسٹر ریٹس اور ایسکرو قوانین۔')}
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DBA92F] hover:bg-[#e5b83b] text-[#0D0D10] font-bold text-xs shadow-sm transition-colors min-h-ds-touch cursor-pointer"
               >
-                <option value="0">{tr(lang, 'Disabled on Driver Mode (Admin Panel only - Default)', 'ڈرائیور موڈ پر بند (کنٹرول صرف ایڈمن پینل میں - ڈیفالٹ)')}</option>
-                <option value="1">{tr(lang, 'Enabled (Requires reason + Rs. 100 penalty)', 'فعال (وجہ لازمی + 100 روپے پینلٹی)')}</option>
-              </select>
+                <Save className="w-4 h-4" />
+                {savingSettings
+                  ? tr(lang, 'Saving...', 'محفوظ ہو رہا ہے...')
+                  : tr(lang, 'Save Monthly Rules', 'ماہانہ قوانین محفوظ کریں')}
+              </button>
             </div>
-            <div>
-              <label className="block text-zinc-700 font-semibold mb-1">
-                {tr(lang, 'Cancellation Penalty Enforcement', 'کینسلیشن پینلٹی کا نفاذ')}
-              </label>
-              <select
-                value={localSettings.cancellation_penalty_enabled}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, cancellation_penalty_enabled: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-ds-text"
-              >
-                <option value="1">{tr(lang, 'Enabled (10s grace then Rs. 100 penalty)', 'فعال (10 سیکنڈ رعایت کے بعد 100 روپے پینلٹی)')}</option>
-                <option value="0">{tr(lang, 'Disabled (Free cancellation)', 'غیر فعال (مفت کینسلیشن)')}</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
-                  {tr(lang, 'Grace Window (sec)', 'مفت وقت (سیکنڈ)')}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={120}
-                  value={localSettings.cancellation_grace_sec}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, cancellation_grace_sec: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
-                  {tr(lang, 'Penalty Fee (PKR)', 'پینلٹی جرمانہ (روپے)')}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={5000}
-                  value={localSettings.min_cancellation_fee_pkr}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, min_cancellation_fee_pkr: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs"
-                />
-              </div>
-            </div>
-          </div>
 
-          {/* Passenger Offer Negotiation Bounds */}
-          <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
-              <DollarSign className="w-4 h-4" />
-              {tr(lang, 'Passenger Offer Bounds', 'مسافر آفر کی حدود')}
-            </div>
-            <div>
-              <label className="block text-zinc-600 font-semibold mb-1">
-                {tr(lang, 'Go Now Min Offer (% of base fare)', 'گو ناؤ کم از کم آفر (بنیادی کرایہ کا ٪)')}
-              </label>
-              <input
-                type="number"
-                min={50}
-                max={100}
-                value={localSettings.go_now_min_offer_pct}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, go_now_min_offer_pct: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
-              />
-              <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                {tr(lang, 'Default: 80% (Prevents unfair under-bidding)', 'ڈیفالٹ: 80% (بہت کم کرایہ روکنے کے لیے)')}
-              </span>
-            </div>
-            <div>
-              <label className="block text-zinc-600 font-semibold mb-1">
-                {tr(lang, 'Go Now Max Offer (% of base fare)', 'گو ناؤ زیادہ سے زیادہ آفر (بنیادی کرایہ کا ٪)')}
-              </label>
-              <input
-                type="number"
-                min={100}
-                max={250}
-                value={localSettings.go_now_max_offer_pct}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, go_now_max_offer_pct: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
-              />
-              <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                {tr(lang, 'Default: 135% (Max passenger tip/surge cap)', 'ڈیفالٹ: 135% (زیادہ سے زیادہ آفر کی حد)')}
-              </span>
-            </div>
-          </div>
-
-          {/* Service Multipliers */}
-          <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
-              <Percent className="w-4 h-4" />
-              {tr(lang, 'Service Multipliers', 'سروس ملٹی پلائرز')}
-            </div>
-            <div>
-              <label className="block text-zinc-600 font-semibold mb-1">
-                {tr(lang, 'Return Journey Multiplier (Round Trip)', 'دو طرفہ واپسی ملٹی پلائر')}
-              </label>
-              <input
-                type="text"
-                value={localSettings.return_journey_multiplier}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, return_journey_multiplier: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
-              />
-              <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                {tr(lang, 'Default: 1.85x (15% discount vs two single trips)', 'ڈیفالٹ: 1.85x (دو الگ رائیڈز کے مقابلے 15% رعایت)')}
-              </span>
-            </div>
-            <div>
-              <label className="block text-zinc-600 font-semibold mb-1">
-                {tr(lang, 'Ride Sharing Per-Seat Discount (%)', 'رائیڈ شیئرنگ فی سیٹ رعایت (%)')}
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={50}
-                value={localSettings.ride_sharing_seat_discount_pct}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, ride_sharing_seat_discount_pct: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
-              />
-              <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                {tr(lang, 'Default: 20% discount for shared seats', 'ڈیفالٹ: شیئرڈ سیٹوں کے لیے 20% رعایت')}
-              </span>
-            </div>
-          </div>
-
-          {/* Schedule Commute Defaults */}
-          <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
-              <TrendingUp className="w-4 h-4" />
-              {tr(lang, 'Schedule Commute Defaults', 'شیڈول سفر کے ڈیفالٹ ریٹس')}
-            </div>
-            <div>
-              <label className="block text-zinc-600 font-semibold mb-1">
-                {tr(lang, 'Schedule Rate (PKR / km)', 'شیڈول ریٹ (روپے / کلومیٹر)')}
-              </label>
-              <input
-                type="number"
-                value={localSettings.schedule_rate_per_km}
-                onChange={(e) =>
-                  setLocalSettings((s) => ({ ...s, schedule_rate_per_km: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
-              />
-              <span className="text-ds-2xs text-zinc-400 mt-1 block">
-                {tr(lang, 'Default: Rs. 38/km for daily recurring rides', 'ڈیفالٹ: روزانہ شیڈول سفر کے لیے 38 روپے/کلومیٹر')}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Pickup Time', 'پک اپ وقت')}</label>
-                <input
-                  type="text"
-                  value={localSettings.schedule_default_pickup}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, schedule_default_pickup: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-zinc-200 text-xs font-mono"
-                />
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+              {/* CROSS-CALCULATION RULES: ECONOMY BASE MODES */}
+              <div className="p-4 rounded-2xl bg-[#FFF9E6] border border-[#E5CF8B] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <Car className="w-4 h-4 text-[#B78216]" />
+                  {tr(lang, 'Economy Car — Monthly Modes', 'اکانومی گاڑی — ماہانہ ریٹس')}
+                </div>
+                <p className="text-ds-micro text-zinc-600">
+                  {tr(lang, 'Economy Car (Alto / Mira) per-km rate ranges across all 3 monthly services:', 'اکانومی گاڑی (آلٹو / میرا) کے تینوں ماہانہ سروس موڈز کے فی کلومیٹر ریٹس:')}
+                </p>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Pick & Drop: PKR / km (Lock 35–45)', 'پِک اینڈ ڈراپ: روپے / کلومیٹر (35–45)')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_economy_pick_drop_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_economy_pick_drop_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 35', 'کم از کم 35')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_economy_pick_drop_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_economy_pick_drop_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 45', 'زیادہ سے زیادہ 45')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Ride Sharing: PKR / km', 'رائیڈ شیئرنگ: روپے / کلومیٹر')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_economy_ride_share_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_economy_ride_share_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 30', 'کم از کم 30')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_economy_ride_share_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_economy_ride_share_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 40', 'زیادہ سے زیادہ 40')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Fuel Sharing: PKR / km', 'فیول شیئرنگ: روپے / کلومیٹر')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_economy_fuel_share_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_economy_fuel_share_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 20', 'کم از کم 20')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_economy_fuel_share_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_economy_fuel_share_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 30', 'زیادہ سے زیادہ 30')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Drop Time', 'ڈراپ وقت')}</label>
-                <input
-                  type="text"
-                  value={localSettings.schedule_default_drop}
-                  onChange={(e) =>
-                    setLocalSettings((s) => ({ ...s, schedule_default_drop: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-zinc-200 text-xs font-mono"
-                />
-              </div>
-            </div>
-          </div>
 
-          {/* CROSS-CALCULATION RULES: ECONOMY BASE MODES */}
-          <div className="p-4 rounded-2xl bg-amber-50/60 border border-ds-gold/40 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
-              <Car className="w-4 h-4 text-ds-gold" />
-              {tr(lang, 'Small Economy Car — Service Rates', 'چھوٹی اکانومی گاڑی — سروس ریٹس')}
-            </div>
-            <p className="text-ds-micro text-zinc-600">
-              {tr(
-                lang,
-                'Economy Car (Alto / Mira) per-km rate ranges across all 3 mobility modes:',
-                'اکانومی گاڑی (آلٹو / میرا) کے تینوں سروس موڈز کے فی کلومیٹر ریٹس:'
-              )}
-            </p>
-            <div className="space-y-2">
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Pick & Drop: PKR / km', 'پِک اینڈ ڈراپ: روپے / کلومیٹر')}
-                </label>
+              {/* CROSS-CALCULATION RULES: CATEGORY UPGRADES */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <TrendingUp className="w-4 h-4 text-[#B78216]" />
+                  {tr(lang, 'Category Upgrades — Comfort / Sedan / Luxury', 'کیٹیگری اضافہ — کمفرٹ / سیڈان / لگژری')}
+                </div>
+                <p className="text-ds-micro text-zinc-600">
+                  {tr(lang, 'Monthly tier markups added on top of the Economy per-km rate:', 'اکانومی ریٹ پر شامل ہونے والا کیٹیگری اضافہ:')}
+                </p>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Comfort Add-on (PKR/km)', 'کمفرٹ کیٹیگری اضافہ (روپے/کلومیٹر)')}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-zinc-500">+</span>
+                      <input
+                        type="number"
+                        value={localSettings.rate_comfort_addon_per_km}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_comfort_addon_per_km: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <span className="text-zinc-500 font-mono text-xs">PKR</span>
+                    </div>
+                    <span className="text-ds-2xs text-zinc-500 mt-0.5 block">{tr(lang, 'Standard: +5 Rs/km', 'معیاری: +5 روپے/کلومیٹر')}</span>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Sedan Add-on (PKR/km)', 'سیڈان کیٹیگری اضافہ (روپے/کلومیٹر)')}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-zinc-500">+</span>
+                      <input
+                        type="number"
+                        value={localSettings.rate_sedan_addon_per_km}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_sedan_addon_per_km: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <span className="text-zinc-500 font-mono text-xs">PKR</span>
+                    </div>
+                    <span className="text-ds-2xs text-zinc-500 mt-0.5 block">{tr(lang, 'Standard: +20 Rs/km', 'معیاری: +20 روپے/کلومیٹر')}</span>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Luxury Vehicle Multiplier (%)', 'لگژری گاڑیوں پر فیصد اضافہ (%)')}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-zinc-500">+</span>
+                      <input
+                        type="number"
+                        value={localSettings.rate_luxury_multiplier_pct}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_luxury_multiplier_pct: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <span className="text-zinc-500 font-mono text-xs">%</span>
+                    </div>
+                    <span className="text-ds-2xs text-zinc-500 mt-0.5 block">{tr(lang, 'Standard: +10% over rate', 'معیاری: +10% اضافی')}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* CROSS-CALCULATION RULES: VANS & COASTERS */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <Users className="w-4 h-4 text-[#B78216]" />
+                  {tr(lang, 'Vans & Coasters — Group Rates', 'وین اور کوسٹر — گروپ ریٹس')}
+                </div>
+                <p className="text-ds-micro text-zinc-600">
+                  {tr(lang, 'Vans and Group Transport monthly per-km calculations:', 'وین اور گروپ ٹرانسپورٹ کے ماہانہ فی کلومیٹر ریٹس:')}
+                </p>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, '7-Seater Van: PKR / km', '7 سیٹر وین: روپے / کلومیٹر')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_van_7_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_van_7_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 20', 'کم از کم 20')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_van_7_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_van_7_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 30', 'زیادہ سے زیادہ 30')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, '15-Seater Van: PKR / km', '15 سیٹر وین: روپے / کلومیٹر')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_van_15_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_van_15_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 15', 'کم از کم 15')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_van_15_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_van_15_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 25', 'زیادہ سے زیادہ 25')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Coaster (28-Seater): PKR / km', 'کوسٹر (28 سیٹر): روپے / کلومیٹر')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_coaster_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_coaster_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 12', 'کم از کم 12')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_coaster_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_coaster_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 25', 'زیادہ سے زیادہ 25')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Service Multipliers */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <Percent className="w-4 h-4" />
+                  {tr(lang, 'Monthly Multipliers', 'ماہانہ ملٹی پلائرز')}
+                </div>
+                <div>
+                  <label className="block text-zinc-700 font-semibold mb-1">
+                    {tr(lang, 'Return Journey Multiplier (2-Way)', 'دو طرفہ واپسی ملٹی پلائر')}
+                  </label>
+                  <input
+                    type="text"
+                    value={localSettings.return_journey_multiplier}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, return_journey_multiplier: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
+                  />
+                  <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                    {tr(lang, 'Default: 1.85x (15% discount vs two single trips)', 'ڈیفالٹ: 1.85x (دو الگ رائیڈز کے مقابلے 15% رعایت)')}
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-zinc-700 font-semibold mb-1">
+                    {tr(lang, 'Ride Sharing Per-Seat Discount (%)', 'رائیڈ شیئرنگ فی سیٹ رعایت (%)')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={localSettings.ride_sharing_seat_discount_pct}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, ride_sharing_seat_discount_pct: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
+                  />
+                  <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                    {tr(lang, 'Default: 20% discount for shared seats', 'ڈیفالٹ: شیئرڈ سیٹوں کے لیے 20% رعایت')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Schedule Commute Defaults */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <Calendar className="w-4 h-4" />
+                  {tr(lang, 'Schedule Defaults', 'شیڈول ڈیفالٹ اوقات')}
+                </div>
+                <div>
+                  <label className="block text-zinc-700 font-semibold mb-1">
+                    {tr(lang, 'Schedule Fallback Rate (PKR / km)', 'شیڈول فال بیک ریٹ (روپے / کلومیٹر)')}
+                  </label>
+                  <input
+                    type="number"
+                    value={localSettings.schedule_rate_per_km}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, schedule_rate_per_km: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={localSettings.rate_economy_pick_drop_min}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_economy_pick_drop_min: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Min 35', 'کم از کم 35')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={localSettings.rate_economy_pick_drop_max}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_economy_pick_drop_max: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Max 45', 'زیادہ سے زیادہ 45')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
+                  <div>
+                    <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">{tr(lang, 'Pickup Time', 'پک اپ وقت')}</label>
+                    <input
+                      type="text"
+                      value={localSettings.schedule_default_pickup}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, schedule_default_pickup: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">{tr(lang, 'Drop Time', 'ڈراپ وقت')}</label>
+                    <input
+                      type="text"
+                      value={localSettings.schedule_default_drop}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, schedule_default_drop: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white text-xs font-mono"
+                    />
+                  </div>
                 </div>
               </div>
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Ride Sharing: PKR / km', 'رائیڈ شیئرنگ: روپے / کلومیٹر')}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={localSettings.rate_economy_ride_share_min}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_economy_ride_share_min: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Min 30', 'کم از کم 30')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={localSettings.rate_economy_ride_share_max}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_economy_ride_share_max: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Max 40', 'زیادہ سے زیادہ 40')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
+
+              {/* Monthly Escrow, Commission & Wallet Policy */}
+              <div className="p-4 rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                  <Wallet className="w-4 h-4" />
+                  {tr(lang, 'Monthly Escrow & Commission', 'ماہانہ ایسکرو اور کمیشن')}
                 </div>
-              </div>
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Fuel Sharing: PKR / km', 'فیول شیئرنگ: روپے / کلومیٹر')}
-                </label>
                 <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                      {tr(lang, 'Monthly Comm (%)', 'ماہانہ کمیشن (%)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={localSettings.monthly_commission_pct}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, monthly_commission_pct: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs text-[#8F6400]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                      {tr(lang, 'Min Wallet (PKR)', 'کم از کم والیٹ')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={localSettings.min_monthly_partner_wallet_pkr}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, min_monthly_partner_wallet_pkr: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                    {tr(lang, 'Monthly Escrow Mode', 'ماہانہ ایسکرو موڈ')}
+                  </label>
+                  <select
+                    value={localSettings.monthly_escrow_mode}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, monthly_escrow_mode: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white font-semibold text-xs"
+                  >
+                    <option value="per_duty_release">{tr(lang, 'Per-Duty Daily Release (Escrow Hold)', 'روزانہ ڈیوٹی تصدیق پر ادائیگی (ایسکرو)')}</option>
+                    <option value="manual_admin">{tr(lang, 'Admin Manual Release', 'ایڈمن دستی ریلیز')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                    {tr(lang, 'Request Expiry (Hours)', 'درخواست ختم مدت (گھنٹے)')}
+                  </label>
                   <input
                     type="number"
-                    value={localSettings.rate_economy_fuel_share_min}
+                    min={1}
+                    max={72}
+                    value={localSettings.monthly_request_expiry_hours}
                     onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_economy_fuel_share_min: e.target.value }))
+                      setLocalSettings((s) => ({ ...s, monthly_request_expiry_hours: e.target.value }))
                     }
-                    placeholder={tr(lang, 'Min 20', 'کم از کم 20')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={localSettings.rate_economy_fuel_share_max}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_economy_fuel_share_max: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Max 30', 'زیادہ سے زیادہ 30')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
                   />
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* CROSS-CALCULATION RULES: CATEGORY UPGRADES */}
-          <div className="p-4 rounded-2xl bg-amber-50/60 border border-ds-gold/40 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
-              <TrendingUp className="w-4 h-4 text-ds-gold" />
-              {tr(lang, 'Category Upgrades — Comfort / Sedan / Luxury', 'کیٹیگری اضافہ — کمفرٹ / سیڈان / لگژری')}
-            </div>
-            <p className="text-ds-micro text-zinc-600">
-              {tr(lang, 'Cross-calculation tier markups added on top of the base rate:', 'بنیادی ریٹ پر شامل ہونے والا کیٹیگری اضافہ:')}
-            </p>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Comfort Add-on (PKR/km)', 'کمفرٹ کیٹیگری اضافہ (روپے/کلومیٹر)')}
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-zinc-500">+</span>
-                  <input
-                    type="number"
-                    value={localSettings.rate_comfort_addon_per_km}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_comfort_addon_per_km: e.target.value }))
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs font-bold"
-                  />
-                  <span className="text-zinc-500 font-mono text-xs">PKR</span>
-                </div>
-                <span className="text-ds-2xs text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +5 Rs/km', 'معیاری: +5 روپے/کلومیٹر')}</span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Sedan Add-on (PKR/km)', 'سیڈان کیٹیگری اضافہ (روپے/کلومیٹر)')}
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-zinc-500">+</span>
-                  <input
-                    type="number"
-                    value={localSettings.rate_sedan_addon_per_km}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_sedan_addon_per_km: e.target.value }))
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs font-bold"
-                  />
-                  <span className="text-zinc-500 font-mono text-xs">PKR</span>
-                </div>
-                <span className="text-ds-2xs text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +20 Rs/km', 'معیاری: +20 روپے/کلومیٹر')}</span>
-              </div>
-
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Luxury Vehicle Multiplier (%)', 'لگژری گاڑیوں پر فیصد اضافہ (%)')}
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-zinc-500">+</span>
-                  <input
-                    type="number"
-                    value={localSettings.rate_luxury_multiplier_pct}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_luxury_multiplier_pct: e.target.value }))
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs font-bold"
-                  />
-                  <span className="text-zinc-500 font-mono text-xs">%</span>
-                </div>
-                <span className="text-ds-2xs text-zinc-400 mt-0.5 block">{tr(lang, 'Standard: +10% over rate', 'معیاری: +10% اضافی')}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* CROSS-CALCULATION RULES: VANS & COASTERS */}
-          <div className="p-4 rounded-2xl bg-amber-50/60 border border-ds-gold/40 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ds-gold-dark">
-              <Users className="w-4 h-4 text-ds-gold" />
-              {tr(lang, 'Vans & Coasters — Group Rates', 'وین اور کوسٹر — وین ریٹس')}
-            </div>
-            <p className="text-ds-micro text-zinc-600">
-              {tr(lang, 'Vans and Group Transport per-km calculations:', 'وین اور گروپ ٹرانسپورٹ کے فی کلومیٹر ریٹس:')}
-            </p>
-            <div className="space-y-2">
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, '7-Seater Van: PKR / km', '7 سیٹر وین: روپے / کلومیٹر')}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={localSettings.rate_van_7_min}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_van_7_min: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Min 20', 'کم از کم 20')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={localSettings.rate_van_7_max}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_van_7_max: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Max 30', 'زیادہ سے زیادہ 30')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, '15-Seater Van: PKR / km', '15 سیٹر وین: روپے / کلومیٹر')}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={localSettings.rate_van_15_min}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_van_15_min: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Min 15', 'کم از کم 15')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={localSettings.rate_van_15_max}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_van_15_max: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Max 25', 'زیادہ سے زیادہ 25')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-zinc-700 font-semibold mb-1">
-                  {tr(lang, 'Coaster (28-Seater): PKR / km', 'کوسٹر (28 سیٹر): روپے / کلومیٹر')}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={localSettings.rate_coaster_min}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_coaster_min: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Min 12', 'کم از کم 12')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={localSettings.rate_coaster_max}
-                    onChange={(e) =>
-                      setLocalSettings((s) => ({ ...s, rate_coaster_max: e.target.value }))
-                    }
-                    placeholder={tr(lang, 'Max 25', 'زیادہ سے زیادہ 25')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 font-mono text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </form>
+          </form>
+        </>
+      )}
 
       {/* TARIFF EDIT MODAL */}
       {editingFleet && (

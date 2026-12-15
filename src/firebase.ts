@@ -6,6 +6,7 @@ import {
   getFirestore,
   initializeFirestore,
   type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -15,12 +16,14 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const configuredDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
 
 function createFirestoreClient(): Firestore {
+  const settings: FirestoreSettings = {
+    ignoreUndefinedProperties: true,
+    ...(typeof window !== 'undefined' ? { experimentalForceLongPolling: true } : {}),
+  };
   try {
     return initializeFirestore(
       app,
-      {
-        experimentalAutoDetectLongPolling: true,
-      },
+      settings,
       configuredDatabaseId || undefined
     );
   } catch {
@@ -114,37 +117,63 @@ export function handleFirestoreError(
 
 let connectionTested = false;
 let connectionHealthy = true;
-export async function testFirestoreConnection(): Promise<boolean> {
-  if (connectionTested) return connectionHealthy;
-  connectionTested = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    connectionHealthy = true;
-    return true;
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
-    const code = String((err as any)?.code || '').toLowerCase();
-    if (
-      code.includes('resource-exhausted') ||
-      msg.includes('quota') ||
-      msg.includes('resource-exhausted') ||
-      msg.includes('exceeded')
-    ) {
-      console.warn(
-        'Firestore free daily quota reached for this database. App will use backend/local fallback until quota resets or database is upgraded.'
-      );
-      connectionHealthy = false;
-      return false;
-    }
-    if (msg.includes('client is offline') || msg.includes('unavailable') || msg.includes('failed to fetch')) {
-      console.warn('Firestore backend currently unreachable; continuing in resilient fallback mode.');
-      connectionHealthy = false;
-      return false;
-    }
-    // Permission-denied on test/connection still confirms Firestore server is reachable
-    connectionHealthy = true;
+let inFlightConnectionTest: Promise<boolean> | null = null;
+
+export async function testFirestoreConnection(forceRetry = false): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    connectionHealthy = false;
+    return false;
+  }
+  if (!forceRetry && connectionTested && connectionHealthy) {
     return true;
   }
+  if (inFlightConnectionTest) {
+    return inFlightConnectionTest;
+  }
+
+  inFlightConnectionTest = (async () => {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      connectionTested = true;
+      connectionHealthy = true;
+      return true;
+    } catch (err: unknown) {
+      connectionTested = true;
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
+      const code = String((err as any)?.code || '').toLowerCase();
+      if (
+        code.includes('resource-exhausted') ||
+        msg.includes('quota') ||
+        msg.includes('resource-exhausted') ||
+        msg.includes('exceeded')
+      ) {
+        console.warn(
+          'Firestore free daily quota reached for this database. App will use backend/local fallback until quota resets or database is upgraded.'
+        );
+        connectionHealthy = false;
+        return false;
+      }
+      if (
+        code.includes('unavailable') ||
+        msg.includes('client is offline') ||
+        msg.includes('unavailable') ||
+        msg.includes('failed to fetch')
+      ) {
+        console.warn('Firestore backend currently unreachable; continuing in resilient fallback mode.');
+        connectionHealthy = false;
+        return false;
+      }
+      // Permission-denied on test/connection still confirms Firestore server is reachable
+      connectionHealthy = true;
+      return true;
+    } finally {
+      inFlightConnectionTest = null;
+    }
+  })();
+
+  return inFlightConnectionTest;
 }
 
-void testFirestoreConnection();
+if (typeof navigator === 'undefined' || navigator.onLine) {
+  void testFirestoreConnection();
+}

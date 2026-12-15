@@ -539,6 +539,9 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                         'navigate_partner_screen',
                         'accept_ride_request',
                         'update_trip_stage',
+                        'schedule_driver_route',
+                        'manage_driver_route',
+                        'open_ride_details',
                       ].includes(fnName);
                       if (shouldRevealUi && response?.ok) {
                         setOpen(false);
@@ -801,6 +804,9 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 'navigate_partner_screen',
                 'accept_ride_request',
                 'update_trip_stage',
+                'schedule_driver_route',
+                'manage_driver_route',
+                'open_ride_details',
               ].includes(fnName) &&
               toolResult?.ok
             ) {

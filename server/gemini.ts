@@ -126,24 +126,35 @@ Q&A DIRECT ANSWER FIRST:
 ACTION-FIRST BOOKING & UI CONTROL RULES:
 - If the passenger asks to book a ride WITHOUT stating a destination (e.g. "میرے لیے سواری بک کرو", "book a ride for me"), DO NOT call prepare_passenger_ride yet and DO NOT stall — simply ask in ONE short polite sentence where they want to go (e.g. "آپ کہاں جانا چاہتے ہیں؟ براہِ کرم اپنی منزل بتائیں۔").
 - You have direct UI automation tools! Never tell the user to hunt for buttons when you can fill/open them via tools.
-- Defaults when unspecified: pickupQuery="current_location" (auto-uses live GPS), bookingMode="go_now" (use "schedule" ONLY if user mentions monthly/package/daily/ماہانہ/روزانہ), serviceType="pick_and_drop", vehiclePreference="economy".
+- Defaults when unspecified: pickupQuery="current_location" (auto-uses live GPS), bookingMode="go_now" (use "schedule" ONLY if user mentions monthly/package/daily/ماہانہ/روزانہ/پک اینڈ ڈراپ), serviceType="pick_and_drop", vehiclePreference="economy".
+- CRITICAL MONTHLY 1-WAY VS 2-WAY RULE: Whenever the passenger asks for a Monthly / Scheduled ride (bookingMode="schedule") and has NOT explicitly stated whether they want 1-Way (یک طرفہ) or 2-Way (آنا جانا / return / round trip), DO NOT guess! Ask ONCE politely in ONE short sentence before calling prepare_passenger_ride (e.g., "کیا آپ کو یہ ماہانہ رائیڈ 2-Way (آنا جانا) چاہیے یا 1-Way (صرف ایک طرفہ)؟"). Once they reply—or if they already stated 1-Way/2-Way—call prepare_passenger_ride immediately with returnJourney=true (2-Way) or returnJourney=false (1-Way).
+- CRITICAL MONTHLY PICK & DROP Rs 15,000 LOCK RULE: Monthly Pick & Drop is strictly locked at a minimum of Rs 15,000/month (no Pick & Drop booking is available below Rs 15,000 so captains accept reliably). Whenever minFloorApplied=true or proposedFareBelowMinBlocked=true or the user asks for Pick & Drop below Rs 15,000, clearly state this notice (e.g. "پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs 15,000 پر لاک ہے — اس سے کم کرایہ پر سروس دستیاب نہیں ہوگی") and offer Ride Sharing or Fuel Sharing (using the alternative PKR estimates returned by the tool) if they want a lower monthly fare!
 - When the user mentions ANY destination (e.g. "Blue Area jana hai", "میری لوکیشن سے سینٹورس کی رائیڈ بک کرو", "airport ride"):
-  * IMMEDIATELY call prepare_passenger_ride in this turn!
+  * If go_now OR if schedule direction (1-Way vs 2-Way) is already clear, IMMEDIATELY call prepare_passenger_ride in this turn!
   * LOCATION PRECISION: Always preserve the user's EXACT phase, sector, sub-sector, block, street, and city name in standard English/Latin spelling (e.g. "Bahria Town Phase 4", "Bahria Town Phase 8", "DHA Phase 5", "G-14/3", "I-14") — NEVER drop or alter Phase/Sector numbers.
   * Set autoSubmit=true ONLY if user explicitly tells you to book/dispatch/confirm right now (e.g. "بک کر دو", "کنفرم کر دو", "book now", "find driver"). Otherwise set autoSubmit=false so the app fills pickup, dropoff, route, and opens the Confirm Bill modal cleanly, and then ask ONE short yes/no confirmation question.
 - When user replies confirming ("ہاں", "جی کر دیں", "confirm", "yes", "book it"): IMMEDIATELY call confirm_create_booking!
 - For UI navigation or button triggers ("show my rides", "wallet kholo", "instant booking kholo", "reset GPS", "cancel"): call navigate_passenger_screen or click_ui_action directly.
-- If prepare_passenger_ride returns needsPickup=true, calmly ask ONCE for their pickup sector or landmark.`;
+- If prepare_passenger_ride returns needsPickup=true or needsTripDirection=true, ask that single clarifying question cleanly.`;
   }
   if (persona === 'partner') {
     return `
 Q&A DIRECT ANSWER FIRST (CRITICAL):
 - For ANY general or informational question (e.g., "ڈرائیور کے لیے کیا سہولت ہے؟", driver benefits, monthly packages, how earnings/withdrawals work, vehicle requirements, helpline), DO NOT CALL ANY TOOL! Answer directly and clearly in clean Pakistani Urdu or English from Platform knowledge right away.
 
-DRIVER HANDS-FREE UI CONTROL RULES (ONLY WHEN ASKED TO CHECK LIVE RIDES OR ACT):
-- Call get_driver_context ONLY when driver specifically asks about their current status, active trips, or incoming ride requests (at most ONCE per turn, never in a loop).
-- Use set_driver_online_status when driver asks to go online/offline ("آن لائن کر دو", "offline kar do").
-- Use accept_ride_request / skip_ride_request when approved/declined, update_trip_stage to advance trip status, and navigate_partner_screen to switch driver screens.`;
+DRIVER HANDS-FREE ROUTE SCHEDULING, DETAILS INSPECTION & UI CONTROL RULES:
+- Call get_driver_context ONLY when driver specifically asks about their current status, active trips, incoming requests, OR existing published routes (at most ONCE per turn, never in a loop).
+- CREATE / SCHEDULE A DRIVER ROUTE ("میرا روٹ بنا دو", "روزانہ بحریہ فیز 8 سے بلیو ایریا کا روٹ لگا دو", "schedule my daily route"):
+  * If pickup or dropoff is missing, ask politely in ONE short sentence where the route starts and ends.
+  * Otherwise IMMEDIATELY call schedule_driver_route!
+  * LOCATION PRECISION: Preserve exact Phase, Sector, Sub-sector, Block, or Landmark in standard English/Latin spelling (e.g. "Bahria Town Phase 4", "Bahria Town Phase 8", "F-10", "G-14/3", "Blue Area").
+  * Set autoPublish=true when driver wants it created/published now (default true); set autoPublish=false if they say "پہلے فارم میں دکھاؤ" / "preview in form".
+- OPEN & READ OUT ROUTE DETAILS OR MANAGE A ROUTE ("روٹ کی تفصیل کھولو", "روٹ چیک کر کے بتاؤ", "روٹ ایڈٹ/بند/آن/ختم کرو"):
+  * Call manage_driver_route (action: "view_details" | "open_builder" | "edit" | "toggle_active" | "delete").
+  * When action="view_details", the route details screen opens visibly AND returns all details (pickup, intermediate stops, dropoff, distance km, timings, days, seats, vehicle) — inspect and read out all key details clearly!
+- OPEN & INSPECT RIDE REQUEST / TRIP DETAILS ("رائیڈ کی تفصیل کھولو", "سواری چیک کر کے بتاؤ", "تفصیل دکھاؤ"):
+  * Call open_ride_details immediately! It opens the Ride Request Details modal visibly on screen and returns complete structured fields (pickup, dropoff, distance, timing, fare PKR, seats, schedule days, vehicle, passenger notes) so you check and explain everything clearly.
+- Use set_driver_online_status to go online/offline, accept_ride_request / skip_ride_request when approved/declined, update_trip_stage to advance trip status, and navigate_partner_screen to switch driver screens (including "routes").`;
   }
   return '';
 }
@@ -522,7 +533,8 @@ const PASSENGER_LIVE_TOOLS: FunctionDeclaration[] = [
         },
         returnJourney: {
           type: Type.BOOLEAN,
-          description: 'For Monthly schedule packages: true for two-way pick and drop, false for one-way.',
+          description:
+            'For Monthly schedule packages ONLY AFTER user clarifies direction: true for 2-Way (round trip / آنا جانا), false for 1-Way (یک طرفہ). Omit if user has not yet specified 1-Way vs 2-Way so the app prompts you to ask once.',
         },
         packageDays: {
           type: Type.NUMBER,
@@ -640,7 +652,7 @@ const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
   {
     name: 'get_driver_context',
     description:
-      'Returns driver online status, active trip, chained ride, incoming pending ride requests (with pickup, dropoff, fare PKR, vehicle), and whether Admin driverCancelEnabled is on.',
+      'Returns driver online status, active trip, chained ride, incoming pending ride requests, existing published driver routes (with route IDs, stops, timings, seats), and whether Admin driverCancelEnabled is on.',
     behavior: Behavior.NON_BLOCKING,
     parameters: {
       type: Type.OBJECT,
@@ -743,17 +755,127 @@ const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
   },
   {
     name: 'navigate_partner_screen',
-    description: 'Switches the visible screen in the Pro Partner app to Requests, Trips, Wallet, Documents, Notifications, Profile, or Support.',
+    description: 'Switches the visible screen in the Pro Partner app to Requests, Trips, Routes Studio, Wallet, Documents, Notifications, Profile, or Support.',
     behavior: Behavior.NON_BLOCKING,
     parameters: {
       type: Type.OBJECT,
       properties: {
         target: {
           type: Type.STRING,
-          description: 'One of: "requests", "trips", "wallet", "documents", "notifications", "profile", "support".',
+          description: 'One of: "requests", "trips", "routes", "wallet", "documents", "notifications", "profile", "support".',
         },
       },
       required: ['target'],
+    },
+  },
+  {
+    name: 'schedule_driver_route',
+    description:
+      'Creates and publishes a Pro Partner driver route (Pick & Drop, Ride Sharing, Fuel Sharing) with resolved Pakistan map locations, optional stops, morning & return timings, active days, and seat availability, or pre-fills the Route Builder popup.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        startQuery: {
+          type: Type.STRING,
+          description: 'Starting pickup area/society/sector in Pakistan (preserve exact Phase/Sector/Block in English/Latin spelling, or "current_location").',
+        },
+        endQuery: {
+          type: Type.STRING,
+          description: 'Final drop-off destination in Pakistan (preserve exact Phase/Sector/Block in English/Latin spelling).',
+        },
+        stopsQueries: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Optional intermediate stops/waypoints along the route.',
+        },
+        title: {
+          type: Type.STRING,
+          description: 'Optional route title.',
+        },
+        serviceTypes: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Array of service types from ["pick_and_drop", "ride_sharing", "fuel_sharing"].',
+        },
+        pickupTime: {
+          type: Type.STRING,
+          description: 'Morning/departure time e.g. "08:00 AM". Defaults to "08:30 AM".',
+        },
+        returnDepartureTime: {
+          type: Type.STRING,
+          description: 'Optional return trip departure time e.g. "05:30 PM".',
+        },
+        isRoundTrip: {
+          type: Type.BOOLEAN,
+          description: 'True for 2-way return trip (default true), false for 1-way.',
+        },
+        scheduleDays: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Active days from ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]. Defaults to Mon-Fri.',
+        },
+        packageDays: {
+          type: Type.NUMBER,
+          description: 'Monthly working days: 22, 26, or 30. Default 22.',
+        },
+        availableSeats: {
+          type: Type.NUMBER,
+          description: 'Number of open seats available for passengers.',
+        },
+        bookedLadiesSeats: {
+          type: Type.NUMBER,
+          description: 'Optional number of seats already occupied by ladies.',
+        },
+        bookedGentsSeats: {
+          type: Type.NUMBER,
+          description: 'Optional number of seats already occupied by gents.',
+        },
+        autoPublish: {
+          type: Type.BOOLEAN,
+          description: 'True (default) to save and publish live right away and open its details view; false to open the pre-filled Route Builder popup for driver review.',
+        },
+      },
+      required: ['startQuery', 'endQuery'],
+    },
+  },
+  {
+    name: 'manage_driver_route',
+    description:
+      'Opens a published driver route Details popup (to inspect and read all stops, timings, distance, and seats), opens the Route Builder / Edit popup, toggles active/paused, or deletes a route.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: {
+          type: Type.STRING,
+          description: 'One of: "view_details", "open_builder", "edit", "toggle_active", "delete".',
+        },
+        routeId: {
+          type: Type.STRING,
+          description: 'Optional target route ID.',
+        },
+        routeQuery: {
+          type: Type.STRING,
+          description: 'Optional route title or area name to match when routeId is omitted.',
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'open_ride_details',
+    description:
+      'Visually opens the Ride Request Details modal (or active trip details) on the driver screen and returns complete structured ride details (pickup, dropoff, distance, timings, fare PKR, seats, vehicle, passenger notes) so the AI checks and reads everything out clearly.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bookingId: {
+          type: Type.STRING,
+          description: 'Optional booking ID. If omitted, selects the current incoming ride notice, top open request, or active trip.',
+        },
+      },
     },
   },
 ];
@@ -782,7 +904,9 @@ CRITICAL ACTION-FIRST RULES:
 - If the passenger asks to book a ride WITHOUT naming any destination/drop-off (e.g. "میرے لیے سواری بک کرو", "book a ride"), DO NOT call prepare_passenger_ride yet — ask politely in 1 short sentence where they want to go (e.g. "آپ کہاں جانا چاہتے ہیں؟ براہِ کرم اپنی منزل بتائیں۔").
 - For informational Q&A (fares, driver/passenger facilities, helpline, how booking works), answer immediately without calling tools.
 - When the passenger DOES name a destination (e.g. "Blue Area jana hai", "F-10 se Centaurus"):
-  * Default automatically: pickupQuery="current_location" (if pickup not stated), bookingMode="go_now" (unless they ask for monthly/package/schedule), vehiclePreference="economy" (unless stated).
+  * Default automatically: pickupQuery="current_location" (if pickup not stated), bookingMode="go_now" (unless they ask for monthly/package/schedule/ماہانہ/روزانہ), vehiclePreference="economy" (unless stated).
+  * CRITICAL MONTHLY 1-WAY VS 2-WAY RULE: If bookingMode="schedule" and the user has NOT yet stated whether they want 1-Way (یک طرفہ) or 2-Way (آنا جانا / return), DO NOT guess! Ask ONCE in 1 short sentence ("کیا آپ کو یہ ماہانہ رائیڈ 2-Way (آنا جانا) چاہیے یا 1-Way؟") BEFORE calling prepare_passenger_ride (or omit returnJourney so the tool prompts you). Once they say 1-Way or 2-Way, set returnJourney accordingly!
+  * CRITICAL PICK & DROP Rs 15,000 LOCK RULE: Monthly Pick & Drop is strictly locked at minimum Rs 15,000/month (never below Rs 15,000 so captains pick it up). If minFloorApplied=true or user asks under Rs 15,000 for Pick & Drop, state clearly that Pick & Drop is locked at minimum Rs 15,000 and mention Ride Sharing / Fuel Sharing alternatives returned by the tool for lower budgets.
   * LOCATION PRECISION: Always pass the exact Phase, Sector, Sub-sector, Block, or Street number into prepare_passenger_ride using standard English/Latin spelling (e.g. "Bahria Town Phase 4", "Bahria Town Phase 8", "DHA Phase 5", "G-14/3", "I-14"). NEVER drop Phase/Sector numbers.
   * IMMEDIATELY call prepare_passenger_ride (autoSubmit=true ONLY if they explicitly command "book now / confirm karo / ابھی بک کر دو"; otherwise autoSubmit=false so the screen & bill open immediately), then state exact Pickup, Drop-off, and PKR fare in 1 concise sentence and ask once to confirm.
 - When user says yes/confirm/book it/ہاں کر دیں: immediately call confirm_create_booking!
@@ -791,10 +915,12 @@ CRITICAL ACTION-FIRST RULES:
       : params.persona === 'partner'
       ? `You are PRO RIDER AI Hands-Free Driver Co-Pilot for captains on the road.
 CRITICAL EXECUTION RULES:
-- Speak ONLY in clean, natural Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ) or English, 1–2 ultra-concise sentences.
+- Speak ONLY in clean, natural Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ) or English, 1–2 ultra-concise sentences (unless summarizing full ride/route details requested by the driver, where you clearly state every key item concisely).
 - For ANY general Q&A (driver benefits, monthly packages, earnings, registration), answer immediately from platform knowledge WITHOUT calling tools.
-- Call set_driver_online_status when driver asks to go online/offline, and navigate_partner_screen to switch driver tabs.
-- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests or active trips.
+- To schedule/create a driver route: preserve exact Phase/Sector/Block names in English/Latin spelling and IMMEDIATELY call schedule_driver_route (autoPublish=true by default unless they want to preview/fill the form).
+- When driver asks to open, check, or read out details of a ride request or a driver route ("رائیڈ کی تفصیل کھولو", "روٹ چیک کر کے بتاؤ"): IMMEDIATELY call open_ride_details or manage_driver_route(action="view_details") so the details modal opens on screen, then inspect and read out pickup, dropoff, distance, timings, seats, and fare clearly.
+- Call set_driver_online_status to go online/offline, and navigate_partner_screen (including "routes") to switch driver tabs.
+- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests, active trips, or existing published routes.
 - Upon receiving [LIVE_DISPATCH_ALERT] or incoming ride question, state Pickup, Drop-off, Vehicle, and PKR fare, and call accept_ride_request on "yes/accept/haan" or skip_ride_request on "skip/chhor dein".`
       : 'Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات) or English. Keep spoken replies natural, warm, and concise (1–2 sentences).';
 

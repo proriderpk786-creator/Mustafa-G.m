@@ -41,7 +41,7 @@ function getSessionSecret(): string {
   }
 }
 
-export function signAuthToken(payload: Omit<AuthTokenPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+export function signAuthToken(payload: Omit<AuthTokenPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 30): string {
   const fullPayload: AuthTokenPayload = {
     ...payload,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,

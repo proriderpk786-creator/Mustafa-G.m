@@ -546,11 +546,21 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
     );
   }
   const hasExplicitObjectFit = /\bobject-(contain|cover|fill|none|scale-down)\b/.test(className);
+  const isObjectCover = /\bobject-cover\b/.test(className);
   const isLocalStudioFleet =
     typeof effectiveSrc === 'string' &&
     (effectiveSrc.includes('fleet_') ||
       effectiveSrc.startsWith('/assets/fleet') ||
       effectiveSrc.startsWith('data:image'));
+  const hasPrintedStudioFrame =
+    typeof effectiveSrc === 'string' &&
+    (effectiveSrc.includes('fleet_economy') ||
+      effectiveSrc.includes('fleet_comfort') ||
+      effectiveSrc.includes('fleet_sedan') ||
+      effectiveSrc.includes('fleet_luxury') ||
+      effectiveSrc.includes('fleet_premium') ||
+      effectiveSrc.includes('fleet_suv') ||
+      effectiveSrc.includes('fleet_bike'));
 
   return (
     <img
@@ -562,8 +572,12 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
       onError={() => {
         if (!failed) setFailed(true);
       }}
-      className={`${className} ${hasExplicitObjectFit ? '' : 'object-contain object-center'} rounded-xl shrink-0 select-none ${
-        isDark
+      className={`${className} ${hasExplicitObjectFit ? '' : 'object-cover object-center'} ${
+        isObjectCover && hasPrintedStudioFrame ? 'scale-[1.13]' : ''
+      } rounded-xl shrink-0 select-none ${
+        isObjectCover
+          ? 'bg-transparent'
+          : isDark
           ? isLocalStudioFleet
             ? 'bg-[#EAE6DC]/95 border border-white/10'
             : 'bg-transparent'

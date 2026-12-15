@@ -893,7 +893,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   useEffect(() => {
-    testFirestoreConnection().then((ok) => setFirestoreOnline(ok));
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      testFirestoreConnection().then((ok) => setFirestoreOnline(ok));
+    } else {
+      setFirestoreOnline(false);
+    }
     let hadPendingRedirect = false;
     try {
       hadPendingRedirect = sessionStorage.getItem('pr_fb_redirect_pending') === '1';
@@ -1278,14 +1282,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     const handleRefreshSync = () => {
       if (typeof window !== 'undefined' && navigator.onLine) {
-        testFirestoreConnection().catch(() => {});
+        testFirestoreConnection(true)
+          .then((ok) => setFirestoreOnline(ok))
+          .catch(() => {});
+      } else {
+        setFirestoreOnline(false);
       }
     };
+    const handleOffline = () => setFirestoreOnline(false);
     window.addEventListener('focus', handleRefreshSync);
     window.addEventListener('online', handleRefreshSync);
+    window.addEventListener('offline', handleOffline);
     return () => {
       window.removeEventListener('focus', handleRefreshSync);
       window.removeEventListener('online', handleRefreshSync);
+      window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
