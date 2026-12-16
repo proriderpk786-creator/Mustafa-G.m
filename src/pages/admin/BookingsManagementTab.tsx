@@ -9,11 +9,14 @@ import {
   FileText,
   LayoutGrid,
   List,
+  Mail,
   MapPin,
   Phone,
+  PhoneCall,
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Star,
   Trash2,
   UserCog,
@@ -98,6 +101,159 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const [reassignSearch, setReassignSearch] = useState<string>('');
   const [reassignBusy, setReassignBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [inspectDriver, setInspectDriver] = useState<{
+    id?: string;
+    name: string;
+    phone: string;
+    whatsapp?: string;
+    referencePhone?: string;
+    email?: string;
+    city?: string;
+    vehicleName?: string;
+    vehicleNumber?: string;
+    seatingCapacity?: number;
+    fuelType?: string;
+    cnicNumber?: string;
+    cnicExpiry?: string;
+    licenceNumber?: string;
+    licenceExpiry?: string;
+    verificationStatus?: string;
+    walletBalancePkr?: number;
+    completedTrips?: number;
+    avgRating?: number;
+    distanceKm?: number | null;
+    proposedFarePkr?: number;
+    adminNotes?: string;
+    documents?: Array<{
+      id?: string;
+      doc_type?: string;
+      file_name?: string;
+      file_data_url?: string;
+      status?: string;
+      expiry_date?: string;
+    }>;
+  } | null>(null);
+
+  // Extract a truly dialable phone number (skips Google UID fallbacks like "G-qwUD5TY5qkQLDo")
+  const extractDialablePhone = (...candidates: Array<string | null | undefined>): string => {
+    for (const raw of candidates) {
+      const s = String(raw || '').trim();
+      if (!s || /^G-/i.test(s)) continue;
+      const digits = s.replace(/\D/g, '');
+      if (digits.length >= 7 && digits.length <= 16) {
+        return s.startsWith('+') ? `+${digits}` : digits;
+      }
+    }
+    return '';
+  };
+
+  // Match partner record from loaded Admin partners array by ID, phone, or full name
+  const findPartnerRecord = (
+    partnerId?: string | null,
+    partnerName?: string | null,
+    partnerPhone?: string | null
+  ): any | null => {
+    const pid = String(partnerId || '').trim();
+    const pname = String(partnerName || '').trim().toLowerCase();
+    const pphone = String(partnerPhone || '').replace(/\D/g, '');
+
+    if (pid) {
+      const byId = partners.find(
+        (p) =>
+          String(p.user_id || '').trim() === pid ||
+          String(p.cloud_uid || '').trim() === pid ||
+          String(p.id || '').trim() === pid
+      );
+      if (byId) return byId;
+    }
+    if (pphone.length >= 7) {
+      const byPhone = partners.find((p) => {
+        const d = String(p.phone || '').replace(/\D/g, '');
+        return d.length >= 7 && (d === pphone || d.endsWith(pphone.slice(-10)));
+      });
+      if (byPhone) return byPhone;
+    }
+    if (pname) {
+      const byName = partners.find(
+        (p) => String(p.full_name || '').trim().toLowerCase() === pname
+      );
+      if (byName) return byName;
+    }
+    return null;
+  };
+
+  const openDriverInspectorFromBooking = (b: Booking) => {
+    const rec = findPartnerRecord(b.partner_id, b.partner_name, b.partner_phone);
+    const phone = extractDialablePhone(
+      rec?.phone,
+      b.partner_phone,
+      rec?.whatsapp,
+      b.partner_whatsapp,
+      rec?.reference_phone
+    );
+    setInspectDriver({
+      id: b.partner_id || rec?.user_id || rec?.cloud_uid || undefined,
+      name: rec?.full_name || b.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ ڈرائیور'),
+      phone,
+      whatsapp: extractDialablePhone(rec?.whatsapp, b.partner_whatsapp) || undefined,
+      referencePhone: extractDialablePhone(rec?.reference_phone) || undefined,
+      email: rec?.email || b.partner_email || undefined,
+      city: rec?.operating_city || b.partner_operating_city || undefined,
+      vehicleName: rec?.vehicle_name || b.partner_vehicle_name || b.vehicle_category_name || undefined,
+      vehicleNumber: rec?.vehicle_number || b.partner_vehicle_number || undefined,
+      seatingCapacity: rec?.seating_capacity || undefined,
+      fuelType: rec?.fuel_type || undefined,
+      cnicNumber: rec?.cnic_number || b.partner_cnic || undefined,
+      cnicExpiry: rec?.cnic_expiry || undefined,
+      licenceNumber: rec?.licence_number || b.partner_licence || undefined,
+      licenceExpiry: rec?.licence_expiry || undefined,
+      verificationStatus: rec?.verification_status || undefined,
+      walletBalancePkr: typeof rec?.wallet_balance_pkr === 'number' ? rec.wallet_balance_pkr : undefined,
+      completedTrips: b.partner_completed_trips ?? rec?.completed_trips ?? undefined,
+      avgRating: b.partner_avg_rating ?? rec?.avg_rating ?? undefined,
+      adminNotes: rec?.admin_notes || undefined,
+      documents: Array.isArray(rec?.documents) ? rec.documents : [],
+    });
+  };
+
+  const openDriverInspectorFromApplication = (app: BookingApplication, b: Booking) => {
+    const rec = findPartnerRecord(app.partner_id, app.partner_name, app.partner_phone);
+    const phone = extractDialablePhone(
+      rec?.phone,
+      app.partner_phone,
+      rec?.whatsapp,
+      app.partner_whatsapp,
+      rec?.reference_phone
+    );
+    setInspectDriver({
+      id: app.partner_id || rec?.user_id || rec?.cloud_uid || undefined,
+      name: rec?.full_name || app.partner_name || app.partner_id || tr(lang, 'Pro Partner', 'پرو پارٹنر'),
+      phone,
+      whatsapp: extractDialablePhone(rec?.whatsapp, app.partner_whatsapp) || undefined,
+      referencePhone: extractDialablePhone(rec?.reference_phone) || undefined,
+      email: rec?.email || undefined,
+      city: rec?.operating_city || app.partner_operating_city || undefined,
+      vehicleName: rec?.vehicle_name || app.partner_vehicle_name || b.vehicle_category_name || undefined,
+      vehicleNumber: rec?.vehicle_number || app.partner_vehicle_number || undefined,
+      seatingCapacity: rec?.seating_capacity || undefined,
+      fuelType: rec?.fuel_type || undefined,
+      cnicNumber: rec?.cnic_number || undefined,
+      cnicExpiry: rec?.cnic_expiry || undefined,
+      licenceNumber: rec?.licence_number || undefined,
+      licenceExpiry: rec?.licence_expiry || undefined,
+      verificationStatus: rec?.verification_status || undefined,
+      walletBalancePkr:
+        typeof rec?.wallet_balance_pkr === 'number'
+          ? rec.wallet_balance_pkr
+          : Number(app.wallet_balance_pkr ?? app.wallet_balance_snapshot_pkr ?? 0),
+      completedTrips: app.completed_trips ?? rec?.completed_trips ?? 0,
+      avgRating: app.avg_rating ?? rec?.avg_rating ?? undefined,
+      distanceKm: app.distance_to_pickup_km ?? null,
+      proposedFarePkr: Number(app.proposed_fare_pkr || b.total_bill_pkr || 0),
+      adminNotes: rec?.admin_notes || undefined,
+      documents: Array.isArray(rec?.documents) ? rec.documents : [],
+    });
+  };
 
   const driverCancelEnabled = String(settings.driver_cancel_enabled || '0') === '1';
   const penaltyEnabled = String(settings.cancellation_penalty_enabled ?? '1') !== '0';
@@ -1109,20 +1265,83 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     </div>
                   </div>
 
-                  {b.partner_name || b.partner_id ? (
-                    <div className="rounded-xl bg-ds-obsidian text-white px-2.5 py-1.5">
-                      <div className="text-[10px] font-bold uppercase text-ds-gold-bright">
-                        {tr(lang, 'Assigned Captain', 'مقرر شدہ ڈرائیور')}
+                  {b.partner_name || b.partner_id ? (() => {
+                    const matchedPartner = findPartnerRecord(b.partner_id, b.partner_name, b.partner_phone);
+                    const captainDialPhone = extractDialablePhone(
+                      matchedPartner?.phone,
+                      b.partner_phone,
+                      matchedPartner?.whatsapp,
+                      b.partner_whatsapp,
+                      matchedPartner?.reference_phone
+                    );
+                    const captainVehicleLabel = [
+                      matchedPartner?.vehicle_name || b.partner_vehicle_name || b.vehicle_category_name || '',
+                      matchedPartner?.vehicle_number || b.partner_vehicle_number || '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+
+                    return (
+                      <div className="rounded-xl bg-ds-obsidian text-white px-2.5 py-2 space-y-2">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase text-ds-gold-bright">
+                            {tr(lang, 'Assigned Captain', 'مقرر شدہ ڈرائیور')}
+                          </div>
+                          <div className="text-xs font-bold truncate">
+                            {matchedPartner?.full_name || b.partner_name || tr(lang, 'Captain Assigned', 'ڈرائیور مقرر')}
+                          </div>
+                          <div className="text-[11px] text-zinc-300 font-mono truncate">
+                            {captainDialPhone || tr(lang, 'No phone added', 'فون نمبر درج نہیں')}
+                            {captainVehicleLabel ? ` · ${captainVehicleLabel}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openDriverInspectorFromBooking(b);
+                            }}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-ds-gold-bright transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>{tr(lang, 'View Details', 'تفصیل دیکھیں')}</span>
+                          </button>
+                          {captainDialPhone ? (
+                            <a
+                              href={`tel:${captainDialPhone}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors"
+                            >
+                              <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                              <span>{tr(lang, 'Direct Call', 'ڈائریکٹ کال')}</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDriverInspectorFromBooking(b);
+                                onShowToast(
+                                  tr(
+                                    lang,
+                                    'No phone number saved on this captain profile yet — check email or reference contact in View Details.',
+                                    'اس ڈرائیور کا فون نمبر محفوظ نہیں ہے — تفصیل میں ای میل یا ریفرنس نمبر چیک کریں۔'
+                                  ),
+                                  'warning'
+                                );
+                              }}
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 text-[11px] font-bold"
+                            >
+                              <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                              <span>{tr(lang, 'Direct Call', 'ڈائریکٹ کال')}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs font-bold truncate">
-                        {b.partner_name || tr(lang, 'Captain Assigned', 'ڈرائیور مقرر')}
-                        {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
-                      </div>
-                      <div className="text-[11px] text-zinc-300 font-mono truncate">
-                        {b.partner_phone || '—'} · {b.partner_vehicle_name || b.vehicle_category_name || ''}
-                      </div>
-                    </div>
-                  ) : (
+                    );
+                  })() : (
                     <div className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
                       <div>
                         <div className="text-[10px] font-bold uppercase text-amber-700">
@@ -1544,59 +1763,90 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                 </div>
                 <div>
                   <span className="text-ds-2xs uppercase font-bold text-zinc-400">{tr(lang, 'Assigned Pro Partner', 'مقرر شدہ پرو پارٹنر')}</span>
-                  {activeSelectedBooking.partner_name || activeSelectedBooking.partner_id ? (
-                    <div className="space-y-1 mt-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="font-bold text-emerald-800 text-sm">
-                          {activeSelectedBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
-                        </p>
-                        {typeof activeSelectedBooking.partner_avg_rating === 'number' && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-ds-2xs font-bold">
-                            <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
-                            {activeSelectedBooking.partner_avg_rating}
-                          </span>
-                        )}
-                        {typeof activeSelectedBooking.partner_completed_trips === 'number' && (
-                          <span className="text-ds-2xs text-zinc-500 font-mono">
-                            ({activeSelectedBooking.partner_completed_trips} {tr(lang, 'trips', 'ٹرپس')})
-                          </span>
-                        )}
-                      </div>
-                      <p className="font-mono text-zinc-700 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        {activeSelectedBooking.partner_phone && (
-                          <a href={`tel:${activeSelectedBooking.partner_phone}`} className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline">
-                            <Phone className="w-3 h-3" />
-                            {activeSelectedBooking.partner_phone}
-                          </a>
-                        )}
-                        {activeSelectedBooking.partner_whatsapp &&
-                          activeSelectedBooking.partner_whatsapp !== activeSelectedBooking.partner_phone && (
-                            <span className="text-zinc-500">WA: {activeSelectedBooking.partner_whatsapp}</span>
+                  {activeSelectedBooking.partner_name || activeSelectedBooking.partner_id ? (() => {
+                    const matchedPartner = findPartnerRecord(
+                      activeSelectedBooking.partner_id,
+                      activeSelectedBooking.partner_name,
+                      activeSelectedBooking.partner_phone
+                    );
+                    const dialPhone = extractDialablePhone(
+                      matchedPartner?.phone,
+                      activeSelectedBooking.partner_phone,
+                      matchedPartner?.whatsapp,
+                      activeSelectedBooking.partner_whatsapp,
+                      matchedPartner?.reference_phone
+                    );
+                    const vehName =
+                      matchedPartner?.vehicle_name ||
+                      activeSelectedBooking.partner_vehicle_name ||
+                      activeSelectedBooking.vehicle_category_name ||
+                      '';
+                    const vehNumber = matchedPartner?.vehicle_number || activeSelectedBooking.partner_vehicle_number || '';
+
+                    return (
+                      <div className="space-y-1.5 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-emerald-800 text-sm">
+                            {matchedPartner?.full_name || activeSelectedBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
+                          </p>
+                          {typeof activeSelectedBooking.partner_avg_rating === 'number' && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-ds-2xs font-bold">
+                              <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
+                              {activeSelectedBooking.partner_avg_rating}
+                            </span>
                           )}
-                      </p>
-                      {(activeSelectedBooking.partner_vehicle_name || activeSelectedBooking.partner_vehicle_number) && (
-                        <p className="font-semibold text-ds-text flex items-center gap-1">
-                          <Car className="w-3.5 h-3.5 text-ds-gold" />
-                          <span>
-                            {activeSelectedBooking.partner_vehicle_name || activeSelectedBooking.vehicle_category_name || 'Vehicle'}
-                            {activeSelectedBooking.partner_vehicle_number ? ` · ${activeSelectedBooking.partner_vehicle_number}` : ''}
-                          </span>
+                          {typeof activeSelectedBooking.partner_completed_trips === 'number' && (
+                            <span className="text-ds-2xs text-zinc-500 font-mono">
+                              ({activeSelectedBooking.partner_completed_trips} {tr(lang, 'trips', 'ٹرپس')})
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-mono text-zinc-700 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          {dialPhone ? (
+                            <a href={`tel:${dialPhone}`} className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline">
+                              <Phone className="w-3 h-3" />
+                              {dialPhone}
+                            </a>
+                          ) : (
+                            <span className="text-zinc-500">{tr(lang, 'Phone not saved yet', 'فون نمبر محفوظ نہیں')}</span>
+                          )}
+                          {activeSelectedBooking.partner_whatsapp &&
+                            extractDialablePhone(activeSelectedBooking.partner_whatsapp) &&
+                            extractDialablePhone(activeSelectedBooking.partner_whatsapp) !== dialPhone && (
+                              <span className="text-zinc-500">WA: {activeSelectedBooking.partner_whatsapp}</span>
+                            )}
                         </p>
-                      )}
-                      {(activeSelectedBooking.partner_operating_city || activeSelectedBooking.partner_email) && (
-                        <p className="text-ds-micro text-zinc-500 font-mono truncate">
-                          {[activeSelectedBooking.partner_operating_city, activeSelectedBooking.partner_email].filter(Boolean).join(' · ')}
-                        </p>
-                      )}
-                      {(activeSelectedBooking.partner_cnic || activeSelectedBooking.partner_licence) && (
-                        <p className="text-ds-2xs text-zinc-500 font-mono">
-                          {activeSelectedBooking.partner_cnic ? `CNIC: ${activeSelectedBooking.partner_cnic}` : ''}
-                          {activeSelectedBooking.partner_cnic && activeSelectedBooking.partner_licence ? ' · ' : ''}
-                          {activeSelectedBooking.partner_licence ? `Lic: ${activeSelectedBooking.partner_licence}` : ''}
-                        </p>
-                      )}
-                    </div>
-                  ) : (
+                        {(vehName || vehNumber) && (
+                          <p className="font-semibold text-ds-text flex items-center gap-1">
+                            <Car className="w-3.5 h-3.5 text-ds-gold" />
+                            <span>
+                              {vehName || 'Vehicle'}
+                              {vehNumber ? ` · ${vehNumber}` : ''}
+                            </span>
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => openDriverInspectorFromBooking(activeSelectedBooking)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ds-obsidian text-ds-gold-bright hover:bg-zinc-800 font-bold text-[11px]"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {tr(lang, 'View Driver Details', 'ڈرائیور تفصیل دیکھیں')}
+                          </button>
+                          {dialPhone ? (
+                            <a
+                              href={`tel:${dialPhone}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px]"
+                            >
+                              <PhoneCall className="w-3.5 h-3.5" />
+                              {tr(lang, 'Direct Call', 'ڈائریکٹ کال')}
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })() : (
                     <p className="text-amber-700 font-semibold">
                       {activeSelectedBooking.booking_mode === 'schedule'
                         ? tr(lang, 'Awaiting Admin Approval', 'ایڈمن کی منظوری درکار ہے')
@@ -1843,10 +2093,26 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                         const isAppBusy = actionBusyId === app.id;
                         const isApproved = app.status === 'approved';
                         const isRejected = app.status === 'rejected';
+                        const matchedPartner = findPartnerRecord(app.partner_id, app.partner_name, app.partner_phone);
+                        const appDialPhone = extractDialablePhone(
+                          matchedPartner?.phone,
+                          app.partner_phone,
+                          matchedPartner?.whatsapp,
+                          app.partner_whatsapp,
+                          matchedPartner?.reference_phone
+                        );
+                        const appVehicleName = matchedPartner?.vehicle_name || app.partner_vehicle_name || 'N/A';
+                        const appVehicleNumber = matchedPartner?.vehicle_number || app.partner_vehicle_number || '—';
+                        const appCity = matchedPartner?.operating_city || app.partner_operating_city || '';
+                        const appWallet =
+                          typeof matchedPartner?.wallet_balance_pkr === 'number'
+                            ? matchedPartner.wallet_balance_pkr
+                            : Number(app.wallet_balance_pkr ?? app.wallet_balance_snapshot_pkr ?? 0);
+
                         return (
                           <div
                             key={app.id}
-                            className={`rounded-2xl border p-3.5 bg-white space-y-2 ${
+                            className={`rounded-2xl border p-3.5 bg-white space-y-2.5 ${
                               isApproved
                                 ? 'border-emerald-400 bg-emerald-50/40'
                                 : isRejected
@@ -1858,7 +2124,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               <div>
                                 <div className="flex items-center gap-2">
                                   <span className="font-display font-bold text-sm text-ds-text">
-                                    {app.partner_name || app.partner_id}
+                                    {matchedPartner?.full_name || app.partner_name || app.partner_id}
                                   </span>
                                   <span
                                     className={`px-2 py-0.5 rounded-full text-ds-3xs font-bold uppercase ${
@@ -1875,14 +2141,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                                 <div className="flex flex-wrap items-center gap-3 text-ds-micro text-zinc-600 font-mono mt-1">
                                   <span className="inline-flex items-center gap-1">
                                     <Phone className="w-3 h-3 text-ds-gold" />
-                                    {app.partner_phone || 'N/A'}
+                                    {appDialPhone || tr(lang, 'No phone added', 'فون نمبر درج نہیں')}
                                   </span>
-                                  {app.partner_whatsapp && (
+                                  {app.partner_whatsapp && extractDialablePhone(app.partner_whatsapp) && (
                                     <span>WA: {app.partner_whatsapp}</span>
                                   )}
-                                  {app.partner_operating_city && (
-                                    <span>{app.partner_operating_city}</span>
-                                  )}
+                                  {appCity && <span>{appCity}</span>}
                                 </div>
                               </div>
 
@@ -1892,8 +2156,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                                 </div>
                                 <div className="text-ds-2xs text-zinc-500 inline-flex items-center gap-1">
                                   <Wallet className="w-3 h-3 text-emerald-700" />
-                                  {tr(lang, 'Wallet:', 'والیٹ:')} Rs.{' '}
-                                  {Number(app.wallet_balance_pkr ?? app.wallet_balance_snapshot_pkr ?? 0).toLocaleString()}
+                                  {tr(lang, 'Wallet:', 'والیٹ:')} Rs. {appWallet.toLocaleString()}
                                 </div>
                               </div>
                             </div>
@@ -1901,7 +2164,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                             <div className="flex flex-wrap items-center gap-3 text-ds-micro text-zinc-600 pt-1 border-t border-zinc-100">
                               <span className="inline-flex items-center gap-1">
                                 <Car className="w-3.5 h-3.5 text-zinc-400" />
-                                <strong>{app.partner_vehicle_name || 'N/A'}</strong> ({app.partner_vehicle_number || '—'})
+                                <strong>{appVehicleName}</strong> ({appVehicleNumber})
                               </span>
                               <span className="inline-flex items-center gap-1">
                                 <Clock className="w-3 h-3 text-zinc-400" />
@@ -1934,9 +2197,49 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               </div>
                             )}
 
+                            {/* Quick Driver Verification & Direct Call Actions */}
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => openDriverInspectorFromApplication(app, activeSelectedBooking)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-ds-obsidian hover:bg-zinc-800 text-ds-gold-bright font-bold text-xs"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                {tr(lang, 'View Details', 'تفصیل دیکھیں')}
+                              </button>
+                              {appDialPhone ? (
+                                <a
+                                  href={`tel:${appDialPhone}`}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs"
+                                >
+                                  <PhoneCall className="w-3.5 h-3.5" />
+                                  {tr(lang, 'Direct Call', 'ڈائریکٹ کال')}
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openDriverInspectorFromApplication(app, activeSelectedBooking);
+                                    onShowToast(
+                                      tr(
+                                        lang,
+                                        'No phone number saved on this captain profile yet — check details or email.',
+                                        'اس ڈرائیور کا فون نمبر محفوظ نہیں ہے — تفصیل میں ای میل چیک کریں۔'
+                                      ),
+                                      'warning'
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-600 font-bold text-xs"
+                                >
+                                  <PhoneCall className="w-3.5 h-3.5" />
+                                  {tr(lang, 'Direct Call', 'ڈائریکٹ کال')}
+                                </button>
+                              )}
+                            </div>
+
                             {app.status === 'pending' &&
                               !['completed', 'cancelled'].includes(activeSelectedBooking.status) && (
-                                <div className="flex flex-wrap gap-2 pt-1">
+                                <div className="flex flex-wrap gap-2 pt-1 border-t border-zinc-100">
                                   <button
                                     type="button"
                                     disabled={isAppBusy}
@@ -2199,6 +2502,216 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Driver Full Profile, Verification & Direct Call Modal */}
+      {inspectDriver && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInspectDriver(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-3xl bg-white shadow-2xl border border-zinc-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-ds-obsidian text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-ds-gold-bright shrink-0" />
+                  <span className="text-ds-2xs uppercase font-bold text-ds-gold tracking-widest">
+                    {tr(lang, 'Pro Partner Profile & Verification', 'ڈرائیور کی مکمل تفصیل اور تصدیق')}
+                  </span>
+                </div>
+                <h3 className="font-display font-bold text-base truncate mt-0.5">{inspectDriver.name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectDriver(null)}
+                className="p-1.5 rounded-xl bg-white/10 text-zinc-200 hover:bg-white/20 shrink-0"
+                aria-label={tr(lang, 'Close', 'بند کریں')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+              {/* Direct Contact Actions */}
+              <div className="flex flex-wrap gap-2">
+                {inspectDriver.phone ? (
+                  <a
+                    href={`tel:${inspectDriver.phone}`}
+                    className="flex-1 min-w-[8.5rem] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm"
+                  >
+                    <PhoneCall className="w-4 h-4" />
+                    <span>{tr(lang, 'Direct Call', 'ڈائریکٹ کال')} · {inspectDriver.phone}</span>
+                  </a>
+                ) : (
+                  <div className="flex-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 font-semibold">
+                    {tr(lang, 'No direct phone number added by captain yet.', 'ڈرائیور نے ابھی تک فون نمبر شامل نہیں کیا۔')}
+                  </div>
+                )}
+                {inspectDriver.referencePhone && (
+                  <a
+                    href={`tel:${inspectDriver.referencePhone}`}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-ds-obsidian text-ds-gold-bright font-bold text-xs"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{tr(lang, 'Ref Call', 'ریفرنس کال')}</span>
+                  </a>
+                )}
+                {inspectDriver.email && (
+                  <a
+                    href={`mailto:${inspectDriver.email}`}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-zinc-300 bg-white text-ds-text font-bold text-xs"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-ds-gold-dark" />
+                    <span>{tr(lang, 'Email', 'ای میل')}</span>
+                  </a>
+                )}
+              </div>
+
+              {/* Core Stats & Identity */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-3">
+                  <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">
+                    {tr(lang, 'Status & City', 'اسٹیٹس اور شہر')}
+                  </span>
+                  <div className="font-bold text-ds-text mt-0.5 capitalize">
+                    {(inspectDriver.verificationStatus || 'registered').replace(/_/g, ' ')}
+                  </div>
+                  <div className="text-zinc-500 mt-0.5">{inspectDriver.city || '—'}</div>
+                </div>
+                <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-3">
+                  <span className="text-ds-2xs uppercase font-bold text-zinc-400 block">
+                    {tr(lang, 'Wallet & Trips', 'والیٹ اور ٹرپس')}
+                  </span>
+                  <div className="font-mono font-bold text-emerald-700 mt-0.5">
+                    Rs. {Number(inspectDriver.walletBalancePkr || 0).toLocaleString()}
+                  </div>
+                  <div className="text-zinc-600 mt-0.5">
+                    {inspectDriver.completedTrips ?? 0} {tr(lang, 'trips', 'ٹرپس')}
+                    {inspectDriver.avgRating ? ` · ★ ${inspectDriver.avgRating}` : ''}
+                  </div>
+                </div>
+              </div>
+
+              {/* Vehicle Specs */}
+              <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-1.5">
+                <div className="text-ds-2xs uppercase font-bold text-zinc-400 flex items-center gap-1">
+                  <Car className="w-3.5 h-3.5 text-ds-gold-dark" />
+                  {tr(lang, 'Vehicle Details', 'گاڑی کی تفصیلات')}
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <div>
+                    <span className="text-zinc-500 block">{tr(lang, 'Vehicle:', 'گاڑی:')}</span>
+                    <strong className="text-ds-text">{inspectDriver.vehicleName || '—'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 block">{tr(lang, 'Plate Number:', 'نمبر پلیٹ:')}</span>
+                    <strong className="font-mono text-ds-text">{inspectDriver.vehicleNumber || '—'}</strong>
+                  </div>
+                  {inspectDriver.seatingCapacity && (
+                    <div>
+                      <span className="text-zinc-500 block">{tr(lang, 'Seats:', 'سیٹیں:')}</span>
+                      <strong className="text-ds-text">{inspectDriver.seatingCapacity}</strong>
+                    </div>
+                  )}
+                  {inspectDriver.fuelType && (
+                    <div>
+                      <span className="text-zinc-500 block">{tr(lang, 'Fuel:', 'ایندھن:')}</span>
+                      <strong className="text-ds-text">{inspectDriver.fuelType}</strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* CNIC, Licence & Contact */}
+              <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-1.5">
+                <div className="text-ds-2xs uppercase font-bold text-zinc-400">
+                  {tr(lang, 'Identity & Contact Record', 'شناخت اور رابطہ ریکارڈ')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                  <div>
+                    <span className="text-zinc-500 font-sans block">{tr(lang, 'Phone:', 'فون:')}</span>
+                    <strong className="text-ds-text">{inspectDriver.phone || '—'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 font-sans block">{tr(lang, 'WhatsApp / Ref:', 'واٹس ایپ / ریفرنس:')}</span>
+                    <strong className="text-ds-text">
+                      {inspectDriver.whatsapp || inspectDriver.referencePhone || '—'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 font-sans block">{tr(lang, 'CNIC:', 'شناختی کارڈ:')}</span>
+                    <strong className="text-ds-text">
+                      {inspectDriver.cnicNumber || '—'}
+                      {inspectDriver.cnicExpiry ? ` (${inspectDriver.cnicExpiry})` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 font-sans block">{tr(lang, 'Driving Licence:', 'ڈرائیونگ لائسنس:')}</span>
+                    <strong className="text-ds-text">
+                      {inspectDriver.licenceNumber || '—'}
+                      {inspectDriver.licenceExpiry ? ` (${inspectDriver.licenceExpiry})` : ''}
+                    </strong>
+                  </div>
+                  {inspectDriver.email && (
+                    <div className="sm:col-span-2">
+                      <span className="text-zinc-500 font-sans block">{tr(lang, 'Email:', 'ای میل:')}</span>
+                      <strong className="text-ds-text break-all">{inspectDriver.email}</strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Uploaded Verification Documents */}
+              {inspectDriver.documents && inspectDriver.documents.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-ds-2xs uppercase font-bold text-zinc-400">
+                    {tr(lang, 'Uploaded Documents', 'اپلوڈ شدہ دستاویزات')} ({inspectDriver.documents.length})
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {inspectDriver.documents.map((doc, idx) => (
+                      <div
+                        key={doc.id || `${doc.doc_type || 'doc'}_${idx}`}
+                        className="rounded-xl border border-zinc-200 bg-zinc-50 p-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold text-[10px] uppercase text-zinc-700 truncate">
+                            {String(doc.doc_type || 'Document').replace(/_/g, ' ')}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-zinc-200 text-[9px] font-bold uppercase text-zinc-600">
+                            {doc.status || 'pending'}
+                          </span>
+                        </div>
+                        {doc.file_data_url && String(doc.file_data_url).startsWith('data:image') ? (
+                          <img
+                            src={doc.file_data_url}
+                            alt={doc.doc_type || 'Document'}
+                            className="w-full h-24 object-cover rounded-lg border border-zinc-200 bg-white"
+                          />
+                        ) : (
+                          <div className="h-12 flex items-center justify-center rounded-lg bg-white border border-zinc-200 text-[10px] text-zinc-500 px-2 truncate">
+                            {doc.file_name || tr(lang, 'File attached', 'فائل منسلک ہے')}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {inspectDriver.adminNotes && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-950">
+                  <span className="font-bold block text-[10px] uppercase text-amber-700">
+                    {tr(lang, 'Admin Notes', 'ایڈمن نوٹس')}
+                  </span>
+                  <p className="mt-0.5">{inspectDriver.adminNotes}</p>
+                </div>
+              )}
             </div>
           </div>
         </div>

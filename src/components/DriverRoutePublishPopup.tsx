@@ -308,7 +308,7 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
               </div>
 
               {/* Compact Route Preview Map */}
-              <div className="rounded-2xl overflow-hidden border border-ds-border h-44 sm:h-52 relative bg-zinc-900">
+              <div className="rounded-2xl overflow-hidden border border-ds-border h-48 sm:h-56 relative bg-zinc-900">
                 <StreetMap
                   center={
                     pickupPoint
@@ -330,6 +330,7 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
                   }
                   zoom={12}
                   showDemandLayer={false}
+                  controlsLayout="review-zoom"
                   heightClass="h-full"
                 />
                 {pickupPoint && endPoint && (

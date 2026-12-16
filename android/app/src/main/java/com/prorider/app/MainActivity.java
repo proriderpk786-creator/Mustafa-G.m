@@ -2,11 +2,19 @@ package com.prorider.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +25,49 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(ProRiderPermissionsPlugin.class);
         super.onCreate(savedInstanceState);
+        applySystemBarProtection();
         createNotificationChannels();
+    }
+
+    private void applySystemBarProtection() {
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+
+        // Keep app strictly between the top status bar (battery/clock/camera cutout)
+        // and the bottom Android navigation bar — never edge-to-edge fullscreen.
+        WindowCompat.setDecorFitsSystemWindows(window, true);
+
+        int systemBarColor = Color.parseColor("#F7F5EE");
+        window.setStatusBarColor(systemBarColor);
+        window.setNavigationBarColor(systemBarColor);
+
+        View decorView = window.getDecorView();
+        decorView.setBackgroundColor(systemBarColor);
+
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+        if (controller != null) {
+            controller.show(WindowInsetsCompat.Type.systemBars());
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(true);
+        }
+
+        // Android 15/16 (API 35/36) enforces edge-to-edge by default; explicitly pad
+        // the root content view by systemBars + displayCutout insets so the WebView
+        // stays cleanly below the top bar and above the bottom navigation bar.
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(systemBarColor);
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, insets) -> {
+                Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+            ViewCompat.requestApplyInsets(contentView);
+        }
     }
 
     private void createNotificationChannels() {

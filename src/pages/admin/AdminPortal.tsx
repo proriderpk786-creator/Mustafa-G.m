@@ -2745,10 +2745,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   return (
     <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className="min-h-screen bg-ds-canvas-soft flex flex-col md:flex-row">
-      {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 bg-ds-obsidian text-white px-3 h-14 flex items-center justify-between gap-2 border-b border-zinc-800 overflow-x-hidden">
-        <BrandLogo dark compact lang={lang} />
-        <div className="flex items-center gap-1.5">
+      {/* Mobile Top Header — Clean & Open (No brand logo crowding; Menu slider button always front-and-center) */}
+      <header className="md:hidden sticky top-0 z-30 bg-ds-obsidian text-white px-2.5 h-14 flex items-center justify-between gap-2 border-b border-zinc-800">
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-ds-gold text-ds-text font-extrabold text-xs shadow-sm shrink-0 min-w-0 max-w-[46vw]"
+          aria-label={tr(lang, 'Toggle Admin Menu', 'ایڈمن مینو کھولیں')}
+        >
+          {mobileMenuOpen ? <X className="w-4 h-4 shrink-0" /> : <Menu className="w-4 h-4 shrink-0" />}
+          <span className="truncate">
+            {navItems.find((i) => i.id === tab)?.label || tr(lang, 'Menu', 'مینو')}
+          </span>
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -2763,7 +2774,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               setRingDraftSec([5, 10, 15, 20].includes(cur) ? cur : 10);
               setRingModalOpen(true);
             }}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-ds-gold/20 border border-ds-gold/50 text-ds-micro font-bold text-ds-gold-bright"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-ds-gold/20 border border-ds-gold/50 text-ds-micro font-bold text-ds-gold-bright shrink-0"
             title={tr(lang, 'Driver Call Timer', 'ڈرائیور کال ٹائمر')}
           >
             <Timer className="w-3.5 h-3.5" />
@@ -2787,7 +2798,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               setEcosystemPillar(openSafetyAlertsCount > 0 ? 2 : 1);
               setEcosystemOpen(true);
             }}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-ds-micro font-bold text-emerald-300"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-ds-micro font-bold text-emerald-300 shrink-0"
             title={tr(lang, 'AI 4-Pillar Core', 'جیمنائی 4 ستون')}
           >
             <Brain className="w-3.5 h-3.5" />
@@ -2807,7 +2818,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               });
               setSeenAlertKeys(nextSeen);
             }}
-            className="relative inline-flex items-center justify-center w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-700 text-ds-gold-bright"
+            className="relative inline-flex items-center justify-center w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-700 text-ds-gold-bright shrink-0"
             aria-label={tr(lang, 'Admin Ride Match Notifications', 'ایڈمن رائیڈ نوٹیفکیشنز')}
           >
             <Bell className="w-4 h-4" />
@@ -2818,27 +2829,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             )}
           </button>
           {onChangeLang && <LanguageToggle lang={lang} onChange={onChangeLang} dark />}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-ds-gold-bright"
-            aria-label={tr(lang, 'Toggle Admin Menu', 'ایڈمن مینو کھولیں')}
-          >
-            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            <span className="truncate max-w-[5.625rem]">{navItems.find((i) => i.id === tab)?.label || tr(lang, 'Menu', 'مینو')}</span>
-          </button>
         </div>
       </header>
 
-      {/* Obsidian Black Admin Sidebar (Responsive Drawer on Mobile, Sticky Rail on Desktop) */}
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 top-14 bg-black/60 z-30"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Obsidian Black Admin Sidebar (Fixed Slide-Over Drawer on Mobile, Sticky Rail on Desktop) */}
       <aside
         className={`${
-          mobileMenuOpen ? 'flex' : 'hidden'
-        } md:flex md:w-64 bg-ds-obsidian text-white p-5 flex-col justify-between shrink-0 md:sticky md:top-0 md:h-screen z-20`}
+          mobileMenuOpen ? 'flex fixed inset-y-0 top-14 start-0 w-72 max-w-[85vw] shadow-2xl z-40' : 'hidden'
+        } md:flex md:static md:w-64 bg-ds-obsidian text-white p-5 flex-col justify-between shrink-0 md:sticky md:top-0 md:h-screen md:z-20`}
       >
         <div className="space-y-4 overflow-y-auto">
           <div className="hidden md:flex items-center justify-between">
-            <BrandLogo dark compact lang={lang} />
+            <span className="font-display font-extrabold text-sm tracking-wide text-ds-gold-bright">
+              {tr(lang, 'Admin Console', 'ایڈمن کنسول')}
+            </span>
             <ShieldCheck className="w-4 h-4 text-ds-gold" />
           </div>
           <div className="hidden md:flex items-center justify-between gap-1.5 pb-1">
