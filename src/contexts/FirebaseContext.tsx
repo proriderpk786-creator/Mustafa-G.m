@@ -714,6 +714,32 @@ interface FirebaseContextValue {
     uiControls: UiControlsConfig;
   }) => Promise<boolean>;
   fetchPublicLayoutConfigFromFirestore: () => Promise<PublicLayoutConfigCloud | null>;
+  saveAdminAiTogglesToFirestore: (toggles: {
+    masterEnabled: boolean;
+    collectRides: boolean;
+    collectFinance: boolean;
+    collectPartners: boolean;
+    collectPassengers: boolean;
+    collectFleetZones: boolean;
+    collectSupportSafety: boolean;
+    verbalMemoryEnabled: boolean;
+    autoSpeakResponses: boolean;
+  }) => Promise<boolean>;
+  fetchAdminAiTogglesFromFirestore: () => Promise<Record<string, boolean> | null>;
+  saveAdminAiRecordToFirestore: (record: {
+    id: string;
+    kind: 'snapshot' | 'memory' | 'briefing';
+    category: string;
+    title: string;
+    summary: string;
+    spokenSummary?: string;
+    payloadJson?: string;
+    storageLocation: string;
+    targetTab: string;
+    createdBy?: string;
+  }) => Promise<boolean>;
+  fetchAdminAiRecordsFromFirestore: () => Promise<Array<any>>;
+  deleteAdminAiRecordFromFirestore: (recordId: string) => Promise<boolean>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -3912,6 +3938,153 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const saveAdminAiTogglesToFirestore = useCallback(
+    async (toggles: {
+      masterEnabled: boolean;
+      collectRides: boolean;
+      collectFinance: boolean;
+      collectPartners: boolean;
+      collectPassengers: boolean;
+      collectFleetZones: boolean;
+      collectSupportSafety: boolean;
+      verbalMemoryEnabled: boolean;
+      autoSpeakResponses: boolean;
+    }): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      try {
+        await setDoc(doc(db, 'admin_ai_vault', 'config'), {
+          id: 'config',
+          masterEnabled: Boolean(toggles.masterEnabled),
+          collectRides: Boolean(toggles.collectRides),
+          collectFinance: Boolean(toggles.collectFinance),
+          collectPartners: Boolean(toggles.collectPartners),
+          collectPassengers: Boolean(toggles.collectPassengers),
+          collectFleetZones: Boolean(toggles.collectFleetZones),
+          collectSupportSafety: Boolean(toggles.collectSupportSafety),
+          verbalMemoryEnabled: Boolean(toggles.verbalMemoryEnabled),
+          autoSpeakResponses: Boolean(toggles.autoSpeakResponses),
+          updatedBy: String(firebaseUser.email || 'admin').slice(0, 180),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const fetchAdminAiTogglesFromFirestore = useCallback(async (): Promise<Record<string, boolean> | null> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return null;
+    }
+    try {
+      const snap = await getDoc(doc(db, 'admin_ai_vault', 'config'));
+      if (!snap.exists()) return null;
+      return snap.data() as Record<string, boolean>;
+    } catch {
+      return null;
+    }
+  }, [firebaseUser]);
+
+  const saveAdminAiRecordToFirestore = useCallback(
+    async (record: {
+      id: string;
+      kind: 'snapshot' | 'memory' | 'briefing';
+      category: string;
+      title: string;
+      summary: string;
+      spokenSummary?: string;
+      payloadJson?: string;
+      storageLocation: string;
+      targetTab: string;
+      createdBy?: string;
+    }): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      const cleanId = sanitizeId(record.id).slice(0, 64);
+      try {
+        await setDoc(doc(db, 'admin_ai_records', cleanId), {
+          id: cleanId,
+          kind: record.kind,
+          category: String(record.category || 'general').slice(0, 200),
+          title: String(record.title || 'Saved Record').slice(0, 200),
+          summary: String(record.summary || '').slice(0, 6000),
+          spokenSummary: String(record.spokenSummary || record.summary || '').slice(0, 2000),
+          payloadJson: String(record.payloadJson || '{}').slice(0, 20000),
+          storageLocation: String(record.storageLocation || 'Admin AI & Vault → Saved Archive').slice(0, 200),
+          targetTab: String(record.targetTab || 'ai_assistant').slice(0, 40),
+          createdBy: String(record.createdBy || firebaseUser.email || 'Super Admin').slice(0, 180),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const fetchAdminAiRecordsFromFirestore = useCallback(async (): Promise<Array<any>> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return [];
+    }
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'admin_ai_records'), orderBy('createdAt', 'desc'), limit(60))
+      );
+      return snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          ...data,
+          id: data.id || d.id,
+          createdAt: toIsoTimestamp(data.createdAt),
+        };
+      });
+    } catch {
+      return [];
+    }
+  }, [firebaseUser]);
+
+  const deleteAdminAiRecordFromFirestore = useCallback(
+    async (recordId: string): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      try {
+        await deleteDoc(doc(db, 'admin_ai_records', sanitizeId(recordId).slice(0, 64)));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -3992,6 +4165,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         bookDriverRouteSeatsInFirestore,
         savePublicLayoutConfigToFirestore,
         fetchPublicLayoutConfigFromFirestore,
+        saveAdminAiTogglesToFirestore,
+        fetchAdminAiTogglesFromFirestore,
+        saveAdminAiRecordToFirestore,
+        fetchAdminAiRecordsFromFirestore,
+        deleteAdminAiRecordFromFirestore,
       }}
     >
       {children}

@@ -789,9 +789,27 @@ export function registerAppRoutes(app: Express) {
           passengerHomeModeLayout: ['classic', 'center_hero_steps', 'curved_podium'].includes(parsed.passengerHomeModeLayout)
             ? parsed.passengerHomeModeLayout
             : 'classic',
-          passengerHomeStyle: ['classic', 'map_express', 'lite'].includes(parsed.passengerHomeStyle)
-            ? parsed.passengerHomeStyle
-            : 'classic',
+          ...(() => {
+            const validStyles = ['classic', 'map_express', 'lite'] as const;
+            const rawEnabled = Array.isArray(parsed.enabledPassengerHomeStyles)
+              ? parsed.enabledPassengerHomeStyles.filter((s: unknown) =>
+                  typeof s === 'string' && (validStyles as readonly string[]).includes(s)
+                )
+              : [];
+            const enabledPassengerHomeStyles = Array.from(
+              new Set(rawEnabled.length > 0 ? rawEnabled : [...validStyles])
+            );
+            const rawStyle = ['classic', 'map_express', 'lite'].includes(parsed.passengerHomeStyle)
+              ? parsed.passengerHomeStyle
+              : 'lite';
+            const passengerHomeStyle = enabledPassengerHomeStyles.includes(rawStyle)
+              ? rawStyle
+              : enabledPassengerHomeStyles[0];
+            return {
+              passengerHomeStyle,
+              enabledPassengerHomeStyles,
+            };
+          })(),
           driverHomeStyle: ['general', 'lite', 'pro_express'].includes(parsed.driverHomeStyle)
             ? parsed.driverHomeStyle
             : 'general',
@@ -6491,8 +6509,86 @@ If a field is not present in this specific image, return empty string "" for tha
   });
 
   // ===========================================================================
-  // NUMBER MASKING: REAL-TIME SECURE RIDE CHAT & VOICE NOTES
+  // NUMBER MASKING: IN-APP CALL PUSH + RING + SECURE RIDE CHAT & VOICE NOTES
   // ===========================================================================
+  app.post('/api/bookings/:id/in-app-call', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const bookingId = String(req.params.id || '').trim();
+    const booking = db
+      .prepare(
+        `SELECT id, passenger_id, partner_id, booking_mode, service_type, status, pickup_address, dropoff_address
+         FROM bookings WHERE id = ?`
+      )
+      .get(bookingId) as
+      | {
+          id: string;
+          passenger_id: string;
+          partner_id: string | null;
+          booking_mode: string;
+          service_type: string;
+          status: string;
+          pickup_address: string;
+          dropoff_address: string;
+        }
+      | undefined;
+
+    if (!booking || !booking.partner_id) {
+      res.status(404).json({ error: 'Active ride with assigned captain not found.' });
+      return;
+    }
+
+    const isPassenger = req.auth!.role === 'passenger' && booking.passenger_id === req.auth!.sub;
+    const isPartner = req.auth!.role === 'partner' && booking.partner_id === req.auth!.sub;
+    if (!isPassenger && !isPartner) {
+      res.status(403).json({ error: 'Forbidden: only ride participants can trigger in-app call.' });
+      return;
+    }
+
+    const callerUser = db.prepare('SELECT full_name FROM users WHERE id = ?').get(req.auth!.sub) as
+      | { full_name?: string }
+      | undefined;
+    const callerName = String(callerUser?.full_name || (isPassenger ? 'Passenger' : 'PRO Captain')).trim();
+    const recipientId = isPassenger ? booking.partner_id : booking.passenger_id;
+    const recipientRole: UserRole = isPassenger ? 'partner' : 'passenger';
+    const isMonthly = booking.booking_mode === 'schedule';
+
+    emitToUser(recipientId, recipientRole, 'booking:in_app_call_ring', {
+      bookingId: booking.id,
+      fromRole: isPassenger ? 'passenger' : 'partner',
+      fromName: callerName,
+      bookingMode: booking.booking_mode,
+      serviceType: booking.service_type,
+      pickupAddress: booking.pickup_address,
+      timestamp: new Date().toISOString(),
+    });
+
+    const portalUrl =
+      recipientRole === 'partner'
+        ? `/?portal=partner&incomingCall=${encodeURIComponent(booking.id)}`
+        : `/?portal=passenger&incomingCall=${encodeURIComponent(booking.id)}`;
+
+    let pushSentCount = 0;
+    try {
+      pushSentCount = await sendPushToUser(recipientId, recipientRole, {
+        title: `📞 ${callerName} · ${isMonthly ? 'Monthly Ride Call' : 'PRO RIDER Call'}`,
+        body: isMonthly
+          ? `ماہانہ پیکیج کیپٹن/مسافر کال آ رہی ہے — اٹھانے کے لیے ابھی ٹیپ کریں (${String(booking.pickup_address || '').slice(0, 36)})`
+          : `ان ایپ کال آ رہی ہے — فون اٹھانے کے لیے ابھی ٹیپ کریں`,
+        tag: `prorider-inapp-call-${booking.id}`,
+        url: portalUrl,
+        bookingId: booking.id,
+        urgent: true,
+        playSound: true,
+        callAlertEnabled: true,
+        ringDurationSec: 20,
+        callType: 'in_app_call',
+      });
+    } catch {
+      // ignore web push delivery errors so WS ring response remains responsive
+    }
+
+    res.json({ ok: true, pushSentCount, recipientRole });
+  });
+
   app.get('/api/bookings/:id/messages', requireAuth, (req: AuthedRequest, res: Response) => {
     const bookingId = String(req.params.id || '').trim();
     const booking = db.prepare('SELECT id, passenger_id, partner_id FROM bookings WHERE id = ?').get(bookingId) as

@@ -254,6 +254,8 @@ export const PassengerBookingsView: React.FC<{
     booking: Booking;
     tab: 'call' | 'chat';
     incomingOffer?: IncomingCallPayload | null;
+    autoStartCall?: boolean;
+    awaitingCallerOffer?: boolean;
   } | null>(null);
   const [safetyCheckingId, setSafetyCheckingId] = useState<string | null>(null);
   const [safetyResultByBooking, setSafetyResultByBooking] = useState<Record<string, string>>({});
@@ -270,11 +272,50 @@ export const PassengerBookingsView: React.FC<{
       if (!detail?.bookingId) return;
       const match = (bookings || []).find((b) => b.id === detail.bookingId);
       if (match) {
+        try {
+          sessionStorage.removeItem('pr_pending_incoming_call_booking_id');
+        } catch {
+          // ignore
+        }
         setSecureCommTarget({ booking: match, tab: 'call', incomingOffer: detail });
       }
     };
+    const onIncomingCallWake = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ bookingId?: string }>).detail;
+      const targetId = String(detail?.bookingId || '').trim();
+      if (!targetId) return;
+      const match = (bookings || []).find((b) => b.id === targetId);
+      if (match) {
+        try {
+          sessionStorage.removeItem('pr_pending_incoming_call_booking_id');
+        } catch {
+          // ignore
+        }
+        setSecureCommTarget((prev) =>
+          prev?.booking.id === match.id && prev.incomingOffer
+            ? prev
+            : { booking: match, tab: 'call', awaitingCallerOffer: true }
+        );
+      }
+    };
+    try {
+      const pendingId = sessionStorage.getItem('pr_pending_incoming_call_booking_id');
+      if (pendingId) {
+        const match = (bookings || []).find((b) => b.id === pendingId);
+        if (match) {
+          sessionStorage.removeItem('pr_pending_incoming_call_booking_id');
+          setSecureCommTarget({ booking: match, tab: 'call', awaitingCallerOffer: true });
+        }
+      }
+    } catch {
+      // ignore
+    }
     window.addEventListener('pr:incoming-ride-call', onIncomingCall);
-    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+    window.addEventListener('pr:incoming-ride-call-wake', onIncomingCallWake);
+    return () => {
+      window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+      window.removeEventListener('pr:incoming-ride-call-wake', onIncomingCallWake);
+    };
   }, [bookings]);
 
   const handleSafetyCheck = async (targetBooking: Booking, liveLat?: number, liveLng?: number) => {
@@ -925,28 +966,55 @@ export const PassengerBookingsView: React.FC<{
 
                     {/* Concise Captain / Response Summary Strip */}
                     {b.partner_name ? (
-                      <div className={`pr-raised-box rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                      <div className={`pr-raised-box rounded-2xl border px-3 py-2.5 space-y-2 text-xs ${
                         isDark ? 'bg-[#171820] border-white/15' : 'bg-white border-zinc-200'
                       }`}>
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-ds-obsidian overflow-hidden flex items-center justify-center shrink-0">
-                            {b.partner_selfie_url ? (
-                              <img src={b.partner_selfie_url} alt={b.partner_name} className="w-full h-full object-cover" />
-                            ) : (
-                              <UserIcon className="w-4 h-4 text-white" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold truncate">{b.partner_name}</div>
-                            <div className={`text-ds-micro truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                              {b.partner_vehicle_name || vehicleLabel}
-                              {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-ds-obsidian overflow-hidden flex items-center justify-center shrink-0">
+                              {b.partner_selfie_url ? (
+                                <img src={b.partner_selfie_url} alt={b.partner_name} className="w-full h-full object-cover" />
+                              ) : (
+                                <UserIcon className="w-4 h-4 text-white" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold truncate">{b.partner_name}</div>
+                              <div className={`text-ds-micro truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                                {b.partner_vehicle_name || vehicleLabel}
+                                {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
+                              </div>
                             </div>
                           </div>
+                          <span className="text-ds-micro font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                            {trBookingStatus(lang, b.status)}
+                          </span>
                         </div>
-                        <span className="text-ds-micro font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                          {trBookingStatus(lang, b.status)}
-                        </span>
+                        {isActive && isMonthly && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-200/70 dark:border-white/10">
+                            <button
+                              type="button"
+                              onClick={() => setSecureCommTarget({ booking: b, tab: 'call', autoStartCall: true })}
+                              className="flex-1 min-w-[6.5rem] py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                              <span>{tr(lang, 'Call in App', 'ایپ کال')}</span>
+                            </button>
+                            {b.partner_phone && (
+                              <a
+                                href={`tel:${b.partner_phone}`}
+                                className={`flex-1 min-w-[6.5rem] py-1.5 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 ${
+                                  isDark
+                                    ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
+                                    : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                }`}
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                <span>{tr(lang, 'Phone Call', 'ذاتی فون کال')}</span>
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ) : isPending && driverResponsesCount > 0 ? (
                       <div className="rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-3 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
@@ -1657,12 +1725,25 @@ export const PassengerBookingsView: React.FC<{
                       {isActive && (
                         <button
                           type="button"
-                          onClick={() => setSecureCommTarget({ booking: dbBooking, tab: 'call' })}
+                          onClick={() => setSecureCommTarget({ booking: dbBooking, tab: 'call', autoStartCall: true })}
                           className="min-h-ds-touch px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
                         >
                           <Phone className="w-3.5 h-3.5" />
-                          <span>{tr(lang, 'Masked Call', 'محفوظ کال')}</span>
+                          <span>{isMonthly ? tr(lang, 'Call in App', 'ایپ کال') : tr(lang, 'Masked Call', 'محفوظ کال')}</span>
                         </button>
+                      )}
+                      {isActive && isMonthly && dbBooking.partner_phone && (
+                        <a
+                          href={`tel:${dbBooking.partner_phone}`}
+                          className={`min-h-ds-touch px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
+                            isDark
+                              ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
+                              : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                          }`}
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>{tr(lang, 'Phone Call', 'ذاتی فون کال')}</span>
+                        </a>
                       )}
                       {isActive && (
                         <button
@@ -2189,12 +2270,27 @@ export const PassengerBookingsView: React.FC<{
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'call' })}
+                      onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'call', autoStartCall: true })}
                       className="flex-1 min-w-[7.1875rem] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
                     >
                       <Phone className="w-3.5 h-3.5" />
-                      {tr(lang, 'Masked Call', 'محفوظ کال')}
+                      {liveBooking.booking_mode === 'schedule'
+                        ? tr(lang, 'Call in App', 'ایپ کال')
+                        : tr(lang, 'Masked Call', 'محفوظ کال')}
                     </button>
+                    {liveBooking.booking_mode === 'schedule' && liveBooking.partner_phone && (
+                      <a
+                        href={`tel:${liveBooking.partner_phone}`}
+                        className={`flex-1 min-w-[7.1875rem] py-2.5 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                          isDark
+                            ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
+                            : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        {tr(lang, 'Phone Call', 'ذاتی فون کال')}
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'chat' })}
@@ -2362,8 +2458,15 @@ export const PassengerBookingsView: React.FC<{
           peerName={secureCommTarget.booking.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')}
           peerRoleLabel={tr(lang, 'Assigned Captain · Privacy Masked', 'مقرر شدہ کیپٹن · نمبر پوشیدہ')}
           maskedNumber={secureCommTarget.booking.partner_masked_number || secureCommTarget.booking.partner_phone}
+          directPhoneNumber={
+            secureCommTarget.booking.booking_mode === 'schedule'
+              ? secureCommTarget.booking.partner_phone || null
+              : null
+          }
           initialTab={secureCommTarget.tab}
           incomingOffer={secureCommTarget.incomingOffer || null}
+          autoStartCall={Boolean(secureCommTarget.autoStartCall)}
+          awaitingCallerOffer={Boolean(secureCommTarget.awaitingCallerOffer)}
           lang={lang}
           onClose={() => setSecureCommTarget(null)}
         />

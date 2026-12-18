@@ -738,6 +738,48 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         cancellationPolicy: { graceSec: 10, penaltyPkr: 100 },
       };
     }
+    if (name === 'search_pakistan_places') {
+      const q = String(args.query || '').trim();
+      if (!q) {
+        return { ok: false, matches: [], historyMatches: [], message: 'Please provide a location name to search.' };
+      }
+      const lower = q.toLowerCase();
+      const historyMatches = Array.from(
+        new Set(
+          safeBookings
+            .flatMap((b) => [b.pickup_address, b.dropoff_address])
+            .filter((addr): addr is string => Boolean(addr && addr.toLowerCase().includes(lower)))
+        )
+      ).slice(0, 5);
+      const biasLat = passengerLiveLocation?.lat ?? 33.6844;
+      const biasLng = passengerLiveLocation?.lng ?? 73.0479;
+      try {
+        const res = await apiRequest<{
+          results?: Array<{ id: string; label: string; lat: number; lng: number }>;
+        }>(`/api/map/search?q=${encodeURIComponent(q)}&lat=${biasLat}&lng=${biasLng}`);
+        const matches = (res?.results || []).slice(0, 6).map((r) => ({
+          label: r.label,
+          lat: r.lat,
+          lng: r.lng,
+        }));
+        return {
+          ok: true,
+          query: q,
+          matches,
+          historyMatches,
+          instruction:
+            'List these matching locations clearly to the passenger (mentioning any matching past history places too) and ask politely which exact one they want.',
+        };
+      } catch {
+        return {
+          ok: true,
+          query: q,
+          matches: [],
+          historyMatches,
+          instruction: 'Share any matching history locations or ask the passenger to specify the sector/block/landmark.',
+        };
+      }
+    }
     if (name === 'prepare_passenger_ride') {
       const existingDraft = preparedVoiceDraftRef.current;
       const rawPickupQuery = String(args.pickupQuery || '').trim();
@@ -1717,12 +1759,82 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return () => window.removeEventListener('pr:bell-updated', onBellUpdated);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const incomingCallId = params.get('incomingCall');
+      if (incomingCallId) {
+        try {
+          sessionStorage.setItem('pr_pending_incoming_call_booking_id', incomingCallId);
+        } catch {
+          // ignore
+        }
+        setTab('bookings');
+        if (bellSoundRef.current !== 'muted') {
+          playRideBell(bellSoundRef.current, 20000);
+        }
+        window.dispatchEvent(
+          new CustomEvent('pr:incoming-ride-call-wake', { detail: { bookingId: incomingCallId } })
+        );
+        void loadAll();
+        params.delete('incomingCall');
+        const nextSearch = params.toString();
+        const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {
+      // ignore
+    }
+
+    const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+    if (!sw) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data || {};
+      if (data.type === 'PR_PUSH_IN_APP_CALL' || data.type === 'PR_INCOMING_CALL_OPEN') {
+        const callBookingId = String(data.bookingId || data.payload?.bookingId || '').trim();
+        if (callBookingId) {
+          try {
+            sessionStorage.setItem('pr_pending_incoming_call_booking_id', callBookingId);
+          } catch {
+            // ignore
+          }
+          setTab('bookings');
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, 20000);
+          }
+          window.dispatchEvent(
+            new CustomEvent('pr:incoming-ride-call-wake', { detail: { bookingId: callBookingId } })
+          );
+        }
+        void loadAll();
+      }
+    };
+    sw.addEventListener('message', onSwMessage);
+    return () => sw.removeEventListener('message', onSwMessage);
+  }, [loadAll]);
+
   const wsRef = useRoleWebSocket('passenger', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
-      playRideBell(bellSoundRef.current, 15000);
+      playRideBell(bellSoundRef.current, 20000);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
+    } else if (event === 'booking:in_app_call_ring' && data?.bookingId) {
+      try {
+        sessionStorage.setItem('pr_pending_incoming_call_booking_id', String(data.bookingId));
+      } catch {
+        // ignore
+      }
+      playRideBell(bellSoundRef.current === 'muted' ? 'soft_gold' : bellSoundRef.current, 20000);
+      sendRideBrowserNotification(
+        `📞 ${data.fromName || tr(lang, 'PRO Captain', 'پرو کیپٹن')} · ${tr(lang, 'Incoming App Call', 'ان ایپ کال')}`,
+        tr(lang, 'Tap to open and answer the call now.', 'کال اٹھانے کے لیے ابھی ٹیپ کریں۔'),
+        'incoming_calls',
+        { bookingId: String(data.bookingId), url: `/?portal=passenger&incomingCall=${encodeURIComponent(String(data.bookingId))}` }
+      );
+      setTab('bookings');
+      window.dispatchEvent(new CustomEvent('pr:incoming-ride-call-wake', { detail: data }));
     } else if (event === 'map:viewport' && data?.bookingId && data?.viewport) {
       setBookings((prev) =>
         (Array.isArray(prev) ? prev : []).map((b) =>

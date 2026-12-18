@@ -1266,12 +1266,31 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       });
     }
 
-    // Handle background push deep-link (?incomingRide=...) when launched from lock-screen notification
+    // Handle background push deep-link (?incomingRide=... or ?incomingCall=...) when launched from lock-screen notification
     if (typeof window !== 'undefined') {
       try {
         const params = new URLSearchParams(window.location.search);
+        const incomingCallId = params.get('incomingCall');
         const incomingId = params.get('incomingRide');
-        if (incomingId) {
+        if (incomingCallId) {
+          try {
+            sessionStorage.setItem('pr_pending_incoming_call_booking_id', incomingCallId);
+          } catch {
+            // ignore
+          }
+          setTab('trips');
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, 20000);
+          }
+          window.dispatchEvent(
+            new CustomEvent('pr:incoming-ride-call-wake', { detail: { bookingId: incomingCallId } })
+          );
+          void loadAll();
+          params.delete('incomingCall');
+          const nextSearch = params.toString();
+          const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+          window.history.replaceState({}, '', cleanUrl);
+        } else if (incomingId) {
           setTab('requests');
           if (adminCallAlertRef.current && adminRingMsRef.current > 0 && bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
@@ -1291,7 +1310,24 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (!sw) return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data || {};
-      if (data.type === 'PR_PUSH_RIDE') {
+      if (data.type === 'PR_PUSH_IN_APP_CALL' || data.type === 'PR_INCOMING_CALL_OPEN') {
+        const callBookingId = String(data.bookingId || data.payload?.bookingId || '').trim();
+        if (callBookingId) {
+          try {
+            sessionStorage.setItem('pr_pending_incoming_call_booking_id', callBookingId);
+          } catch {
+            // ignore
+          }
+          setTab('trips');
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, 20000);
+          }
+          window.dispatchEvent(
+            new CustomEvent('pr:incoming-ride-call-wake', { detail: { bookingId: callBookingId } })
+          );
+        }
+        void loadAll();
+      } else if (data.type === 'PR_PUSH_RIDE') {
         const payload = data.payload || {};
         const allowCall = payload.callAlertEnabled !== false && adminCallAlertRef.current;
         const durationMs =
@@ -2495,8 +2531,23 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
-      playRideBell(bellSoundRef.current, 15000);
+      playRideBell(bellSoundRef.current, 20000);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
+    } else if (event === 'booking:in_app_call_ring' && data?.bookingId) {
+      try {
+        sessionStorage.setItem('pr_pending_incoming_call_booking_id', String(data.bookingId));
+      } catch {
+        // ignore
+      }
+      playRideBell(bellSoundRef.current === 'muted' ? 'classic_bell' : bellSoundRef.current, 20000);
+      sendRideBrowserNotification(
+        `📞 ${data.fromName || tr(lang, 'Passenger', 'مسافر')} · ${tr(lang, 'Incoming App Call', 'ان ایپ کال')}`,
+        tr(lang, 'Tap to open and answer the call now.', 'کال اٹھانے کے لیے ابھی ٹیپ کریں۔'),
+        'incoming_calls',
+        { bookingId: String(data.bookingId), url: `/?portal=partner&incomingCall=${encodeURIComponent(String(data.bookingId))}` }
+      );
+      setTab('trips');
+      window.dispatchEvent(new CustomEvent('pr:incoming-ride-call-wake', { detail: data }));
     } else if (event === 'booking:chained' && data?.booking) {
       setChainedRide(data.booking as Booking);
       playNotificationBell(bellSoundRef.current === 'muted' ? 'muted' : bellSoundRef.current, 3);

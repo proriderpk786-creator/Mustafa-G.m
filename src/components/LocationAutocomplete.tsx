@@ -34,6 +34,7 @@ interface LocationAutocompleteProps {
   clearResetsValue?: boolean;
   lang?: Language;
   voiceSearchQuery?: string | null;
+  dropdownDirection?: 'down' | 'up';
 }
 
 interface SearchOption {
@@ -93,6 +94,7 @@ const LocationAutocompleteInner: React.FC<
   clearResetsValue = false,
   lang = 'en',
   voiceSearchQuery = null,
+  dropdownDirection = 'down',
   hasGoogleKey,
   placesLib,
 }) => {
@@ -322,7 +324,7 @@ const LocationAutocompleteInner: React.FC<
   if (compactBar) {
     const hasSearchQuery = query.trim().length >= 2 && !(value?.label && query.trim() === value.label.trim());
     const showDropdown =
-      open && (matchingRecentPlaces.length > 0 || results.length > 0 || (hasSearchQuery && !loading));
+      open && (matchingRecentPlaces.length > 0 || results.length > 0 || hasSearchQuery || loading);
 
     return (
       <div ref={wrapRef} className="relative">
@@ -371,7 +373,13 @@ const LocationAutocompleteInner: React.FC<
             <VoiceTranscribeButton
               lang={lang}
               disabled={disabled}
-              title="Speak location name"
+              title={lang === 'ur' ? 'جگہ کا نام بولیں' : 'Speak location name'}
+              onInterimTranscript={(interim) => {
+                setQuery(interim);
+                setOpen(true);
+                onFocusChange?.(true);
+                setErrorMsg(null);
+              }}
               onTranscript={(text) => {
                 setQuery(text);
                 setOpen(true);
@@ -403,11 +411,29 @@ const LocationAutocompleteInner: React.FC<
           </div>
         </div>
 
+        {errorMsg && (
+          <p className="mt-1 px-1 text-[11px] font-bold text-amber-700 dark:text-amber-400">
+            {errorMsg}
+          </p>
+        )}
+
         {showDropdown && (
           <div
             style={dropdownMaxHeightPx ? { maxHeight: `${dropdownMaxHeightPx}px` } : undefined}
-            className="absolute left-0 right-0 mt-1.5 z-50 rounded-2xl border border-zinc-200 bg-white shadow-2xl max-h-60 overflow-y-auto overscroll-contain divide-y divide-zinc-100"
+            className={`absolute left-0 right-0 z-50 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#141722] shadow-2xl max-h-60 overflow-y-auto overscroll-contain divide-y divide-zinc-100 dark:divide-white/10 ${
+              dropdownDirection === 'up' ? 'bottom-full mb-2' : 'mt-1.5'
+            }`}
           >
+            {loading && hasSearchQuery && (
+              <div className="px-4 py-3 text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>
+                  {lang === 'ur'
+                    ? `"${query.trim()}" کی تمام لوکیشنز تلاش ہو رہی ہیں...`
+                    : `Finding matching places for "${query.trim()}"...`}
+                </span>
+              </div>
+            )}
             {matchingRecentPlaces.length > 0 && (
               <div className="bg-amber-50/55">
                 <div className="px-3.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-amber-800 flex items-center gap-1.5 sticky top-0 bg-amber-50/95 backdrop-blur-xs border-b border-amber-200/60">
@@ -549,8 +575,14 @@ const LocationAutocompleteInner: React.FC<
         <div className="absolute right-2 flex items-center gap-1">
           {loading && <Loader2 className="w-4 h-4 text-ds-gold animate-spin" />}
           <VoiceTranscribeButton
+            lang={lang}
             disabled={disabled}
-            title="Speak location name"
+            title={lang === 'ur' ? 'جگہ کا نام بولیں' : 'Speak location name'}
+            onInterimTranscript={(interim) => {
+              setQuery(interim);
+              setOpen(true);
+              setErrorMsg(null);
+            }}
             onTranscript={(text) => {
               setQuery(text);
               setOpen(true);
@@ -582,9 +614,18 @@ const LocationAutocompleteInner: React.FC<
         </p>
       )}
 
-      {open && (results.length > 0 || (query.trim().length >= 2 && !loading)) && (
+      {open && (results.length > 0 || loading || query.trim().length >= 2) && (
         <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-xl border-2 border-ds-gold/40 bg-white shadow-2xl max-h-60 overflow-y-auto divide-y divide-zinc-100">
-          {results.length === 0 ? (
+          {loading && results.length === 0 ? (
+            <div className="px-4 py-3 text-xs font-bold text-emerald-700 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>
+                {lang === 'ur'
+                  ? `"${query.trim()}" کی لوکیشنز تلاش ہو رہی ہیں...`
+                  : `Searching matching places for "${query.trim()}"...`}
+              </span>
+            </div>
+          ) : results.length === 0 ? (
             <div className={`px-4 py-3 ${largeBold ? 'text-xs font-bold text-zinc-600' : 'text-xs text-zinc-500'}`}>
               No matching places found in Pakistan. Try sector/landmark name or tap Pin Map.
             </div>

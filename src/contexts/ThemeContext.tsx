@@ -297,6 +297,7 @@ interface ThemeContextValue {
   homeLayout: HomeLayoutId;
   authLayout: AuthLayoutId;
   passengerHomeStyle: PassengerHomeStyleId;
+  enabledPassengerHomeStyles: PassengerHomeStyleId[];
   hasLocalHomeStyleOverride: boolean;
   driverHomeStyle: DriverHomeStyleId;
   hasLocalDriverHomeStyleOverride: boolean;
@@ -409,17 +410,29 @@ export const ThemeProvider: React.FC<{
 
   const [uiScale, setUiScaleState] = useState<AppUiScale>(() => readSavedUiScale());
 
+  const enabledPassengerHomeStyles = useMemo<PassengerHomeStyleId[]>(() => {
+    const valid: PassengerHomeStyleId[] = ['classic', 'map_express', 'lite'];
+    const rawList = config.uiControls?.enabledPassengerHomeStyles;
+    if (!Array.isArray(rawList) || rawList.length === 0) return valid;
+    const filtered = Array.from(
+      new Set(rawList.filter((s): s is PassengerHomeStyleId => isValidPassengerHomeStyle(s)))
+    );
+    return filtered.length > 0 ? filtered : valid;
+  }, [config.uiControls?.enabledPassengerHomeStyles]);
+
   const adminHomeStyleRaw = config.uiControls?.passengerHomeStyle;
-  const adminHomeStyle: PassengerHomeStyleId = isValidPassengerHomeStyle(adminHomeStyleRaw)
-    ? adminHomeStyleRaw
-    : 'lite';
+  const adminHomeStyle: PassengerHomeStyleId =
+    isValidPassengerHomeStyle(adminHomeStyleRaw) &&
+    enabledPassengerHomeStyles.includes(adminHomeStyleRaw)
+      ? adminHomeStyleRaw
+      : enabledPassengerHomeStyles[0] || 'lite';
 
   const readSavedPassengerStyle = (): PassengerHomeStyleId | null => {
     try {
       const ss = sessionStorage.getItem(LS_HOME_STYLE);
-      if (isValidPassengerHomeStyle(ss)) return ss;
+      if (isValidPassengerHomeStyle(ss) && enabledPassengerHomeStyles.includes(ss)) return ss;
       const ls = localStorage.getItem(LS_HOME_STYLE);
-      if (isValidPassengerHomeStyle(ls)) return ls;
+      if (isValidPassengerHomeStyle(ls) && enabledPassengerHomeStyles.includes(ls)) return ls;
     } catch {
       // ignore
     }
@@ -510,14 +523,29 @@ export const ThemeProvider: React.FC<{
     }
   }, [adminDefault]);
 
+  // Enforce Admin ON/OFF home layout toggles immediately if current layout is turned OFF
+  useEffect(() => {
+    if (!enabledPassengerHomeStyles.includes(passengerHomeStyle)) {
+      setPassengerHomeStyleState(adminHomeStyle);
+      setHasLocalHomeStyleOverride(false);
+      try {
+        localStorage.removeItem(LS_HOME_STYLE);
+        localStorage.removeItem(LS_HOME_STYLE_TS);
+        sessionStorage.removeItem(LS_HOME_STYLE);
+      } catch {
+        // ignore
+      }
+    }
+  }, [enabledPassengerHomeStyles, passengerHomeStyle, adminHomeStyle]);
+
   // Sync Admin global Passenger Home Layout Mode ONLY if user has no saved mode OR Admin publishes a genuinely new forced update after ack
   useEffect(() => {
-    const sig = `${adminHomeStyle}|${adminDefault.updatedAt}|${adminDefault.forceGlobal ? '1' : '0'}`;
+    const sig = `${adminHomeStyle}|${enabledPassengerHomeStyles.join(',')}|${adminDefault.updatedAt}|${adminDefault.forceGlobal ? '1' : '0'}`;
     if (sig === lastAppliedAdminHomeStyleRef.current) return;
     lastAppliedAdminHomeStyleRef.current = sig;
     try {
       const savedStyle = readSavedPassengerStyle();
-      if (!savedStyle) {
+      if (!savedStyle || !enabledPassengerHomeStyles.includes(savedStyle)) {
         setPassengerHomeStyleState(adminHomeStyle);
         setHasLocalHomeStyleOverride(false);
         return;
@@ -555,7 +583,7 @@ export const ThemeProvider: React.FC<{
     } catch {
       // Keep current state safely
     }
-  }, [adminHomeStyle, adminDefault.updatedAt, adminDefault.forceGlobal]);
+  }, [adminHomeStyle, enabledPassengerHomeStyles, adminDefault.updatedAt, adminDefault.forceGlobal]);
 
   // Sync Admin global Driver Home Layout Mode ONLY if user has no saved mode OR Admin publishes a genuinely new forced update after ack
   useEffect(() => {
@@ -635,18 +663,19 @@ export const ThemeProvider: React.FC<{
   }, []);
 
   const setPassengerHomeStyle = useCallback((id: PassengerHomeStyleId) => {
-    setPassengerHomeStyleState(id);
+    const safeId = enabledPassengerHomeStyles.includes(id) ? id : adminHomeStyle;
+    setPassengerHomeStyleState(safeId);
     setHasLocalHomeStyleOverride(true);
     try {
       const lockTs = Math.max(Date.now(), (adminDefault.updatedAt || 0) + 1000);
-      localStorage.setItem(LS_HOME_STYLE, id);
+      localStorage.setItem(LS_HOME_STYLE, safeId);
       localStorage.setItem(LS_HOME_STYLE_TS, String(lockTs));
       localStorage.setItem(LS_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
-      sessionStorage.setItem(LS_HOME_STYLE, id);
+      sessionStorage.setItem(LS_HOME_STYLE, safeId);
     } catch {
       // ignore
     }
-  }, [adminDefault.updatedAt]);
+  }, [adminDefault.updatedAt, enabledPassengerHomeStyles, adminHomeStyle]);
 
   const resetPassengerHomeStyleToAdmin = useCallback(() => {
     setPassengerHomeStyleState(adminHomeStyle);
@@ -769,9 +798,8 @@ export const ThemeProvider: React.FC<{
         raw.passengerHomeModeLayout === 'center_hero_steps' || raw.passengerHomeModeLayout === 'classic'
           ? raw.passengerHomeModeLayout
           : 'curved_podium',
-      passengerHomeStyle: isValidPassengerHomeStyle(raw.passengerHomeStyle)
-        ? raw.passengerHomeStyle
-        : 'lite',
+      passengerHomeStyle: adminHomeStyle,
+      enabledPassengerHomeStyles,
       driverHomeStyle: isValidDriverHomeStyle(raw.driverHomeStyle)
         ? raw.driverHomeStyle
         : 'general',
@@ -952,6 +980,7 @@ export const ThemeProvider: React.FC<{
     homeLayout,
     authLayout,
     passengerHomeStyle,
+    enabledPassengerHomeStyles,
     hasLocalHomeStyleOverride,
     driverHomeStyle,
     hasLocalDriverHomeStyleOverride,

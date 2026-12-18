@@ -518,6 +518,22 @@ export function initDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_route_seat_bookings_route ON route_seat_bookings(route_id, status);
     CREATE INDEX IF NOT EXISTS idx_route_seat_bookings_passenger ON route_seat_bookings(passenger_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS admin_ai_records (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('snapshot', 'memory', 'briefing')),
+      category TEXT NOT NULL DEFAULT 'general',
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      spoken_summary TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      storage_location TEXT NOT NULL DEFAULT 'Admin AI Vault → Saved Archive',
+      target_tab TEXT NOT NULL DEFAULT 'ai_assistant',
+      created_by TEXT NOT NULL DEFAULT 'Super Admin',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_admin_ai_records_kind ON admin_ai_records(kind, created_at);
   `);
 
   // Safe schema migrations for existing SQLite databases

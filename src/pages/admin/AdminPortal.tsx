@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
+  Bot,
   Brain,
   Car,
   CheckCircle2,
@@ -24,6 +25,7 @@ import {
   Package,
   Palette,
   PhoneCall,
+  Power,
   QrCode,
   RefreshCw,
   Settings,
@@ -93,9 +95,13 @@ import { PassengerManagementTab } from './PassengerManagementTab';
 import { ZonesManagementTab } from './ZonesManagementTab';
 import { BookingsManagementTab } from './BookingsManagementTab';
 import { LayoutManagementTab } from './LayoutManagementTab';
+import { HomeLayoutsToggleTab } from './HomeLayoutsToggleTab';
+import { AdminAiAssistantTab } from './AdminAiAssistantTab';
 
 type AdminTab =
   | 'dashboard'
+  | 'ai_assistant'
+  | 'home_layouts'
   | 'layout'
   | 'theme'
   | 'fleet'
@@ -972,6 +978,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
   const [partnerNotes, setPartnerNotes] = useState<Record<string, string>>({});
   const [partnerFilter, setPartnerFilter] = useState<'all' | 'pending' | 'approved' | 'other'>('all');
+  const [partnerSearchQuery, setPartnerSearchQuery] = useState('');
   const [walletTopups, setWalletTopups] = useState<any[]>([]);
   const [topupAdminNotes, setTopupAdminNotes] = useState<Record<string, string>>({});
   const [topupFilter, setTopupFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -2483,6 +2490,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: any }> = [
     { id: 'dashboard', label: tr(lang, 'Operations & Live Map', 'آپریشنز اور لائیو نقشہ'), icon: Activity },
+    { id: 'ai_assistant', label: tr(lang, 'Admin AI & Vault', 'ایڈمن اے آئی اسسٹنٹ'), icon: Bot },
+    { id: 'home_layouts', label: tr(lang, 'Home Layouts (ON/OFF)', 'ہوم لے آؤٹس (آن/آف)'), icon: Power },
     { id: 'layout', label: tr(lang, 'Layout & Screen Modes', 'لے آؤٹ اور اسکرین موڈز'), icon: LayoutGrid },
     { id: 'theme', label: tr(lang, 'Theme, Hero & AI Controls', 'تھیم، ہیرو اور اے آئی کنٹرولز'), icon: Palette },
     { id: 'fleet', label: tr(lang, 'Fleet & Vehicle Photos', 'گاڑیاں اور فوٹوز'), icon: Car },
@@ -3025,6 +3034,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <Activity className="w-3.5 h-3.5 text-emerald-400" />
               <span>{tr(lang, 'Live Map', 'لائیو میپ')}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('ai_assistant')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                tab === 'ai_assistant'
+                  ? 'bg-ds-gold text-ds-text'
+                  : 'text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5 text-ds-gold-bright" />
+              <span>{tr(lang, 'Admin AI', 'ایڈمن AI')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('home_layouts')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                tab === 'home_layouts'
+                  ? 'bg-ds-gold text-ds-text'
+                  : 'text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{tr(lang, 'Layouts ON/OFF', 'لے آؤٹس آن/آف')}</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2">
@@ -3505,19 +3538,76 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <h2 className="font-display text-base font-bold">
                   {tr(lang, 'Live Operational Street Map (Demand Zones & Active Partners)', 'لائیو آپریشنل اسٹریٹ میپ (ڈیمانڈ زونز اور فعال پارٹنرز)')}
                 </h2>
-                <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
                   {mergedOnlineMapMarkers.length} {tr(lang, 'Online', 'آن لائن')}
                 </span>
               </div>
               <StreetMap
                 zones={zones}
                 partnerMarkers={mergedOnlineMapMarkers}
+                partnerDisplayMode="admin_full"
+                onInspectPartnerInAdmin={(pm) => {
+                  setPartnerFilter('all');
+                  setPartnerSearchQuery(pm.phone || pm.name || pm.plate || '');
+                  setTab('partners');
+                }}
                 heightClass="h-[28.75rem]"
               />
             </div>
           </div>
           );
         })()}
+
+        {/* Dedicated Admin AI Assistant & Vault */}
+        {tab === 'ai_assistant' && (
+          <AdminAiAssistantTab
+            lang={lang}
+            onNavigateTab={(nextTab) => setTab(nextTab as AdminTab)}
+            runAdminApi={runAdminApi}
+          />
+        )}
+
+        {/* Dedicated 3 Home Layouts ON / OFF Manager */}
+        {tab === 'home_layouts' && (
+          <HomeLayoutsToggleTab
+            lang={lang}
+            onOpenFullStudio={() => setTab('layout')}
+            onSaveGlobalLayout={async (payload) => {
+              let backendOk = false;
+              try {
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: payload,
+                  })
+                );
+                backendOk = true;
+              } catch (err) {
+                if (!isNotFoundOrOfflineError(err)) {
+                  toast.error(err instanceof Error ? err.message : tr(lang, 'Failed to save layout.', 'لے آؤٹ محفوظ نہیں ہو سکا۔'));
+                  return;
+                }
+              }
+              const cloudOk = await savePublicLayoutConfigToFirestore({
+                themeId: payload.themeId,
+                homeLayout: payload.homeLayout,
+                authLayout: payload.authLayout,
+                forceGlobal: payload.forceGlobal,
+                clientUpdatedAtMs: payload.updatedAt,
+                uiControls: payload.uiControls,
+              }).catch(() => false);
+              if (backendOk) {
+                await onRefreshConfig?.();
+              }
+              toast.success(
+                cloudOk
+                  ? tr(lang, 'Home layout switch saved & synced globally!', 'ہوم لے آؤٹ سوئچ محفوظ کر کے پوری ایپ پر لاگو کر دیا گیا!')
+                  : tr(lang, 'Home layout switch updated across app!', 'ہوم لے آؤٹ سوئچ پوری ایپ پر اپڈیٹ ہو گیا!')
+              );
+            }}
+          />
+        )}
 
         {/* Dedicated Global Layout Studio */}
         {tab === 'layout' && (
@@ -3612,17 +3702,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           const isPartnerPending = (p: any) =>
             ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status);
 
+          const queryNorm = partnerSearchQuery.trim().toLowerCase();
           const filteredPartners = partners.filter((p) => {
-            if (partnerFilter === 'pending') {
-              return isPartnerPending(p);
-            }
-            if (partnerFilter === 'approved') {
-              return p.verification_status === 'approved';
-            }
-            if (partnerFilter === 'other') {
-              return ['rejected', 'suspended'].includes(p.verification_status);
-            }
-            return true;
+            if (partnerFilter === 'pending' && !isPartnerPending(p)) return false;
+            if (partnerFilter === 'approved' && p.verification_status !== 'approved') return false;
+            if (partnerFilter === 'other' && !['rejected', 'suspended'].includes(p.verification_status)) return false;
+            if (!queryNorm) return true;
+            const hay = `${p.full_name || ''} ${p.phone || ''} ${p.vehicle_number || ''} ${p.vehicle_name || ''} ${p.operating_city || ''} ${p.email || ''} ${p.user_id || ''}`.toLowerCase();
+            return hay.includes(queryNorm);
           });
 
           return (
@@ -3669,48 +3756,68 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
               </div>
 
-              {/* Filter Tabs */}
-              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-white border border-zinc-200 w-fit text-xs font-semibold">
-                {[
-                  { id: 'all' as const, label: tr(lang, `All (${partners.length})`, `تمام (${partners.length})`) },
-                  {
-                    id: 'pending' as const,
-                    label: tr(
-                      lang,
-                      `Pending (${partners.filter(isPartnerPending).length})`,
-                      `زیرِ غور (${partners.filter(isPartnerPending).length})`
-                    ),
-                  },
-                  {
-                    id: 'approved' as const,
-                    label: tr(
-                      lang,
-                      `Approved (${partners.filter((p) => p.verification_status === 'approved').length})`,
-                      `منظور شدہ (${partners.filter((p) => p.verification_status === 'approved').length})`
-                    ),
-                  },
-                  {
-                    id: 'other' as const,
-                    label: tr(
-                      lang,
-                      `Rejected / Suspended (${partners.filter((p) => ['rejected', 'suspended'].includes(p.verification_status)).length})`,
-                      `مسترد / معطل (${partners.filter((p) => ['rejected', 'suspended'].includes(p.verification_status)).length})`
-                    ),
-                  },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setPartnerFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-lg transition-colors ${
-                      partnerFilter === f.id
-                        ? 'bg-ds-gold text-ds-text font-bold'
-                        : 'text-zinc-600 hover:bg-zinc-100'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              {/* Filter Tabs + Captain Quick Search */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-white border border-zinc-200 w-fit text-xs font-semibold">
+                  {[
+                    { id: 'all' as const, label: tr(lang, `All (${partners.length})`, `تمام (${partners.length})`) },
+                    {
+                      id: 'pending' as const,
+                      label: tr(
+                        lang,
+                        `Pending (${partners.filter(isPartnerPending).length})`,
+                        `زیرِ غور (${partners.filter(isPartnerPending).length})`
+                      ),
+                    },
+                    {
+                      id: 'approved' as const,
+                      label: tr(
+                        lang,
+                        `Approved (${partners.filter((p) => p.verification_status === 'approved').length})`,
+                        `منظور شدہ (${partners.filter((p) => p.verification_status === 'approved').length})`
+                      ),
+                    },
+                    {
+                      id: 'other' as const,
+                      label: tr(
+                        lang,
+                        `Rejected / Suspended (${partners.filter((p) => ['rejected', 'suspended'].includes(p.verification_status)).length})`,
+                        `مسترد / معطل (${partners.filter((p) => ['rejected', 'suspended'].includes(p.verification_status)).length})`
+                      ),
+                    },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setPartnerFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg transition-colors ${
+                        partnerFilter === f.id
+                          ? 'bg-ds-gold text-ds-text font-bold'
+                          : 'text-zinc-600 hover:bg-zinc-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={partnerSearchQuery}
+                    onChange={(e) => setPartnerSearchQuery(e.target.value)}
+                    placeholder={tr(lang, 'Filter by name, phone, plate...', 'نام، فون یا نمبر پلیٹ سے تلاش کریں...')}
+                    className="px-3 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs text-ds-text w-56 focus:outline-none focus:border-ds-gold"
+                  />
+                  {partnerSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setPartnerSearchQuery('')}
+                      className="px-2.5 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-bold text-zinc-600 hover:bg-zinc-50"
+                    >
+                      {tr(lang, 'Clear', 'صاف کریں')}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {filteredPartners.length === 0 ? (

@@ -182,13 +182,14 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
   const hasFixedTopHeader = passengerHomeStyle !== 'lite';
   const [daysDropdownOpen, setDaysDropdownOpen] = useState(false);
   const [openTimeMenu, setOpenTimeMenu] = useState<'pickup' | 'dropoff' | null>(null);
-  const [scheduleReviewPromptVisible, setScheduleReviewPromptVisible] = useState(false);
-  const [scheduleReviewAcknowledged, setScheduleReviewAcknowledged] = useState(false);
+  const [scheduleObjectionModalOpen, setScheduleObjectionModalOpen] = useState(false);
+  const [pendingActionAfterObjection, setPendingActionAfterObjection] = useState<'vehicles' | 'routes'>('vehicles');
+  const [scheduleValidationError, setScheduleValidationError] = useState<string | null>(null);
   const timingBoxRef = useRef<HTMLDivElement | null>(null);
 
   const resetScheduleReviewPrompt = () => {
-    setScheduleReviewAcknowledged(false);
-    setScheduleReviewPromptVisible(false);
+    setScheduleValidationError(null);
+    setScheduleObjectionModalOpen(false);
   };
 
   const pickupParts = useMemo(() => parseTimeString(pickupTime || '09:00 AM', 9, 0, 'AM'), [pickupTime]);
@@ -251,17 +252,52 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
     return sorted.map((d) => trDay(lang, d)).join(', ');
   }, [travelDays, lang]);
 
-  const handlePrimaryNext = () => {
-    if (!pickupTime) onChangePickupTime(formatTimeParts(pickupParts));
-    if (returnJourney && !dropoffTime) onChangeDropoffTime(formatTimeParts(dropoffParts));
+  const validateAndOpenObjection = (targetAction: 'vehicles' | 'routes') => {
+    const effectivePickup = pickupTime || formatTimeParts(pickupParts);
+    const effectiveDropoff = dropoffTime || formatTimeParts(dropoffParts);
+    if (!pickupTime) onChangePickupTime(effectivePickup);
+    if (returnJourney && !dropoffTime) onChangeDropoffTime(effectiveDropoff);
     if (!startDate) onChangeStartDate(todayIso);
     if (passengersCount < 1) onChangePassengersCount(1);
-    if (!scheduleReviewAcknowledged) {
-      setScheduleReviewAcknowledged(true);
-      setScheduleReviewPromptVisible(true);
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
+
+    if (travelDays.length === 0) {
+      setScheduleValidationError(
+        tr(
+          lang,
+          'Please select at least 1 travel day before continuing.',
+          'آگے بڑھنے سے پہلے کم از کم 1 سفر کا دن منتخب کریں۔'
+        )
+      );
+      setDaysDropdownOpen(true);
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (returnJourney && formatTimeParts(pickupParts) === formatTimeParts(dropoffParts)) {
+      setScheduleValidationError(
+        tr(
+          lang,
+          'Pick-up time and Return time cannot be the same for a 2-Way ride. Please set your return time.',
+          'دو طرفہ (2-Way) سفر میں پک اپ اور واپسی کا وقت ایک جیسا نہیں ہو سکتا۔ براہِ کرم واپسی کا درست وقت منتخب کریں۔'
+        )
+      );
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    setScheduleValidationError(null);
+    setPendingActionAfterObjection(targetAction);
+    setScheduleObjectionModalOpen(true);
+  };
+
+  const handlePrimaryNext = () => {
+    validateAndOpenObjection('vehicles');
+  };
+
+  const handleConfirmObjectionAndProceed = () => {
+    setScheduleObjectionModalOpen(false);
+    if (pendingActionAfterObjection === 'routes' && onCheckMatchingRoutes) {
+      onCheckMatchingRoutes();
       return;
     }
     onProceedToVehicles();
@@ -294,32 +330,20 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
           </span>
         </div>
 
-        {scheduleReviewPromptVisible && (
+        {scheduleValidationError && (
           <div
             role="alert"
-            className="rounded-2xl border-2 border-[#D4A017] bg-[#FFF8DF] dark:bg-[#241E0F] px-3.5 py-3 shadow-[0_8px_22px_-12px_rgba(212,160,23,0.45)] flex items-start gap-2.5"
+            className="rounded-2xl border-2 border-rose-500 bg-rose-50 dark:bg-rose-950/45 px-3.5 py-3 shadow-sm flex items-start gap-2.5"
           >
-            <span className="w-8 h-8 rounded-xl bg-[#0D0D10] text-[#F5D061] flex items-center justify-center shrink-0 mt-0.5">
+            <span className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 mt-0.5">
               <AlertTriangle className="w-4.5 h-4.5" />
             </span>
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-display text-[13px] font-black text-[#0D0D10] dark:text-[#F7DC84] leading-snug">
-                {tr(
-                  lang,
-                  'Double-check your days, timings & trip type first',
-                  'آگے بڑھنے سے پہلے دن، اوقات اور سفر کی نوعیت چیک کر لیں'
-                )}
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="font-display text-[13px] font-black text-rose-800 dark:text-rose-200 leading-snug">
+                {tr(lang, 'Please fix your schedule first', 'براہِ کرم پہلے شیڈول درست کریں')}
               </p>
-              <p className="text-[11.5px] font-semibold text-zinc-700 dark:text-zinc-200 leading-relaxed">
-                {tr(
-                  lang,
-                  `Selected: ${selectedDaysSummary} · Pick-up ${formatTimeParts(pickupParts)}${
-                    returnJourney ? ` & Return ${formatTimeParts(dropoffParts)} (2-Way)` : ' (1-Way)'
-                  } · ${Math.max(1, passengersCount)} seat${passengersCount > 1 ? 's' : ''}. Tap Next again if everything looks right.`,
-                  `منتخب کردہ: ${selectedDaysSummary} · پک اپ ${formatTimeParts(pickupParts)}${
-                    returnJourney ? ` اور واپسی ${formatTimeParts(dropoffParts)} (آنا جانا)` : ' (یک طرفہ)'
-                  } · ${Math.max(1, passengersCount)} سیٹ۔ اگر سب درست ہے تو نیچے بٹن دوبارہ دبائیں۔`
-                )}
+              <p className="text-[11.5px] font-semibold text-rose-700 dark:text-rose-300 leading-relaxed">
+                {scheduleValidationError}
               </p>
             </div>
           </div>
@@ -747,7 +771,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
               <button
                 type="button"
                 disabled={checkingMatchingRoutes}
-                onClick={onCheckMatchingRoutes}
+                onClick={() => validateAndOpenObjection('routes')}
                 className="pr-no-3d min-h-[28px] px-2.5 py-1 rounded-lg border border-[#E5CF8B] bg-[#FFF9E6] dark:bg-zinc-950 text-[#7A5700] dark:text-[#F5D680] text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer hover:bg-[#FEF2C8] transition-colors"
               >
                 <Route className="w-3 h-3 shrink-0" />
@@ -825,7 +849,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                 }`}
               >
                 {returnJourney && <Check className="w-3 h-3 shrink-0" />}
-                <span>{tr(lang, '2-Way', '2-Way')}</span>
+                <span>{tr(lang, '2-Way', 'آنا جانا (2-Way)')}</span>
               </button>
               <button
                 type="button"
@@ -841,12 +865,104 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                 }`}
               >
                 {!returnJourney && <Check className="w-3 h-3 shrink-0" />}
-                <span>{tr(lang, '1-Way', '1-Way')}</span>
+                <span>{tr(lang, '1-Way', 'یک طرفہ (1-Way)')}</span>
               </button>
             </div>
           </div>
         </div>
       </div>
+
+      {/* SCHEDULE CONFIRMATION OBJECTION MODAL — PREVENTS ACCIDENTAL SKIP OF TIMINGS / DAYS / 2-WAY */}
+      {scheduleObjectionModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3.5"
+          onClick={() => setScheduleObjectionModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border-2 border-[#D4A017] bg-white dark:bg-[#14161F] text-[#0D0D10] dark:text-white p-4 sm:p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <span className="pr-no-recolor w-10 h-10 rounded-2xl bg-[#0D0D10] text-[#F5D061] border border-[#D4A017]/70 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <h3 className="font-display text-base font-black leading-snug">
+                  {tr(lang, 'Confirm Schedule Before Proceeding', 'آگے بڑھنے سے پہلے شیڈول کنفرم کریں')}
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  {tr(
+                    lang,
+                    'Please verify your travel days, timings, seats, and 2-Way / 1-Way trip selection:',
+                    'براہِ کرم اپنے دن، اوقات، سیٹیں اور آنا جانا / یک طرفہ انتخاب چیک کر لیں:'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E5DEC9] dark:border-zinc-800 bg-[#FAF8F2] dark:bg-zinc-900/80 divide-y divide-[#ECE6D6] dark:divide-zinc-800 text-xs">
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="font-semibold text-zinc-500 dark:text-zinc-400">
+                  {tr(lang, 'Package & Days', 'پیکیج اور دن')}
+                </span>
+                <span className="font-extrabold text-end">
+                  {selectedPackageDays} {tr(lang, 'Days', 'دن')} · {selectedDaysSummary}
+                </span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="font-semibold text-zinc-500 dark:text-zinc-400">
+                  {tr(lang, 'Pick-up Time', 'پک اپ وقت')}
+                </span>
+                <span dir="ltr" className="font-mono font-black tabular-nums">
+                  {formatTimeParts(pickupParts)}
+                </span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="font-semibold text-zinc-500 dark:text-zinc-400">
+                  {tr(lang, 'Trip Type', 'سفر کی نوعیت')}
+                </span>
+                <span className="font-extrabold text-[#9A6E08] dark:text-[#F5D061]">
+                  {returnJourney
+                    ? tr(lang, `2-Way · Return ${formatTimeParts(dropoffParts)}`, `آنا جانا (2-Way) · واپسی ${formatTimeParts(dropoffParts)}`)
+                    : tr(lang, '1-Way Only (No Return)', 'صرف یک طرفہ (1-Way)')}
+                </span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="font-semibold text-zinc-500 dark:text-zinc-400">
+                  {tr(lang, 'Seats', 'سیٹیں')}
+                </span>
+                <span className="font-extrabold tabular-nums">
+                  {Math.max(1, passengersCount)} {tr(lang, passengersCount > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setScheduleObjectionModalOpen(false)}
+                className="pr-no-3d min-h-[46px] px-3 py-2.5 rounded-xl border border-[#D4CBB4] dark:border-zinc-700 bg-white dark:bg-zinc-900 font-extrabold text-xs sm:text-sm text-[#0D0D10] dark:text-white cursor-pointer"
+              >
+                {tr(lang, 'Edit Schedule', 'تبدیل کریں')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmObjectionAndProceed}
+                className="pr-no-3d pr-no-recolor min-h-[46px] px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#F3D37A] via-[#DBA92F] to-[#B78216] text-[#0D0D10] font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <Check className="w-4 h-4 stroke-[2.8] shrink-0" />
+                <span>
+                  {pendingActionAfterObjection === 'routes'
+                    ? tr(lang, 'View Shared Routes', 'روٹس دیکھیں')
+                    : tr(lang, 'Yes, Continue', 'جی ہاں، آگے بڑھیں')}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* PINNED SINGLE-TAP BOTTOM ACTION BAR */}
       <div className="fixed bottom-0 left-0 right-0 md:left-64 z-30 bg-[#FAF8F2]/96 dark:bg-ds-obsidian/96 border-t border-[#DDD5C1] dark:border-zinc-800 px-3.5 pt-2.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">
@@ -865,11 +981,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
             onClick={handlePrimaryNext}
             className="pr-no-3d pr-no-recolor flex-1 min-h-[46px] px-4 py-2.5 rounded-xl font-extrabold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-all cursor-pointer bg-gradient-to-r from-[#F3D37A] via-[#DBA92F] to-[#B78216] hover:brightness-105 text-[#0D0D10] border border-[#C69218]/60 shadow-[0_6px_18px_rgba(212,160,23,0.34)]"
           >
-            <span>
-              {scheduleReviewPromptVisible
-                ? tr(lang, 'Confirm & Choose Vehicle', 'تصدیق کریں اور گاڑی دیکھیں')
-                : tr(lang, 'Choose Vehicle & Fare', 'گاڑی اور کرایہ دیکھیں')}
-            </span>
+            <span>{tr(lang, 'Choose Vehicle & Fare', 'گاڑی اور کرایہ دیکھیں')}</span>
             <ArrowRight className={`w-4 h-4 stroke-[2.5] shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
           </button>
         </div>

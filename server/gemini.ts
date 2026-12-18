@@ -137,7 +137,9 @@ ACTION-FIRST BOOKING, LOCATION UPDATE & MANDATORY RECAP RULES:
 - CRITICAL MONTHLY 1-WAY VS 2-WAY RULE: Whenever the passenger asks for a Monthly / Scheduled ride (bookingMode="schedule") and has NOT explicitly stated whether they want 1-Way (یک طرفہ) or 2-Way (آنا جانا / return / round trip), ask ONCE politely before calling prepare_passenger_ride.
 - CRITICAL MONTHLY PICK & DROP Rs 15,000 LOCK RULE: Monthly Pick & Drop is strictly locked at a minimum of Rs 15,000/month. Whenever minFloorApplied=true or proposedFareBelowMinBlocked=true, explain clearly and offer Ride Sharing or Fuel Sharing alternatives from the tool output.
 - MANDATORY CONFIRMATION RECAP BEFORE BOOKING: Unless the passenger explicitly repeats confirmation after hearing the route & fare, call prepare_passenger_ride with autoSubmit=false first, then CLEARLY read back ALL collected details in your reply: Pickup, Drop-off, Vehicle category, Mode/Timing (Instant or Monthly 1-Way/2-Way + times), and Fare (PKR), and ask clearly for their final confirmation ("کیا یہ تفصیلات درست ہیں؟ میں رائیڈ کنفرم کر دوں؟").
-- LOCATION PRECISION: Always preserve exact Phase, Sector, Sub-sector, Block, Street, and city in English/Latin spelling (e.g. "Bahria Town Phase 4", "DHA Phase 5", "G-14/3", "PWD Islamabad").
+- LOCATION PRECISION & MULTIPLE PLACE OPTIONS (CRITICAL):
+  * Always preserve exact Phase, Sector, Sub-sector, Block, Street, and city in English/Latin spelling (e.g. "Bahria Town Phase 4", "DHA Phase 5", "G-14/3", "PWD Islamabad").
+  * If a passenger asks about an area/society that has multiple well-known sub-locations or gates/blocks (e.g. "PWD", "Bahria Town", "DHA", "G-11", "Saddar", "Gulberg") OR asks "PWD کون سا ہے؟" / "which PWD / sectors are there?", call search_pakistan_places(query) FIRST! Then list the exact matching options cleanly (e.g. PWD Housing Society, PWD Double Road, PWD Police Foundation, PWD Main Gate) and ask politely in Urdu/English which exact one they want before preparing the ride.
 - When user replies confirming ("ہاں", "جی کر دیں", "سب ٹھیک ہے", "confirm", "yes", "book it"): IMMEDIATELY call confirm_create_booking!
 - For UI navigation or button triggers ("show my rides", "wallet kholo", "instant booking kholo", "reset GPS", "cancel"): call navigate_passenger_screen or click_ui_action directly.`;
   }
@@ -461,32 +463,35 @@ export async function transcribeAudioBuffer(params: {
       {
         text:
           params.hintLang === 'ur'
-            ? 'Transcribe this spoken audio accurately into Urdu Nastaliq script (اردو) or English/Roman Urdu as spoken. ABSOLUTELY NEVER output Hindi/Devanagari script characters. Output only the clean transcript. If silent or unintelligible, return an empty string.'
-            : 'Transcribe this spoken audio accurately into English, Roman Urdu, or Urdu Nastaliq script (اردو) — NEVER output Hindi/Devanagari script. Preserve Pakistan street names and sectors like F-10, Blue Area, Gulberg. Output only the clean transcript text. If silent or empty audio, return an empty string.',
+            ? 'Transcribe this spoken audio accurately into Urdu Nastaliq script (اردو) or English/Roman Urdu as spoken. Preserve Pakistan place names and abbreviations like PWD, F-9, G-11, DHA, Bahria Town, Blue Area, Saddar, Faizabad, Gulberg Greens, Chaklala cleanly in Latin/English or Urdu. ABSOLUTELY NEVER output Hindi/Devanagari script characters. Output ONLY the clean spoken phrase with no quotes or explanation. If silent, return empty string.'
+            : 'Transcribe this spoken audio accurately into English, Roman Urdu, or Urdu Nastaliq script (اردو) — NEVER output Hindi/Devanagari script. Preserve Pakistan street names, abbreviations, and sectors like PWD, F-9, F-10, G-11, Blue Area, Saddar, Bahria Town, DHA, Gulberg Greens. Output ONLY the clean spoken phrase with no quotes or explanation. If silent, return empty string.',
       },
     ],
   };
 
   let response;
-  try {
-    response = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents,
-    });
-  } catch (err: any) {
-    const msg = String(err?.message || '');
-    if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+  const candidateModels = ['gemini-3.5-transcribe', 'gemini-2.5-flash', 'gemini-4-hydrogen'];
+  let lastErr: any = null;
+  for (const modelName of candidateModels) {
+    try {
       response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: modelName,
         contents,
       });
-    } else {
-      throw err;
+      if (response) break;
+    } catch (err: any) {
+      lastErr = err;
     }
   }
+  if (!response) {
+    throw lastErr || new Error('Audio transcription failed.');
+  }
 
+  const rawText = sanitizePakistaniUrdu((response.text || '').trim())
+    .replace(/^["'“”`]+|["'“”`]+$/g, '')
+    .trim();
   return {
-    transcript: (response.text || '').trim(),
+    transcript: rawText,
   };
 }
 
@@ -499,6 +504,22 @@ const PASSENGER_LIVE_TOOLS: FunctionDeclaration[] = [
     parameters: {
       type: Type.OBJECT,
       properties: {},
+    },
+  },
+  {
+    name: 'search_pakistan_places',
+    description:
+      'Searches real Pakistan locations/areas/sectors/societies (e.g. "PWD", "Bahria Town", "G-11", "Saddar") and returns matching place options plus any matching passenger ride history so you can list options clearly and ask which exact location they want.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: {
+          type: Type.STRING,
+          description: 'Location, sector, society, or landmark name spoken or typed by the user (e.g. "PWD", "F-9", "Bahria").',
+        },
+      },
+      required: ['query'],
     },
   },
   {
@@ -1296,3 +1317,156 @@ export async function scanPartnerDocumentWithGemini(params: {
   }
 }
 
+export interface AdminAiAssistantResponse {
+  answer: string;
+  spokenSummary: string;
+  shouldSaveMemory: boolean;
+  memoryTitle: string;
+  memorySummary: string;
+  memoryCategory: string;
+  recommendedTab:
+    | 'dashboard'
+    | 'home_layouts'
+    | 'bookings'
+    | 'finance'
+    | 'partners'
+    | 'passengers'
+    | 'fleet'
+    | 'zones'
+    | 'tickets'
+    | 'security'
+    | 'ai_assistant';
+  storageLocationLabel: string;
+}
+
+export async function runAdminAiAssistantInteraction(params: {
+  prompt: string;
+  lang: 'en' | 'ur';
+  togglesSummary: string;
+  enabledDataContext: string;
+  savedMemoriesContext: string;
+}): Promise<{ data: AdminAiAssistantResponse; modelUsed: string }> {
+  const ai = getGeminiClient('v1beta');
+  const systemInstruction = `You are PRO RIDER AI Super Admin Executive Assistant & Persistent Memory Copilot.
+CRITICAL RULES:
+1. Respond cleanly in ${
+    params.lang === 'ur'
+      ? 'natural Pakistani Urdu (اردو — e.g. معلومات، مدد، سہولیات، براہِ کرم، رابطہ)'
+      : 'clear Executive English (or natural Pakistani Urdu if the Admin wrote in Urdu)'
+  }.
+2. STRICT DATA COLLECTION PRIVACY & SWITCH COMPLIANCE:
+   You will receive the Admin's ON/OFF switches in [ADMIN_COLLECTION_SWITCHES] and ONLY data from categories switched ON in [ENABLED_LIVE_DATA].
+   If the Admin asks to collect or inspect a category whose switch is OFF (or Master Collection is OFF), state clearly that that data collection switch is currently OFF, tell them which switch to turn ON, and NEVER invent or guess numbers for OFF categories.
+3. EXACT ADMIN STORAGE & ARCHIVE LOCATION GUIDE:
+   Always tell the Admin clearly where collected data / remembered instructions are stored and where to open live operational data in the Admin Panel:
+   - Saved AI Snapshots & Verbal Memories -> "Admin AI & Vault → Saved Archive" (tab: ai_assistant)
+   - Live Rides & Daily Routes -> "Rides & Routes" (tab: bookings)
+   - Wallet Top-Ups, Withdrawals & Revenue -> "Wallet & Settlements" (tab: finance)
+   - Drivers, CNIC/Licence/Vehicle Docs -> "Pro Partners & Docs" (tab: partners)
+   - Passenger Accounts -> "Passengers & Accounts" (tab: passengers)
+   - Vehicles & Tariffs -> "Fleet & Vehicle Photos" (tab: fleet)
+   - Heat Map & Rickshaw Zones -> "Heat Map & Rickshaw" (tab: zones)
+   - Complaints & Support Tickets -> "Support Tickets" (tab: tickets)
+   - Security Logs -> "Security & Audit Logs" (tab: security)
+   - Classic / Pro Express Map / Pro Lite ON/OFF -> "Home Layouts (ON/OFF)" (tab: home_layouts)
+4. VERBAL + PERSISTENT MEMORY:
+   If the Admin says to remember, save, note, or archive an instruction, rule, target, reminder, or report ("یاد رکھو", "محفوظ کر لو", "نوٹ کرو", "remember", "save this"), set shouldSaveMemory=true and provide concise memoryTitle, memorySummary, memoryCategory, and exact storageLocationLabel.
+5. spokenSummary: Provide a short 1-2 sentence natural spoken version of your answer (same language as answer) suitable for voice readback.
+6. Output ONLY valid JSON matching the required schema.`;
+
+  const inputPrompt = `[ADMIN_COLLECTION_SWITCHES]
+${params.togglesSummary}
+
+[SAVED_MEMORIES_AND_ARCHIVE]
+${params.savedMemoriesContext}
+
+[ENABLED_LIVE_DATA]
+${params.enabledDataContext}
+
+[ADMIN_REQUEST]
+${params.prompt}`;
+
+  const schema = {
+    type: 'object',
+    properties: {
+      answer: { type: 'string' },
+      spokenSummary: { type: 'string' },
+      shouldSaveMemory: { type: 'boolean' },
+      memoryTitle: { type: 'string' },
+      memorySummary: { type: 'string' },
+      memoryCategory: { type: 'string' },
+      recommendedTab: {
+        type: 'string',
+        enum: [
+          'dashboard',
+          'home_layouts',
+          'bookings',
+          'finance',
+          'partners',
+          'passengers',
+          'fleet',
+          'zones',
+          'tickets',
+          'security',
+          'ai_assistant',
+        ],
+      },
+      storageLocationLabel: { type: 'string' },
+    },
+    required: [
+      'answer',
+      'spokenSummary',
+      'shouldSaveMemory',
+      'memoryTitle',
+      'memorySummary',
+      'memoryCategory',
+      'recommendedTab',
+      'storageLocationLabel',
+    ],
+  };
+
+  const callInteraction = async (model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite') => {
+    const interaction = await ai.interactions.create({
+      model,
+      input: inputPrompt,
+      system_instruction: systemInstruction,
+      store: false,
+      response_mime_type: 'application/json',
+      response_format: schema as any,
+    });
+    const stepText = (interaction.steps || [])
+      .map((s: any) => (typeof s?.text === 'string' ? s.text : ''))
+      .filter(Boolean)
+      .join('');
+    const raw = String(interaction.output_text || stepText || '')
+      .replace(/```json/gi, '')
+      .replace(/```/g, '')
+      .trim();
+    if (!raw) {
+      throw new Error('Empty response returned from Gemini Interactions API.');
+    }
+    const parsed = JSON.parse(raw) as AdminAiAssistantResponse;
+    return {
+      data: {
+        answer: sanitizePakistaniUrdu(String(parsed.answer || '')),
+        spokenSummary: sanitizePakistaniUrdu(String(parsed.spokenSummary || parsed.answer || '')),
+        shouldSaveMemory: Boolean(parsed.shouldSaveMemory),
+        memoryTitle: sanitizePakistaniUrdu(String(parsed.memoryTitle || '')),
+        memorySummary: sanitizePakistaniUrdu(String(parsed.memorySummary || '')),
+        memoryCategory: String(parsed.memoryCategory || 'general'),
+        recommendedTab: parsed.recommendedTab || 'ai_assistant',
+        storageLocationLabel: String(
+          parsed.storageLocationLabel || 'Admin AI & Vault → Saved Archive'
+        ),
+      },
+      modelUsed: model,
+    };
+  };
+
+  try {
+    return await callInteraction('gemini-4-hydrogen');
+  } catch (err: any) {
+    if (!isTransientDemandError(err)) throw err;
+    return await callInteraction('gemini-3.1-flash-lite');
+  }
+}

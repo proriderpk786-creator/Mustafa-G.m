@@ -29,6 +29,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   masterLayoutPack: 'gold_studio_pro',
   passengerHomeModeLayout: 'curved_podium',
   passengerHomeStyle: 'lite',
+  enabledPassengerHomeStyles: ['classic', 'map_express', 'lite'],
   driverHomeStyle: 'general',
   fleetStepLayout: 'studio_lineup',
   timePickerLayout: 'classic',

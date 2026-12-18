@@ -186,6 +186,7 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
     uiScale,
     setUiScale,
     passengerHomeStyle,
+    enabledPassengerHomeStyles,
     hasLocalHomeStyleOverride,
     setPassengerHomeStyle,
     resetPassengerHomeStyleToAdmin,
@@ -796,7 +797,9 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {PASSENGER_HOME_STYLES.map((style) => {
+              {PASSENGER_HOME_STYLES.filter((s) =>
+                enabledPassengerHomeStyles.includes(s.id)
+              ).map((style) => {
                 const active = passengerHomeStyle === style.id;
                 const isAdminDefault = (uiControls.passengerHomeStyle || 'lite') === style.id;
                 return (

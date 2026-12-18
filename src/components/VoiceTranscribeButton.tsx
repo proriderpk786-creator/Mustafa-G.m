@@ -11,15 +11,19 @@ interface VoiceTranscribeButtonProps {
   compact?: boolean;
   autoStopOnSilence?: boolean;
   onTranscript: (text: string) => void;
+  onInterimTranscript?: (text: string) => void;
+  onListeningChange?: (listening: boolean) => void;
   onError?: (message: string) => void;
   title?: string;
+  variant?: 'default' | 'on-emerald';
 }
 
-const SILENCE_RMS_THRESHOLD = 0.015;
-const SILENCE_HOLD_MS = 1050;
-const MIN_RECORD_BEFORE_STOP_MS = 850;
-const NO_SPEECH_TIMEOUT_MS = 4800;
-const MAX_RECORDING_MS = 12000;
+// High-sensitivity thresholds so even soft mobile speech is picked up cleanly
+const SILENCE_RMS_THRESHOLD = 0.0045;
+const SILENCE_HOLD_MS = 1350;
+const MIN_RECORD_BEFORE_STOP_MS = 900;
+const NO_SPEECH_TIMEOUT_MS = 6800;
+const MAX_RECORDING_MS = 14000;
 
 export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
   lang = 'en',
@@ -27,21 +31,47 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
   compact = true,
   autoStopOnSilence = true,
   onTranscript,
+  onInterimTranscript,
+  onListeningChange,
   onError,
   title = 'Speak to transcribe audio',
+  variant = 'default',
 }) => {
   const { isDark } = useTheme();
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const speechRecRef = useRef<any>(null);
+  const speechCapturedRef = useRef<boolean>(false);
+  const lastInterimRef = useRef<string>('');
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const vadTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
+  const emitListening = (active: boolean) => {
+    setRecording(active);
+    onListeningChange?.(active);
+  };
+
+  const stopSpeechRec = () => {
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.onresult = null;
+        speechRecRef.current.onerror = null;
+        speechRecRef.current.onend = null;
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+    }
+  };
+
   const stopSilenceMonitor = () => {
     if (vadTimerRef.current !== null) {
       window.clearInterval(vadTimerRef.current);
+      window.clearTimeout(vadTimerRef.current);
       vadTimerRef.current = null;
     }
     if (audioCtxRef.current) {
@@ -62,6 +92,7 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
 
   useEffect(() => {
     return () => {
+      stopSpeechRec();
       try {
         if (recorderRef.current && recorderRef.current.state !== 'inactive') {
           recorderRef.current.stop();
@@ -76,6 +107,7 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
 
   const stopRecorderSafely = () => {
     stopSilenceMonitor();
+    stopSpeechRec();
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       try {
         recorderRef.current.stop();
@@ -83,32 +115,158 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
         // ignore stop race
       }
     }
-    setRecording(false);
+    emitListening(false);
+  };
+
+  const deliverTranscript = (raw: string) => {
+    const clean = String(raw || '').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim();
+    if (!clean || speechCapturedRef.current) return false;
+    speechCapturedRef.current = true;
+    onTranscript(clean);
+    return true;
   };
 
   const handleToggle = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (recording && recorderRef.current) {
+    if (recording) {
+      // If user taps stop manually while we already have interim text, use it immediately
+      const pendingInterim = lastInterimRef.current.trim();
       stopRecorderSafely();
+      if (pendingInterim && !speechCapturedRef.current) {
+        deliverTranscript(pendingInterim);
+      }
       return;
     }
 
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      onError?.('Microphone recording is not supported in this browser.');
+    speechCapturedRef.current = false;
+    lastInterimRef.current = '';
+
+    const SpeechRec =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+
+    const hasMediaRecorder =
+      Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+
+    if (!SpeechRec && !hasMediaRecorder) {
+      onError?.(
+        tr(
+          lang,
+          'Microphone voice search is unavailable in this browser.',
+          'اس براؤزر میں مائیک وائس سرچ دستیاب نہیں ہے۔'
+        )
+      );
       return;
     }
 
+    // 1. Start fast live Web Speech API in parallel when available for instant response + live interim text
+    let speechOnlyMode = !hasMediaRecorder;
+    if (SpeechRec) {
+      try {
+        const rec = new SpeechRec();
+        // en-PK handles Pakistani English + Roman Urdu sector/landmark names ("PWD", "F-10", "Bahria") cleanly;
+        // ur-PK handles full Urdu speech cleanly.
+        rec.lang = lang === 'ur' ? 'ur-PK' : 'en-PK';
+        rec.interimResults = true;
+        rec.continuous = false;
+        rec.maxAlternatives = 3;
+        speechRecRef.current = rec;
+
+        rec.onresult = (ev: any) => {
+          let finalText = '';
+          let interimText = '';
+          for (let i = ev.resultIndex || 0; i < (ev.results?.length || 0); i += 1) {
+            const res = ev.results[i];
+            const piece = String(res?.[0]?.transcript || '').trim();
+            if (!piece) continue;
+            if (res.isFinal) {
+              finalText = finalText ? `${finalText} ${piece}` : piece;
+            } else {
+              interimText = interimText ? `${interimText} ${piece}` : piece;
+            }
+          }
+          if (interimText) {
+            lastInterimRef.current = interimText;
+            onInterimTranscript?.(interimText);
+          }
+          if (finalText) {
+            lastInterimRef.current = finalText;
+            onInterimTranscript?.(finalText);
+            if (deliverTranscript(finalText)) {
+              stopRecorderSafely();
+            }
+          }
+        };
+
+        rec.onerror = () => {
+          speechRecRef.current = null;
+          if (speechOnlyMode) {
+            emitListening(false);
+            if (lastInterimRef.current.trim()) {
+              deliverTranscript(lastInterimRef.current);
+            } else {
+              onError?.(
+                tr(
+                  lang,
+                  'Could not hear clearly — tap mic & speak closer.',
+                  'آواز واضح نہیں سنی جا سکی — مائیک دبا کر قریب سے بولیں۔'
+                )
+              );
+            }
+          }
+        };
+
+        rec.onend = () => {
+          speechRecRef.current = null;
+          if (!speechCapturedRef.current && lastInterimRef.current.trim()) {
+            if (deliverTranscript(lastInterimRef.current)) {
+              stopRecorderSafely();
+              return;
+            }
+          }
+          if (speechOnlyMode) {
+            emitListening(false);
+          }
+        };
+
+        rec.start();
+        if (speechOnlyMode) {
+          emitListening(true);
+          return;
+        }
+      } catch {
+        speechRecRef.current = null;
+        if (speechOnlyMode) {
+          emitListening(false);
+          return;
+        }
+      }
+    }
+
+    // 2. High-gain MediaRecorder with autoGainControl + Gemini /api/ai/transcribe backup
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       streamRef.current = stream;
       chunksRef.current = [];
       const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : MediaRecorder.isTypeSupported('audio/webm')
         ? 'audio/webm'
-        : 'audio/mp4';
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
 
-      const recorder = new MediaRecorder(stream, { mimeType: preferredMime });
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -119,11 +277,32 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
 
       recorder.onstop = async () => {
         stopTracks();
-        const blob = new Blob(chunksRef.current, { type: preferredMime });
+        stopSpeechRec();
+        const activeMime = preferredMime || recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: activeMime });
         chunksRef.current = [];
-        if (blob.size < 250) {
+
+        // If Web Speech API already succeeded, skip redundant server upload
+        if (speechCapturedRef.current) {
           return;
         }
+
+        // If Web Speech captured strong interim text right as silence triggered, use it if audio is tiny
+        if (blob.size < 250) {
+          if (lastInterimRef.current.trim()) {
+            deliverTranscript(lastInterimRef.current);
+          } else {
+            onError?.(
+              tr(
+                lang,
+                'No speech heard — tap mic and speak place name clearly.',
+                'آواز سنائی نہیں دی — مائیک دبا کر جگہ کا نام واضح بولیں۔'
+              )
+            );
+          }
+          return;
+        }
+
         setTranscribing(true);
         try {
           const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -136,33 +315,46 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
             method: 'POST',
             body: {
               audioBase64: dataUrl,
-              mimeType: preferredMime.split(';')[0],
+              mimeType: activeMime.split(';')[0],
               lang,
             },
           });
           const clean = String(res.transcript || '').trim();
           if (clean) {
-            onTranscript(clean);
+            deliverTranscript(clean);
+          } else if (lastInterimRef.current.trim()) {
+            deliverTranscript(lastInterimRef.current);
           } else {
-            onError?.('No speech detected. Try speaking closer to the mic.');
+            onError?.(
+              tr(
+                lang,
+                'No speech detected — try speaking a little closer to the mic.',
+                'آواز واضح نہیں آئی — مائیک کے ذرا قریب بول کر کوشش کریں۔'
+              )
+            );
           }
         } catch (err: any) {
-          onError?.(
-            isNotFoundOrOfflineError(err)
-              ? tr(
-                  lang,
-                  'Voice transcription endpoint (/api/ai/transcribe) is unavailable offline/404.',
-                  'آواز ٹرانسکرائب سروس اس وقت دستیاب نہیں ہے (404/آف لائن)۔'
-                )
-              : err?.message || 'Audio transcription failed'
-          );
+          if (lastInterimRef.current.trim()) {
+            deliverTranscript(lastInterimRef.current);
+          } else {
+            onError?.(
+              isNotFoundOrOfflineError(err)
+                ? tr(
+                    lang,
+                    'Voice service is temporarily offline.',
+                    'وائس سروس اس وقت آف لائن ہے۔'
+                  )
+                : err?.message ||
+                    tr(lang, 'Could not transcribe audio. Try again.', 'آواز سمجھ نہیں آئی، دوبارہ کوشش کریں۔')
+            );
+          }
         } finally {
           setTranscribing(false);
         }
       };
 
-      recorder.start();
-      setRecording(true);
+      recorder.start(250);
+      emitListening(true);
 
       if (autoStopOnSilence && typeof window !== 'undefined') {
         const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
@@ -174,6 +366,9 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
           try {
             const ctx: AudioContext = new AudioCtx();
             audioCtxRef.current = ctx;
+            if (ctx.state === 'suspended') {
+              void ctx.resume().catch(() => {});
+            }
             const source = ctx.createMediaStreamSource(stream);
             const analyser = ctx.createAnalyser();
             analyser.fftSize = 1024;
@@ -192,7 +387,7 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
                 sumSq += buffer[i] * buffer[i];
               }
               const rms = Math.sqrt(sumSq / buffer.length);
-              if (rms >= SILENCE_RMS_THRESHOLD) {
+              if (rms >= SILENCE_RMS_THRESHOLD || lastInterimRef.current.length > 0) {
                 heardSpeech = true;
                 lastSpeechAt = now;
               }
@@ -208,15 +403,28 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
               }
             }, 90);
           } catch {
-            vadTimerRef.current = window.setTimeout(() => stopRecorderSafely(), 5000);
+            vadTimerRef.current = window.setTimeout(() => stopRecorderSafely(), 5500);
           }
         } else {
-          vadTimerRef.current = window.setTimeout(() => stopRecorderSafely(), 5000);
+          vadTimerRef.current = window.setTimeout(() => stopRecorderSafely(), 5500);
         }
       }
     } catch {
       stopTracks();
-      onError?.('Microphone permission denied. Allow mic access to transcribe speech.');
+      if (speechRecRef.current) {
+        // Keep Web Speech running if getUserMedia failed while SpeechRecognition is active
+        speechOnlyMode = true;
+        emitListening(true);
+        return;
+      }
+      emitListening(false);
+      onError?.(
+        tr(
+          lang,
+          'Microphone permission denied. Please allow mic access.',
+          'مائیک کی اجازت نہیں ملی — براہِ کرم مائیک آن کریں۔'
+        )
+      );
     }
   };
 
@@ -225,29 +433,41 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
       type="button"
       disabled={disabled || transcribing}
       onClick={handleToggle}
-      title={recording ? tr(lang, 'Listening… auto-captures on pause', 'سن رہا ہے… بولنے پر خود کیپچر ہو گا') : title}
+      title={
+        recording
+          ? tr(lang, 'Listening… speak place name', 'سن رہا ہے… جگہ کا نام بولیں')
+          : title
+      }
       aria-label={recording ? 'Listening voice recording' : 'Voice audio transcription'}
-      className={`inline-flex items-center justify-center rounded-lg transition-colors shrink-0 ${
-        compact ? 'p-2' : 'px-3 py-2 gap-1.5 text-xs font-semibold'
+      className={`pr-no-3d inline-flex items-center justify-center rounded-xl transition-all shrink-0 cursor-pointer ${
+        compact ? 'min-w-[36px] min-h-[36px] p-2' : 'px-3 py-2 gap-1.5 text-xs font-semibold'
       } ${
         recording
-          ? 'bg-red-600 text-white animate-pulse'
+          ? 'bg-red-600 text-white ring-2 ring-red-400/60 shadow-[0_0_14px_rgba(239,68,68,0.55)] animate-pulse'
           : transcribing
-          ? 'bg-amber-100 text-ds-gold-deep'
+          ? 'bg-amber-200 text-[#111318]'
+          : variant === 'on-emerald'
+          ? 'bg-white/18 hover:bg-white/28 text-white border border-white/35'
           : isDark
           ? 'text-zinc-200 hover:text-ds-gold-bright hover:bg-zinc-800 border border-zinc-700'
           : 'text-zinc-700 hover:text-ds-text hover:bg-zinc-100 border border-zinc-200'
       } disabled:opacity-40`}
     >
       {transcribing ? (
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <Loader2 className="w-4 h-4 animate-spin" />
       ) : recording ? (
         <Square className="w-3.5 h-3.5 fill-current" />
       ) : (
-        <Mic className="w-3.5 h-3.5" />
+        <Mic className="w-4 h-4 stroke-[2.2]" />
       )}
       {!compact && (
-        <span>{transcribing ? 'Transcribing...' : recording ? 'Listening...' : 'Voice Input'}</span>
+        <span>
+          {transcribing
+            ? tr(lang, 'Hearing...', 'سمجھ رہا ہے...')
+            : recording
+            ? tr(lang, 'Listening...', 'سن رہا ہے...')
+            : tr(lang, 'Voice', 'مائیک')}
+        </span>
       )}
     </button>
   );

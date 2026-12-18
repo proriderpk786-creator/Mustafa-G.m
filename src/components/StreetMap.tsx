@@ -84,6 +84,33 @@ function formatDistinctMarkerLabel(fullName: string, plate?: string): string {
   return first.length > 14 ? `${first.slice(0, 13)}…` : first;
 }
 
+function resolvePublicPartnerCategoryLabel(vehicleCategoryId?: string | null, vehicleLabel?: string | null): string {
+  const canonical = normalizeFleetCategoryId(vehicleCategoryId, vehicleLabel);
+  if (canonical === 'fleet-bike') return 'Moto';
+  if (canonical === 'fleet-rickshaw') return 'Auto';
+  if (canonical === 'fleet-economy') return 'Economy';
+  if (canonical === 'fleet-comfort') return 'Comfort';
+  if (canonical === 'fleet-comfort-plus') return 'Comfort+';
+  if (canonical === 'fleet-suv') return 'SUV';
+  if (canonical === 'fleet-van-7' || canonical === 'fleet-van-12' || canonical === 'fleet-van-15') return 'Van';
+  if (canonical === 'fleet-coaster') return 'Coaster';
+  return '';
+}
+
+function formatMapPartnerLabel(
+  pm: PartnerMarker,
+  mode: 'public_minimal' | 'public_category' | 'admin_full'
+): string {
+  if (mode === 'admin_full') {
+    return formatDistinctMarkerLabel(pm.name, pm.plate);
+  }
+  if (mode === 'public_category') {
+    const cat = resolvePublicPartnerCategoryLabel(pm.vehicleCategoryId, pm.vehicle);
+    return cat ? `PRO · ${cat}` : 'PRO';
+  }
+  return 'PRO';
+}
+
 export interface MapFocusTarget {
   lat: number;
   lng: number;
@@ -115,6 +142,8 @@ interface StreetMapProps {
   fitFocusMode?: 'route' | 'passenger_driver';
   liveRouteTarget?: 'pickup' | 'dropoff' | null;
   partnerMarkers?: PartnerMarker[];
+  partnerDisplayMode?: 'public_minimal' | 'public_category' | 'admin_full';
+  onInspectPartnerInAdmin?: (partner: PartnerMarker) => void;
   zones?: ServiceZone[];
   demandData?: DemandMapData | null;
   demandAudience?: 'partner' | 'passenger';
@@ -1509,6 +1538,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   fitFocusMode = 'route',
   liveRouteTarget = null,
   partnerMarkers = [],
+  partnerDisplayMode = 'public_minimal',
+  onInspectPartnerInAdmin,
   zones = [],
   demandData = null,
   demandAudience = 'passenger',
@@ -1814,7 +1845,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             routeStops={safeRouteStops}
             route={route}
             partnerMarkers={safePartnerMarkers}
-            onPartnerSelect={(pm) => setSelectedPartnerMarker(pm)}
+            partnerDisplayMode={partnerDisplayMode}
+            onPartnerSelect={partnerDisplayMode === 'admin_full' ? (pm) => setSelectedPartnerMarker(pm) : undefined}
             livePartner={safeLivePartner}
             passengerLive={safePassengerLive}
             zones={zones}
@@ -2036,48 +2068,62 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               </AdvancedMarker>
             )}
 
-            {safePartnerMarkers.map(
-              (pm) =>
-                isValidGpsCoord(pm.lat, pm.lng) && (
-                  <AdvancedMarker
-                    key={pm.id}
-                    position={{ lat: pm.lat, lng: pm.lng }}
-                    title={pm.name}
-                    onClick={() => {
-                      setActiveInfo(null);
-                      setSelectedPartnerMarker(pm);
-                    }}
+            {safePartnerMarkers.map((pm) => {
+              if (!isValidGpsCoord(pm.lat, pm.lng)) return null;
+              const isAdminMap = partnerDisplayMode === 'admin_full';
+              const badgeLabel = formatMapPartnerLabel(pm, partnerDisplayMode);
+              return (
+                <AdvancedMarker
+                  key={pm.id}
+                  position={{ lat: pm.lat, lng: pm.lng }}
+                  title={badgeLabel}
+                  onClick={
+                    isAdminMap
+                      ? () => {
+                          setActiveInfo(null);
+                          setSelectedPartnerMarker(pm);
+                        }
+                      : undefined
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={
+                      isAdminMap
+                        ? (e) => {
+                            e.stopPropagation();
+                            setActiveInfo(null);
+                            setSelectedPartnerMarker(pm);
+                          }
+                        : undefined
+                    }
+                    className={`flex flex-col items-center pointer-events-auto group focus:outline-none ${
+                      isAdminMap ? 'cursor-pointer' : 'cursor-default'
+                    }`}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveInfo(null);
-                        setSelectedPartnerMarker(pm);
-                      }}
-                      className="flex flex-col items-center pointer-events-auto cursor-pointer group focus:outline-none"
+                    <div
+                      className={`w-8 h-8 rounded-xl bg-ds-obsidian border-2 flex items-center justify-center shadow-xl transition-transform ${
+                        isAdminMap ? 'group-hover:scale-110' : ''
+                      } ${
+                        isAdminMap && selectedPartnerMarker?.id === pm.id
+                          ? 'border-emerald-400 text-emerald-300 scale-110 ring-2 ring-emerald-400/50'
+                          : pm.isBusy
+                          ? 'border-amber-400 text-amber-300'
+                          : 'border-ds-gold-bright text-ds-gold-bright'
+                      }`}
                     >
-                      <div
-                        className={`w-8 h-8 rounded-xl bg-ds-obsidian border-2 flex items-center justify-center shadow-xl transition-transform group-hover:scale-110 ${
-                          selectedPartnerMarker?.id === pm.id
-                            ? 'border-emerald-400 text-emerald-300 scale-110 ring-2 ring-emerald-400/50'
-                            : pm.isBusy
-                            ? 'border-amber-400 text-amber-300'
-                            : 'border-ds-gold-bright text-ds-gold-bright'
-                        }`}
-                      >
-                        <VehicleGlyph
-                          kind={resolveVehicleIconType(pm.vehicleCategoryId, pm.vehicle)}
-                          className="w-4 h-4 stroke-[2.2]"
-                        />
-                      </div>
-                      <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-ds-gold-bright text-ds-3xs font-bold border border-ds-gold/60 whitespace-nowrap shadow-md">
-                        {formatDistinctMarkerLabel(pm.name, pm.plate)}
-                      </span>
-                    </button>
-                  </AdvancedMarker>
-                )
-            )}
+                      <VehicleGlyph
+                        kind={resolveVehicleIconType(pm.vehicleCategoryId, pm.vehicle)}
+                        className="w-4 h-4 stroke-[2.2]"
+                      />
+                    </div>
+                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-ds-gold-bright text-ds-3xs font-bold border border-ds-gold/60 whitespace-nowrap shadow-md">
+                      {badgeLabel}
+                    </span>
+                  </button>
+                </AdvancedMarker>
+              );
+            })}
 
             {activeInfo && (
               <InfoWindow
@@ -2192,9 +2238,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
-        {/* Interactive Selected Captain Detail Card (Google Maps & Leaflet) */}
-        {selectedPartnerMarker && !pickMode && (
-          <div className="absolute bottom-4 left-3 right-14 sm:right-auto sm:w-[21rem] z-30 rounded-2xl bg-ds-obsidian/96 backdrop-blur-md text-white border border-ds-gold-bright/70 p-3.5 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
+        {/* Interactive Selected Captain Detail Card (Strictly Admin Portal) */}
+        {selectedPartnerMarker && partnerDisplayMode === 'admin_full' && !pickMode && (
+          <div className="absolute bottom-4 left-3 right-14 sm:right-auto sm:w-[22rem] z-30 rounded-2xl bg-ds-obsidian/96 backdrop-blur-md text-white border border-ds-gold-bright/70 p-3.5 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -2240,19 +2286,30 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               </div>
             </div>
 
-            {selectedPartnerMarker.phone && (
-              <div className="mt-2.5 pt-2 border-t border-white/10 flex items-center justify-between gap-2">
-                <span className="font-mono text-xs text-zinc-100 font-semibold">
-                  {selectedPartnerMarker.phone}
-                </span>
+            <div className="mt-2.5 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+              {selectedPartnerMarker.phone ? (
                 <a
                   href={`tel:${selectedPartnerMarker.phone}`}
-                  className="px-3 py-1 rounded-lg bg-ds-gold text-ds-text text-[11px] font-extrabold hover:bg-ds-gold-soft transition-colors"
+                  className="px-3 py-1.5 rounded-lg bg-ds-gold text-ds-text text-[11px] font-extrabold hover:bg-ds-gold-soft transition-colors font-mono"
                 >
-                  Call Captain
+                  📞 {selectedPartnerMarker.phone}
                 </a>
-              </div>
-            )}
+              ) : (
+                <span className="text-[11px] text-zinc-400">ID: {selectedPartnerMarker.id}</span>
+              )}
+              {onInspectPartnerInAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onInspectPartnerInAdmin(selectedPartnerMarker);
+                    setSelectedPartnerMarker(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition-colors"
+                >
+                  Inspect Partner →
+                </button>
+              )}
+            </div>
           </div>
         )}
 

@@ -561,6 +561,53 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAdminAiConfig(data, expectedId) {
+      return data.keys().hasAll([
+          'id', 'masterEnabled', 'collectRides', 'collectFinance', 'collectPartners',
+          'collectPassengers', 'collectFleetZones', 'collectSupportSafety',
+          'verbalMemoryEnabled', 'autoSpeakResponses', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'masterEnabled', 'collectRides', 'collectFinance', 'collectPartners',
+          'collectPassengers', 'collectFleetZones', 'collectSupportSafety',
+          'verbalMemoryEnabled', 'autoSpeakResponses', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == expectedId && data.id == 'config'
+        && data.masterEnabled is bool
+        && data.collectRides is bool
+        && data.collectFinance is bool
+        && data.collectPartners is bool
+        && data.collectPassengers is bool
+        && data.collectFleetZones is bool
+        && data.collectSupportSafety is bool
+        && data.verbalMemoryEnabled is bool
+        && data.autoSpeakResponses is bool
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 180))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAiRecord(data, expectedId) {
+      return data.keys().hasAll([
+          'id', 'kind', 'category', 'title', 'summary', 'storageLocation', 'targetTab', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'kind', 'category', 'title', 'summary', 'spokenSummary', 'payloadJson',
+          'storageLocation', 'targetTab', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedId
+        && data.kind is string && data.kind in ['snapshot', 'memory', 'briefing']
+        && data.category is string && data.category.size() <= 200
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 6000
+        && (!('spokenSummary' in data) || (data.spokenSummary is string && data.spokenSummary.size() <= 2000))
+        && (!('payloadJson' in data) || (data.payloadJson is string && data.payloadJson.size() <= 20000))
+        && data.storageLocation is string && data.storageLocation.size() <= 200
+        && data.targetTab is string && data.targetTab.size() <= 40
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 180))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Server-managed Super Admin Registry (client writes strictly denied)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
@@ -1155,6 +1202,41 @@ service cloud.firestore {
         && isValidPublicLayoutConfig(incoming(), configId)
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // Super Admin AI Collection Switches (Strict Super Admin only)
+    match /admin_ai_vault/{docId} {
+      allow get: if isValidId(docId) && docId == 'config' && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && docId == 'config'
+        && isAdmin()
+        && isValidAdminAiConfig(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && docId == 'config'
+        && isAdmin()
+        && isValidAdminAiConfig(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Super Admin AI Collected Snapshots & Verbal Memories (Strict Super Admin only)
+    match /admin_ai_records/{recordId} {
+      allow get: if isValidId(recordId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(recordId)
+        && isAdmin()
+        && isValidAdminAiRecord(incoming(), recordId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId)
+        && isAdmin()
+        && isValidAdminAiRecord(incoming(), recordId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(recordId) && isAdmin();
     }
   }
 }

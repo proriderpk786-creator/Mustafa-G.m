@@ -317,7 +317,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       if (!validCoord) continue;
       map.set(op.uid, {
         id: op.uid,
-        name: op.displayName || 'Pro Captain',
+        name: 'PRO',
         lat: validCoord.lat,
         lng: validCoord.lng,
         vehicle: op.vehicleName || 'Vehicle',
@@ -328,10 +328,13 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       if (pm?.id && isValidGpsCoord(pm.lat, pm.lng)) {
         const prev = map.get(pm.id);
         map.set(pm.id, {
-          ...prev,
-          ...pm,
+          id: pm.id,
+          name: 'PRO',
+          lat: pm.lat,
+          lng: pm.lng,
           vehicle: pm.vehicle || prev?.vehicle,
           vehicleCategoryId: pm.vehicleCategoryId || prev?.vehicleCategoryId,
+          distanceKm: pm.distanceKm ?? prev?.distanceKm,
         });
       }
     }
@@ -459,6 +462,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           route={route}
           passengerLive={{ lat: pickup.lat, lng: pickup.lng, label: tr(lang, 'YOU', 'آپ') }}
           partnerMarkers={displayedCaptains}
+          partnerDisplayMode="public_category"
           focusTarget={focusTarget}
           fitPadding={{
             top: 76,
@@ -825,7 +829,10 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <span className="block text-[11.5px] font-extrabold truncate">{cap.name}</span>
+                          <span className="block text-[11.5px] font-extrabold truncate">
+                            {tr(lang, 'PRO Captain', 'پرو کیپٹن')}
+                            {cap.vehicle ? ` · ${cap.vehicle}` : ''}
+                          </span>
                           <span
                             className={`block text-[10px] font-bold truncate ${
                               isCalling

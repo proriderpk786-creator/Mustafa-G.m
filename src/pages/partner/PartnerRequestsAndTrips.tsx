@@ -4399,6 +4399,8 @@ export const PartnerTripsView: React.FC<{
     booking: Booking;
     tab: 'call' | 'chat';
     incomingOffer?: IncomingCallPayload | null;
+    autoStartCall?: boolean;
+    awaitingCallerOffer?: boolean;
   } | null>(null);
   const [smartRouteByTrip, setSmartRouteByTrip] = useState<Record<string, {
     recommendedCorridor: string;
@@ -4441,11 +4443,50 @@ export const PartnerTripsView: React.FC<{
       if (!detail?.bookingId) return;
       const match = (trips || []).find((tItem) => tItem.id === detail.bookingId);
       if (match) {
+        try {
+          sessionStorage.removeItem('pr_pending_incoming_call_booking_id');
+        } catch {
+          // ignore
+        }
         setSecureCommTarget({ booking: match, tab: 'call', incomingOffer: detail });
       }
     };
+    const onIncomingCallWake = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ bookingId?: string }>).detail;
+      const targetId = String(detail?.bookingId || '').trim();
+      if (!targetId) return;
+      const match = (trips || []).find((tItem) => tItem.id === targetId);
+      if (match) {
+        try {
+          sessionStorage.removeItem('pr_pending_incoming_call_booking_id');
+        } catch {
+          // ignore
+        }
+        setSecureCommTarget((prev) =>
+          prev?.booking.id === match.id && prev.incomingOffer
+            ? prev
+            : { booking: match, tab: 'call', awaitingCallerOffer: true }
+        );
+      }
+    };
+    try {
+      const pendingId = sessionStorage.getItem('pr_pending_incoming_call_booking_id');
+      if (pendingId) {
+        const match = (trips || []).find((tItem) => tItem.id === pendingId);
+        if (match) {
+          sessionStorage.removeItem('pr_pending_incoming_call_booking_id');
+          setSecureCommTarget({ booking: match, tab: 'call', awaitingCallerOffer: true });
+        }
+      }
+    } catch {
+      // ignore
+    }
     window.addEventListener('pr:incoming-ride-call', onIncomingCall);
-    return () => window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+    window.addEventListener('pr:incoming-ride-call-wake', onIncomingCallWake);
+    return () => {
+      window.removeEventListener('pr:incoming-ride-call', onIncomingCall);
+      window.removeEventListener('pr:incoming-ride-call-wake', onIncomingCallWake);
+    };
   }, [trips]);
 
   const handleFetchSmartRoute = async (trip: Booking) => {
@@ -4947,12 +4988,23 @@ export const PartnerTripsView: React.FC<{
                               </span>
                               <button
                                 type="button"
-                                onClick={() => setSecureCommTarget({ booking: trip, tab: 'call' })}
+                                onClick={() => setSecureCommTarget({ booking: trip, tab: 'call', autoStartCall: true })}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-ds-2xs font-bold hover:bg-emerald-700"
                               >
                                 <Phone className="w-2.5 h-2.5" />
-                                {tr(lang, 'Masked Call', 'محفوظ کال')}
+                                {trip.booking_mode === 'schedule'
+                                  ? tr(lang, 'Call in App', 'ایپ کال')
+                                  : tr(lang, 'Masked Call', 'محفوظ کال')}
                               </button>
+                              {trip.booking_mode === 'schedule' && trip.passenger_phone && (
+                                <a
+                                  href={`tel:${trip.passenger_phone}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-400 text-emerald-700 text-ds-2xs font-bold hover:bg-emerald-50"
+                                >
+                                  <Phone className="w-2.5 h-2.5" />
+                                  {tr(lang, 'Phone Call', 'فون کال')}
+                                </a>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setSecureCommTarget({ booking: trip, tab: 'chat' })}
@@ -5202,8 +5254,15 @@ export const PartnerTripsView: React.FC<{
           peerName={secureCommTarget.booking.passenger_name || tr(lang, 'Passenger', 'مسافر')}
           peerRoleLabel={tr(lang, 'Passenger · Privacy Masked', 'مسافر · نمبر پوشیدہ')}
           maskedNumber={secureCommTarget.booking.passenger_masked_number || secureCommTarget.booking.passenger_phone}
+          directPhoneNumber={
+            secureCommTarget.booking.booking_mode === 'schedule'
+              ? secureCommTarget.booking.passenger_phone || null
+              : null
+          }
           initialTab={secureCommTarget.tab}
           incomingOffer={secureCommTarget.incomingOffer || null}
+          autoStartCall={Boolean(secureCommTarget.autoStartCall)}
+          awaitingCallerOffer={Boolean(secureCommTarget.awaitingCallerOffer)}
           lang={lang}
           onClose={() => setSecureCommTarget(null)}
         />

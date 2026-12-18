@@ -765,6 +765,50 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "themeId", "homeLayout", "authLayout", "forceGlobal", "clientUpdatedAtMs", "uiControls", "updatedAt"]
+    },
+    "AdminAiConfig": {
+      "title": "AdminAiConfig",
+      "description": "Super Admin AI data collection ON/OFF switches and voice memory preferences.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["config"] },
+        "masterEnabled": { "type": "boolean" },
+        "collectRides": { "type": "boolean" },
+        "collectFinance": { "type": "boolean" },
+        "collectPartners": { "type": "boolean" },
+        "collectPassengers": { "type": "boolean" },
+        "collectFleetZones": { "type": "boolean" },
+        "collectSupportSafety": { "type": "boolean" },
+        "verbalMemoryEnabled": { "type": "boolean" },
+        "autoSpeakResponses": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 180 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "masterEnabled", "collectRides", "collectFinance", "collectPartners",
+        "collectPassengers", "collectFleetZones", "collectSupportSafety",
+        "verbalMemoryEnabled", "autoSpeakResponses", "updatedAt"
+      ]
+    },
+    "AdminAiRecord": {
+      "title": "AdminAiRecord",
+      "description": "Super Admin AI collected data snapshots and verbal persistent memories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["snapshot", "memory", "briefing"] },
+        "category": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 6000 },
+        "spokenSummary": { "type": "string", "maxLength": 2000 },
+        "payloadJson": { "type": "string", "maxLength": 20000 },
+        "storageLocation": { "type": "string", "maxLength": 200 },
+        "targetTab": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "category", "title", "summary", "storageLocation", "targetTab", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -843,6 +887,14 @@
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/PublicLayoutConfig" },
       "description": "Global Super Admin layout, theme, and UI controls synced across devices."
+    },
+    "/admin_ai_vault/{docId}": {
+      "schema": { "$ref": "#/entities/AdminAiConfig" },
+      "description": "Super Admin AI data collection ON/OFF toggles synced securely for admin access."
+    },
+    "/admin_ai_records/{recordId}": {
+      "schema": { "$ref": "#/entities/AdminAiRecord" },
+      "description": "Super Admin AI saved snapshots and verbal memory archive."
     }
   }
 }

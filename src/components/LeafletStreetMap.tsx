@@ -3,6 +3,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapPoint, DemandHotspot } from '../types';
 
+import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+
 interface LeafletStreetMapProps {
   center?: [number, number];
   zoom?: number;
@@ -11,13 +13,14 @@ interface LeafletStreetMapProps {
   routeStops?: Array<{ lat: number; lng: number; title?: string; order?: number }>;
   route?: any | null;
   partnerMarkers?: any[];
+  partnerDisplayMode?: 'public_minimal' | 'public_category' | 'admin_full';
   onPartnerSelect?: (partner: any) => void;
   livePartner?: { lat: number; lng: number; vehicleName?: string } | null;
   passengerLive?: { lat: number; lng: number } | null;
   zones?: any[];
   hotspots?: DemandHotspot[];
   pickMode?: string | null;
-  focusTarget?: { lat: number; lng: number; zoom?: number; ts: number } | null;
+  focusTarget?: { lat: number, lng: number; zoom?: number; ts: number } | null;
   cinematicIntro?: boolean;
   onMapPick?: (lat: number, lng: number) => void;
   onCenterChange?: (lat: number, lng: number) => void;
@@ -55,6 +58,33 @@ function formatLeafletDriverLabel(fullName: string, plate?: string): string {
   return first.length > 14 ? `${first.slice(0, 13)}…` : first;
 }
 
+function resolvePublicCategoryLabel(vehicleCategoryId?: string | null, vehicleLabel?: string | null): string {
+  const canonical = normalizeFleetCategoryId(vehicleCategoryId, vehicleLabel);
+  if (canonical === 'fleet-bike') return 'Moto';
+  if (canonical === 'fleet-rickshaw') return 'Auto';
+  if (canonical === 'fleet-economy') return 'Economy';
+  if (canonical === 'fleet-comfort') return 'Comfort';
+  if (canonical === 'fleet-comfort-plus') return 'Comfort+';
+  if (canonical === 'fleet-suv') return 'SUV';
+  if (canonical === 'fleet-van-7' || canonical === 'fleet-van-12' || canonical === 'fleet-van-15') return 'Van';
+  if (canonical === 'fleet-coaster') return 'Coaster';
+  return '';
+}
+
+function formatLeafletPartnerBadge(
+  pm: any,
+  mode: 'public_minimal' | 'public_category' | 'admin_full'
+): string {
+  if (mode === 'admin_full') {
+    return formatLeafletDriverLabel(pm?.name || pm?.vehicleName || pm?.vehicle || 'Partner', pm?.plate);
+  }
+  if (mode === 'public_category') {
+    const cat = resolvePublicCategoryLabel(pm?.vehicleCategoryId, pm?.vehicle || pm?.vehicleName);
+    return cat ? `PRO · ${cat}` : 'PRO';
+  }
+  return 'PRO';
+}
+
 export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   center = [33.6844, 73.0479],
   zoom = 16,
@@ -63,6 +93,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   routeStops = [],
   route,
   partnerMarkers = [],
+  partnerDisplayMode = 'public_minimal',
   onPartnerSelect,
   livePartner,
   passengerLive,
@@ -279,11 +310,12 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
 
     partnerMarkers.forEach((pm) => {
       if (pm && Number.isFinite(pm.lat) && Number.isFinite(pm.lng)) {
-        const label = escapeHtml(formatLeafletDriverLabel(pm.name || pm.vehicleName || 'Partner', pm.plate));
+        const label = escapeHtml(formatLeafletPartnerBadge(pm, partnerDisplayMode));
         const borderCol = pm.isBusy ? '#f59e0b' : '#f4c430';
+        const isAdmin = partnerDisplayMode === 'admin_full';
         const pIcon = L.divIcon({
           className: 'custom-div-icon',
-          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:pointer;">
+          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:${isAdmin ? 'pointer' : 'default'};">
             <div style="background:#0d0d10;color:${borderCol};width:28px;height:28px;border-radius:10px;border:2px solid ${borderCol};display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 4px 10px rgba(0,0,0,0.45);">🚗</div>
             <span style="margin-top:2px;background:rgba(13,13,16,0.92);color:#f4c430;border:1px solid rgba(244,196,48,0.55);border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${label}</span>
           </div>`,
@@ -291,13 +323,15 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
           iconAnchor: [0, 0],
         });
         const marker = L.marker([pm.lat, pm.lng], { icon: pIcon }).addTo(layerGroup);
-        marker.on('click', () => {
-          onPartnerSelectRef.current?.(pm);
-        });
-        if (!onPartnerSelectRef.current) {
-          marker.bindPopup(
-            `<b>${escapeHtml(pm.name || 'Pro Partner')}</b><br/>${escapeHtml(pm.vehicle || pm.vehicleName || '')}${pm.phone ? `<br/>${escapeHtml(pm.phone)}` : ''}`
-          );
+        if (isAdmin) {
+          marker.on('click', () => {
+            onPartnerSelectRef.current?.(pm);
+          });
+          if (!onPartnerSelectRef.current) {
+            marker.bindPopup(
+              `<b>${escapeHtml(pm.name || 'Pro Partner')}</b><br/>${escapeHtml(pm.vehicle || pm.vehicleName || '')}${pm.phone ? `<br/>${escapeHtml(pm.phone)}` : ''}`
+            );
+          }
         }
       }
     });
@@ -311,7 +345,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       const polyline = L.polyline(latLngs, { color: '#2563eb', weight: 6, opacity: 0.9, dashArray: '6, 6' }).addTo(map);
       polylineLayerRef.current = polyline;
     }
-  }, [pickup, dropoff, route, livePartner, partnerMarkers]);
+  }, [pickup, dropoff, route, livePartner, partnerMarkers, partnerDisplayMode]);
 
   return (
     <div className={`relative ${className}`}>

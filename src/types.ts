@@ -283,6 +283,7 @@ export interface UiControlsConfig {
   masterLayoutPack?: MasterLayoutPackId;
   passengerHomeModeLayout?: PassengerHomeModeLayoutId;
   passengerHomeStyle?: PassengerHomeStyleId;
+  enabledPassengerHomeStyles?: PassengerHomeStyleId[];
   driverHomeStyle?: DriverHomeStyleId;
   fleetStepLayout?: FleetStepLayoutId;
   timePickerLayout?: TimePickerLayoutId;

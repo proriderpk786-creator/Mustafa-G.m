@@ -19,6 +19,7 @@ import { useToast } from '../contexts/ToastContext';
 import { tr } from '../i18n/translations';
 import type { Language } from '../types';
 import { apiRequest, getRoleToken, useRoleWebSocket } from '../utils/api';
+import { stopRideBell } from '../utils/rideBell';
 
 export function formatMaskedPhone(rawPhone?: string | null, bookingId?: string | null): string {
   const s = String(rawPhone || '').trim();
@@ -44,8 +45,11 @@ interface SecureCallAndChatModalProps {
   peerName: string;
   peerRoleLabel: string;
   maskedNumber?: string;
+  directPhoneNumber?: string | null;
   initialTab?: 'call' | 'chat';
   incomingOffer?: IncomingCallPayload | null;
+  autoStartCall?: boolean;
+  awaitingCallerOffer?: boolean;
   lang: Language;
   onClose: () => void;
 }
@@ -76,8 +80,11 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   peerName,
   peerRoleLabel,
   maskedNumber,
+  directPhoneNumber = null,
   initialTab = 'chat',
   incomingOffer = null,
+  autoStartCall = false,
+  awaitingCallerOffer = false,
   lang,
   onClose,
 }) => {
@@ -86,14 +93,19 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   const token = getRoleToken(role);
   const displayMasked = formatMaskedPhone(maskedNumber, bookingId);
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'call'>(incomingOffer ? 'call' : initialTab);
+  const [activeTab, setActiveTab] = useState<'chat' | 'call'>(
+    incomingOffer || awaitingCallerOffer ? 'call' : initialTab
+  );
   const [callState, setCallState] = useState<'idle' | 'calling' | 'incoming' | 'connected' | 'ended'>(
-    incomingOffer ? 'incoming' : 'idle'
+    incomingOffer || awaitingCallerOffer ? 'incoming' : 'idle'
   );
   const [callSeconds, setCallSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
   const [speakerBoost, setSpeakerBoost] = useState(true);
   const [pendingOffer, setPendingOffer] = useState<IncomingCallPayload | null>(incomingOffer);
+  const autoStartedRef = useRef(false);
+  const callStateRef = useRef(callState);
+  callStateRef.current = callState;
 
   const [messages, setMessages] = useState<RideMessageRow[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
@@ -116,13 +128,17 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(incomingOffer ? 'call' : initialTab);
+      setActiveTab(incomingOffer || awaitingCallerOffer ? 'call' : initialTab);
       if (incomingOffer) {
         setPendingOffer(incomingOffer);
         setCallState('incoming');
+      } else if (awaitingCallerOffer) {
+        setCallState('incoming');
       }
+    } else {
+      autoStartedRef.current = false;
     }
-  }, [isOpen, initialTab, incomingOffer]);
+  }, [isOpen, initialTab, incomingOffer, awaitingCallerOffer]);
 
   const cleanupCallMedia = useCallback(() => {
     try {
@@ -206,6 +222,18 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       setPendingOffer({ bookingId, sdp: data.sdp, fromRole: data.fromRole });
       setCallState('incoming');
       setActiveTab('call');
+    } else if (event === 'call:ready' && callStateRef.current === 'calling') {
+      // Recipient woke up from background/closed Web Push; re-send a fresh WebRTC offer
+      void (async () => {
+        try {
+          const pc = await createPeerConnection();
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          sendWsSignal(wsRef.current, 'call:offer', { sdp: offer });
+        } catch {
+          // ignore reconnect offer race
+        }
+      })();
     } else if (event === 'call:answer' && data.sdp && pcRef.current) {
       try {
         await pcRef.current.setRemoteDescription(new RTCSessionDescription(data.sdp));
@@ -238,6 +266,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
         )
       );
     } else if (event === 'call:hangup' || event === 'call:reject') {
+      stopRideBell();
       cleanupCallMedia();
       setPendingOffer(null);
       setCallState('ended');
@@ -290,19 +319,25 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
     return pc;
   }, [cleanupCallMedia, muted, sendWsSignal, speakerBoost, wsRef]);
 
-  const startOutgoingCall = async () => {
+  const startOutgoingCall = useCallback(async () => {
     try {
       setCallState('calling');
+      // Immediately wake peer's phone via high-priority Web Push + WS ring even if their app is closed
+      void apiRequest(`/api/bookings/${encodeURIComponent(bookingId)}/in-app-call`, {
+        method: 'POST',
+        role,
+      }).catch(() => {});
+
       const pc = await createPeerConnection();
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       const sent = sendWsSignal(wsRef.current, 'call:offer', { sdp: offer });
       if (!sent) {
-        toast.warning(
+        toast.info(
           tr(
             lang,
-            'Live call signal queued — if peer is offline, send a voice note or text message.',
-            'کال سگنل منسلک نہیں ہو سکا — اگر ساتھی آف لائن ہو تو چیٹ یا وائس نوٹ بھیجیں۔'
+            'Ringing their phone via background notification — hold on while they open the app.',
+            'بیک گراؤنڈ رنگ الرٹ بھیج دیا گیا ہے — ساتھی کے ایپ کھولنے تک انتظار کریں۔'
           )
         );
       }
@@ -315,10 +350,33 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
           : tr(lang, 'Unable to start audio call on this device.', 'اس ڈیوائس پر آڈیو کال شروع نہیں ہو سکی۔')
       );
     }
-  };
+  }, [bookingId, cleanupCallMedia, createPeerConnection, lang, role, sendWsSignal, toast, wsRef]);
+
+  useEffect(() => {
+    if (isOpen && autoStartCall && !incomingOffer && !awaitingCallerOffer && !autoStartedRef.current && callState === 'idle') {
+      autoStartedRef.current = true;
+      void startOutgoingCall();
+    }
+  }, [autoStartCall, awaitingCallerOffer, callState, incomingOffer, isOpen, startOutgoingCall]);
+
+  useEffect(() => {
+    if (isOpen && awaitingCallerOffer && !pendingOffer?.sdp) {
+      const timer = window.setInterval(() => {
+        sendWsSignal(wsRef.current, 'call:ready', {});
+      }, 1500);
+      sendWsSignal(wsRef.current, 'call:ready', {});
+      return () => window.clearInterval(timer);
+    }
+    return undefined;
+  }, [awaitingCallerOffer, isOpen, pendingOffer?.sdp, sendWsSignal, wsRef]);
 
   const answerIncomingCall = async () => {
-    if (!pendingOffer?.sdp) return;
+    stopRideBell();
+    if (!pendingOffer?.sdp) {
+      sendWsSignal(wsRef.current, 'call:ready', {});
+      toast.info(tr(lang, 'Connecting audio channel...', 'کال کی آواز جوڑی جا رہی ہے...'));
+      return;
+    }
     try {
       const pc = await createPeerConnection();
       await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer.sdp));
@@ -339,6 +397,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   };
 
   const endOrDeclineCall = () => {
+    stopRideBell();
     const evt = callState === 'incoming' ? 'call:reject' : 'call:hangup';
     sendWsSignal(wsRef.current, evt, {});
     cleanupCallMedia();
@@ -634,6 +693,16 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                 <Volume2 className="w-5 h-5" />
               </button>
             </div>
+
+            {directPhoneNumber && (
+              <a
+                href={`tel:${directPhoneNumber}`}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-ds-gold/50 text-ds-gold-bright text-xs font-extrabold transition-colors"
+              >
+                <PhoneCall className="w-3.5 h-3.5" />
+                <span>{tr(lang, `Call Personal Number (${directPhoneNumber})`, `ذاتی نمبر پر کال کریں (${directPhoneNumber})`)}</span>
+              </a>
+            )}
 
             <div className="text-ds-micro text-zinc-400 text-center max-w-xs pt-1 leading-relaxed">
               {tr(

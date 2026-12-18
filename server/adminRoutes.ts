@@ -10,6 +10,7 @@ import {
   resolveMonthlyCommissionRate,
   settleVerifiedMonthlyDays,
 } from './routes.ts';
+import { runAdminAiAssistantInteraction } from './gemini.ts';
 
 function genId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
@@ -1323,11 +1324,26 @@ function logAdminAudit(
           ['classic', 'center_hero_steps', 'curved_podium'] as const,
           'classic'
         ),
-        passengerHomeStyle: pickEnum(
-          raw.passengerHomeStyle,
-          ['classic', 'map_express', 'lite'] as const,
-          'classic'
-        ),
+        ...(() => {
+          const validStyles = ['classic', 'map_express', 'lite'] as const;
+          const rawEnabled = Array.isArray(raw.enabledPassengerHomeStyles)
+            ? raw.enabledPassengerHomeStyles.filter(
+                (s: unknown): s is (typeof validStyles)[number] =>
+                  typeof s === 'string' && (validStyles as readonly string[]).includes(s)
+              )
+            : [];
+          const enabledPassengerHomeStyles = Array.from(
+            new Set(rawEnabled.length > 0 ? rawEnabled : [...validStyles])
+          );
+          const pickedStyle = pickEnum(raw.passengerHomeStyle, validStyles, 'lite');
+          const passengerHomeStyle = enabledPassengerHomeStyles.includes(pickedStyle)
+            ? pickedStyle
+            : enabledPassengerHomeStyles[0];
+          return {
+            passengerHomeStyle,
+            enabledPassengerHomeStyles,
+          };
+        })(),
         driverHomeStyle: pickEnum(
           raw.driverHomeStyle,
           ['general', 'lite', 'pro_express'] as const,
@@ -1579,5 +1595,571 @@ function logAdminAudit(
     ).run(nextStatus, adminNote, row.id);
 
     res.json({ updated: true, status: nextStatus });
+  });
+
+  // ===========================================================================
+  // ADMIN AI ASSISTANT & GRANULAR ON/OFF DATA VAULT
+  // ===========================================================================
+  const DEFAULT_ADMIN_AI_TOGGLES = {
+    masterEnabled: true,
+    collectRides: true,
+    collectFinance: true,
+    collectPartners: true,
+    collectPassengers: true,
+    collectFleetZones: true,
+    collectSupportSafety: true,
+    verbalMemoryEnabled: true,
+    autoSpeakResponses: true,
+  };
+
+  function readAdminAiToggles() {
+    try {
+      const row = db
+        .prepare(`SELECT value FROM platform_settings WHERE key = 'admin_ai_toggles_json'`)
+        .get() as { value?: string } | undefined;
+      if (!row?.value) return { ...DEFAULT_ADMIN_AI_TOGGLES };
+      const parsed = JSON.parse(row.value) || {};
+      return {
+        masterEnabled: parsed.masterEnabled !== false,
+        collectRides: parsed.collectRides !== false,
+        collectFinance: parsed.collectFinance !== false,
+        collectPartners: parsed.collectPartners !== false,
+        collectPassengers: parsed.collectPassengers !== false,
+        collectFleetZones: parsed.collectFleetZones !== false,
+        collectSupportSafety: parsed.collectSupportSafety !== false,
+        verbalMemoryEnabled: parsed.verbalMemoryEnabled !== false,
+        autoSpeakResponses: parsed.autoSpeakResponses !== false,
+      };
+    } catch {
+      return { ...DEFAULT_ADMIN_AI_TOGGLES };
+    }
+  }
+
+  function sanitizeAdminAiToggles(raw: any) {
+    const prev = readAdminAiToggles();
+    return {
+      masterEnabled: raw?.masterEnabled !== undefined ? Boolean(raw.masterEnabled) : prev.masterEnabled,
+      collectRides: raw?.collectRides !== undefined ? Boolean(raw.collectRides) : prev.collectRides,
+      collectFinance: raw?.collectFinance !== undefined ? Boolean(raw.collectFinance) : prev.collectFinance,
+      collectPartners: raw?.collectPartners !== undefined ? Boolean(raw.collectPartners) : prev.collectPartners,
+      collectPassengers: raw?.collectPassengers !== undefined ? Boolean(raw.collectPassengers) : prev.collectPassengers,
+      collectFleetZones: raw?.collectFleetZones !== undefined ? Boolean(raw.collectFleetZones) : prev.collectFleetZones,
+      collectSupportSafety:
+        raw?.collectSupportSafety !== undefined ? Boolean(raw.collectSupportSafety) : prev.collectSupportSafety,
+      verbalMemoryEnabled:
+        raw?.verbalMemoryEnabled !== undefined ? Boolean(raw.verbalMemoryEnabled) : prev.verbalMemoryEnabled,
+      autoSpeakResponses:
+        raw?.autoSpeakResponses !== undefined ? Boolean(raw.autoSpeakResponses) : prev.autoSpeakResponses,
+    };
+  }
+
+  function gatherEnabledAdminSnapshot(toggles: typeof DEFAULT_ADMIN_AI_TOGGLES) {
+    const snapshot: Record<string, any> = {
+      collectedAt: new Date().toISOString(),
+      masterEnabled: toggles.masterEnabled,
+      enabledCategories: [] as string[],
+      disabledCategories: [] as string[],
+    };
+
+    const categories: Array<[keyof typeof toggles, string, () => any]> = [
+      [
+        'collectRides',
+        'Rides & Routes',
+        () => {
+          const stats = db
+            .prepare(
+              `SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN status IN ('searching','negotiating','confirmed','on_the_way','arrived','started') THEN 1 ELSE 0 END) AS active,
+                      SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+                      SUM(CASE WHEN booking_mode = 'schedule' THEN 1 ELSE 0 END) AS monthly
+               FROM bookings`
+            )
+            .get() as any;
+          const activeRoutes = (
+            db.prepare(`SELECT COUNT(*) AS c FROM driver_routes WHERE is_active = 1`).get() as any
+          ).c;
+          const recentRides = db
+            .prepare(
+              `SELECT id, invoice_number, booking_mode, service_type, status, pickup_address, dropoff_address, agreed_fare_pkr, proposed_fare_pkr, created_at
+               FROM bookings ORDER BY created_at DESC LIMIT 8`
+            )
+            .all();
+          return { stats, activeDriverRoutes: activeRoutes, recentRides, adminTab: 'bookings' };
+        },
+      ],
+      [
+        'collectFinance',
+        'Revenue, Wallets & Top-Ups',
+        () => {
+          const rev = db
+            .prepare(
+              `SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN total_bill_pkr ELSE 0 END), 0) AS completedGmvPkr,
+                      COALESCE(SUM(CASE WHEN status = 'completed' THEN commission_pkr ELSE 0 END), 0) AS commissionEarnedPkr
+               FROM bookings`
+            )
+            .get() as any;
+          const pendingTopups = db
+            .prepare(
+              `SELECT COUNT(*) AS c, COALESCE(SUM(amount_pkr), 0) AS totalPkr
+               FROM wallet_transactions WHERE type = 'credit' AND status = 'pending'`
+            )
+            .get() as any;
+          const pendingWithdrawals = db
+            .prepare(
+              `SELECT COUNT(*) AS c, COALESCE(SUM(amount_pkr), 0) AS totalPkr
+               FROM wallet_transactions WHERE type = 'withdrawal' AND status = 'pending'`
+            )
+            .get() as any;
+          return { ...rev, pendingTopups, pendingWithdrawals, adminTab: 'finance' };
+        },
+      ],
+      [
+        'collectPartners',
+        'Pro Partners & Verification Docs',
+        () => {
+          const counts = db
+            .prepare(
+              `SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN verification_status = 'approved' THEN 1 ELSE 0 END) AS approved,
+                      SUM(CASE WHEN verification_status IN ('under_review','documents_pending') THEN 1 ELSE 0 END) AS pendingReview,
+                      SUM(CASE WHEN is_online = 1 THEN 1 ELSE 0 END) AS onlineNow
+               FROM partner_profiles`
+            )
+            .get() as any;
+          const recentPending = db
+            .prepare(
+              `SELECT u.id, u.full_name, u.phone, pp.vehicle_name, pp.vehicle_number, pp.verification_status
+               FROM partner_profiles pp
+               JOIN users u ON u.id = pp.user_id
+               ORDER BY CASE WHEN pp.verification_status IN ('under_review','documents_pending') THEN 0 ELSE 1 END, u.created_at DESC
+               LIMIT 6`
+            )
+            .all();
+          return { counts, recentPending, adminTab: 'partners' };
+        },
+      ],
+      [
+        'collectPassengers',
+        'Passengers & Accounts',
+        () => {
+          const total = (db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'passenger'`).get() as any).c;
+          const recent = db
+            .prepare(
+              `SELECT id, full_name, phone, email, city, created_at
+               FROM users WHERE role = 'passenger' ORDER BY created_at DESC LIMIT 6`
+            )
+            .all();
+          return { totalPassengers: total, recentPassengers: recent, adminTab: 'passengers' };
+        },
+      ],
+      [
+        'collectFleetZones',
+        'Fleet, Fares & Demand Zones',
+        () => {
+          const fleet = db
+            .prepare(
+              `SELECT id, name, base_fare_pkr, per_km_min_pkr, is_active FROM fleet_categories ORDER BY sort_order ASC`
+            )
+            .all();
+          const activeZones = (
+            db.prepare(`SELECT COUNT(*) AS c FROM service_zones WHERE is_active = 1`).get() as any
+          ).c;
+          const homeStyle = (() => {
+            try {
+              const row = db
+                .prepare(`SELECT value FROM platform_settings WHERE key = 'ui_controls_json'`)
+                .get() as { value?: string } | undefined;
+              const ui = row?.value ? JSON.parse(row.value) : {};
+              return {
+                passengerHomeStyle: ui.passengerHomeStyle || 'lite',
+                enabledPassengerHomeStyles: ui.enabledPassengerHomeStyles || ['classic', 'map_express', 'lite'],
+              };
+            } catch {
+              return { passengerHomeStyle: 'lite', enabledPassengerHomeStyles: ['classic', 'map_express', 'lite'] };
+            }
+          })();
+          return { fleetCount: fleet.length, fleet, activeZonesCount: activeZones, homeLayouts: homeStyle, adminTab: 'fleet' };
+        },
+      ],
+      [
+        'collectSupportSafety',
+        'Support Tickets & Safety Alerts',
+        () => {
+          const openTickets = (
+            db.prepare(`SELECT COUNT(*) AS c FROM support_tickets WHERE status != 'resolved'`).get() as any
+          ).c;
+          const openSafety = (
+            db.prepare(`SELECT COUNT(*) AS c FROM ride_safety_events WHERE status = 'open'`).get() as any
+          ).c;
+          const latestTickets = db
+            .prepare(
+              `SELECT id, subject, status, role, created_at FROM support_tickets ORDER BY created_at DESC LIMIT 5`
+            )
+            .all();
+          return { openTicketsCount: openTickets, openSafetyAlertsCount: openSafety, latestTickets, adminTab: 'tickets' };
+        },
+      ],
+    ];
+
+    for (const [key, label, loader] of categories) {
+      if (toggles.masterEnabled && toggles[key]) {
+        snapshot.enabledCategories.push(label);
+        snapshot[key] = loader();
+      } else {
+        snapshot.disabledCategories.push(label);
+      }
+    }
+
+    return snapshot;
+  }
+
+  function formatTogglesSummary(toggles: typeof DEFAULT_ADMIN_AI_TOGGLES) {
+    return [
+      `Master Collection: ${toggles.masterEnabled ? 'ON' : 'OFF'}`,
+      `Rides & Bookings: ${toggles.masterEnabled && toggles.collectRides ? 'ON' : 'OFF'}`,
+      `Revenue & Wallets: ${toggles.masterEnabled && toggles.collectFinance ? 'ON' : 'OFF'}`,
+      `Partners & Docs: ${toggles.masterEnabled && toggles.collectPartners ? 'ON' : 'OFF'}`,
+      `Passengers: ${toggles.masterEnabled && toggles.collectPassengers ? 'ON' : 'OFF'}`,
+      `Fleet, Fares & Zones: ${toggles.masterEnabled && toggles.collectFleetZones ? 'ON' : 'OFF'}`,
+      `Support & Safety: ${toggles.masterEnabled && toggles.collectSupportSafety ? 'ON' : 'OFF'}`,
+      `Verbal Memory System: ${toggles.verbalMemoryEnabled ? 'ON' : 'OFF'}`,
+      `Auto-Speak Replies: ${toggles.autoSpeakResponses ? 'ON' : 'OFF'}`,
+    ].join('\n');
+  }
+
+  const STORAGE_LOCATIONS_MAP = [
+    {
+      category: 'Rides & Bookings',
+      tab: 'bookings' as const,
+      labelEn: 'Rides & Routes',
+      labelUr: 'رائیڈز اور روٹس',
+      whereEn: 'Admin Sidebar → Rides & Routes',
+      whereUr: 'ایڈمن سائیڈ بار → رائیڈز اور روٹس',
+    },
+    {
+      category: 'Revenue, Wallets & Top-Ups',
+      tab: 'finance' as const,
+      labelEn: 'Wallet & Settlements',
+      labelUr: 'والیٹ اور ادائیگیاں',
+      whereEn: 'Admin Sidebar → Wallet & Settlements',
+      whereUr: 'ایڈمن سائیڈ بار → والیٹ اور ادائیگیاں',
+    },
+    {
+      category: 'Pro Partners & Verification Docs',
+      tab: 'partners' as const,
+      labelEn: 'Pro Partners & Docs',
+      labelUr: 'پرو پارٹنرز اور دستاویزات',
+      whereEn: 'Admin Sidebar → Pro Partners & Docs',
+      whereUr: 'ایڈمن سائیڈ بار → پرو پارٹنرز اور دستاویزات',
+    },
+    {
+      category: 'Passengers & Accounts',
+      tab: 'passengers' as const,
+      labelEn: 'Passengers & Accounts',
+      labelUr: 'مسافر اور اکاؤنٹس',
+      whereEn: 'Admin Sidebar → Passengers & Accounts',
+      whereUr: 'ایڈمن سائیڈ بار → مسافر اور اکاؤنٹس',
+    },
+    {
+      category: 'Fleet, Fares & Zones',
+      tab: 'fleet' as const,
+      labelEn: 'Fleet & Vehicle Photos',
+      labelUr: 'گاڑیاں اور فوٹوز',
+      whereEn: 'Admin Sidebar → Fleet & Vehicle Photos / Heat Map & Rickshaw',
+      whereUr: 'ایڈمن سائیڈ بار → گاڑیاں اور فوٹوز / ہیٹ میپ اور رکشہ',
+    },
+    {
+      category: 'Support & Safety',
+      tab: 'tickets' as const,
+      labelEn: 'Support Tickets',
+      labelUr: 'سپورٹ ٹکٹس',
+      whereEn: 'Admin Sidebar → Support Tickets',
+      whereUr: 'ایڈمن سائیڈ بار → سپورٹ ٹکٹس',
+    },
+    {
+      category: '3 Home Layouts (ON/OFF)',
+      tab: 'home_layouts' as const,
+      labelEn: 'Home Layouts (ON/OFF)',
+      labelUr: 'ہوم لے آؤٹس (آن/آف)',
+      whereEn: 'Admin Sidebar → Home Layouts (ON/OFF)',
+      whereUr: 'ایڈمن سائیڈ بار → ہوم لے آؤٹس (آن/آف)',
+    },
+  ];
+
+  app.get('/api/admin/ai-assistant/state', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    const toggles = readAdminAiToggles();
+    const records = db
+      .prepare(`SELECT * FROM admin_ai_records ORDER BY created_at DESC LIMIT 80`)
+      .all()
+      .map((r: any) => ({
+        id: r.id,
+        kind: r.kind,
+        category: r.category,
+        title: r.title,
+        summary: r.summary,
+        spokenSummary: r.spoken_summary || r.summary,
+        payloadJson: r.payload_json || '{}',
+        storageLocation: r.storage_location || 'Admin AI & Vault → Saved Archive',
+        targetTab: r.target_tab || 'ai_assistant',
+        createdBy: r.created_by || 'Super Admin',
+        createdAt: r.created_at,
+      }));
+    res.json({
+      toggles,
+      records,
+      storageLocations: STORAGE_LOCATIONS_MAP,
+    });
+  });
+
+  app.put('/api/admin/ai-assistant/toggles', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const next = sanitizeAdminAiToggles(req.body || {});
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('admin_ai_toggles_json', ?)`).run(
+      JSON.stringify(next)
+    );
+    logAdminAudit(req, 'UPDATE_ADMIN_AI_TOGGLES', 'success', JSON.stringify(next));
+    res.json({ ok: true, toggles: next });
+  });
+
+  app.post('/api/admin/ai-assistant/collect', requireRole('admin'), async (req: AuthedRequest, res: Response) => {
+    const lang = req.body?.lang === 'ur' ? 'ur' : 'en';
+    const toggles = readAdminAiToggles();
+    if (!toggles.masterEnabled) {
+      res.status(400).json({
+        error:
+          lang === 'ur'
+            ? 'ماسٹر ڈیٹا کلیکشن سوئچ آف ہے — پہلے ماسٹر سوئچ آن کریں۔'
+            : 'Master Data Collection switch is OFF. Turn Master Collection ON to gather data.',
+      });
+      return;
+    }
+
+    const snapshot = gatherEnabledAdminSnapshot(toggles);
+    if (!Array.isArray(snapshot.enabledCategories) || snapshot.enabledCategories.length === 0) {
+      res.status(400).json({
+        error:
+          lang === 'ur'
+            ? 'کوئی بھی ڈیٹا کیٹیگری آن نہیں ہے — کم از کم ایک کیٹیگری آن کریں۔'
+            : 'All data collection category switches are OFF. Turn ON at least one category.',
+      });
+      return;
+    }
+
+    const existingMemories = db
+      .prepare(`SELECT title, summary, created_at FROM admin_ai_records WHERE kind = 'memory' ORDER BY created_at DESC LIMIT 12`)
+      .all();
+
+    try {
+      const { data, modelUsed } = await runAdminAiAssistantInteraction({
+        lang,
+        prompt:
+          lang === 'ur'
+            ? 'جن کیٹیگریز کے سوئچ آن ہیں صرف ان کا تازہ ڈیٹا جمع کر کے مختصر ایگزیکٹو خلاصہ اور زبانی رپورٹ بنائیں، اور بتائیں کہ محفوظ شدہ ریکارڈ کہاں سے ملے گا۔'
+            : 'Summarize the freshly collected enabled live platform data into a crisp executive report with a short spoken summary, and tell me the exact Admin location where it is archived.',
+        togglesSummary: formatTogglesSummary(toggles),
+        enabledDataContext: JSON.stringify(snapshot).slice(0, 14000),
+        savedMemoriesContext: existingMemories.length ? JSON.stringify(existingMemories) : 'None yet.',
+      });
+
+      const id = genId('AIR');
+      const title =
+        lang === 'ur'
+          ? `ڈیٹا سنیپ شاٹ (${snapshot.enabledCategories.length} کیٹیگریز)`
+          : `Collected Snapshot (${snapshot.enabledCategories.length} Categories)`;
+      const storageLocation = 'Admin AI & Vault → Saved Archive';
+      const targetTab = data.recommendedTab || 'ai_assistant';
+
+      db.prepare(
+        `INSERT INTO admin_ai_records (id, kind, category, title, summary, spoken_summary, payload_json, storage_location, target_tab, created_by)
+         VALUES (?, 'snapshot', ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        snapshot.enabledCategories.join(', ').slice(0, 180),
+        title,
+        data.answer,
+        data.spokenSummary,
+        JSON.stringify(snapshot),
+        storageLocation,
+        targetTab,
+        String(req.auth?.email || 'Super Admin')
+      );
+
+      const savedRow = {
+        id,
+        kind: 'snapshot' as const,
+        category: snapshot.enabledCategories.join(', ').slice(0, 180),
+        title,
+        summary: data.answer,
+        spokenSummary: data.spokenSummary,
+        payloadJson: JSON.stringify(snapshot),
+        storageLocation,
+        targetTab,
+        createdBy: String(req.auth?.email || 'Super Admin'),
+        createdAt: new Date().toISOString(),
+      };
+
+      logAdminAudit(req, 'ADMIN_AI_COLLECT_SNAPSHOT', 'success', `Categories=${snapshot.enabledCategories.join(',')}`);
+      res.json({
+        ok: true,
+        modelUsed,
+        record: savedRow,
+        answer: data.answer,
+        spokenSummary: data.spokenSummary,
+        storageLocation,
+        targetTab,
+      });
+    } catch (err: any) {
+      res.status(502).json({
+        error: err?.message || 'Failed to run Gemini Admin AI collection.',
+      });
+    }
+  });
+
+  app.post('/api/admin/ai-assistant/memory', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const title = String(req.body?.title || '').trim().slice(0, 160);
+    const summary = String(req.body?.summary || '').trim().slice(0, 2000);
+    const category = String(req.body?.category || 'owner_instruction').trim().slice(0, 80);
+    const targetTab = String(req.body?.targetTab || 'ai_assistant').trim().slice(0, 40);
+    if (!title || !summary) {
+      res.status(400).json({ error: 'Title and memory note text are required.' });
+      return;
+    }
+
+    const toggles = readAdminAiToggles();
+    if (!toggles.verbalMemoryEnabled) {
+      res.status(400).json({
+        error: 'Verbal & Persistent Memory switch is currently OFF. Turn it ON to store memories.',
+      });
+      return;
+    }
+
+    const id = genId('AIM');
+    const storageLocation = 'Admin AI & Vault → Verbal Memories';
+    db.prepare(
+      `INSERT INTO admin_ai_records (id, kind, category, title, summary, spoken_summary, payload_json, storage_location, target_tab, created_by)
+       VALUES (?, 'memory', ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      category,
+      title,
+      summary,
+      summary,
+      JSON.stringify({ source: 'direct_save', savedAt: new Date().toISOString() }),
+      storageLocation,
+      targetTab,
+      String(req.auth?.email || 'Super Admin')
+    );
+
+    const record = {
+      id,
+      kind: 'memory' as const,
+      category,
+      title,
+      summary,
+      spokenSummary: summary,
+      payloadJson: JSON.stringify({ source: 'direct_save', savedAt: new Date().toISOString() }),
+      storageLocation,
+      targetTab,
+      createdBy: String(req.auth?.email || 'Super Admin'),
+      createdAt: new Date().toISOString(),
+    };
+    res.json({ ok: true, record });
+  });
+
+  app.post('/api/admin/ai-assistant/ask', requireRole('admin'), async (req: AuthedRequest, res: Response) => {
+    const prompt = String(req.body?.prompt || '').trim().slice(0, 4000);
+    const lang = req.body?.lang === 'ur' ? 'ur' : 'en';
+    const forceSaveMemory = Boolean(req.body?.saveAsMemory);
+    if (!prompt) {
+      res.status(400).json({ error: 'Prompt is required.' });
+      return;
+    }
+
+    const toggles = readAdminAiToggles();
+    const liveData = gatherEnabledAdminSnapshot(toggles);
+    const recentRecords = toggles.verbalMemoryEnabled
+      ? db
+          .prepare(
+            `SELECT id, kind, category, title, summary, storage_location, target_tab, created_at
+             FROM admin_ai_records ORDER BY created_at DESC LIMIT 20`
+          )
+          .all()
+      : [];
+
+    try {
+      const { data, modelUsed } = await runAdminAiAssistantInteraction({
+        lang,
+        prompt,
+        togglesSummary: formatTogglesSummary(toggles),
+        enabledDataContext: JSON.stringify(liveData).slice(0, 14000),
+        savedMemoriesContext: recentRecords.length ? JSON.stringify(recentRecords).slice(0, 8000) : 'None yet.',
+      });
+
+      let savedRecord: any = null;
+      if (toggles.verbalMemoryEnabled && (forceSaveMemory || data.shouldSaveMemory)) {
+        const memId = genId('AIM');
+        const memTitle =
+          (data.memoryTitle || '').trim().slice(0, 160) ||
+          prompt.slice(0, 70) ||
+          (lang === 'ur' ? 'ایڈمن یادداشت' : 'Admin Memory Note');
+        const memSummary = (data.memorySummary || data.answer || prompt).trim().slice(0, 2000);
+        const memStorage = data.storageLocationLabel || 'Admin AI & Vault → Verbal Memories';
+        const memTab = data.recommendedTab || 'ai_assistant';
+        db.prepare(
+          `INSERT INTO admin_ai_records (id, kind, category, title, summary, spoken_summary, payload_json, storage_location, target_tab, created_by)
+           VALUES (?, 'memory', ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          memId,
+          String(data.memoryCategory || 'owner_instruction').slice(0, 80),
+          memTitle,
+          memSummary,
+          data.spokenSummary || memSummary,
+          JSON.stringify({ prompt, savedVia: 'ai_copilot', modelUsed }),
+          memStorage,
+          memTab,
+          String(req.auth?.email || 'Super Admin')
+        );
+        savedRecord = {
+          id: memId,
+          kind: 'memory',
+          category: String(data.memoryCategory || 'owner_instruction').slice(0, 80),
+          title: memTitle,
+          summary: memSummary,
+          spokenSummary: data.spokenSummary || memSummary,
+          payloadJson: JSON.stringify({ prompt, savedVia: 'ai_copilot', modelUsed }),
+          storageLocation: memStorage,
+          targetTab: memTab,
+          createdBy: String(req.auth?.email || 'Super Admin'),
+          createdAt: new Date().toISOString(),
+        };
+      }
+
+      res.json({
+        ok: true,
+        modelUsed,
+        answer: data.answer,
+        spokenSummary: data.spokenSummary,
+        recommendedTab: data.recommendedTab,
+        storageLocationLabel: data.storageLocationLabel,
+        savedRecord,
+      });
+    } catch (err: any) {
+      res.status(502).json({
+        error: err?.message || 'Admin AI Assistant failed to respond.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/ai-assistant/records/:id', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Record ID required.' });
+      return;
+    }
+    const info = db.prepare(`DELETE FROM admin_ai_records WHERE id = ?`).run(id);
+    if (!info.changes) {
+      res.status(404).json({ error: 'Record not found.' });
+      return;
+    }
+    res.json({ deleted: true, id });
   });
 }

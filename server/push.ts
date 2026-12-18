@@ -196,6 +196,7 @@ export interface PushNotificationPayload {
   playSound?: boolean;
   callAlertEnabled?: boolean;
   ringDurationSec?: number;
+  callType?: 'in_app_call' | 'ride_dispatch';
 }
 
 async function deliverToRow(

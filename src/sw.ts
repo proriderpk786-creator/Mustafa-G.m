@@ -127,13 +127,30 @@ sw.addEventListener('push', (event: SWPushEvent) => {
   }
 
   const bookingId = payload.bookingId ? String(payload.bookingId) : null;
-  const title = String(payload.title || '📞 PRO RIDER AI · Incoming Ride Call');
-  const body = String(payload.body || 'New ride request nearby — tap to open and accept now.');
-  const tag = String(payload.tag || (bookingId ? `prorider-ride-${bookingId}` : `prorider-push-${Date.now()}`));
+  const isInAppCall = payload.callType === 'in_app_call';
+  const title = String(
+    payload.title ||
+      (isInAppCall ? '📞 PRO RIDER AI · Incoming App Call' : '📞 PRO RIDER AI · Incoming Ride Call')
+  );
+  const body = String(
+    payload.body ||
+      (isInAppCall
+        ? 'Incoming in-app call — tap to answer now.'
+        : 'New ride request nearby — tap to open and accept now.')
+  );
+  const tag = String(
+    payload.tag ||
+      (bookingId
+        ? isInAppCall
+          ? `prorider-inapp-call-${bookingId}`
+          : `prorider-ride-${bookingId}`
+        : `prorider-push-${Date.now()}`)
+  );
   const baseUrl = String(payload.url || '/?portal=partner');
+  const queryKey = isInAppCall ? 'incomingCall' : 'incomingRide';
   const targetUrl =
-    bookingId && !baseUrl.includes('incomingRide=')
-      ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}incomingRide=${encodeURIComponent(bookingId)}`
+    bookingId && !baseUrl.includes(`${queryKey}=`)
+      ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${queryKey}=${encodeURIComponent(bookingId)}`
       : baseUrl;
   const urgent = payload.urgent !== false;
 
@@ -144,19 +161,29 @@ sw.addEventListener('push', (event: SWPushEvent) => {
     tag,
     renotify: true,
     silent: false,
-    requireInteraction: urgent,
-    vibrate: urgent ? [600, 220, 600, 220, 600, 220, 600, 220, 600] : [250, 120, 250],
+    requireInteraction: urgent || isInAppCall,
+    vibrate: isInAppCall
+      ? [800, 220, 800, 220, 800, 220, 800, 220, 800]
+      : urgent
+      ? [600, 220, 600, 220, 600, 220, 600, 220, 600]
+      : [250, 120, 250],
     data: {
       url: targetUrl,
       bookingId,
+      callType: payload.callType || 'ride_dispatch',
       isOfflineNotice: Boolean(payload.isOfflineNotice),
       callAlertEnabled: payload.callAlertEnabled !== false,
-      ringDurationSec: Number(payload.ringDurationSec ?? 10),
+      ringDurationSec: Number(payload.ringDurationSec ?? (isInAppCall ? 20 : 10)),
     },
-    actions: [
-      { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },
-      { action: 'dismiss', title: 'Dismiss · بند کریں' },
-    ],
+    actions: isInAppCall
+      ? [
+          { action: 'open', title: '📞 Answer Call · کال اٹھائیں' },
+          { action: 'dismiss', title: 'Decline · بند کریں' },
+        ]
+      : [
+          { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },
+          { action: 'dismiss', title: 'Dismiss · بند کریں' },
+        ],
   };
 
   event.waitUntil(
@@ -166,7 +193,7 @@ sw.addEventListener('push', (event: SWPushEvent) => {
         const allClients = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of allClients) {
           client.postMessage({
-            type: 'PR_PUSH_RIDE',
+            type: isInAppCall ? 'PR_PUSH_IN_APP_CALL' : 'PR_PUSH_RIDE',
             payload: {
               ...payload,
               bookingId,
@@ -191,10 +218,12 @@ sw.addEventListener('message', (event: SWMessageEvent) => {
   }
   if (data.type === 'SHOW_LOCAL_NOTIFICATION' && data.title) {
     const bookingId = data.bookingId ? String(data.bookingId) : null;
+    const isInAppCall = data.callType === 'in_app_call';
     const baseUrl = String(data.url || '/?portal=partner');
+    const queryKey = isInAppCall ? 'incomingCall' : 'incomingRide';
     const targetUrl =
-      bookingId && !baseUrl.includes('incomingRide=')
-        ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}incomingRide=${encodeURIComponent(bookingId)}`
+      bookingId && !baseUrl.includes(`${queryKey}=`)
+        ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${queryKey}=${encodeURIComponent(bookingId)}`
         : baseUrl;
     const promise = sw.registration.showNotification(String(data.title), {
       body: String(data.body || ''),
@@ -205,11 +234,16 @@ sw.addEventListener('message', (event: SWMessageEvent) => {
       silent: false,
       requireInteraction: data.urgent !== false,
       vibrate: [600, 220, 600, 220, 600, 220, 600],
-      data: { url: targetUrl, bookingId },
-      actions: [
-        { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },
-        { action: 'dismiss', title: 'Dismiss · بند کریں' },
-      ],
+      data: { url: targetUrl, bookingId, callType: data.callType || 'ride_dispatch' },
+      actions: isInAppCall
+        ? [
+            { action: 'open', title: '📞 Answer Call · کال اٹھائیں' },
+            { action: 'dismiss', title: 'Decline · بند کریں' },
+          ]
+        : [
+            { action: 'open', title: '📞 Open Ride · رائیڈ کھولیں' },
+            { action: 'dismiss', title: 'Dismiss · بند کریں' },
+          ],
     });
     if (event.waitUntil) event.waitUntil(promise);
   }
@@ -221,6 +255,8 @@ sw.addEventListener('notificationclick', (event: SWNotificationEvent) => {
     return;
   }
   const targetPath = String(event.notification?.data?.url || '/?portal=partner');
+  const isInAppCall =
+    event.notification?.data?.callType === 'in_app_call' || targetPath.includes('incomingCall=');
   const fullTargetUrl = new URL(targetPath, sw.location.origin).href;
 
   event.waitUntil(
@@ -230,7 +266,7 @@ sw.addEventListener('notificationclick', (event: SWNotificationEvent) => {
         if ('focus' in client) {
           await client.focus();
           client.postMessage({
-            type: 'PR_NOTIFICATION_CLICKED',
+            type: isInAppCall ? 'PR_INCOMING_CALL_OPEN' : 'PR_NOTIFICATION_CLICKED',
             url: targetPath,
             bookingId: event.notification?.data?.bookingId || null,
           });

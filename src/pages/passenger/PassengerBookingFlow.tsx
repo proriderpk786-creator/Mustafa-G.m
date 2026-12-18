@@ -3229,10 +3229,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             {/* Clean Horizontal Fleet Selection Cards — Selected Vehicle Pops Smoothly to Top */}
             <div className="space-y-2.5">
               {(() => {
-                const activeVehicle = vehiclesList.find((v) => v.id === selectedVehicleId);
-                const orderedStep5Vehicles = activeVehicle
-                  ? [activeVehicle, ...vehiclesList.filter((v) => v.id !== selectedVehicleId)]
-                  : vehiclesList;
+                const activeIdx = vehiclesList.findIndex((v) => v.id === selectedVehicleId);
+                const orderedStep5Vehicles =
+                  activeIdx >= 0
+                    ? [...vehiclesList.slice(activeIdx), ...vehiclesList.slice(0, activeIdx)]
+                    : vehiclesList;
                 return orderedStep5Vehicles.map((vehicle, idx) => {
                 const active = selectedVehicleId === vehicle.id;
                 const lockedOutByQr = Boolean(lockedQrVehicleCategoryId && vehicle.id !== lockedQrVehicleCategoryId);

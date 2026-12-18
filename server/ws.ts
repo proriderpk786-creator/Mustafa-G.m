@@ -576,6 +576,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             'call:hangup',
             'call:reject',
             'call:ringing',
+            'call:ready',
             'ride:chat_typing',
           ].includes(msg.event) &&
           msg.data &&
