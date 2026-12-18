@@ -63,6 +63,7 @@ import type {
   RouteResult,
 } from '../types';
 import { useFirebase } from '../contexts/FirebaseContext';
+import { useToast } from '../contexts/ToastContext';
 import { apiRequest } from '../utils/api';
 import { extractShortAreaName } from '../utils/bookingExpiry';
 import { fetchRoadRoute } from '../utils/roadRoute';
@@ -607,6 +608,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   }, []);
 
   const { driverRoutes: firestoreDriverRoutes, onlinePartners: firestoreOnlinePartners } = useFirebase();
+  const toast = useToast();
 
   // Live published driver routes across Pakistan (for Passenger Home Discovery Hub & vehicle modal)
   const [liveDriverRoutes, setLiveDriverRoutes] = useState<DriverRoute[]>([]);
@@ -705,13 +707,28 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     async (lat: number, lng: number, forceFly: boolean, updateSearchPin = false) => {
       setLiveGpsCoords({ lat, lng });
       if (forceFly) {
+        userManuallyPickedPickupRef.current = false;
         setFocusTarget({ lat, lng, zoom: 16, ts: Date.now() });
       }
       if (updateSearchPin) {
         setSearchPinCoords([lat, lng]);
         setSearchFocusTarget({ lat, lng, zoom: 16, ts: Date.now() });
       }
-      let resolvedLabel = tr(lang, 'Current Location', 'موجودہ لوکیشن');
+      const immediateLabel = tr(lang, 'Current Location', 'موجودہ لوکیشن');
+      const immediatePoint: MapPoint = { label: immediateLabel, lat, lng };
+      if (updateSearchPin) {
+        setSearchPinLabel(immediateLabel);
+        if (fullSearchStep === 'dropoff') {
+          setSearchDraftDropoff(immediatePoint);
+        } else {
+          setSearchDraftPickup(immediatePoint);
+        }
+        setStepLocationSelected(true);
+      } else if (!userManuallyPickedPickupRef.current || forceFly) {
+        setPickup(immediatePoint);
+      }
+
+      let resolvedLabel = immediateLabel;
       try {
         const geo = await reverseGeocodePakistan(lat, lng);
         if (geo) resolvedLabel = geo;
@@ -735,8 +752,17 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   );
 
   const locateCurrentUser = useCallback(
-    (forceCenter = true, forSearchOverlay = false) => {
+    (forceCenter = true, forSearchOverlay = false, userTriggered = false) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        if (userTriggered) {
+          toast.error(
+            tr(
+              lang,
+              'GPS is not supported in this browser.',
+              'اس براؤزر میں GPS لوکیشن دستیاب نہیں ہے۔'
+            )
+          );
+        }
         if (!pickup) {
           setPickup({
             label: 'Islamabad / Rawalpindi',
@@ -746,29 +772,79 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         }
         return;
       }
+
+      const handleSuccess = async (pos: GeolocationPosition) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        initialGpsCenteredRef.current = true;
+        await applyLiveGpsFix(lat, lng, forceCenter, forSearchOverlay);
+        setLocating(false);
+      };
+
+      const handleFinalFailure = (err?: GeolocationPositionError) => {
+        // If parent watchPosition already captured a valid live GPS fix, use it immediately
+        if (passengerLiveLocation && Number.isFinite(passengerLiveLocation.lat) && Number.isFinite(passengerLiveLocation.lng)) {
+          initialGpsCenteredRef.current = true;
+          void applyLiveGpsFix(passengerLiveLocation.lat, passengerLiveLocation.lng, forceCenter, forSearchOverlay).finally(() =>
+            setLocating(false)
+          );
+          return;
+        }
+        if (userTriggered) {
+          if (err?.code === 1) {
+            toast.error(
+              tr(
+                lang,
+                'Location permission is blocked. Open Phone Settings → Apps → PRO RIDER AI → Permissions → Allow Location.',
+                'لوکیشن کی اجازت بند ہے۔ موبائل سیٹنگز → Apps → PRO RIDER AI → Permissions میں جا کر Location کو Allow کریں۔'
+              )
+            );
+          } else {
+            toast.info(
+              tr(
+                lang,
+                'Could not lock GPS. Turn ON phone Location/GPS and tap the blue arrow again.',
+                'لوکیشن لاک نہیں ہو سکی۔ موبائل کا GPS / Location آن کریں اور دوبارہ نیلے تیر پر کلک کریں۔'
+              )
+            );
+          }
+        }
+        if (!pickup && !forSearchOverlay) {
+          setPickup({
+            label: 'Islamabad / Rawalpindi',
+            lat: DEFAULT_PAKISTAN_CENTER[0],
+            lng: DEFAULT_PAKISTAN_CENTER[1],
+          });
+        }
+        setLocating(false);
+      };
+
       setLocating(true);
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          initialGpsCenteredRef.current = true;
-          await applyLiveGpsFix(lat, lng, forceCenter, forSearchOverlay);
-          setLocating(false);
+        (pos) => {
+          void handleSuccess(pos);
         },
-        () => {
-          if (!pickup && !forSearchOverlay) {
-            setPickup({
-              label: 'Islamabad / Rawalpindi',
-              lat: DEFAULT_PAKISTAN_CENTER[0],
-              lng: DEFAULT_PAKISTAN_CENTER[1],
-            });
+        (firstErr) => {
+          // If permission explicitly denied, don't waste time retrying
+          if (firstErr?.code === 1) {
+            handleFinalFailure(firstErr);
+            return;
           }
-          setLocating(false);
+          // Automatic indoor fallback: Wi-Fi / 4G tower network location (locks in <1s indoors)
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              void handleSuccess(pos);
+            },
+            (secondErr) => {
+              handleFinalFailure(secondErr || firstErr);
+            },
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 180000 }
+          );
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+        { enableHighAccuracy: true, timeout: 6500, maximumAge: 20000 }
       );
     },
-    [pickup, applyLiveGpsFix]
+    [pickup, applyLiveGpsFix, passengerLiveLocation, lang, toast]
   );
 
   // Immediately center map straight onto passenger's REAL live GPS pin on open!
@@ -781,7 +857,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
   useEffect(() => {
     if (!initialGpsCenteredRef.current) {
-      locateCurrentUser(true, false);
+      locateCurrentUser(true, false, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1671,7 +1747,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 ) : fullSearchStep === 'pickup' ? (
                   <button
                     type="button"
-                    onClick={() => locateCurrentUser(true, true)}
+                    onClick={() => locateCurrentUser(true, true, true)}
                     title={tr(lang, 'Use My Live GPS', 'میری لائیو لوکیشن')}
                     className="pr-no-3d shrink-0 w-9 h-9 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 flex items-center justify-center transition-colors cursor-pointer"
                     aria-label="Live GPS"
@@ -1755,7 +1831,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             <div className="fixed right-3 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => locateCurrentUser(true, true)}
+                onClick={() => locateCurrentUser(true, true, true)}
                 aria-label="Center on my GPS"
                 className="pr-preserve-light pr-no-3d w-11 h-11 rounded-full shadow-xl border border-ds-border bg-ds-surface/95 backdrop-blur-md text-ds-text flex items-center justify-center hover:border-ds-gold transition-colors cursor-pointer"
               >
@@ -1825,7 +1901,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     {fullSearchStep === 'pickup' && (
                       <button
                         type="button"
-                        onClick={() => locateCurrentUser(true, true)}
+                        onClick={() => locateCurrentUser(true, true, true)}
                         className="pr-no-3d pr-pop-btn h-9 px-3 rounded-full bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         {locating ? (
@@ -2395,7 +2471,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                   liteSearchFocused
                     ? 'h-[22dvh]'
                     : stepSheetPos === 'collapsed'
-                    ? 'h-[76dvh]'
+                    ? 'h-[82dvh]'
                     : stepSheetPos === 'full'
                     ? 'h-[22dvh]'
                     : dropoff
@@ -2551,7 +2627,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 {/* GPS Recenter Floating Button on Bottom-Right of Map */}
                 <button
                   type="button"
-                  onClick={() => locateCurrentUser(true, false)}
+                  onClick={() => locateCurrentUser(true, false, true)}
                   aria-label={tr(lang, 'My GPS Location', 'میری لوکیشن')}
                   className="pr-no-3d pr-pop-btn absolute end-3 bottom-7 z-20 w-10 h-10 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/15 shadow-lg text-blue-600 dark:text-sky-400 flex items-center justify-center cursor-pointer"
                 >
@@ -2615,6 +2691,27 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     )}
                   </button>
                 </div>
+
+                {/* Compact Interactive Bar when Sheet is Collapsed (prevents blank white box) */}
+                {stepSheetPos === 'collapsed' && (
+                  <div className="px-3.5 pb-3 pt-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setStepSheetPos('half')}
+                      className="pr-no-3d w-full h-11 px-3.5 rounded-2xl border border-[#D4A017]/40 bg-[#FFFDF6] dark:bg-[#181B25] flex items-center justify-between gap-2 text-start shadow-sm cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Search className="w-4 h-4 text-[#B8860B] dark:text-[#F5D061] shrink-0" />
+                        <span className="text-[13px] font-extrabold text-ds-text truncate">
+                          {dropoff
+                            ? `${activeStepName} · ${dropoff.label.split(',')[0]}`
+                            : tr(lang, 'Where to? Tap to choose vehicle & drop-off', 'کہاں جانا ہے؟ گاڑی اور منزل منتخب کریں')}
+                        </span>
+                      </span>
+                      <ChevronUp className="w-4 h-4 text-[#B8860B] dark:text-[#F5D061] shrink-0" />
+                    </button>
+                  </div>
+                )}
 
                 {/* Inline-Expanding Auto-Scrolling Horizontal Vehicle Strip (Clicked car glides to lead left slot & expands in place) */}
                 {stepSheetPos !== 'collapsed' && !(passengerHomeStyle === 'classic' && classicStepMode === 'bento' && !dropoff) && (
@@ -2776,7 +2873,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        locateCurrentUser(true, false);
+                        locateCurrentUser(true, false, true);
                         setLiteMapTarget('dropoff');
                       }}
                       className="pr-no-3d w-full rounded-2xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-4 py-3 flex items-center gap-3 text-start cursor-pointer"
