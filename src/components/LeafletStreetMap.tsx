@@ -158,24 +158,10 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       zoomSnap: 0.25,
     });
 
-    // Clean, high-contrast street tiles (Carto Voyager) with automatic OSM fallback on tile error
-    const primaryTiles = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      {
-        maxZoom: 19,
-        subdomains: ['a', 'b', 'c', 'd'],
-      }
-    );
-    let fallbackAdded = false;
-    primaryTiles.on('tileerror', () => {
-      if (fallbackAdded || !mapInstanceRef.current) return;
-      fallbackAdded = true;
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        subdomains: ['a', 'b', 'c'],
-      }).addTo(map);
-    });
-    primaryTiles.addTo(map);
+    // 100% free, zero-API-key OpenStreetMap street tiles (never shows API key watermark)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+    }).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     polylineLayerRef.current = L.layerGroup().addTo(map);
