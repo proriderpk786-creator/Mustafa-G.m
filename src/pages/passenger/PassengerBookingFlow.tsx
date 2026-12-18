@@ -126,6 +126,7 @@ import {
   isPickAndDropOnlyLargeVehicle,
   normalizeFleetCategoryId,
 } from '../../utils/fleetCategory';
+import { fetchRoadRoute } from '../../utils/roadRoute';
 import {
   calculateGoNowEstimate,
   getGoNowMinFareFloor,
@@ -905,9 +906,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     (async () => {
       setRouteLoading(true);
       try {
-        const res = await apiRequest<RouteResult>(
-          `/api/map/route?fromLat=${pickup.lat}&fromLng=${pickup.lng}&toLat=${dropoff.lat}&toLng=${dropoff.lng}`
-        );
+        const res = await fetchRoadRoute(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
         if (!cancelled && res?.distanceKm) {
           setRoute(res);
           return;

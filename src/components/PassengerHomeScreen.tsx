@@ -62,8 +62,10 @@ import type {
   PublicConfig,
   RouteResult,
 } from '../types';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { apiRequest } from '../utils/api';
 import { extractShortAreaName } from '../utils/bookingExpiry';
+import { fetchRoadRoute } from '../utils/roadRoute';
 import {
   calculateGoNowEstimate,
   getGoNowOfferBounds,
@@ -604,6 +606,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     };
   }, []);
 
+  const { driverRoutes: firestoreDriverRoutes, onlinePartners: firestoreOnlinePartners } = useFirebase();
+
   // Live published driver routes across Pakistan (for Passenger Home Discovery Hub & vehicle modal)
   const [liveDriverRoutes, setLiveDriverRoutes] = useState<DriverRoute[]>([]);
   const [homeDriverRoutes, setHomeDriverRoutes] = useState<DriverRoute[]>([]);
@@ -615,18 +619,22 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     }
   }, [fleetCategories, selectedVehicleId]);
 
-  // Fetch live published driver routes immediately on Passenger Home mount so routes are ready on scroll
+  // Fetch live published driver routes immediately on Passenger Home mount (with live Firestore fallback for Vercel)
   useEffect(() => {
     let active = true;
     setHomeRoutesLoading(true);
     apiRequest<{ routes?: DriverRoute[] }>('/api/routes/search')
       .then((res) => {
-        if (active && Array.isArray(res?.routes)) {
+        if (active && Array.isArray(res?.routes) && res.routes.length > 0) {
           setHomeDriverRoutes(res.routes.slice(0, 10));
+        } else if (active && firestoreDriverRoutes.length > 0) {
+          setHomeDriverRoutes(firestoreDriverRoutes.slice(0, 10));
         }
       })
       .catch(() => {
-        if (active) setHomeDriverRoutes([]);
+        if (active) {
+          setHomeDriverRoutes(firestoreDriverRoutes.slice(0, 10));
+        }
       })
       .finally(() => {
         if (active) setHomeRoutesLoading(false);
@@ -634,22 +642,43 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [firestoreDriverRoutes]);
 
-  // Fetch live online captains to display on the map
+  // Fetch live online captains to display on the map (with live Firestore online_partners fallback for Vercel)
   useEffect(() => {
     let active = true;
+    const mapFirestoreCaptains = (): OnlineCaptainItem[] =>
+      firestoreOnlinePartners
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+        .map((p) => ({
+          id: p.uid,
+          name: p.displayName || 'Pro Captain',
+          vehicle: p.vehicleName || 'Verified Vehicle',
+          vehicleCategoryId: p.vehicleCategoryId || 'fleet-economy',
+          vehicleNumber: '',
+          lat: Number(p.lat),
+          lng: Number(p.lng),
+        }));
+
     apiRequest<{ drivers: OnlineCaptainItem[] }>('/api/drivers/nearby')
       .then((res) => {
-        if (active && Array.isArray(res?.drivers)) {
-          setOnlineCaptains(res.drivers);
+        if (!active) return;
+        const apiList = Array.isArray(res?.drivers) ? res.drivers : [];
+        if (apiList.length > 0) {
+          setOnlineCaptains(apiList);
+        } else {
+          setOnlineCaptains(mapFirestoreCaptains());
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) {
+          setOnlineCaptains(mapFirestoreCaptains());
+        }
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [firestoreOnlinePartners]);
 
   // Fetch live published driver routes when opening vehicle offers modal or vehicle strip
   useEffect(() => {
@@ -774,9 +803,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       ],
     });
     let cancelled = false;
-    apiRequest<RouteResult>(
-      `/api/map/route?fromLat=${pickup.lat}&fromLng=${pickup.lng}&toLat=${dropoff.lat}&toLng=${dropoff.lng}`
-    )
+    fetchRoadRoute(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng)
       .then((res) => {
         if (!cancelled && res && res.distanceKm) {
           setRouteResult(res);

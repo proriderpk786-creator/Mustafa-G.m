@@ -50,12 +50,52 @@ interface SearchOption {
 
 export async function reverseGeocodePakistan(lat: number, lng: number): Promise<string> {
   try {
-    const rev = await apiRequest<{ label: string }>(`/api/map/reverse?lat=${lat}&lng=${lng}`);
+    const rev = await apiRequest<{ label: string }>(`/api/map/reverse?lat=${lat}&lng=${lng}`, {
+      timeoutMs: 5500,
+    });
     if (rev?.label && !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())) {
       return rev.label;
     }
   } catch {
-    // Fallback below
+    // Fallback to direct Nominatim below (works on Vercel / static hosting)
+  }
+
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 5000) : null;
+    const nomRes = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`,
+      {
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : {}),
+      }
+    );
+    if (timer !== null) window.clearTimeout(timer);
+    if (nomRes.ok) {
+      const data = (await nomRes.json()) as {
+        name?: string;
+        display_name?: string;
+        address?: Record<string, string>;
+      };
+      const addr = data?.address || {};
+      const parts = [
+        data?.name && !/^\d+$/.test(data.name) ? data.name : '',
+        addr.road || addr.residential || addr.pedestrian || '',
+        addr.neighbourhood || addr.suburb || addr.quarter || addr.city_district || '',
+        addr.city || addr.town || addr.county || '',
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      const uniqueParts = parts.filter((p, idx) => parts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx);
+      if (uniqueParts.length > 0) {
+        return uniqueParts.slice(0, 3).join(', ');
+      }
+      if (data?.display_name) {
+        return data.display_name.split(',').slice(0, 3).join(',').trim();
+      }
+    }
+  } catch {
+    // Region fallback below
   }
 
   if (lat >= 33.50 && lat <= 33.80 && lng >= 72.95 && lng <= 73.20) {

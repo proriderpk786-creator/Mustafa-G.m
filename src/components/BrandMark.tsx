@@ -587,32 +587,17 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
   }
 
   if (isObsidianCutout) {
-    const key = `${categorySlug || ''} ${alt || ''}`.toLowerCase();
-    const studioBg =
-      key.includes('bike') || key.includes('motor')
-        ? 'linear-gradient(180deg, #217360 0%, #103C31 60%, #071B16 100%)'
-        : key.includes('rickshaw') || key.includes('auto')
-        ? 'linear-gradient(180deg, #6A7529 0%, #353C14 60%, #161908 100%)'
-        : key.includes('courier') || key.includes('parcel')
-        ? 'linear-gradient(180deg, #227383 0%, #103D48 60%, #071C22 100%)'
-        : key.includes('suv') || key.includes('sportage') || key.includes('tucson')
-        ? 'linear-gradient(180deg, #8B4E27 0%, #462612 60%, #1B0F07 100%)'
-        : key.includes('premium') || key.includes('luxury') || key.includes('sedan')
-        ? 'linear-gradient(180deg, #866226 0%, #443011 60%, #191206 100%)'
-        : key.includes('van') || key.includes('coaster') || key.includes('hiace')
-        ? 'linear-gradient(180deg, #4E428B 0%, #27204D 60%, #110E22 100%)'
-        : 'linear-gradient(180deg, #38659B 0%, #1D375E 60%, #0C182B 100%)';
-
     return (
       <div
-        style={{ background: studioBg }}
+        style={{ background: 'linear-gradient(180deg, #1B1D24 0%, #101218 65%, #090A0E 100%)' }}
         className={`${className} pr-no-recolor relative overflow-hidden rounded-xl shrink-0 select-none flex items-center justify-center`}
       >
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
-            background: 'radial-gradient(circle at 50% 24%, rgba(255,255,255,0.28) 0%, rgba(0,0,0,0) 68%)',
+            background:
+              'radial-gradient(circle at 50% 18%, rgba(244,196,48,0.16) 0%, rgba(255,255,255,0.06) 40%, rgba(0,0,0,0) 72%)',
           }}
         />
         <img
@@ -624,7 +609,7 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
           onError={() => {
             if (!failed) setFailed(true);
           }}
-          className="relative z-10 w-full h-full object-contain object-center mix-blend-lighten brightness-[1.1] contrast-[1.06] scale-[1.08] select-none pointer-events-none"
+          className="relative z-10 w-full h-full object-contain object-center brightness-[1.06] contrast-[1.04] scale-[1.06] select-none pointer-events-none"
         />
       </div>
     );

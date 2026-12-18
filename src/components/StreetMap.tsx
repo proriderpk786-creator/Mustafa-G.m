@@ -38,6 +38,7 @@ import { apiRequest } from '../utils/api';
 import { isValidGpsCoord } from '../utils/bookingExpiry';
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
 import { isGoogleMapsEnabled } from '../utils/mapsConfig';
+import { fetchRoadRoute } from '../utils/roadRoute';
 
 export interface RouteStopPin {
   label: string;
@@ -1223,8 +1224,11 @@ const MapController: React.FC<{
 
     const fetchServerNavProxy = async () => {
       try {
-        const json = await apiRequest<RouteResult>(
-          `/api/map/route?fromLat=${livePartner.lat}&fromLng=${livePartner.lng}&toLat=${activeNavTargetLat}&toLng=${activeNavTargetLng}`
+        const json = await fetchRoadRoute(
+          livePartner.lat,
+          livePartner.lng,
+          activeNavTargetLat,
+          activeNavTargetLng
         );
         if (cancelled) return;
         if (Array.isArray(json?.coordinates) && json.coordinates.length >= 2) {
@@ -1458,9 +1462,7 @@ const MapController: React.FC<{
 
     const runMainRoute = async () => {
       try {
-        const json = await apiRequest<RouteResult>(
-          `/api/map/route?fromLat=${pickup.lat}&fromLng=${pickup.lng}&toLat=${dropoff.lat}&toLng=${dropoff.lng}`
-        );
+        const json = await fetchRoadRoute(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
         if (cancelled) return;
         if (json && Array.isArray(json.coordinates) && json.coordinates.length >= 2) {
           drawStyledMainRoute(json.coordinates);
@@ -1849,6 +1851,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             onPartnerSelect={partnerDisplayMode === 'admin_full' ? (pm) => setSelectedPartnerMarker(pm) : undefined}
             livePartner={safeLivePartner}
             passengerLive={safePassengerLive}
+            searchingRadarPickup={searchingRadarPickup}
+            centerPinMode={centerPinMode}
             zones={zones}
             hotspots={resolvedHotspots}
             pickMode={pickMode}

@@ -45,6 +45,7 @@ import {
   isNotFoundOrOfflineError,
   isSessionRejectedError,
 } from '../../utils/api';
+import { fetchRoadRoute } from '../../utils/roadRoute';
 import {
   buildBookingWhatsAppUrl,
   extractValidGpsCoord,
@@ -378,9 +379,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     (async () => {
       setRouteLoading(true);
       try {
-        const res = await apiRequest<RouteResult>(
-          `/api/map/route?fromLat=${pickup.lat}&fromLng=${pickup.lng}&toLat=${dropoff.lat}&toLng=${dropoff.lng}`
-        );
+        const res = await fetchRoadRoute(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
         if (!cancelled && res?.distanceKm && Array.isArray(res.coordinates) && res.coordinates.length >= 2) {
           setRoute({
             distanceKm: Math.max(1, Math.round(res.distanceKm * 10) / 10),

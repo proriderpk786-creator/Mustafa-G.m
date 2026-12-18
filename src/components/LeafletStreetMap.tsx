@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapPoint, DemandHotspot } from '../types';
-
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+import { fetchRoadRoute } from '../utils/roadRoute';
 
 interface LeafletStreetMapProps {
   center?: [number, number];
@@ -17,10 +17,12 @@ interface LeafletStreetMapProps {
   onPartnerSelect?: (partner: any) => void;
   livePartner?: { lat: number; lng: number; vehicleName?: string } | null;
   passengerLive?: { lat: number; lng: number } | null;
+  searchingRadarPickup?: { lat: number; lng: number } | null;
+  centerPinMode?: boolean;
   zones?: any[];
   hotspots?: DemandHotspot[];
   pickMode?: string | null;
-  focusTarget?: { lat: number, lng: number; zoom?: number; ts: number } | null;
+  focusTarget?: { lat: number; lng: number; zoom?: number; ts: number } | null;
   cinematicIntro?: boolean;
   onMapPick?: (lat: number, lng: number) => void;
   onCenterChange?: (lat: number, lng: number) => void;
@@ -90,14 +92,13 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   zoom = 16,
   pickup,
   dropoff,
-  routeStops = [],
   route,
   partnerMarkers = [],
   partnerDisplayMode = 'public_minimal',
   onPartnerSelect,
   livePartner,
-  passengerLive,
-  pickMode,
+  searchingRadarPickup = null,
+  centerPinMode = false,
   focusTarget,
   cinematicIntro = false,
   onMapPick,
@@ -108,12 +109,14 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
-  const polylineLayerRef = useRef<L.Polyline | null>(null);
+  const polylineLayerRef = useRef<L.LayerGroup | null>(null);
+  const radarLayerRef = useRef<L.LayerGroup | null>(null);
   const onPartnerSelectRef = useRef(onPartnerSelect);
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
   const onMapPickRef = useRef(onMapPick);
   const lastFocusTsRef = useRef<number>(0);
+  const lastFittedBoundsKeyRef = useRef<string>('');
   const glideTimerRef = useRef<number>(0);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({
     lat: Number.isFinite(center[0]) ? center[0] : 33.6844,
@@ -121,6 +124,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   });
   const programmaticUntilRef = useRef<number>(0);
   const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
+  const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
 
   onPartnerSelectRef.current = onPartnerSelect;
   onCenterChangeRef.current = onCenterChange;
@@ -130,26 +134,52 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    const lat = Number.isFinite(center[0]) ? center[0] : 33.6844;
-    const lng = Number.isFinite(center[1]) ? center[1] : 73.0479;
-    const startZoom = cinematicIntro ? Math.max(10, zoom - 4.5) : zoom;
-    const startLat = cinematicIntro ? lat + 0.032 : lat;
-    const startLng = cinematicIntro ? lng - 0.042 : lng;
+    const initialLat =
+      searchingRadarPickup && Number.isFinite(searchingRadarPickup.lat)
+        ? Number(searchingRadarPickup.lat)
+        : Number.isFinite(center[0])
+        ? center[0]
+        : 33.6844;
+    const initialLng =
+      searchingRadarPickup && Number.isFinite(searchingRadarPickup.lng)
+        ? Number(searchingRadarPickup.lng)
+        : Number.isFinite(center[1])
+        ? center[1]
+        : 73.0479;
+    const startZoom = cinematicIntro && !searchingRadarPickup ? Math.max(10, zoom - 4.5) : zoom;
+    const startLat = cinematicIntro && !searchingRadarPickup ? initialLat + 0.032 : initialLat;
+    const startLng = cinematicIntro && !searchingRadarPickup ? initialLng - 0.042 : initialLng;
 
     const map = L.map(mapContainerRef.current, {
       center: [startLat, startLng],
       zoom: startZoom,
       attributionControl: false,
+      zoomControl: false,
       zoomSnap: 0.25,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      subdomains: ['a', 'b', 'c'],
-    }).addTo(map);
+    // Clean, high-contrast street tiles (Carto Voyager) with automatic OSM fallback on tile error
+    const primaryTiles = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      {
+        maxZoom: 19,
+        subdomains: ['a', 'b', 'c', 'd'],
+      }
+    );
+    let fallbackAdded = false;
+    primaryTiles.on('tileerror', () => {
+      if (fallbackAdded || !mapInstanceRef.current) return;
+      fallbackAdded = true;
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        subdomains: ['a', 'b', 'c'],
+      }).addTo(map);
+    });
+    primaryTiles.addTo(map);
 
-    const layerGroup = L.layerGroup().addTo(map);
-    markersLayerRef.current = layerGroup;
+    markersLayerRef.current = L.layerGroup().addTo(map);
+    polylineLayerRef.current = L.layerGroup().addTo(map);
+    radarLayerRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       onMapPickRef.current?.(e.latlng.lat, e.latlng.lng);
@@ -173,13 +203,13 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     const rafId = window.requestAnimationFrame(() => {
       try {
         map.invalidateSize({ pan: false });
-        if (cinematicIntro) {
+        if (cinematicIntro && !searchingRadarPickup) {
           setGlidePinPhase('gliding');
           introTimer = window.setTimeout(() => {
             if (!mapInstanceRef.current) return;
             programmaticUntilRef.current = Date.now() + 950;
-            syncedCenterRef.current = { lat, lng };
-            map.flyTo([lat, lng], zoom, {
+            syncedCenterRef.current = { lat: initialLat, lng: initialLng };
+            map.flyTo([initialLat, initialLng], zoom, {
               animate: true,
               duration: 0.85,
               easeLinearity: 0.14,
@@ -217,9 +247,97 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     };
   }, []);
 
+  // Automatically upgrade any 2-point straight fallback route into a real curved road route via OSRM
+  useEffect(() => {
+    const incomingCoords = route?.coordinates || route?.route_polyline;
+    if (Array.isArray(incomingCoords) && incomingCoords.length > 2) {
+      setResolvedRoadCoords(null);
+      return;
+    }
+    if (
+      !pickup ||
+      !dropoff ||
+      !Number.isFinite(pickup.lat) ||
+      !Number.isFinite(pickup.lng) ||
+      !Number.isFinite(dropoff.lat) ||
+      !Number.isFinite(dropoff.lng) ||
+      centerPinMode
+    ) {
+      setResolvedRoadCoords(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetchRoadRoute(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng).then((res) => {
+      if (!cancelled && res && res.coordinates.length > 2) {
+        setResolvedRoadCoords(res.coordinates);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    pickup?.lat,
+    pickup?.lng,
+    dropoff?.lat,
+    dropoff?.lng,
+    route?.coordinates?.length,
+    centerPinMode,
+  ]);
+
+  // Lock camera cleanly onto the REAL pickup point when Searching Radar is active
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !focusTarget) return;
+    const radarGroup = radarLayerRef.current;
+    if (!map || !radarGroup) return;
+
+    radarGroup.clearLayers();
+    if (
+      !searchingRadarPickup ||
+      !Number.isFinite(searchingRadarPickup.lat) ||
+      !Number.isFinite(searchingRadarPickup.lng)
+    ) {
+      return;
+    }
+
+    const rLat = Number(searchingRadarPickup.lat);
+    const rLng = Number(searchingRadarPickup.lng);
+
+    L.circle([rLat, rLng], {
+      radius: 1100,
+      color: '#10b981',
+      weight: 1.5,
+      opacity: 0.55,
+      fillColor: '#10b981',
+      fillOpacity: 0.08,
+    }).addTo(radarGroup);
+
+    L.circle([rLat, rLng], {
+      radius: 480,
+      color: '#f4c430',
+      weight: 2,
+      opacity: 0.75,
+      fillColor: '#f4c430',
+      fillOpacity: 0.14,
+    }).addTo(radarGroup);
+
+    programmaticUntilRef.current = Date.now() + 1200;
+    map.setView([rLat, rLng], 14.5, { animate: true });
+
+    const t1 = window.setTimeout(() => {
+      if (!mapInstanceRef.current) return;
+      programmaticUntilRef.current = Date.now() + 900;
+      map.flyTo([rLat, rLng], 13.75, { animate: true, duration: 0.9 });
+    }, 3200);
+
+    return () => {
+      window.clearTimeout(t1);
+    };
+  }, [searchingRadarPickup?.lat, searchingRadarPickup?.lng]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !focusTarget || searchingRadarPickup) return;
     if (focusTarget.ts && focusTarget.ts === lastFocusTsRef.current) return;
     lastFocusTsRef.current = focusTarget.ts || Date.now();
     const targetLat = Number(focusTarget.lat);
@@ -232,7 +350,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       const distDeg = Math.hypot(targetLat - cur.lat, targetLng - cur.lng);
       programmaticUntilRef.current = Date.now() + 920;
       syncedCenterRef.current = { lat: targetLat, lng: targetLng };
-      if (distDeg < 0.006) {
+      if (distDeg < 0.006 && centerPinMode) {
         map.setView([targetLat + 0.0095, targetLng - 0.019], Math.max(13.5, targetZoom - 1.5), {
           animate: false,
         });
@@ -251,21 +369,18 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       map.setView([targetLat, targetLng], targetZoom);
       setGlidePinPhase('idle');
     }
-  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom]);
+  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom, searchingRadarPickup, centerPinMode]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layerGroup = markersLayerRef.current;
-    if (!map || !layerGroup) return;
+    const polyGroup = polylineLayerRef.current;
+    if (!map || !layerGroup || !polyGroup) return;
 
     layerGroup.clearLayers();
+    polyGroup.clearLayers();
 
-    if (polylineLayerRef.current) {
-      polylineLayerRef.current.remove();
-      polylineLayerRef.current = null;
-    }
-
-    const latLngs: L.LatLngExpression[] = [];
+    const latLngs: Array<[number, number]> = [];
 
     if (pickup && Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)) {
       const pLat = Number(pickup.lat);
@@ -273,9 +388,9 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       latLngs.push([pLat, pLng]);
       const greenIcon = L.divIcon({
         className: 'custom-div-icon',
-        html: `<div style="background-color:#16a34a;width:26px;height:26px;border-radius:50%;border:3px solid white;box-shadow:0 4px 8px rgba(0,0,0,0.4);"></div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
+        html: `<div style="background-color:#16a34a;width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 4px 10px rgba(0,0,0,0.38);"></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
       });
       L.marker([pLat, pLng], { icon: greenIcon })
         .addTo(layerGroup)
@@ -288,9 +403,9 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       latLngs.push([dLat, dLng]);
       const redIcon = L.divIcon({
         className: 'custom-div-icon',
-        html: `<div style="background-color:#dc2626;width:26px;height:26px;border-radius:50%;border:3px solid white;box-shadow:0 4px 8px rgba(0,0,0,0.4);"></div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
+        html: `<div style="background-color:#dc2626;width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 4px 10px rgba(0,0,0,0.38);"></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
       });
       L.marker([dLat, dLng], { icon: redIcon })
         .addTo(layerGroup)
@@ -336,16 +451,68 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       }
     });
 
-    const polyCoords = route?.coordinates || route?.route_polyline;
-    if (Array.isArray(polyCoords) && polyCoords.length >= 2) {
-      const formatted = polyCoords.map((pt: any) => [Number(pt[0]), Number(pt[1])] as [number, number]);
-      const polyline = L.polyline(formatted, { color: '#2563eb', weight: 6, opacity: 0.9 }).addTo(map);
-      polylineLayerRef.current = polyline;
+    const rawPolyCoords = route?.coordinates || route?.route_polyline;
+    const effectiveRoadCoords: Array<[number, number]> | null =
+      Array.isArray(rawPolyCoords) && rawPolyCoords.length > 2
+        ? rawPolyCoords.map((pt: any) => [Number(pt[0]), Number(pt[1])] as [number, number])
+        : resolvedRoadCoords && resolvedRoadCoords.length > 2
+        ? resolvedRoadCoords
+        : null;
+
+    if (effectiveRoadCoords && effectiveRoadCoords.length >= 2) {
+      // Soft dark-navy outer casing + crisp navigation blue road line
+      L.polyline(effectiveRoadCoords, { color: '#1e3a8a', weight: 8, opacity: 0.35, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
+      L.polyline(effectiveRoadCoords, { color: '#2563eb', weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
+
+      if (!searchingRadarPickup && !centerPinMode) {
+        const boundsKey = `${effectiveRoadCoords[0][0].toFixed(3)},${effectiveRoadCoords[0][1].toFixed(3)}:${effectiveRoadCoords[effectiveRoadCoords.length - 1][0].toFixed(3)},${effectiveRoadCoords[effectiveRoadCoords.length - 1][1].toFixed(3)}:${effectiveRoadCoords.length}`;
+        if (lastFittedBoundsKeyRef.current !== boundsKey) {
+          lastFittedBoundsKeyRef.current = boundsKey;
+          try {
+            programmaticUntilRef.current = Date.now() + 900;
+            map.fitBounds(L.latLngBounds(effectiveRoadCoords), {
+              paddingTopLeft: [40, 78],
+              paddingBottomRight: [40, 96],
+              maxZoom: 15.5,
+              animate: true,
+            });
+          } catch {
+            // ignore fitBounds errors
+          }
+        }
+      }
     } else if (latLngs.length >= 2) {
-      const polyline = L.polyline(latLngs, { color: '#2563eb', weight: 6, opacity: 0.9, dashArray: '6, 6' }).addTo(map);
-      polylineLayerRef.current = polyline;
+      // Subtle dashed preview while road route resolves (<1s)
+      L.polyline(latLngs, { color: '#2563eb', weight: 4, opacity: 0.65, dashArray: '6, 8' }).addTo(polyGroup);
+      if (!searchingRadarPickup && !centerPinMode) {
+        const boundsKey = `${latLngs[0][0].toFixed(3)},${latLngs[0][1].toFixed(3)}:${latLngs[1][0].toFixed(3)},${latLngs[1][1].toFixed(3)}:preview`;
+        if (lastFittedBoundsKeyRef.current !== boundsKey) {
+          lastFittedBoundsKeyRef.current = boundsKey;
+          try {
+            programmaticUntilRef.current = Date.now() + 900;
+            map.fitBounds(L.latLngBounds(latLngs), {
+              paddingTopLeft: [40, 78],
+              paddingBottomRight: [40, 96],
+              maxZoom: 15,
+              animate: true,
+            });
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
-  }, [pickup, dropoff, route, livePartner, partnerMarkers, partnerDisplayMode]);
+  }, [
+    pickup,
+    dropoff,
+    route,
+    resolvedRoadCoords,
+    livePartner,
+    partnerMarkers,
+    partnerDisplayMode,
+    searchingRadarPickup,
+    centerPinMode,
+  ]);
 
   return (
     <div className={`relative ${className}`}>
