@@ -26,7 +26,20 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
 
+      - name: Check Firebase Hosting Secret
+        id: firebase_check
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Firebase Hosting deploy (FIREBASE_SERVICE_ACCOUNT secret not set; Vercel / AI Studio deployment unaffected)."
+          fi
+
       - name: Deploy to Firebase Hosting
+        if: steps.firebase_check.outputs.enabled == 'true'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: "${{ secrets.GITHUB_TOKEN }}"
