@@ -1,4 +1,5 @@
 import type { Booking, FleetCategory, MapPoint, PublicConfig, RouteResult, ServiceType } from '../types';
+import { calculateGoNowEstimate, getGoNowMinFareFloor, getGoNowRatePerKm } from './instantFarePricing';
 import { calculateMonthlyScheduleFare } from './scheduledFarePricing';
 
 export interface FrequentRouteSummary {
@@ -31,6 +32,7 @@ export interface VoicePreparedRideDraft {
   estimatedFarePkr: number;
   rawEstimatedFarePkr?: number;
   minFloorApplied?: boolean;
+  minFloorPkr?: number;
   ratePerKmPkr: number;
   proposedFarePkr?: number;
   autoSubmit?: boolean;
@@ -1345,20 +1347,57 @@ export function matchFleetCategory(
   if (pref.includes('rickshaw') || pref.includes('auto') || pref.includes('رکشہ')) {
     return findBy(['rickshaw', 'auto']) || fleet[0];
   }
-  if (pref.includes('suv') || pref.includes('fortuner') || pref.includes('prado') || pref.includes('4x4')) {
-    return findBy(['suv', '4x4']) || fleet[0];
-  }
-  if (pref.includes('sedan') || pref.includes('corolla') || pref.includes('civic') || pref.includes('سیڈان')) {
-    return findBy(['sedan']) || fleet[0];
-  }
-  if (pref.includes('comfort') || pref.includes('کمفرٹ')) {
-    return findBy(['comfort']) || fleet[0];
-  }
-  if (pref.includes('van') || pref.includes('hiace') || pref.includes('وین') || pref.includes('ہائی ایس')) {
-    return findBy(['van-7', 'van-12', 'van-15', 'van']) || fleet[0];
-  }
   if (pref.includes('coaster') || pref.includes('bus') || pref.includes('کوسٹر')) {
     return findBy(['coaster']) || fleet[0];
+  }
+  if (pref.includes('van') || pref.includes('hiace') || pref.includes('apv') || pref.includes('every') || pref.includes('وین') || pref.includes('ہائی ایس')) {
+    if (pref.includes('15')) return findBy(['van-15', '15']) || findBy(['van']) || fleet[0];
+    if (pref.includes('12')) return findBy(['van-12', '12']) || findBy(['van']) || fleet[0];
+    return findBy(['van-7', 'van-12', 'van-15', 'van']) || fleet[0];
+  }
+  if (pref.includes('suv') || pref.includes('fortuner') || pref.includes('prado') || pref.includes('4x4')) {
+    return findBy(['suv', '4x4']) || findBy(['premium', 'sedan']) || fleet[0];
+  }
+  if (pref.includes('premium') || pref.includes('corolla') || pref.includes('civic') || pref.includes('grande') || pref.includes('پریمیم')) {
+    return findBy(['premium']) || findBy(['sedan']) || fleet[0];
+  }
+  if (
+    pref.includes('comfort-plus') ||
+    pref.includes('comfort_plus') ||
+    pref.includes('comfort plus') ||
+    pref.includes('yaris') ||
+    pref.includes('city') ||
+    pref.includes('alsvin') ||
+    pref.includes('کمفرٹ پلس')
+  ) {
+    return findBy(['comfort-plus', 'comfort plus']) || findBy(['comfort']) || fleet[0];
+  }
+  if (pref.includes('sedan') || pref.includes('سیڈان')) {
+    return findBy(['comfort-plus', 'sedan', 'premium']) || fleet[0];
+  }
+  if (
+    pref.includes('comfort') ||
+    pref.includes('swift') ||
+    pref.includes('vitz') ||
+    pref.includes('passo') ||
+    pref.includes('aqua') ||
+    pref.includes('کمفرٹ')
+  ) {
+    return findBy(['comfort']) || fleet[0];
+  }
+  if (
+    pref.includes('mini') ||
+    pref.includes('go') ||
+    pref.includes('economy') ||
+    pref.includes('alto') ||
+    pref.includes('mehran') ||
+    pref.includes('mira') ||
+    pref.includes('wagonr') ||
+    pref.includes('cultus') ||
+    pref.includes('اکانومی') ||
+    pref.includes('منی')
+  ) {
+    return findBy(['economy']) || fleet[0];
   }
   return findBy(['economy']) || fleet[0];
 }
@@ -1382,6 +1421,7 @@ export function computeVoiceEstimate(params: {
   ratePerKmPkr: number;
   rawFarePkr: number;
   minFloorApplied: boolean;
+  minFloorPkr: number;
 } {
   const straight = haversineDistanceKm(
     params.pickup.lat,
@@ -1392,26 +1432,26 @@ export function computeVoiceEstimate(params: {
   const distanceKm =
     typeof params.distanceKmOverride === 'number' && params.distanceKmOverride > 0
       ? Math.max(1, Math.round(params.distanceKmOverride * 10) / 10)
-      : Math.max(1.5, Math.round(straight * 1.28 * 10) / 10);
+      : Math.max(1, Math.round(straight * 1.25 * 10) / 10);
   const durationMin =
     typeof params.durationMinOverride === 'number' && params.durationMinOverride > 0
       ? Math.max(3, Math.round(params.durationMinOverride))
-      : Math.max(5, Math.round(distanceKm * 2.1));
-  const slug = String(params.fleet?.slug || 'economy').toLowerCase();
+      : Math.max(4, Math.round(distanceKm * 1.8));
 
   if (params.bookingMode === 'go_now') {
-    let rate = 55;
-    if (slug.includes('bike')) rate = 25;
-    else if (slug.includes('rickshaw')) rate = 30;
-    else if (slug.includes('economy')) rate = 55;
-    else if (slug === 'comfort') rate = 65;
-    else if (slug.includes('comfort-plus')) rate = 80;
-    else if (slug.includes('sedan')) rate = 100;
-    else if (slug.includes('suv')) rate = 120;
-    else if (slug.includes('van-7')) rate = 180;
-    else if (slug.includes('coaster')) rate = 250;
-    const farePkr = Math.max(150, Math.round(distanceKm * rate));
-    return { distanceKm, durationMin, farePkr, ratePerKmPkr: rate, rawFarePkr: farePkr, minFloorApplied: false };
+    const rate = getGoNowRatePerKm(params.fleet);
+    const minFloorPkr = getGoNowMinFareFloor(params.fleet);
+    const rawFarePkr = Math.round(distanceKm * rate);
+    const farePkr = calculateGoNowEstimate(params.fleet, distanceKm);
+    return {
+      distanceKm,
+      durationMin,
+      farePkr,
+      ratePerKmPkr: rate,
+      rawFarePkr,
+      minFloorApplied: rawFarePkr < minFloorPkr,
+      minFloorPkr,
+    };
   }
 
   const monthlyCalc = calculateMonthlyScheduleFare({
@@ -1421,6 +1461,7 @@ export function computeVoiceEstimate(params: {
     returnJourney: params.returnJourney,
     packageDays: params.packageDays,
     seatsRequested: params.seatsRequested,
+    customMinLocks: params.config?.uiControls?.monthlyPickDropMinLocks,
   });
   return {
     distanceKm,
@@ -1429,5 +1470,6 @@ export function computeVoiceEstimate(params: {
     ratePerKmPkr: monthlyCalc.ratePerKm,
     rawFarePkr: monthlyCalc.rawTotalPrice,
     minFloorApplied: monthlyCalc.minFloorApplied,
+    minFloorPkr: monthlyCalc.minFloorPkr,
   };
 }

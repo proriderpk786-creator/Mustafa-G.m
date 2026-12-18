@@ -856,7 +856,8 @@ export const PartnerProfileView: React.FC<{
   onLogout,
 }) => {
   const { firebaseUser, syncPartnerDocument } = useFirebase();
-  const { themeId, setThemeId, isDark, layoutConfig } = useTheme();
+  const { themeId, setThemeId, isDark, layoutConfig, driverHomeStyle } = useTheme();
+  const isProExpressCaptain = driverHomeStyle === 'pro_express';
   const useMidnightBanner = layoutConfig?.profileHeaderStyle !== 'classic';
   const toast = useToast();
   const [scannerDocType, setScannerDocType] = useState<PartnerDocument['doc_type'] | null>(null);
@@ -1923,8 +1924,120 @@ export const PartnerProfileView: React.FC<{
         />
       ) : (
         /* Single Unified Driver Profile Container (Top to Bottom) */
-        <div className={`rounded-3xl border divide-y overflow-hidden ${unifiedShellClass}`}>
+        <div
+          className={`rounded-3xl border divide-y overflow-hidden ${
+            isProExpressCaptain
+              ? isDark
+                ? 'bg-[#0E1017] border-[#D4A017]/40 divide-white/10 text-white shadow-[0_20px_54px_-14px_rgba(0,0,0,0.75)]'
+                : 'bg-white border-[#D4A017]/45 divide-zinc-100 text-[#0D0D10] shadow-[0_18px_46px_-14px_rgba(13,27,42,0.16)]'
+              : unifiedShellClass
+          }`}
+        >
           {/* Distinct Top Identity Header & Tier Progress */}
+          {isProExpressCaptain ? (
+            <div className="pr-no-recolor p-5 sm:p-6 space-y-4 bg-gradient-to-br from-[#181B27] via-[#0E1119] to-[#080A0F] text-white border-b border-[#D4A017]/30">
+              <div className="flex items-center gap-4">
+                <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0">
+                  <div className="w-full h-full rounded-full p-[2.5px] bg-gradient-to-br from-[#F5D266] via-[#D4A017] to-[#9E720B] shadow-[0_0_24px_rgba(212,160,23,0.34)] overflow-hidden flex items-center justify-center">
+                    {resolvedAvatar ? (
+                      <img
+                        src={resolvedAvatar}
+                        alt={fullName || user.full_name}
+                        className="w-full h-full object-cover rounded-full"
+                      />
+                    ) : (
+                      <div className="w-full h-full rounded-full bg-[#0B0D14] text-[#F5D266] flex items-center justify-center text-xl font-display font-black">
+                        {initials}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selfieInputRef.current?.click()}
+                    title={tr(lang, 'Update Photo', 'تصویر بدلیں')}
+                    className="pr-no-recolor absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#0B0D14] text-[#F5D266] border border-[#F4C430] flex items-center justify-center shadow-sm cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span className="block text-[10px] font-bold tracking-[0.14em] uppercase text-[#F5D266]">
+                    {tr(lang, 'Pro Express Captain', 'پرو ایکسپریس کیپٹن')}
+                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-display text-lg sm:text-xl font-black text-white truncate">
+                        {fullName || user.full_name}
+                      </span>
+                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${isApproved ? 'text-[#F5D266]' : 'text-zinc-500'}`} />
+                    </div>
+                    <span className="font-mono text-xs font-black text-[#F5D266] tabular-nums shrink-0">
+                      ★ {profile.avg_rating ? profile.avg_rating.toFixed(1) : '4.5'}
+                    </span>
+                  </div>
+                  <div className="text-xs text-zinc-300 truncate font-medium">
+                    {profile.vehicle_name || tr(lang, 'Verified Sedan Partner', 'تصدیق شدہ سیڈان پارٹنر')} ·{' '}
+                    {profile.vehicle_number || tr(lang, 'Registered', 'رجسٹرڈ')}
+                  </div>
+                  <div className="text-xs flex items-center gap-1.5 text-zinc-400 font-medium">
+                    <span>{city}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className={isApproved ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
+                      {isApproved ? tr(lang, 'Verified Pro', 'ویریفائیڈ پرو') : tr(lang, 'Pending Review', 'زیر جائزہ')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-[#D4A017]/20 pt-3.5 flex items-center justify-between gap-3 text-xs">
+                <CaptainTierProgressBar
+                  completedTrips={profile.completed_trips_count ?? tripsCount}
+                  avgRating={profile.avg_rating ?? null}
+                  ratingCount={profile.rating_count ?? 0}
+                  precomputed={profile.captain_tier ?? null}
+                  lang={lang}
+                  className="flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleTogglePublish()}
+                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-extrabold border shrink-0 transition-colors cursor-pointer ${
+                    profilePublished
+                      ? 'border-[#F4C430]/70 bg-[#F4C430]/18 text-[#F5D266]'
+                      : 'border-white/25 bg-white/10 text-white'
+                  }`}
+                >
+                  {profilePublished ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Private', 'پرائیویٹ')}
+                </button>
+              </div>
+
+              {/* Pro Express Fast Cockpit Action Strip */}
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenRoutesTab?.()}
+                  className="pr-no-3d min-h-[42px] rounded-2xl bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0B0D14] text-xs font-black flex items-center justify-center cursor-pointer"
+                >
+                  {tr(lang, 'Routes', 'روٹس')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenVehicleTab?.()}
+                  className="pr-no-3d min-h-[42px] rounded-2xl border border-[#D4A017]/40 bg-white/[0.06] text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                >
+                  {tr(lang, 'My Car', 'میری گاڑی')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenDocsTab?.()}
+                  className="pr-no-3d min-h-[42px] rounded-2xl border border-[#D4A017]/40 bg-white/[0.06] text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                >
+                  {tr(lang, 'Docs', 'دستاویزات')}
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className={useMidnightBanner ? 'pr-profile-banner p-5 sm:p-6 space-y-4 text-white border-b' : 'p-5 sm:p-6 space-y-4'}>
             <div className="flex items-center gap-4">
               <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0">
@@ -2073,11 +2186,12 @@ export const PartnerProfileView: React.FC<{
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-300/45 text-emerald-100 text-[10px] font-extrabold uppercase tracking-wider">
                   <ShieldCheck className="w-3 h-3 text-emerald-300" />
-                  {tr(lang, 'Safe Drive', 'محفوظ ڈرائیو')}
+                  {tr(lang, 'Safe Driver', 'محفوظ ڈرائیور')}
                 </span>
               </div>
             )}
           </div>
+          )}
 
           {/* Captain Profile Section */}
           <div>

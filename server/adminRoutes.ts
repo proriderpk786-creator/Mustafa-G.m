@@ -1323,6 +1323,16 @@ function logAdminAudit(
           ['classic', 'center_hero_steps', 'curved_podium'] as const,
           'classic'
         ),
+        passengerHomeStyle: pickEnum(
+          raw.passengerHomeStyle,
+          ['classic', 'map_express', 'lite'] as const,
+          'classic'
+        ),
+        driverHomeStyle: pickEnum(
+          raw.driverHomeStyle,
+          ['general', 'lite', 'pro_express'] as const,
+          'general'
+        ),
         fleetStepLayout: pickEnum(
           raw.fleetStepLayout,
           ['classic', 'carousel_arc', 'studio_lineup', 'hero_grid_4'] as const,

@@ -284,7 +284,7 @@ export async function sendPushToPartnerDispatch(
               pp.current_lat AS prof_lat, pp.current_lng AS prof_lng,
               pp.vehicle_category_id AS prof_cat_id, pp.vehicle_name AS prof_veh_name,
               pp.is_online AS prof_is_online, pp.verification_status,
-              COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+              COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
               (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ps.user_id AND cb.status = 'completed') AS completed_trips,
               (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ps.user_id) AS avg_rating,
               u.status AS user_status
@@ -336,7 +336,7 @@ export async function sendPushToPartnerDispatch(
         partnerCategoryId: driverCat,
         partnerVehicleName: driverVeh,
         allowUncategorizedForOpenPickAndDrop: true,
-        partnerAcceptLowerCategories: row.accept_lower_categories === 1,
+        partnerAcceptLowerCategories: row.accept_lower_categories !== 0,
       });
     })
     .map((row) => {

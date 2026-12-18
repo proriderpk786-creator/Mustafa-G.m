@@ -1,7 +1,8 @@
 export function getGoogleMapsApiKey(): string {
-  return 'AIzaSyCd5EKcxb2wZVrmyYZs9OpNBx1CPDC-SYs';
+  const key = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+  return key;
 }
 
 export function isGoogleMapsEnabled(): boolean {
-  return true;
+  return Boolean(getGoogleMapsApiKey());
 }

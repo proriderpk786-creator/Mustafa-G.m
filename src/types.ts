@@ -217,6 +217,7 @@ export type AppThemeId =
 export type HomeLayoutId = 'onboarding' | 'classic' | 'sovereign' | 'editorial' | 'executive';
 
 export type AuthLayoutId =
+  | 'pro-obsidian'
   | 'onboarding-carousel'
   | 'editorial-cream'
   | 'hero-sheet'
@@ -238,6 +239,10 @@ export type MasterLayoutPackId =
   | 'compact_grid';
 
 export type PassengerHomeModeLayoutId = 'classic' | 'center_hero_steps' | 'curved_podium';
+
+export type PassengerHomeStyleId = 'classic' | 'map_express' | 'lite';
+
+export type DriverHomeStyleId = 'general' | 'lite' | 'pro_express';
 
 export type FleetStepLayoutId = 'classic' | 'carousel_arc' | 'studio_lineup' | 'hero_grid_4';
 
@@ -277,6 +282,8 @@ export interface UiControlsConfig {
   layoutOverridesEnabled?: boolean;
   masterLayoutPack?: MasterLayoutPackId;
   passengerHomeModeLayout?: PassengerHomeModeLayoutId;
+  passengerHomeStyle?: PassengerHomeStyleId;
+  driverHomeStyle?: DriverHomeStyleId;
   fleetStepLayout?: FleetStepLayoutId;
   timePickerLayout?: TimePickerLayoutId;
   calendarLayout?: CalendarLayoutId;
@@ -286,6 +293,7 @@ export interface UiControlsConfig {
   driverCallAlertEnabled?: boolean;
   driverRingDurationSec?: number;
   disabledFleetIdsCsv?: string;
+  monthlyPickDropMinLocks?: Record<string, number>;
 }
 
 export interface PublicConfig {

@@ -3017,6 +3017,8 @@ export const NotificationsView: React.FC<{
   );
   const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [bellPanelOpen, setBellPanelOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread' | 'rides' | 'wallet'>('all');
 
   useEffect(() => {
     setItems(
@@ -3031,6 +3033,8 @@ export const NotificationsView: React.FC<{
   }, [bellSound]);
 
   const activeBell = bellSound ?? localBell;
+  const activeBellMeta =
+    RIDE_BELL_OPTIONS.find((o) => o.id === activeBell) || RIDE_BELL_OPTIONS[0];
 
   const updateBell = (next: RideBellSoundId) => {
     setLocalBell(next);
@@ -3101,67 +3105,268 @@ export const NotificationsView: React.FC<{
     toast.success(tr(lang, 'Notification history cleared.', 'تمام نوٹیفکیشن ہسٹری مستقل صاف کر دی گئی۔'));
   };
 
+  const resolveNotifMeta = (notif: AppNotification) => {
+    const cat = String(notif.category || 'system').toLowerCase();
+    const text = `${notif.title || ''} ${notif.body || ''}`.toLowerCase();
+    if (cat.includes('wallet') || cat.includes('pay') || cat.includes('escrow') || text.includes('pkr') || text.includes('rs.')) {
+      return {
+        label: tr(lang, 'Payment & Wallet', 'ادائیگی اور والیٹ'),
+        icon: <WalletIcon className="w-4 h-4" />,
+        meaningEn:
+          'This alert records a fare, escrow release, or wallet balance update linked to your account.',
+        meaningUr:
+          'یہ اطلاع آپ کے اکاؤنٹ میں کرایہ، ایسکرو یا والیٹ بیلنس کی تبدیلی کی مکمل تفصیل دکھاتی ہے۔',
+        actionHintEn: 'Review your Wallet tab anytime to verify receipts and transaction history.',
+        actionHintUr: 'رسید اور مکمل ہسٹری دیکھنے کے لیے اپنا والیٹ سیکشن چیک کر سکتے ہیں۔',
+      };
+    }
+    if (cat.includes('offer') || cat.includes('bid') || text.includes('offer') || text.includes('driver')) {
+      return {
+        label: tr(lang, 'Ride & Driver Offer', 'رائیڈ اور ڈرائیور آفر'),
+        icon: <CarFront className="w-4 h-4" />,
+        meaningEn:
+          role === 'passenger'
+            ? 'A verified captain responded to your ride request or updated your live trip status.'
+            : 'A passenger sent a ride request, fare update, or confirmed your booking offer.',
+        meaningUr:
+          role === 'passenger'
+            ? 'کسی تصدیق شدہ کیپٹن نے آپ کی رائیڈ پر آفر بھیجی ہے یا سفر کی تازہ صورتحال اپڈیٹ کی ہے۔'
+            : 'کسی مسافر نے رائیڈ کی درخواست بھیجی ہے یا آپ کی آفر قبول/اپڈیٹ کی ہے۔',
+        actionHintEn: 'Open your Rides tab to accept, track live location, or message directly.',
+        actionHintUr: 'قبول کرنے، لائیو لوکیشن دیکھنے یا بات کرنے کے لیے رائیڈز ٹیب کھولیں۔',
+      };
+    }
+    if (cat.includes('safety') || cat.includes('verify') || cat.includes('security')) {
+      return {
+        label: tr(lang, 'Account & Safety', 'اکاؤنٹ اور سکیورٹی'),
+        icon: <ShieldCheck className="w-4 h-4" />,
+        meaningEn:
+          'Important verification, document approval, or trip safety confirmation for your profile.',
+        meaningUr:
+          'آپ کے پروفائل کی تصدیق، دستاویزات یا سفر کی سکیورٹی سے متعلق اہم اطلاع۔',
+        actionHintEn: 'No extra action needed unless requested in the message above.',
+        actionHintUr: 'اگر اوپر کسی کارروائی کا نہ کہا گیا ہو تو مزید کسی اقدام کی ضرورت نہیں۔',
+      };
+    }
+    return {
+      label: tr(lang, 'Trip & App Update', 'سفر اور ایپ اطلاع'),
+      icon: <Bell className="w-4 h-4" />,
+      meaningEn:
+        'A real-time update about your PRO RIDER AI trips, routes, or service activity.',
+      meaningUr:
+        'پرو رائیڈر اے آئی پر آپ کے سفر، روٹس یا سروس سے متعلق تازہ اطلاع۔',
+      actionHintEn: 'You can keep this alert for your records or delete it permanently below.',
+      actionHintUr: 'آپ اس اطلاع کو ریکارڈ کے لیے رکھ سکتے ہیں یا نیچے سے مستقل ختم کر سکتے ہیں۔',
+    };
+  };
+
+  const unreadCount = items.filter((n) => n.is_read === 0).length;
+  const filteredItems = items.filter((n) => {
+    if (notifFilter === 'unread') return n.is_read === 0;
+    const hay = `${n.category || ''} ${n.title || ''} ${n.body || ''}`.toLowerCase();
+    if (notifFilter === 'rides') {
+      return hay.includes('ride') || hay.includes('trip') || hay.includes('offer') || hay.includes('booking') || hay.includes('driver') || hay.includes('route');
+    }
+    if (notifFilter === 'wallet') {
+      return hay.includes('wallet') || hay.includes('pay') || hay.includes('escrow') || hay.includes('pkr') || hay.includes('rs.');
+    }
+    return true;
+  });
+
+  const formatNotifDate = (iso?: string) => {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso).replace('T', ' ').slice(0, 16);
+      return d.toLocaleString(lang === 'ur' ? 'ur-PK' : 'en-PK', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
+    } catch {
+      return String(iso).replace('T', ' ').slice(0, 16);
+    }
+  };
+
   const shellClass = isDark
-    ? 'bg-ds-obsidian-soft border-zinc-800/90 divide-zinc-800/70 text-white shadow-xl'
-    : 'bg-white border-zinc-200/90 divide-zinc-100 text-ds-text shadow-sm';
-  const secondaryBtn = `min-h-[40px] px-3.5 py-2 rounded-2xl border text-xs font-bold transition-colors ${
+    ? 'bg-ds-obsidian-soft border-zinc-800/90 text-white shadow-xl'
+    : 'bg-white border-zinc-200/90 text-ds-text shadow-sm';
+  const secondaryBtn = `min-h-[40px] px-3.5 py-2 rounded-2xl border text-xs font-semibold transition-colors ${
     isDark
       ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-200 hover:border-ds-gold/60'
       : 'border-zinc-200 bg-zinc-50 text-ds-text hover:border-ds-gold/60'
   }`;
   const destructiveBtn =
-    'min-h-[40px] px-3.5 py-2 rounded-2xl border border-rose-500/35 bg-rose-500/8 text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 text-xs font-bold transition-colors';
+    'min-h-[40px] px-3.5 py-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 text-xs font-semibold transition-colors';
   const primaryBtn =
-    'min-h-[42px] px-4 py-2 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5';
+    'min-h-[42px] px-4 py-2 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5';
 
   return (
-    <div className="max-w-2xl mx-auto pb-24 md:pb-8">
-      <div className={`rounded-3xl border divide-y overflow-hidden ${shellClass}`}>
-        {/* Top Header */}
-        <div className="p-5 flex items-center justify-between gap-3 flex-wrap">
-          <div className="min-w-0">
-            <p className="text-ds-micro font-bold uppercase tracking-widest text-ds-gold">
-              {tr(lang, 'Alerts & Acoustics', 'اطلاعات اور بیل')}
-            </p>
-            <h2 className="font-display text-xl sm:text-2xl font-black tracking-tight">
-              {tr(lang, 'Notifications & Ride Bell', 'نوٹیفکیشنز اور رائیڈ بیل')}
-            </h2>
-            <p className={`text-ds-micro mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-              {tr(lang, 'Tap any notification to open full details or delete permanently.', 'مکمل تفصیل پڑھنے کے لیے کسی بھی نوٹیفکیشن پر کلک کریں۔')}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  setLocallyReadIds((prev) => Array.from(new Set([...prev, ...items.map((x) => x.id)])));
-                  setItems((prev) => prev.map((x) => ({ ...x, is_read: 1 })));
-                  await onMarkAllRead();
-                  toast.success(tr(lang, 'All notifications marked as read.', 'تمام نوٹیفکیشنز پڑھے ہوئے نشان زد کر دیے گئے۔'));
-                } catch {
-                  toast.error(tr(lang, 'Could not mark notifications read.', 'نوٹیفکیشنز اپڈیٹ نہیں ہو سکے۔'));
-                }
-              }}
-              className={secondaryBtn}
-            >
-              {tr(lang, 'Mark All Read', 'سب پڑھے')}
-            </button>
-            {items.length > 0 && (
+    <div className="max-w-2xl mx-auto pb-32 md:pb-10 space-y-4">
+      {/* Main Clean Notifications Container */}
+      <div className={`rounded-3xl border overflow-hidden divide-y ${isDark ? 'divide-zinc-800/80' : 'divide-zinc-100'} ${shellClass}`}>
+        {/* Clean Header */}
+        <div className="p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="min-w-0">
+              <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight">
+                {tr(lang, 'Notifications', 'نوٹیفکیشنز')}
+              </h2>
+              <p className={`text-xs mt-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                {unreadCount > 0
+                  ? tr(
+                      lang,
+                      `${unreadCount} unread alert${unreadCount > 1 ? 's' : ''} · Tap any item for full details`,
+                      `${unreadCount} نئے نوٹیفکیشنز · مکمل تفصیل کے لیے کسی بھی کارڈ پر کلک کریں`
+                    )
+                  : tr(
+                      lang,
+                      'All caught up · Tap any notification to read full details',
+                      'سب پڑھے جا چکے ہیں · مکمل تفصیل کے لیے کسی بھی اطلاع پر کلک کریں'
+                    )}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
                 type="button"
-                onClick={() => setConfirmClearOpen(true)}
-                className={destructiveBtn}
+                onClick={() => setBellPanelOpen((prev) => !prev)}
+                className={`min-h-[40px] px-3.5 py-2 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  bellPanelOpen
+                    ? 'bg-ds-gold border-ds-gold text-ds-ink'
+                    : isDark
+                    ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-200 hover:border-ds-gold/60'
+                    : 'border-zinc-200 bg-zinc-50 text-ds-text hover:border-ds-gold/60'
+                }`}
               >
-                {tr(lang, 'Clear All', 'سب ختم کریں')}
+                {activeBell === 'muted' ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span>{tr(lang, 'Bell Tone', 'گھنٹی آواز')}</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${bellPanelOpen ? 'rotate-180' : ''}`} />
               </button>
-            )}
+
+              {items.length > 0 && unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setLocallyReadIds((prev) => Array.from(new Set([...prev, ...items.map((x) => x.id)])));
+                      setItems((prev) => prev.map((x) => ({ ...x, is_read: 1 })));
+                      await onMarkAllRead();
+                      toast.success(tr(lang, 'All notifications marked as read.', 'تمام نوٹیفکیشنز پڑھے ہوئے نشان زد کر دیے گئے۔'));
+                    } catch {
+                      toast.error(tr(lang, 'Could not mark notifications read.', 'نوٹیفکیشنز اپڈیٹ نہیں ہو سکے۔'));
+                    }
+                  }}
+                  className={secondaryBtn}
+                >
+                  {tr(lang, 'Mark All Read', 'سب پڑھے')}
+                </button>
+              )}
+
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearOpen(true)}
+                  className={destructiveBtn}
+                >
+                  {tr(lang, 'Clear All', 'سب ختم کریں')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Filter Tabs */}
+          <div className={`flex items-center gap-1 p-1 rounded-2xl overflow-x-auto no-scrollbar ${isDark ? 'bg-white/[0.04]' : 'bg-zinc-100/90'}`}>
+            {[
+              { id: 'all' as const, label: tr(lang, `All (${items.length})`, `سب (${items.length})`) },
+              { id: 'unread' as const, label: tr(lang, `Unread (${unreadCount})`, `نئے (${unreadCount})`) },
+              { id: 'rides' as const, label: tr(lang, 'Rides & Offers', 'رائیڈز اور آفرز') },
+              { id: 'wallet' as const, label: tr(lang, 'Wallet', 'والیٹ') },
+            ].map((tabItem) => {
+              const active = notifFilter === tabItem.id;
+              return (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  onClick={() => setNotifFilter(tabItem.id)}
+                  className={`flex-1 min-w-max px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                    active
+                      ? isDark
+                        ? 'bg-ds-gold text-ds-ink shadow-xs'
+                        : 'bg-white text-ds-text shadow-xs'
+                      : isDark
+                      ? 'text-zinc-400 hover:text-white'
+                      : 'text-zinc-600 hover:text-ds-text'
+                  }`}
+                >
+                  {tabItem.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
+        {/* Collapsible Ride Bell Tone Settings (stays cleanly tucked away until tapped) */}
+        {bellPanelOpen && (
+          <div className={`p-5 space-y-3.5 ${isDark ? 'bg-white/[0.02]' : 'bg-zinc-50/75'}`}>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="font-display text-sm font-bold">
+                  {tr(lang, 'Ride Bell Tone', 'رائیڈ بیل اور گھنٹی کی آواز')}
+                </h3>
+                <p className={`text-xs mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {tr(
+                    lang,
+                    `Current: ${activeBellMeta.labelEn}`,
+                    `موجودہ آواز: ${activeBellMeta.labelUr}`
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playNotificationBell(activeBell === 'muted' ? 'slow_gentle' : activeBell, 3);
+                  toast.info(tr(lang, 'Playing ride bell preview.', 'رائیڈ بیل کی آواز سنائی جا رہی ہے۔'));
+                }}
+                className={primaryBtn}
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>{tr(lang, 'Test Bell', 'بیل ٹیسٹ')}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {RIDE_BELL_OPTIONS.map((opt) => {
+                const selected = activeBell === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateBell(opt.id)}
+                    className={`px-3 py-2.5 rounded-2xl border text-start transition-all ${
+                      selected
+                        ? 'bg-ds-gold border-ds-gold text-ds-ink font-bold shadow-xs'
+                        : isDark
+                        ? 'bg-ds-obsidian-elevated border-zinc-800 text-zinc-300 hover:border-ds-gold/50'
+                        : 'bg-white border-zinc-200 text-zinc-700 hover:border-ds-gold/60'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold truncate">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
+                    <div className={`text-[11px] truncate mt-0.5 ${selected ? 'text-ds-ink/80' : isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      {opt.descriptionEn}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {confirmClearOpen && (
           <div className="p-5 bg-rose-500/8 space-y-3">
-            <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
+            <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
               {tr(lang, 'Delete all notifications permanently? They will not come back.', 'کیا آپ تمام نوٹیفکیشنز ہمیشہ کے لیے ختم کرنا چاہتے ہیں؟')}
             </p>
             <div className="flex items-center gap-2.5">
@@ -3183,70 +3388,26 @@ export const NotificationsView: React.FC<{
           </div>
         )}
 
-        {/* Ride Bell Tone & Mute Controller */}
-        <div className="p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-ds-gold/12 border border-ds-gold/25 text-ds-gold flex items-center justify-center shrink-0">
-                {activeBell === 'muted' ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-              </div>
-              <div>
-                <h3 className="font-display text-sm font-bold">
-                  {tr(lang, 'Ride Bell Tone', 'رائیڈ بیل اور گھنٹی کی آواز')}
-                </h3>
-                <p className={`text-ds-micro ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                  {tr(lang, 'Includes slow calm & traditional desi ringtones', 'دھیمی، دیسی اور کلاسک گھنٹی کی آواز منتخب کریں')}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                playNotificationBell(activeBell === 'muted' ? 'slow_gentle' : activeBell, 3);
-                toast.info(tr(lang, 'Playing ride bell preview.', 'رائیڈ بیل کی آواز سنائی جا رہی ہے۔'));
-              }}
-              className={primaryBtn}
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>{tr(lang, 'Test Bell', 'بیل ٹیسٹ')}</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {RIDE_BELL_OPTIONS.map((opt) => {
-              const selected = activeBell === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => updateBell(opt.id)}
-                  className={`px-3 py-2.5 rounded-2xl border text-start transition-all ${
-                    selected
-                      ? 'bg-ds-gold border-ds-gold text-ds-ink font-extrabold shadow-xs'
-                      : isDark
-                      ? 'bg-ds-obsidian-elevated border-zinc-800 text-zinc-300 hover:border-ds-gold/50'
-                      : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:border-ds-gold/60'
-                  }`}
-                >
-                  <div className="text-xs font-bold truncate">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
-                  <div className={`text-ds-2xs truncate ${selected ? 'text-ds-ink/80' : isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {opt.descriptionEn}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {/* Notifications List */}
-        {items.length === 0 ? (
-          <div className={`p-10 text-center text-sm ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-            {tr(lang, 'No notifications yet.', 'ابھی کوئی نوٹیفکیشن موجود نہیں ہے۔')}
+        {filteredItems.length === 0 ? (
+          <div className="px-6 py-12 text-center space-y-2">
+            <div className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center ${isDark ? 'bg-white/[0.06] text-zinc-400' : 'bg-zinc-100 text-zinc-500'}`}>
+              <Bell className="w-5 h-5" />
+            </div>
+            <p className="font-display font-bold text-sm">
+              {tr(lang, 'No notifications here', 'یہاں کوئی نوٹیفکیشن موجود نہیں')}
+            </p>
+            <p className={`text-xs max-w-xs mx-auto ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              {tr(
+                lang,
+                'Live ride offers, trip confirmations, and wallet receipts will appear here automatically.',
+                'رائیڈ آفرز، سفر کی تصدیق اور والیٹ کی تمام اطلاعات یہاں خود بخود آئیں گی۔'
+              )}
+            </p>
           </div>
         ) : (
           <VirtualWindowList
-            items={items}
+            items={filteredItems}
             initialCount={20}
             stepCount={20}
             className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}
@@ -3254,6 +3415,7 @@ export const NotificationsView: React.FC<{
             loadMoreLabel={tr(lang, 'Load more notifications', 'مزید نوٹیفکیشنز دکھائیں')}
             renderItem={(n) => {
               const isUnread = n.is_read === 0;
+              const meta = resolveNotifMeta(n);
               return (
                 <div
                   key={n.id}
@@ -3266,62 +3428,49 @@ export const NotificationsView: React.FC<{
                       void handleOpenNotification(n);
                     }
                   }}
-                  className={`px-5 py-4 flex items-start justify-between gap-3 transition-colors cursor-pointer ${
+                  className={`px-5 py-4 flex items-start justify-between gap-3.5 transition-colors cursor-pointer ${
                     isUnread
                       ? isDark
                         ? 'bg-ds-gold/8 hover:bg-ds-gold/12'
-                        : 'bg-ds-surface-warm/75 hover:bg-ds-surface-warm'
+                        : 'bg-[#FFFBF0] hover:bg-[#FFF6DC]'
                       : isDark
                       ? 'hover:bg-zinc-800/40'
                       : 'hover:bg-zinc-50'
                   }`}
                 >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
                     <div
                       className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 mt-0.5 ${
                         isUnread
-                          ? 'bg-ds-gold/15 border-ds-gold/40 text-ds-gold'
+                          ? 'bg-ds-gold/15 border-ds-gold/45 text-ds-gold-deep dark:text-ds-gold-bright'
                           : isDark
                           ? 'bg-ds-obsidian-elevated border-zinc-800 text-zinc-400'
                           : 'bg-zinc-50 border-zinc-200 text-zinc-500'
                       }`}
                     >
-                      <Bell className="w-4 h-4" />
+                      {meta.icon}
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-ds-micro">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-black uppercase tracking-wider text-ds-gold">{n.category}</span>
-                          {isUnread && (
-                            <span className="text-ds-2xs font-black uppercase text-ds-gold">
-                              · {tr(lang, 'NEW', 'نیا')}
-                            </span>
-                          )}
-                        </div>
-                        <span className={`font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          {String(n.created_at || '').replace('T', ' ').slice(0, 16)}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-ds-gold-deep dark:text-ds-gold-bright">
+                          {meta.label}
+                          {isUnread ? ` · ${tr(lang, 'New', 'نیا')}` : ''}
+                        </span>
+                        <span className={`font-mono text-[11px] tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          {formatNotifDate(n.created_at)}
                         </span>
                       </div>
-                      <p className="font-bold text-sm mt-1">{n.title}</p>
-                      <p className={`text-xs mt-1 leading-relaxed line-clamp-2 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                        {n.body}
+                      <p className="font-display font-bold text-[14.5px] leading-snug">
+                        {n.title}
                       </p>
-                      <p className="text-ds-2xs font-bold text-ds-gold mt-1.5">
-                        {tr(lang, 'Tap to view full details →', 'مکمل تفصیل دیکھنے کے لیے کھولیں →')}
+                      <p className={`text-[13px] leading-relaxed line-clamp-2 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                        {n.body}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleDeleteItem(n.id);
-                    }}
-                    title={tr(lang, 'Delete notification', 'حذف کریں')}
-                    className="p-2 rounded-xl text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0 pt-1">
+                    <ChevronRight className={`w-4 h-4 ${isDark ? 'text-zinc-500' : 'text-zinc-400'} ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                  </div>
                 </div>
               );
             }}
@@ -3329,70 +3478,113 @@ export const NotificationsView: React.FC<{
         )}
       </div>
 
-      {/* Full Notification Reader Modal */}
-      {selectedNotification && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setSelectedNotification(null)}
-        >
+      {/* Full-Detail Notification Reader Sheet (Spacious, Clear & Explanatory) */}
+      {selectedNotification && (() => {
+        const meta = resolveNotifMeta(selectedNotification);
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden divide-y ${
-              isDark
-                ? 'bg-ds-obsidian-soft border-zinc-800 divide-zinc-800 text-white'
-                : 'bg-white border-zinc-200 divide-zinc-100 text-ds-text'
-            }`}
+            className="fixed inset-0 z-[1300] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setSelectedNotification(null)}
           >
-            <div className="px-5 py-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-2xl bg-ds-gold/12 border border-ds-gold/25 text-ds-gold flex items-center justify-center shrink-0">
-                  <Bell className="w-4 h-4" />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`pr-sheet-up w-full sm:max-w-lg max-h-[88dvh] flex flex-col rounded-t-[2rem] sm:rounded-3xl border shadow-2xl overflow-hidden ${
+                isDark
+                  ? 'bg-[#12141B] border-zinc-800 text-white'
+                  : 'bg-white border-zinc-200 text-ds-text'
+              }`}
+            >
+              {/* Drag Handle (Mobile) */}
+              <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+                <span className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-zinc-300'}`} />
+              </div>
+
+              {/* Header */}
+              <div className={`px-5 py-4 border-b flex items-center justify-between gap-3 shrink-0 ${isDark ? 'border-zinc-800' : 'border-zinc-100'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-ds-gold/15 border border-ds-gold/35 text-ds-gold-deep dark:text-ds-gold-bright flex items-center justify-center shrink-0">
+                    {meta.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold text-ds-gold-deep dark:text-ds-gold-bright truncate">
+                      {meta.label}
+                    </span>
+                    <span className={`flex items-center gap-1 text-xs font-mono tabular-nums mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      <Clock className="w-3 h-3 shrink-0" />
+                      {formatNotifDate(selectedNotification.created_at)}
+                    </span>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <span className="text-ds-2xs font-black uppercase tracking-widest text-ds-gold block">
-                    {selectedNotification.category}
-                  </span>
-                  <span className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {String(selectedNotification.created_at || '').replace('T', ' ').slice(0, 19)}
-                  </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedNotification(null)}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                    isDark ? 'bg-white/8 hover:bg-white/15' : 'bg-zinc-100 hover:bg-zinc-200'
+                  }`}
+                  aria-label={tr(lang, 'Close', 'بند کریں')}
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+
+              {/* Spacious Scrollable Detail Body */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                <div className="space-y-2.5">
+                  <h3 className="font-display text-lg sm:text-xl font-bold leading-snug">
+                    {selectedNotification.title}
+                  </h3>
+                  <p className={`text-[14.5px] leading-relaxed whitespace-pre-wrap ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}>
+                    {selectedNotification.body}
+                  </p>
+                </div>
+
+                {/* Clear Explanation Box: What This Notification Means */}
+                <div className={`rounded-2xl p-4 border space-y-2.5 ${isDark ? 'bg-white/[0.035] border-white/10' : 'bg-[#FAF7F0] border-[#E5DECD]'}`}>
+                  <div className="flex items-center gap-2 text-xs font-bold text-ds-gold-deep dark:text-ds-gold-bright">
+                    <Info className="w-4 h-4 shrink-0" />
+                    <span>{tr(lang, 'What this notification means', 'اس نوٹیفکیشن کا مطلب')}</span>
+                  </div>
+                  <p className={`text-[13px] leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                    {tr(lang, meta.meaningEn, meta.meaningUr)}
+                  </p>
+                  <p className={`text-xs leading-relaxed pt-2 border-t ${isDark ? 'border-white/10 text-zinc-400' : 'border-black/8 text-zinc-600'}`}>
+                    <strong className={isDark ? 'text-zinc-200' : 'text-zinc-800'}>
+                      {tr(lang, 'Next step: ', 'اگلا قدم: ')}
+                    </strong>
+                    {tr(lang, meta.actionHintEn, meta.actionHintUr)}
+                  </p>
+                </div>
+
+                {/* Reference Meta */}
+                <div className={`flex items-center justify-between text-xs pt-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  <span>{tr(lang, 'Status', 'صورتحال')}: {tr(lang, 'Read', 'پڑھا گیا')}</span>
+                  <span className="font-mono tabular-nums">#{String(selectedNotification.id || '').slice(-8).toUpperCase()}</span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedNotification(null)}
-                className="p-2 rounded-xl hover:bg-zinc-500/15"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="p-5 space-y-3">
-              <h3 className="font-display text-lg font-black leading-snug">{selectedNotification.title}</h3>
-              <p className={`text-sm leading-relaxed whitespace-pre-wrap ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}>
-                {selectedNotification.body}
-              </p>
-            </div>
-
-            <div className="px-5 py-4 flex items-center justify-between gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleDeleteItem(selectedNotification.id)}
-                className={destructiveBtn}
-              >
-                {tr(lang, 'Delete Notification', 'نوٹیفکیشن حذف کریں')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedNotification(null)}
-                className={primaryBtn}
-              >
-                {tr(lang, 'Close', 'بند کریں')}
-              </button>
+              {/* Clean Sticky Footer */}
+              <div className={`px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t flex items-center justify-between gap-3 shrink-0 ${isDark ? 'border-zinc-800 bg-[#0E1016]' : 'border-zinc-100 bg-zinc-50/70'}`}>
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteItem(selectedNotification.id)}
+                  className={`${destructiveBtn} inline-flex items-center gap-1.5`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{tr(lang, 'Delete', 'حذف کریں')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedNotification(null)}
+                  className={`${primaryBtn} px-6`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{tr(lang, 'Got It · Close', 'سمجھ گیا · بند کریں')}</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
@@ -3630,7 +3822,8 @@ export const PassengerProfileView: React.FC<{
   onUpdated,
   onLogout,
 }) => {
-  const { isDark, themeMeta, layoutConfig } = useTheme();
+  const { isDark, themeMeta, layoutConfig, passengerHomeStyle } = useTheme();
+  const isProExpressProfile = passengerHomeStyle === 'map_express';
   const useMidnightBanner = layoutConfig?.profileHeaderStyle !== 'classic';
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const { submitAvailableRideRatingInFirestore } = useFirebase();
@@ -4178,8 +4371,107 @@ export const PassengerProfileView: React.FC<{
   return (
     <div className="max-w-2xl mx-auto pb-24 md:pb-8">
       {/* Unified Single Top-to-Bottom Profile Container */}
-      <div className={`rounded-3xl border divide-y overflow-hidden ${unifiedShellClass}`}>
+      <div
+        className={`rounded-3xl border divide-y overflow-hidden ${
+          isProExpressProfile
+            ? isDark
+              ? 'bg-[#0E1017] border-[#D4A017]/40 divide-white/10 text-white shadow-[0_20px_54px_-14px_rgba(0,0,0,0.75)]'
+              : 'bg-white border-[#D4A017]/45 divide-zinc-100 text-[#0D0D10] shadow-[0_18px_46px_-14px_rgba(13,27,42,0.16)]'
+            : unifiedShellClass
+        }`}
+      >
         {/* 1. Distinct Top Identity Header + Inline 3-Stat Strip */}
+        {isProExpressProfile ? (
+          <div className="pr-no-recolor p-5 sm:p-6 space-y-5 bg-gradient-to-br from-[#181B27] via-[#0E1119] to-[#080A0F] text-white border-b border-[#D4A017]/30">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#F5D266] via-[#D4A017] to-[#9E720B] p-[2px] shadow-[0_0_24px_rgba(212,160,23,0.32)] shrink-0">
+                <div className="w-full h-full rounded-full bg-[#0B0D14] text-[#F5D266] flex items-center justify-center text-xl font-display font-black tracking-tight">
+                  {userInitials}
+                </div>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-bold tracking-[0.14em] uppercase text-[#F5D266]">
+                      {tr(lang, 'Pro Express Member', 'پرو ایکسپریس ممبر')}
+                    </span>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="font-display text-xl font-black tracking-tight text-white truncate">
+                        {fullName || user.full_name || 'PRO RIDER'}
+                      </span>
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-[#F5D266]" />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal('edit_profile')}
+                    className="pr-no-3d px-3.5 py-2 rounded-full border border-[#D4A017]/55 bg-[#1B1F2E] text-[#F5D266] hover:bg-[#D4A017] hover:text-[#0B0D14] text-xs font-extrabold shrink-0 transition-colors cursor-pointer"
+                  >
+                    {tr(lang, 'Edit', 'ترمیم')}
+                  </button>
+                </div>
+                <div className="text-xs sm:text-sm text-zinc-300 truncate font-medium">
+                  {email || phoneInput || '0312 5007782'}
+                </div>
+                <div className="text-xs flex items-center gap-1.5 flex-wrap text-zinc-400 font-medium">
+                  <span>{tr(lang, 'Passenger', 'مسافر')}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-400 font-semibold">{tr(lang, 'Verified', 'تصدیق شدہ')}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{city}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 divide-x divide-[#D4A017]/20 pt-4 border-t border-[#D4A017]/20 text-center">
+              <div className="px-2">
+                <span className="block text-[11px] font-semibold text-zinc-400">
+                  {tr(lang, 'Total Rides', 'کل سفر')}
+                </span>
+                <span className="block text-xl font-black mt-0.5 tabular-nums text-[#F5D266]">
+                  {completedHistory.length > 0 ? completedHistory.length : bookings.length}
+                </span>
+              </div>
+              <div className="px-2">
+                <span className="block text-[11px] font-semibold text-zinc-400">
+                  {tr(lang, 'Rating', 'ریٹنگ')}
+                </span>
+                <span className="inline-flex items-center justify-center gap-1 text-xl font-black mt-0.5 tabular-nums text-white">
+                  <Star className="w-4 h-4 shrink-0 fill-[#F4C430] text-[#F4C430]" />
+                  <span>{(user as { rating?: number }).rating || '4.9'}</span>
+                </span>
+              </div>
+              <div className="px-2">
+                <span className="block text-[11px] font-semibold text-zinc-400">
+                  {tr(lang, 'Member Since', 'ممبر از')}
+                </span>
+                <span className="block text-xl font-black mt-0.5 tabular-nums text-white">
+                  {user.created_at ? new Date(user.created_at).getFullYear() : 2024}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onOpenRides?.()}
+                className="pr-no-3d min-h-[44px] rounded-2xl bg-gradient-to-r from-[#F4C430] to-[#D4A017] text-[#0B0D14] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>{tr(lang, 'My Rides', 'میری رائیڈز')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenNotifications?.()}
+                className="pr-no-3d min-h-[44px] rounded-2xl border border-[#D4A017]/40 bg-white/[0.06] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>
+                  {tr(lang, 'Alerts', 'الرٹس')}
+                  {unreadNotifications > 0 ? ` (${unreadNotifications})` : ''}
+                </span>
+              </button>
+            </div>
+          </div>
+        ) : (
         <div
           className={
             useMidnightBanner
@@ -4319,6 +4611,7 @@ export const PassengerProfileView: React.FC<{
             </div>
           )}
         </div>
+        )}
 
         {/* 2. Unified My Account Section */}
         <div className={`divide-y ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}>

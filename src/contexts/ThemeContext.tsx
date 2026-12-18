@@ -5,12 +5,14 @@ import type {
   AppThemeId,
   AuthLayoutId,
   CalendarLayoutId,
+  DriverHomeStyleId,
   DriverSurfaceStyleId,
   FleetStepLayoutId,
   HomeLayoutId,
   Language,
   MasterLayoutPackId,
   PassengerHomeModeLayoutId,
+  PassengerHomeStyleId,
   PublicConfig,
   TimePickerLayoutId,
   TripTypeLayoutId,
@@ -165,6 +167,13 @@ export const HOME_LAYOUTS: LayoutMeta<HomeLayoutId>[] = [
 
 export const AUTH_LAYOUTS: LayoutMeta<AuthLayoutId>[] = [
   {
+    id: 'pro-obsidian',
+    nameEn: 'PRO Obsidian Showroom (Default)',
+    nameUr: 'پرو اوبسیڈین شو روم لاگ اِن (ڈیفالٹ)',
+    descEn: 'Single-screen obsidian & gold showroom with 4K PRO RIDER vehicle, Passenger/Captain cards & instant Google/OTP/Email sign-in',
+    descUr: 'خوبصورت سیاہ و سنہری شو روم، بڑی گاڑی، مسافر/ڈرائیور کارڈز اور فوری گوگل، فون و ای میل لاگ اِن',
+  },
+  {
     id: 'onboarding-carousel',
     nameEn: '5-Slide Onboarding + Unified Sign-In',
     nameUr: '5 سلائیڈ آن بورڈنگ + یونیفائیڈ سائن ان',
@@ -201,10 +210,76 @@ export const AUTH_LAYOUTS: LayoutMeta<AuthLayoutId>[] = [
   },
 ];
 
+export const PASSENGER_HOME_STYLES: Array<
+  LayoutMeta<PassengerHomeStyleId> & { badgeEn: string; badgeUr: string }
+> = [
+  {
+    id: 'classic',
+    nameEn: 'Classic',
+    nameUr: 'کلاسک',
+    badgeEn: 'Mode #1 · Classic',
+    badgeUr: 'موڈ #1 · کلاسک',
+    descEn: 'Original Discovery Hub with services, recent places, driver routes, floating dock & guide.',
+    descUr: 'اصل کلاسک ہوم اسکرین — سروسز، حالیہ مقامات، ڈرائیور روٹس اور نیچے فکسڈ بکنگ بار۔',
+  },
+  {
+    id: 'map_express',
+    nameEn: 'Pro Express Map',
+    nameUr: 'پرو ایکسپریس میپ',
+    badgeEn: 'Mode #2 · Pro Express',
+    badgeUr: 'موڈ #2 · پرو ایکسپریس',
+    descEn: 'Ultra-fast Pro Express experience — full-screen map, swipe-up menu, and bottom-up full-screen pages.',
+    descUr: 'انتہائی تیز پرو ایکسپریس سسٹم — فل اسکرین میپ، نیچے سے اوپر کھلنے والا مینو اور تمام پرو صفحات۔',
+  },
+  {
+    id: 'lite',
+    nameEn: 'Pro Lite',
+    nameUr: 'پرو لائٹ',
+    badgeEn: 'Mode #3 · Default',
+    badgeUr: 'موڈ #3 · ڈیفالٹ',
+    descEn: 'Clean everyday map with expanding vehicles and pull-up Driver Routes & Publish Route drawer.',
+    descUr: 'صاف اور ہلکا موڈ — کھلنے والی گاڑیاں اور نیچے سے اوپر نکلنے والے ڈرائیور روٹس و روٹ پبلش۔',
+  },
+];
+
+export const DRIVER_HOME_STYLES: Array<
+  LayoutMeta<DriverHomeStyleId> & { badgeEn: string; badgeUr: string }
+> = [
+  {
+    id: 'general',
+    nameEn: 'General Mode',
+    nameUr: 'جنرل موڈ',
+    badgeEn: 'Mode #1 · Flagship',
+    badgeUr: 'موڈ #1 · ڈیفالٹ',
+    descEn: 'Bold split cards with dark-gold fare panel, full details, and floating top & bottom controls.',
+    descUr: 'خوبصورت ڈارک گولڈ کرایہ پینل، مکمل رائیڈ تفصیل اور اوپر نیچے فلوٹنگ کنٹرولز۔',
+  },
+  {
+    id: 'lite',
+    nameEn: 'Pro Lite',
+    nameUr: 'پرو لائٹ',
+    badgeEn: 'Mode #2 · Pro Lite',
+    badgeUr: 'موڈ #2 · پرو لائٹ',
+    descEn: 'Ultra-clean minimal 3-column ride cards with spacious layout and instant Open action.',
+    descUr: 'بالکل صاف اور ہلکے 3 کالم والے رائیڈ کارڈز — پڑھنے اور کھولنے میں نہایت آسان۔',
+  },
+  {
+    id: 'pro_express',
+    nameEn: 'Pro Express',
+    nameUr: 'پرو ایکسپریس',
+    badgeEn: 'Mode #3 · Pro Express',
+    badgeUr: 'موڈ #3 · پرو ایکسپریس',
+    descEn: 'Full Pro Express captain OS — bottom-up sheets, live Rs/km telemetry, radar cards, and Pro profile.',
+    descUr: 'مکمل پرو ایکسپریس کیپٹن سسٹم — نیچے سے اوپر کھلنے والے صفحات، فی کلومیٹر کرایہ، ریڈار اور پرو پروفائل۔',
+  },
+];
+
 export interface ResolvedLayoutConfig {
   layoutOverridesEnabled: boolean;
   masterLayoutPack: MasterLayoutPackId;
   passengerHomeModeLayout: PassengerHomeModeLayoutId;
+  passengerHomeStyle: PassengerHomeStyleId;
+  driverHomeStyle: DriverHomeStyleId;
   fleetStepLayout: FleetStepLayoutId;
   timePickerLayout: TimePickerLayoutId;
   calendarLayout: CalendarLayoutId;
@@ -221,6 +296,10 @@ interface ThemeContextValue {
   uiScaleFactor: number;
   homeLayout: HomeLayoutId;
   authLayout: AuthLayoutId;
+  passengerHomeStyle: PassengerHomeStyleId;
+  hasLocalHomeStyleOverride: boolean;
+  driverHomeStyle: DriverHomeStyleId;
+  hasLocalDriverHomeStyleOverride: boolean;
   uiControls: UiControlsConfig;
   layoutConfig: ResolvedLayoutConfig;
   hasLocalOverride: boolean;
@@ -235,6 +314,10 @@ interface ThemeContextValue {
   setUiScale: (scale: AppUiScale) => void;
   setHomeLayout: (id: HomeLayoutId) => void;
   setAuthLayout: (id: AuthLayoutId) => void;
+  setPassengerHomeStyle: (id: PassengerHomeStyleId) => void;
+  resetPassengerHomeStyleToAdmin: () => void;
+  setDriverHomeStyle: (id: DriverHomeStyleId) => void;
+  resetDriverHomeStyleToAdmin: () => void;
   cycleTheme: () => void;
   resetToAdminDefault: () => void;
   getThemeLabel: (id: AppThemeId, lang: Language) => string;
@@ -245,6 +328,12 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 const LS_THEME = 'pr_user_theme';
 const LS_HOME = 'pr_user_home_layout';
 const LS_AUTH = 'pr_user_auth_layout';
+const LS_HOME_STYLE = 'pr_user_passenger_home_style';
+const LS_HOME_STYLE_TS = 'pr_user_passenger_home_style_ts';
+const LS_HOME_STYLE_ADMIN_ACK = 'pr_user_passenger_home_style_admin_ack';
+const LS_DRIVER_HOME_STYLE = 'pr_user_driver_home_style';
+const LS_DRIVER_HOME_STYLE_TS = 'pr_user_driver_home_style_ts';
+const LS_DRIVER_HOME_STYLE_ADMIN_ACK = 'pr_user_driver_home_style_admin_ack';
 const LS_SYNC_TS = 'pr_user_theme_sync_ts';
 export const LS_UI_SCALE = 'prorider_ui_scale_v3';
 
@@ -278,6 +367,12 @@ const isValidHome = (v: unknown): v is HomeLayoutId =>
 const isValidAuth = (v: unknown): v is AuthLayoutId =>
   typeof v === 'string' && AUTH_LAYOUTS.some((a) => a.id === v);
 
+const isValidPassengerHomeStyle = (v: unknown): v is PassengerHomeStyleId =>
+  v === 'classic' || v === 'map_express' || v === 'lite';
+
+const isValidDriverHomeStyle = (v: unknown): v is DriverHomeStyleId =>
+  v === 'general' || v === 'lite' || v === 'pro_express';
+
 export const ThemeProvider: React.FC<{
   config: PublicConfig;
   children: React.ReactNode;
@@ -292,7 +387,7 @@ export const ThemeProvider: React.FC<{
     () => ({
       themeId: isValidTheme(adminThemeIdRaw) ? adminThemeIdRaw : 'classic-ivory',
       homeLayout: isValidHome(adminHomeRaw) ? adminHomeRaw : 'onboarding',
-      authLayout: isValidAuth(adminAuthRaw) ? adminAuthRaw : 'onboarding-carousel',
+      authLayout: isValidAuth(adminAuthRaw) ? adminAuthRaw : 'pro-obsidian',
       forceGlobal: adminForceRaw,
       updatedAt: adminUpdatedRaw,
     }),
@@ -314,6 +409,56 @@ export const ThemeProvider: React.FC<{
 
   const [uiScale, setUiScaleState] = useState<AppUiScale>(() => readSavedUiScale());
 
+  const adminHomeStyleRaw = config.uiControls?.passengerHomeStyle;
+  const adminHomeStyle: PassengerHomeStyleId = isValidPassengerHomeStyle(adminHomeStyleRaw)
+    ? adminHomeStyleRaw
+    : 'lite';
+
+  const readSavedPassengerStyle = (): PassengerHomeStyleId | null => {
+    try {
+      const ss = sessionStorage.getItem(LS_HOME_STYLE);
+      if (isValidPassengerHomeStyle(ss)) return ss;
+      const ls = localStorage.getItem(LS_HOME_STYLE);
+      if (isValidPassengerHomeStyle(ls)) return ls;
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const [passengerHomeStyle, setPassengerHomeStyleState] = useState<PassengerHomeStyleId>(() => {
+    return readSavedPassengerStyle() || adminHomeStyle;
+  });
+
+  const [hasLocalHomeStyleOverride, setHasLocalHomeStyleOverride] = useState<boolean>(() => {
+    return readSavedPassengerStyle() !== null;
+  });
+
+  const adminDriverHomeStyleRaw = config.uiControls?.driverHomeStyle;
+  const adminDriverHomeStyle: DriverHomeStyleId = isValidDriverHomeStyle(adminDriverHomeStyleRaw)
+    ? adminDriverHomeStyleRaw
+    : 'general';
+
+  const readSavedDriverStyle = (): DriverHomeStyleId | null => {
+    try {
+      const ss = sessionStorage.getItem(LS_DRIVER_HOME_STYLE);
+      if (isValidDriverHomeStyle(ss)) return ss;
+      const ls = localStorage.getItem(LS_DRIVER_HOME_STYLE);
+      if (isValidDriverHomeStyle(ls)) return ls;
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const [driverHomeStyle, setDriverHomeStyleState] = useState<DriverHomeStyleId>(() => {
+    return readSavedDriverStyle() || adminDriverHomeStyle;
+  });
+
+  const [hasLocalDriverHomeStyleOverride, setHasLocalDriverHomeStyleOverride] = useState<boolean>(() => {
+    return readSavedDriverStyle() !== null;
+  });
+
   const [hasLocalOverride, setHasLocalOverride] = useState<boolean>(() => {
     try {
       return Boolean(localStorage.getItem(LS_THEME));
@@ -321,6 +466,9 @@ export const ThemeProvider: React.FC<{
       return false;
     }
   });
+
+  const lastAppliedAdminHomeStyleRef = useRef<string>('');
+  const lastAppliedAdminDriverStyleRef = useRef<string>('');
 
   const lastAppliedAdminSigRef = useRef<string>('');
   const lastAppliedAdminTsRef = useRef<number>(0);
@@ -362,6 +510,98 @@ export const ThemeProvider: React.FC<{
     }
   }, [adminDefault]);
 
+  // Sync Admin global Passenger Home Layout Mode ONLY if user has no saved mode OR Admin publishes a genuinely new forced update after ack
+  useEffect(() => {
+    const sig = `${adminHomeStyle}|${adminDefault.updatedAt}|${adminDefault.forceGlobal ? '1' : '0'}`;
+    if (sig === lastAppliedAdminHomeStyleRef.current) return;
+    lastAppliedAdminHomeStyleRef.current = sig;
+    try {
+      const savedStyle = readSavedPassengerStyle();
+      if (!savedStyle) {
+        setPassengerHomeStyleState(adminHomeStyle);
+        setHasLocalHomeStyleOverride(false);
+        return;
+      }
+      // Keep sessionStorage & localStorage mirrored so refresh never loses selection
+      sessionStorage.setItem(LS_HOME_STYLE, savedStyle);
+      localStorage.setItem(LS_HOME_STYLE, savedStyle);
+
+      const savedAckRaw = localStorage.getItem(LS_HOME_STYLE_ADMIN_ACK);
+      if (savedAckRaw === null) {
+        // Legacy saved choice without an ack token: stamp current admin timestamp without resetting the user's mode
+        localStorage.setItem(LS_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
+        setPassengerHomeStyleState(savedStyle);
+        setHasLocalHomeStyleOverride(true);
+        return;
+      }
+
+      const savedAck = Number(savedAckRaw || '0');
+      const isNewAdminForcePush =
+        adminDefault.forceGlobal &&
+        adminDefault.updatedAt > 0 &&
+        adminDefault.updatedAt > savedAck;
+
+      if (isNewAdminForcePush) {
+        localStorage.removeItem(LS_HOME_STYLE);
+        localStorage.removeItem(LS_HOME_STYLE_TS);
+        localStorage.setItem(LS_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt));
+        sessionStorage.removeItem(LS_HOME_STYLE);
+        setPassengerHomeStyleState(adminHomeStyle);
+        setHasLocalHomeStyleOverride(false);
+      } else {
+        setPassengerHomeStyleState(savedStyle);
+        setHasLocalHomeStyleOverride(true);
+      }
+    } catch {
+      // Keep current state safely
+    }
+  }, [adminHomeStyle, adminDefault.updatedAt, adminDefault.forceGlobal]);
+
+  // Sync Admin global Driver Home Layout Mode ONLY if user has no saved mode OR Admin publishes a genuinely new forced update after ack
+  useEffect(() => {
+    const sig = `${adminDriverHomeStyle}|${adminDefault.updatedAt}|${adminDefault.forceGlobal ? '1' : '0'}`;
+    if (sig === lastAppliedAdminDriverStyleRef.current) return;
+    lastAppliedAdminDriverStyleRef.current = sig;
+    try {
+      const savedStyle = readSavedDriverStyle();
+      if (!savedStyle) {
+        setDriverHomeStyleState(adminDriverHomeStyle);
+        setHasLocalDriverHomeStyleOverride(false);
+        return;
+      }
+      sessionStorage.setItem(LS_DRIVER_HOME_STYLE, savedStyle);
+      localStorage.setItem(LS_DRIVER_HOME_STYLE, savedStyle);
+
+      const savedAckRaw = localStorage.getItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK);
+      if (savedAckRaw === null) {
+        localStorage.setItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
+        setDriverHomeStyleState(savedStyle);
+        setHasLocalDriverHomeStyleOverride(true);
+        return;
+      }
+
+      const savedAck = Number(savedAckRaw || '0');
+      const isNewAdminForcePush =
+        adminDefault.forceGlobal &&
+        adminDefault.updatedAt > 0 &&
+        adminDefault.updatedAt > savedAck;
+
+      if (isNewAdminForcePush) {
+        localStorage.removeItem(LS_DRIVER_HOME_STYLE);
+        localStorage.removeItem(LS_DRIVER_HOME_STYLE_TS);
+        localStorage.setItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt));
+        sessionStorage.removeItem(LS_DRIVER_HOME_STYLE);
+        setDriverHomeStyleState(adminDriverHomeStyle);
+        setHasLocalDriverHomeStyleOverride(false);
+      } else {
+        setDriverHomeStyleState(savedStyle);
+        setHasLocalDriverHomeStyleOverride(true);
+      }
+    } catch {
+      // Keep current state safely
+    }
+  }, [adminDriverHomeStyle, adminDefault.updatedAt, adminDefault.forceGlobal]);
+
   // Apply theme CSS effect moved below uiControls declaration
 
   const setThemeId = useCallback((id: AppThemeId) => {
@@ -394,6 +634,60 @@ export const ThemeProvider: React.FC<{
     setAuthState(id);
   }, []);
 
+  const setPassengerHomeStyle = useCallback((id: PassengerHomeStyleId) => {
+    setPassengerHomeStyleState(id);
+    setHasLocalHomeStyleOverride(true);
+    try {
+      const lockTs = Math.max(Date.now(), (adminDefault.updatedAt || 0) + 1000);
+      localStorage.setItem(LS_HOME_STYLE, id);
+      localStorage.setItem(LS_HOME_STYLE_TS, String(lockTs));
+      localStorage.setItem(LS_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
+      sessionStorage.setItem(LS_HOME_STYLE, id);
+    } catch {
+      // ignore
+    }
+  }, [adminDefault.updatedAt]);
+
+  const resetPassengerHomeStyleToAdmin = useCallback(() => {
+    setPassengerHomeStyleState(adminHomeStyle);
+    setHasLocalHomeStyleOverride(false);
+    try {
+      localStorage.removeItem(LS_HOME_STYLE);
+      localStorage.removeItem(LS_HOME_STYLE_TS);
+      localStorage.removeItem(LS_HOME_STYLE_ADMIN_ACK);
+      sessionStorage.removeItem(LS_HOME_STYLE);
+    } catch {
+      // ignore
+    }
+  }, [adminHomeStyle]);
+
+  const setDriverHomeStyle = useCallback((id: DriverHomeStyleId) => {
+    setDriverHomeStyleState(id);
+    setHasLocalDriverHomeStyleOverride(true);
+    try {
+      const lockTs = Math.max(Date.now(), (adminDefault.updatedAt || 0) + 1000);
+      localStorage.setItem(LS_DRIVER_HOME_STYLE, id);
+      localStorage.setItem(LS_DRIVER_HOME_STYLE_TS, String(lockTs));
+      localStorage.setItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
+      sessionStorage.setItem(LS_DRIVER_HOME_STYLE, id);
+    } catch {
+      // ignore
+    }
+  }, [adminDefault.updatedAt]);
+
+  const resetDriverHomeStyleToAdmin = useCallback(() => {
+    setDriverHomeStyleState(adminDriverHomeStyle);
+    setHasLocalDriverHomeStyleOverride(false);
+    try {
+      localStorage.removeItem(LS_DRIVER_HOME_STYLE);
+      localStorage.removeItem(LS_DRIVER_HOME_STYLE_TS);
+      localStorage.removeItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK);
+      sessionStorage.removeItem(LS_DRIVER_HOME_STYLE);
+    } catch {
+      // ignore
+    }
+  }, [adminDriverHomeStyle]);
+
   const cycleTheme = useCallback(() => {
     const idx = APP_THEMES.findIndex((t) => t.id === themeId);
     const next = APP_THEMES[(idx + 1) % APP_THEMES.length];
@@ -404,16 +698,28 @@ export const ThemeProvider: React.FC<{
     setThemeState(adminDefault.themeId);
     setHomeState(adminDefault.homeLayout);
     setAuthState(adminDefault.authLayout);
+    setPassengerHomeStyleState(adminHomeStyle);
+    setDriverHomeStyleState(adminDriverHomeStyle);
     setHasLocalOverride(false);
+    setHasLocalHomeStyleOverride(false);
+    setHasLocalDriverHomeStyleOverride(false);
     try {
       localStorage.removeItem(LS_THEME);
       localStorage.removeItem(LS_HOME);
       localStorage.removeItem(LS_AUTH);
+      localStorage.removeItem(LS_HOME_STYLE);
+      localStorage.removeItem(LS_HOME_STYLE_TS);
+      localStorage.removeItem(LS_HOME_STYLE_ADMIN_ACK);
+      localStorage.removeItem(LS_DRIVER_HOME_STYLE);
+      localStorage.removeItem(LS_DRIVER_HOME_STYLE_TS);
+      localStorage.removeItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK);
+      sessionStorage.removeItem(LS_HOME_STYLE);
+      sessionStorage.removeItem(LS_DRIVER_HOME_STYLE);
       localStorage.setItem(LS_SYNC_TS, String(adminDefault.updatedAt || Date.now()));
     } catch {
       // ignore
     }
-  }, [adminDefault]);
+  }, [adminDefault, adminHomeStyle, adminDriverHomeStyle]);
 
   const themeMeta = useMemo(() => APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[0], [themeId]);
 
@@ -463,6 +769,12 @@ export const ThemeProvider: React.FC<{
         raw.passengerHomeModeLayout === 'center_hero_steps' || raw.passengerHomeModeLayout === 'classic'
           ? raw.passengerHomeModeLayout
           : 'curved_podium',
+      passengerHomeStyle: isValidPassengerHomeStyle(raw.passengerHomeStyle)
+        ? raw.passengerHomeStyle
+        : 'lite',
+      driverHomeStyle: isValidDriverHomeStyle(raw.driverHomeStyle)
+        ? raw.driverHomeStyle
+        : 'general',
       fleetStepLayout:
         raw.fleetStepLayout === 'carousel_arc' ||
         raw.fleetStepLayout === 'studio_lineup' ||
@@ -488,6 +800,25 @@ export const ThemeProvider: React.FC<{
         typeof raw.disabledFleetIdsCsv === 'string'
           ? raw.disabledFleetIdsCsv
           : DEFAULT_UI_CONTROLS.disabledFleetIdsCsv,
+      monthlyPickDropMinLocks: (() => {
+        const base: Record<string, number> = { ...(DEFAULT_UI_CONTROLS.monthlyPickDropMinLocks || {}) };
+        const legacyInflated: Record<string, number> = {
+          'van-7': 24000,
+          'van-12': 30000,
+          'van-15': 35000,
+          coaster: 45000,
+        };
+        if (raw.monthlyPickDropMinLocks && typeof raw.monthlyPickDropMinLocks === 'object') {
+          for (const [k, v] of Object.entries(raw.monthlyPickDropMinLocks)) {
+            const num = Number(v);
+            if (Number.isFinite(num) && num >= 1000) {
+              if (legacyInflated[k] && num >= legacyInflated[k]) continue;
+              base[k] = Math.round(num);
+            }
+          }
+        }
+        return base;
+      })(),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawUiControlsJson]);
@@ -499,6 +830,8 @@ export const ThemeProvider: React.FC<{
         layoutOverridesEnabled: false,
         masterLayoutPack: uiControls.masterLayoutPack || 'classic_current',
         passengerHomeModeLayout: 'classic',
+        passengerHomeStyle: uiControls.passengerHomeStyle || 'lite',
+        driverHomeStyle: uiControls.driverHomeStyle || 'general',
         fleetStepLayout: 'classic',
         timePickerLayout: 'classic',
         calendarLayout: 'classic',
@@ -511,6 +844,8 @@ export const ThemeProvider: React.FC<{
       layoutOverridesEnabled: true,
       masterLayoutPack: uiControls.masterLayoutPack || 'gold_studio_pro',
       passengerHomeModeLayout: uiControls.passengerHomeModeLayout || 'curved_podium',
+      passengerHomeStyle: uiControls.passengerHomeStyle || 'lite',
+      driverHomeStyle: uiControls.driverHomeStyle || 'general',
       fleetStepLayout: uiControls.fleetStepLayout || 'studio_lineup',
       timePickerLayout: uiControls.timePickerLayout || 'classic',
       calendarLayout: uiControls.calendarLayout || 'dark_gold_grid',
@@ -616,6 +951,10 @@ export const ThemeProvider: React.FC<{
     uiScaleFactor: (UI_SCALE_SPECS[uiScale] || UI_SCALE_SPECS.normal).factor,
     homeLayout,
     authLayout,
+    passengerHomeStyle,
+    hasLocalHomeStyleOverride,
+    driverHomeStyle,
+    hasLocalDriverHomeStyleOverride,
     uiControls,
     layoutConfig,
     hasLocalOverride,
@@ -624,6 +963,10 @@ export const ThemeProvider: React.FC<{
     setUiScale,
     setHomeLayout,
     setAuthLayout,
+    setPassengerHomeStyle,
+    resetPassengerHomeStyleToAdmin,
+    setDriverHomeStyle,
+    resetDriverHomeStyleToAdmin,
     cycleTheme,
     resetToAdminDefault,
     getThemeLabel,

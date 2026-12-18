@@ -600,7 +600,7 @@ export function initDatabase() {
     ['instant_booking_enabled', `ALTER TABLE partner_profiles ADD COLUMN instant_booking_enabled INTEGER NOT NULL DEFAULT 1`],
     ['is_busy', `ALTER TABLE partner_profiles ADD COLUMN is_busy INTEGER NOT NULL DEFAULT 0`],
     ['active_booking_id', `ALTER TABLE partner_profiles ADD COLUMN active_booking_id TEXT DEFAULT NULL`],
-    ['accept_lower_categories', `ALTER TABLE partner_profiles ADD COLUMN accept_lower_categories INTEGER NOT NULL DEFAULT 0`],
+    ['accept_lower_categories', `ALTER TABLE partner_profiles ADD COLUMN accept_lower_categories INTEGER NOT NULL DEFAULT 1`],
     ['father_name', `ALTER TABLE partner_profiles ADD COLUMN father_name TEXT DEFAULT ''`],
     ['cnic_issue_date', `ALTER TABLE partner_profiles ADD COLUMN cnic_issue_date TEXT DEFAULT ''`],
     ['owner_name', `ALTER TABLE partner_profiles ADD COLUMN owner_name TEXT DEFAULT ''`],
@@ -609,6 +609,13 @@ export function initDatabase() {
   ];
   for (const [col, sql] of profileMigrations) {
     if (!profileCols.has(col)) db.exec(sql);
+  }
+  const hasLowerCatMigration = db
+    .prepare(`SELECT 1 FROM platform_settings WHERE key = 'migrated_accept_lower_categories_default_v1'`)
+    .get();
+  if (!hasLowerCatMigration) {
+    db.exec(`UPDATE partner_profiles SET accept_lower_categories = 1 WHERE COALESCE(accept_lower_categories, 0) = 0`);
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('migrated_accept_lower_categories_default_v1', '1')`).run();
   }
 
   const docTableMeta = db
@@ -763,7 +770,15 @@ function seedInitialData() {
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       tagline = excluded.tagline,
-      image_url = CASE WHEN fleet_categories.image_url = '' OR fleet_categories.image_url IS NULL OR fleet_categories.image_url LIKE 'https://images.unsplash.com/%' THEN excluded.image_url ELSE fleet_categories.image_url END,
+      image_url = CASE
+        WHEN fleet_categories.image_url = ''
+          OR fleet_categories.image_url IS NULL
+          OR fleet_categories.image_url LIKE 'https://images.unsplash.com/%'
+          OR fleet_categories.image_url LIKE '/src/assets/images/fleet_%'
+          OR fleet_categories.image_url LIKE '/assets/aistudio/%'
+        THEN excluded.image_url
+        ELSE fleet_categories.image_url
+      END,
       seating_capacity = excluded.seating_capacity,
       base_fare_pkr = excluded.base_fare_pkr,
       per_km_min_pkr = excluded.per_km_min_pkr,
@@ -778,11 +793,11 @@ function seedInitialData() {
       slug: 'economy',
       name: 'Economy · اکانومی',
       tagline: '3 seats · 1 bags · Hatchback (Alto / Mira / WagonR)',
-      image_url: '/src/assets/images/fleet_economy_1794584047757.jpg',
+      image_url: '/assets/fleet/economy.webp',
       seating_capacity: 3,
-      base_fare_pkr: 300,
-      per_km_min_pkr: 35,
-      per_km_max_pkr: 45,
+      base_fare_pkr: 120,
+      per_km_min_pkr: 45,
+      per_km_max_pkr: 55,
       waiting_charge_per_min: 5,
       extra_stop_pkr: 50,
       commission_pct: 12,
@@ -794,11 +809,11 @@ function seedInitialData() {
       slug: 'comfort',
       name: 'Comfort · کمفرٹ',
       tagline: '4 seats · 2 bags · Hatchback (+Rs 5/km over base)',
-      image_url: '/src/assets/images/fleet_comfort_1794584048991.jpg',
+      image_url: '/assets/fleet/comfort.webp',
       seating_capacity: 4,
-      base_fare_pkr: 350,
-      per_km_min_pkr: 40,
-      per_km_max_pkr: 50,
+      base_fare_pkr: 200,
+      per_km_min_pkr: 50,
+      per_km_max_pkr: 60,
       waiting_charge_per_min: 6,
       extra_stop_pkr: 60,
       commission_pct: 14,
@@ -810,11 +825,11 @@ function seedInitialData() {
       slug: 'comfort-plus',
       name: 'Comfort Plus · کمفرٹ پلس',
       tagline: '4 seats · 2 bags · Sedan (Yaris / City / Swift)',
-      image_url: '/src/assets/images/fleet_comfort_plus_1797237226107.jpg',
+      image_url: '/assets/fleet/comfort_plus.webp',
       seating_capacity: 4,
-      base_fare_pkr: 440,
-      per_km_min_pkr: 45,
-      per_km_max_pkr: 55,
+      base_fare_pkr: 300,
+      per_km_min_pkr: 60,
+      per_km_max_pkr: 80,
       waiting_charge_per_min: 7,
       extra_stop_pkr: 70,
       commission_pct: 14,
@@ -826,7 +841,7 @@ function seedInitialData() {
       slug: 'sedan',
       name: 'Sedan · سیڈان',
       tagline: '4 seats · 3 bags · Sedan (+Rs 20/km over base, Corolla / Civic)',
-      image_url: '/src/assets/images/fleet_sedan_1794584048087.jpg',
+      image_url: '/assets/fleet/sedan.webp',
       seating_capacity: 4,
       base_fare_pkr: 550,
       per_km_min_pkr: 55,
@@ -843,7 +858,7 @@ function seedInitialData() {
       slug: 'suv',
       name: 'SUV · ایس یو وی',
       tagline: '6 seats · 4 bags · SUV (Sportage / Tucson / BR-V)',
-      image_url: '/src/assets/images/fleet_suv_1797237223388.jpg',
+      image_url: '/assets/fleet/suv.webp',
       seating_capacity: 6,
       base_fare_pkr: 650,
       per_km_min_pkr: 60,
@@ -860,7 +875,7 @@ function seedInitialData() {
       slug: 'premium',
       name: 'Premium · پریمیم',
       tagline: '4 seats · 3 bags · Executive Sedan (Chauffeur Class)',
-      image_url: '/src/assets/images/fleet_premium_1794584050155.jpg',
+      image_url: '/assets/fleet/premium.webp',
       seating_capacity: 4,
       base_fare_pkr: 760,
       per_km_min_pkr: 75,
@@ -877,15 +892,15 @@ function seedInitialData() {
       slug: 'luxury',
       name: 'Luxury · لگژری',
       tagline: '4 seats · 4 bags · Luxury Sedan / SUV (+10% VIP Tier)',
-      image_url: '/src/assets/images/fleet_luxury_1797237225312.jpg',
+      image_url: '/assets/fleet/luxury.webp',
       seating_capacity: 4,
       base_fare_pkr: 870,
-      per_km_min_pkr: 100,
-      per_km_max_pkr: 130,
+      per_km_min_pkr: 70,
+      per_km_max_pkr: 100,
       waiting_charge_per_min: 15,
       extra_stop_pkr: 150,
       commission_pct: 20,
-      services: ['pick_and_drop', 'fuel_sharing'],
+      services: ['pick_and_drop'],
       is_active: 0,
       sort_order: 7,
     },
@@ -894,8 +909,7 @@ function seedInitialData() {
       slug: 'van-7',
       name: 'Van · 7-seater · وین',
       tagline: '7 seats · 3 bags · Van (7-seater Every / APV)',
-      image_url:
-        '/assets/aistudio/Meta_AI_925784482_29015387781466701_8792853047057852836_n_20261122_055133.webp_fabebbf9.jpg',
+      image_url: '/assets/fleet/van7.webp',
       seating_capacity: 7,
       base_fare_pkr: 980,
       per_km_min_pkr: 20,
@@ -903,7 +917,7 @@ function seedInitialData() {
       waiting_charge_per_min: 7,
       extra_stop_pkr: 60,
       commission_pct: 15,
-      services: ['pick_and_drop', 'ride_sharing'],
+      services: ['pick_and_drop'],
       sort_order: 8,
     },
     {
@@ -911,15 +925,15 @@ function seedInitialData() {
       slug: 'van-12',
       name: 'Van · 12-seater · وین',
       tagline: '12 seats · 6 bags · Van (12-seater HiAce)',
-      image_url: '/assets/aistudio/IMG_20261122_060330_306_a2637dae.jpg',
+      image_url: '/assets/fleet/van12.webp',
       seating_capacity: 12,
       base_fare_pkr: 1090,
-      per_km_min_pkr: 18,
-      per_km_max_pkr: 28,
+      per_km_min_pkr: 20,
+      per_km_max_pkr: 30,
       waiting_charge_per_min: 8,
       extra_stop_pkr: 80,
       commission_pct: 15,
-      services: ['pick_and_drop', 'ride_sharing'],
+      services: ['pick_and_drop'],
       sort_order: 9,
     },
     {
@@ -927,7 +941,7 @@ function seedInitialData() {
       slug: 'van-15',
       name: 'Van · 15-seater · وین',
       tagline: '15 seats · 8 bags · Van (15-seater Grand Cabin)',
-      image_url: '/assets/aistudio/IMG_20261122_060330_306_a2637dae.jpg',
+      image_url: '/assets/fleet/van15.webp',
       seating_capacity: 15,
       base_fare_pkr: 1200,
       per_km_min_pkr: 15,
@@ -935,7 +949,7 @@ function seedInitialData() {
       waiting_charge_per_min: 10,
       extra_stop_pkr: 100,
       commission_pct: 15,
-      services: ['pick_and_drop', 'ride_sharing'],
+      services: ['pick_and_drop'],
       sort_order: 10,
     },
     {
@@ -943,15 +957,15 @@ function seedInitialData() {
       slug: 'coaster',
       name: 'Coaster / Group Transport · کوسٹر',
       tagline: '28 seats · 15 bags · Coaster (28-seater corporate & university)',
-      image_url: '/assets/aistudio/IMG_20261122_060311_220_97064aac.jpg',
+      image_url: '/assets/fleet/coaster.webp',
       seating_capacity: 28,
       base_fare_pkr: 1360,
-      per_km_min_pkr: 12,
-      per_km_max_pkr: 25,
+      per_km_min_pkr: 10,
+      per_km_max_pkr: 20,
       waiting_charge_per_min: 12,
       extra_stop_pkr: 150,
       commission_pct: 15,
-      services: ['pick_and_drop', 'ride_sharing'],
+      services: ['pick_and_drop'],
       sort_order: 11,
     },
     {
@@ -959,7 +973,7 @@ function seedInitialData() {
       slug: 'bike',
       name: 'Motorcycle / Bike · موٹر سائیکل',
       tagline: '1 seats · 0 bags · Motorcycle (Express single rider)',
-      image_url: '/src/assets/images/fleet_bike_1797237225540.jpg',
+      image_url: '/assets/fleet/bike.webp',
       seating_capacity: 1,
       base_fare_pkr: 60,
       per_km_min_pkr: 10,
@@ -975,8 +989,7 @@ function seedInitialData() {
       slug: 'rickshaw',
       name: 'City Rickshaw · رکشہ',
       tagline: '3 seats · 1 bags · Auto Rickshaw (Short-hop city travel)',
-      image_url:
-        '/assets/aistudio/Meta_AI_916953855_971704292372115_7808137350925664173_n_20261122_055146.webp_4961032e.jpg',
+      image_url: '/assets/fleet/rickshaw.webp',
       seating_capacity: 3,
       base_fare_pkr: 120,
       per_km_min_pkr: 15,
@@ -1077,21 +1090,29 @@ function seedInitialData() {
   insertSetting.run('support_email', 'ProRider.pk786@gmail.com');
 
   // Exact user-specified cross-calculation tariff rules
-  insertSetting.run('rate_economy_pick_drop_min', '35');
-  insertSetting.run('rate_economy_pick_drop_max', '45');
-  insertSetting.run('rate_economy_ride_share_min', '30');
-  insertSetting.run('rate_economy_ride_share_max', '40');
-  insertSetting.run('rate_economy_fuel_share_min', '20');
-  insertSetting.run('rate_economy_fuel_share_max', '30');
+  insertSetting.run('rate_economy_pick_drop_min', '25');
+  insertSetting.run('rate_economy_pick_drop_max', '35');
+  insertSetting.run('rate_economy_ride_share_min', '20');
+  insertSetting.run('rate_economy_ride_share_max', '30');
+  insertSetting.run('rate_economy_fuel_share_min', '18');
+  insertSetting.run('rate_economy_fuel_share_max', '28');
   insertSetting.run('rate_comfort_addon_per_km', '5');
   insertSetting.run('rate_sedan_addon_per_km', '20');
   insertSetting.run('rate_luxury_multiplier_pct', '10');
+  insertSetting.run('rate_comfort_pick_drop_min', '30');
+  insertSetting.run('rate_comfort_pick_drop_max', '40');
+  insertSetting.run('rate_comfort_plus_pick_drop_min', '40');
+  insertSetting.run('rate_comfort_plus_pick_drop_max', '50');
+  insertSetting.run('rate_luxury_pick_drop_min', '70');
+  insertSetting.run('rate_luxury_pick_drop_max', '100');
   insertSetting.run('rate_van_7_min', '20');
   insertSetting.run('rate_van_7_max', '30');
+  insertSetting.run('rate_van_12_min', '20');
+  insertSetting.run('rate_van_12_max', '30');
   insertSetting.run('rate_van_15_min', '15');
   insertSetting.run('rate_van_15_max', '25');
-  insertSetting.run('rate_coaster_min', '12');
-  insertSetting.run('rate_coaster_max', '25');
+  insertSetting.run('rate_coaster_min', '10');
+  insertSetting.run('rate_coaster_max', '20');
   insertSetting.run('min_partner_wallet_pkr', '500');
   insertSetting.run('instant_commission_pct', '15');
   insertSetting.run('use_global_instant_commission', '0');

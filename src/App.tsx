@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { MotionConfig } from 'motion/react';
-import { Analytics } from '@vercel/analytics/react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { OfflineIndicator, PWAInstallBanner } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -117,6 +116,8 @@ function normalizePath(pathname: string): string {
   return '/';
 }
 
+const SS_LAST_PORTAL_ROUTE = 'pr_last_portal_route';
+
 function resolveCurrentRoute(): string {
   const normalized = normalizePath(window.location.pathname);
   if (normalized === '/') {
@@ -128,8 +129,17 @@ function resolveCurrentRoute(): string {
       }
       if (portal === 'partner') return '/partner';
       if (portal === 'admin') return '/admin';
+
+      const browseWelcome = sessionStorage.getItem('pr_browse_welcome') === '1';
+      const explicitLogout = localStorage.getItem('pr_explicit_logout') === '1';
+      if (!browseWelcome && !explicitLogout) {
+        const lastPortal = sessionStorage.getItem(SS_LAST_PORTAL_ROUTE);
+        if (lastPortal === '/passenger' || lastPortal === '/partner' || lastPortal === '/admin') {
+          return lastPortal;
+        }
+      }
     } catch {
-      // ignore URL parsing errors
+      // ignore URL/storage parsing errors
     }
   }
   return normalized;
@@ -150,7 +160,19 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.fleet)) {
-          return applyUiControlsOverridesToConfig({ ...DEFAULT_PUBLIC_CONFIG, ...parsed });
+          const isUntouchedAdminCache = Number(parsed?.themeConfig?.updatedAt || 0) === 0;
+          const mergedUi = {
+            ...DEFAULT_PUBLIC_CONFIG.uiControls,
+            ...(parsed.uiControls || {}),
+            ...(isUntouchedAdminCache
+              ? { passengerHomeStyle: DEFAULT_PUBLIC_CONFIG.uiControls?.passengerHomeStyle || 'lite' }
+              : {}),
+          };
+          return applyUiControlsOverridesToConfig({
+            ...DEFAULT_PUBLIC_CONFIG,
+            ...parsed,
+            uiControls: mergedUi,
+          });
         }
       }
     } catch {
@@ -191,12 +213,32 @@ export default function App() {
 
   const navigate = (nextPath: string) => {
     const clean = normalizePath(nextPath);
+    try {
+      if (clean === '/passenger' || clean === '/partner' || clean === '/admin') {
+        sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, clean);
+        sessionStorage.removeItem('pr_browse_welcome');
+      } else if (clean === '/') {
+        sessionStorage.removeItem(SS_LAST_PORTAL_ROUTE);
+      }
+    } catch {
+      // ignore storage errors
+    }
     if (window.location.pathname !== clean) {
       window.history.pushState({}, '', clean);
     }
     setPath(clean);
     window.scrollTo(0, 0);
   };
+
+  useEffect(() => {
+    try {
+      if (path === '/passenger' || path === '/partner' || path === '/admin') {
+        sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, path);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [path]);
 
   useEffect(() => {
     runOneTimeCleanSlatePurge();
@@ -256,7 +298,21 @@ export default function App() {
     }
   }, [path]);
 
-  // Global Background Scroll-Lock: whenever any modal, popup, or sheet overlay is open, prevent background page scrolling
+  // Pause CSS animations instantly when app is minimized or screen turns off (prevents background GPU/battery drain)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncVisibility = () => {
+      document.documentElement.classList.toggle('pr-app-hidden', document.visibilityState === 'hidden');
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      document.documentElement.classList.remove('pr-app-hidden');
+    };
+  }, []);
+
+  // Global Background Scroll-Lock: debounced & childList/modal-only (avoids 60fps reflows on Google Maps & animations)
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const MODAL_SELECTOR = [
@@ -265,19 +321,17 @@ export default function App() {
       'div.fixed.inset-0[class*="z-["]',
     ].join(',');
 
+    let scheduledTimer: number | null = null;
+
     const syncScrollLock = () => {
+      scheduledTimer = null;
+      if (document.visibilityState === 'hidden') return;
       const candidates = document.querySelectorAll<HTMLElement>(MODAL_SELECTOR);
       let hasOpenModal = false;
       for (let i = 0; i < candidates.length; i++) {
         const el = candidates[i];
         if (!el || el.dataset.prScrollIgnore === 'true') continue;
-        const style = window.getComputedStyle(el);
-        if (
-          style.display === 'none' ||
-          style.visibility === 'hidden' ||
-          style.pointerEvents === 'none' ||
-          Number(style.opacity || '1') === 0
-        ) {
+        if (el.hidden || el.style.display === 'none' || el.style.visibility === 'hidden') {
           continue;
         }
         hasOpenModal = true;
@@ -299,19 +353,23 @@ export default function App() {
       }
     };
 
+    const scheduleSync = () => {
+      if (scheduledTimer !== null) return;
+      scheduledTimer = window.setTimeout(syncScrollLock, 120);
+    };
+
     syncScrollLock();
-    const observer = new MutationObserver(() => {
-      syncScrollLock();
-    });
+    const observer = new MutationObserver(scheduleSync);
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'style', 'data-pr-modal'],
+      attributeFilter: ['data-pr-modal'],
     });
 
     return () => {
       observer.disconnect();
+      if (scheduledTimer !== null) window.clearTimeout(scheduledTimer);
       delete document.documentElement.dataset.prScrollLocked;
       document.documentElement.style.overflow = '';
       document.body.style.overflow = '';
@@ -450,7 +508,16 @@ export default function App() {
   );
 
   return mapsEnabled ? (
-    <APIProvider apiKey={mapsApiKey} language={lang === 'ur' ? 'ur' : 'en'} region="PK">
+    <APIProvider
+      apiKey={mapsApiKey}
+      language={lang === 'ur' ? 'ur' : 'en'}
+      region="PK"
+      onError={() => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('gmp-auth-failure'));
+        }
+      }}
+    >
       {content}
     </APIProvider>
   ) : (
@@ -520,7 +587,6 @@ const FirebaseProviderOrChildren: React.FC<{
       <AppPermissionsModal lang={lang} activeRoute={path} />
       <PWAInstallBanner lang={lang} routePath={path} />
       <OfflineIndicator lang={lang} />
-      <Analytics />
     </ErrorBoundary>
   </FirebaseProvider>
 );

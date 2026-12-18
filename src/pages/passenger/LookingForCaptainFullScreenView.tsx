@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   CarFront,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Eye,
   Loader2,
@@ -17,11 +19,13 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { MapFocusTarget, StreetMap } from '../../components/StreetMap';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
-import type { Booking, Language, MapPoint, RouteResult } from '../../types';
+import type { Booking, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
 import { apiRequest } from '../../utils/api';
 import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
 import { getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
@@ -63,11 +67,12 @@ interface LookingForCaptainFullScreenViewProps {
   lang: Language;
   isDark: boolean;
   booking: Booking;
+  config?: PublicConfig | null;
   pickup: MapPoint;
   dropoff: MapPoint;
   route: RouteResult | null;
   livePartnerLocations: Record<string, { lat: number; lng: number }>;
-  onCancelBooking: () => Promise<void>;
+  onCancelBooking: (reasonCode?: string, reasonText?: string) => Promise<void>;
   onBoostFare: (additionalPkr: number) => Promise<number | null>;
   onDismissOrBack: () => void;
   onRefreshBookings: () => Promise<void>;
@@ -79,6 +84,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   lang,
   isDark,
   booking,
+  config,
   pickup,
   dropoff,
   route,
@@ -87,6 +93,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   onRefreshBookings,
 }) => {
   const { onlinePartners } = useFirebase();
+  const { passengerHomeStyle } = useTheme();
+  const isExpressMode = passengerHomeStyle === 'map_express';
   const toast = useToast();
   const [partnerMarkers, setPartnerMarkers] = useState<NearbyDriver[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_SEARCH_SECONDS);
@@ -98,6 +106,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const [cancelling, setCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
   const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
   const prevOffersCountRef = useRef<number>(0);
 
@@ -214,13 +223,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     }
   };
 
-  // Focus straight on passenger's pickup pin first, then alternate gently with route view
-  const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(() => ({
-    lat: pickup.lat,
-    lng: pickup.lng,
-    zoom: 15,
-    ts: Date.now(),
-  }));
+  // Camera starts closely on pickup and smoothly zooms out via StreetMap's searchingRadarPickup prop
+  const focusTarget: MapFocusTarget | null = null;
 
   const requestedCategory = useMemo(
     () => normalizeFleetCategoryId(booking.vehicle_category_id, booking.vehicle_category_name),
@@ -401,31 +405,14 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     return () => clearInterval(timer);
   }, [secondsLeft]);
 
-  // Gentle camera cycle between pickup and route overview (paused while passenger reviews offers)
-  useEffect(() => {
-    if (incomingOffers.length > 0) return;
-    let phase: 'pickup' | 'route' = 'pickup';
-    const timer = setInterval(() => {
-      phase = phase === 'pickup' ? 'route' : 'pickup';
-      if (phase === 'pickup') {
-        setFocusTarget({ lat: pickup.lat, lng: pickup.lng, zoom: 15, ts: Date.now() });
-      } else if (dropoff) {
-        setFocusTarget({
-          lat: (pickup.lat + dropoff.lat) / 2,
-          lng: (pickup.lng + dropoff.lng) / 2,
-          zoom: 13,
-          ts: Date.now(),
-        });
-      }
-    }, 12000);
-    return () => clearInterval(timer);
-  }, [pickup.lat, pickup.lng, dropoff.lat, dropoff.lng, incomingOffers.length]);
+  // Progressive radar zoom-out is handled cleanly inside StreetMap via searchingRadarPickup
+  // (starts close on pickup, smoothly zooms out as searching expands, and stops immediately on touch).
 
   const searchingPhrases = [
-    tr(lang, 'Ringing nearest Captains around your pickup pin...', 'آپ کے پک اپ کے قریب ترین کیپٹنز کو کال/رِنگ جا رہی ہے...'),
-    tr(lang, 'Nearby Captains are viewing your ride & fare offer...', 'قریبی کیپٹنز آپ کی رائیڈ اور کرایہ دیکھ رہے ہیں...'),
-    tr(lang, 'Waiting for Captain acceptance or counter-offer...', 'کیپٹن کے قبول کرنے یا آفر بھیجنے کا انتظار جاری ہے...'),
-    tr(lang, 'Expanding radar across nearby sectors for fastest pickup...', 'تیز ترین پک اپ کے لیے قریبی سیکٹرز میں تلاش جاری ہے...'),
+    tr(lang, 'Ringing nearest Captains around pickup...', 'قریب ترین کیپٹنز کو کال/رِنگ جا رہی ہے...'),
+    tr(lang, 'Captains are reviewing your fare offer...', 'کیپٹنز آپ کا کرایہ اور روٹ دیکھ رہے ہیں...'),
+    tr(lang, 'Awaiting Captain acceptance or offer...', 'کیپٹن کے قبول کرنے یا آفر کا انتظار ہے...'),
+    tr(lang, 'Expanding radar for fastest pickup...', 'تیز ترین پک اپ کے لیے تلاش جاری ہے...'),
   ];
 
   const currentPhrase = searchingPhrases[Math.floor(elapsedSec / 4) % searchingPhrases.length];
@@ -450,10 +437,10 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     }
   };
 
-  const handleExecuteCancel = async () => {
+  const handleExecuteCancel = async (reasonCode?: string, reasonText?: string) => {
     setCancelling(true);
     try {
-      await onCancelBooking();
+      await onCancelBooking(reasonCode, reasonText);
     } finally {
       setCancelling(false);
       setShowCancelModal(false);
@@ -473,6 +460,17 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           passengerLive={{ lat: pickup.lat, lng: pickup.lng, label: tr(lang, 'YOU', 'آپ') }}
           partnerMarkers={displayedCaptains}
           focusTarget={focusTarget}
+          fitPadding={{
+            top: 76,
+            bottom: Math.round((typeof window !== 'undefined' ? window.innerHeight : 760) * (sheetExpanded ? 0.62 : 0.36)),
+            left: 28,
+            right: 28,
+          }}
+          searchingRadarPickup={
+            incomingOffers.length === 0 && isValidGpsCoord(pickup.lat, pickup.lng)
+              ? { lat: pickup.lat, lng: pickup.lng }
+              : null
+          }
           showDemandLayer={false}
           hideMapControls
           controlsLayout="compact-picker"
@@ -481,16 +479,18 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         />
       </div>
 
-      {/* 2. TOP FLOATING LIVE RADAR STATUS HEADER */}
+      {/* 2. TOP FLOATING LIVE RADAR STATUS HEADER (Dedicated Pro Radar Capsule for Express Map) */}
       <header className="relative z-20 p-3 sm:p-4 flex items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
             onClick={() => setShowCancelModal(true)}
-            className={`w-10 h-10 rounded-xl backdrop-blur-md border flex items-center justify-center shadow-lg hover:border-ds-gold-deep transition-colors ${
-              isDark
-                ? 'bg-ds-obsidian/92 border-zinc-700 text-white'
-                : 'bg-white/95 border-zinc-200 text-ds-text'
+            className={`pr-no-3d pr-pop-btn w-10 h-10 backdrop-blur-xl border flex items-center justify-center shadow-lg transition-colors cursor-pointer ${
+              isExpressMode
+                ? 'rounded-full bg-[#12151C]/92 border-[#D4A017]/50 text-[#F5D061] hover:brightness-110'
+                : isDark
+                ? 'rounded-xl bg-ds-obsidian/92 border-zinc-700 text-white hover:border-ds-gold-deep'
+                : 'rounded-xl bg-white/95 border-zinc-200 text-ds-text hover:border-ds-gold-deep'
             }`}
             title={tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}
           >
@@ -500,16 +500,23 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
 
         <div className="flex items-center gap-2 pointer-events-auto flex-wrap justify-end">
           <div
-            className={`px-3 py-2 rounded-xl backdrop-blur-md border text-xs font-extrabold shadow-lg flex items-center gap-2 ${
-              isDark
-                ? 'bg-ds-obsidian/92 border-ds-gold/50 text-white'
-                : 'bg-white/95 border-zinc-200 text-ds-text'
+            className={`px-3.5 py-2 backdrop-blur-xl border text-xs font-extrabold shadow-lg flex items-center gap-2 ${
+              isExpressMode
+                ? 'rounded-full bg-[#0D0F16]/94 border-[#D4A017]/50 text-white shadow-[0_10px_28px_rgba(0,0,0,0.4)]'
+                : isDark
+                ? 'rounded-xl bg-ds-obsidian/92 border-ds-gold/50 text-white'
+                : 'rounded-xl bg-white/95 border-zinc-200 text-ds-text'
             }`}
           >
             <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-80" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-80 ${isExpressMode ? 'bg-[#F4C430]' : 'bg-emerald-500'}`} />
+              <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isExpressMode ? 'bg-[#F4C430]' : 'bg-emerald-500'}`} />
             </span>
+            {isExpressMode && (
+              <span className="px-1.5 py-0.5 rounded bg-[#F4C430]/20 text-[#F5D061] text-[9.5px] font-black tracking-wider uppercase">
+                PRO RADAR
+              </span>
+            )}
             <span>
               {displayedCaptains.length > 0
                 ? tr(
@@ -606,7 +613,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                       type="button"
                       disabled={offerBusyId === offer.id}
                       onClick={() => handleAcceptOffer(offer)}
-                      className="pr-no-3d pr-no-recolor col-span-2 min-h-ds-touch rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md"
+                      className="pr-no-3d pr-no-recolor col-span-2 min-h-ds-touch rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600 hover:brightness-105 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-[0_8px_22px_rgba(16,185,129,0.48)] border border-emerald-300/60"
                     >
                       {offerBusyId === offer.id ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -623,49 +630,93 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         </div>
       )}
 
-      {/* 4. RADAR SCANNING RINGS IN CENTER (WHEN WAITING FOR CAPTAINS) */}
+      {/* 4. RADAR SCANNING RINGS CENTERED CLEANLY OVER PICKUP IN OPEN UPPER MAP */}
       {incomingOffers.length === 0 && (
-        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-10 overflow-hidden">
+        <div className="absolute inset-x-0 top-0 bottom-[34dvh] pointer-events-none flex items-center justify-center z-10 overflow-hidden">
+          {isExpressMode && (
+            <motion.div
+              animate={{ rotate: 360 }}
+              transition={{ duration: 7, repeat: Infinity, ease: 'linear' }}
+              className="absolute w-44 h-44 rounded-full border-2 border-dashed border-[#D4A017]/50 shadow-[0_0_40px_rgba(212,160,23,0.18)]"
+            />
+          )}
           {[0, 1, 2].map((i) => (
             <motion.div
               key={i}
-              initial={{ scale: 0.7, opacity: 0.55 }}
-              animate={{ scale: [1, 2.7], opacity: [0.55, 0] }}
+              initial={{ scale: 0.6, opacity: 0.68 }}
+              animate={{ scale: [0.8, isExpressMode ? 2.85 : 2.55], opacity: [0.68, 0] }}
               transition={{
-                duration: 2.8,
+                duration: isExpressMode ? 2.4 : 2.8,
                 repeat: Infinity,
                 ease: 'easeOut',
-                delay: i * 0.9,
+                delay: i * (isExpressMode ? 0.8 : 0.9),
               }}
-              className="absolute w-40 h-40 rounded-full border-2 border-ds-gold-deep/50"
+              className={`absolute w-32 h-32 rounded-full border-2 ${
+                isExpressMode
+                  ? i % 2 === 0
+                    ? 'border-[#F4C430]/60 bg-[#F4C430]/[0.04]'
+                    : 'border-[#D4A017]/45'
+                  : i % 2 === 0
+                  ? 'border-emerald-500/45'
+                  : 'border-ds-gold-deep/45'
+              }`}
             />
           ))}
         </div>
       )}
 
-      {/* 5. BOTTOM LIVE 2-MINUTE CAPTAIN RADAR & DISPATCH SHEET */}
-      <div className="relative z-20 mt-auto px-3 sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-5 flex flex-col items-center">
+      {/* 5. SLIM BOTTOM LIVE CAPTAIN RADAR SHEET (Floating Sculpted Express Capsule in Express Mode) */}
+      <div
+        className={`relative z-20 mt-auto flex flex-col items-center ${
+          isExpressMode
+            ? 'px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]'
+            : 'px-0 sm:px-4 pb-0 sm:pb-4'
+        }`}
+      >
         <div
-          className={`w-full max-w-lg max-h-[58dvh] min-h-0 overflow-y-auto rounded-ds-3xl border shadow-2xl px-4 pt-2.5 pb-4 space-y-3 transition-all ${
-            isDark
-              ? 'bg-ds-obsidian-soft/96 border-ds-gold/40 text-white'
-              : 'bg-white/98 border-zinc-200 text-ds-text'
+          className={`w-full max-w-lg min-h-0 overflow-y-auto overscroll-contain transition-[max-height] duration-300 space-y-2 ${
+            sheetExpanded ? 'max-h-[72dvh]' : 'max-h-[36dvh]'
+          } ${
+            isExpressMode
+              ? isDark
+                ? 'rounded-[1.9rem] border border-[#D4A017]/45 bg-[#0B0D13]/96 text-white shadow-[0_20px_54px_rgba(0,0,0,0.68)] backdrop-blur-2xl px-4 pt-2 pb-3.5'
+                : 'rounded-[1.9rem] border border-[#D4A017]/40 bg-white/96 text-ds-text shadow-[0_20px_50px_rgba(13,20,33,0.28)] backdrop-blur-2xl px-4 pt-2 pb-3.5'
+              : isDark
+              ? 'rounded-t-[1.5rem] sm:rounded-ds-3xl border-t sm:border shadow-[0_-12px_36px_rgba(0,0,0,0.22)] px-3.5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#12141B]/98 border-ds-gold/40 text-white'
+              : 'rounded-t-[1.5rem] sm:rounded-ds-3xl border-t sm:border shadow-[0_-12px_36px_rgba(0,0,0,0.22)] px-3.5 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white/[0.99] border-zinc-200 text-ds-text'
           }`}
         >
-          {/* Header Row: 2-Minute Countdown + Searching Status + Offered Fare */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="relative w-10 h-10 rounded-xl bg-gradient-to-b from-[#F5CA42] via-ds-gold to-ds-gold-deep text-ds-text flex items-center justify-center font-black shadow-md shrink-0">
-                <Radio className="w-5 h-5 animate-pulse" />
+          {/* Compact Grab Handle & Expand Toggle */}
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setSheetExpanded((v) => !v)}
+              aria-label={sheetExpanded ? tr(lang, 'Collapse panel', 'پینل چھوٹا کریں') : tr(lang, 'Expand panel', 'پینل بڑا کریں')}
+              className="pr-no-3d px-6 py-0.5 flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 block" />
+              {sheetExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5 text-zinc-400" />
+              )}
+            </button>
+          </div>
+
+          {/* Slim Header Row: Radar Status + Countdown + Offered Fare */}
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="pr-no-recolor relative w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600 text-white flex items-center justify-center font-black shadow-[0_4px_14px_rgba(16,185,129,0.4)] shrink-0">
+                <Radio className="w-4 h-4 animate-pulse" />
               </div>
 
               <div className="min-w-0">
-                <h3 className="font-display text-base font-extrabold tracking-tight truncate">
+                <h3 className="font-display text-[14px] sm:text-[15px] font-extrabold tracking-tight leading-tight truncate">
                   {isTimedOut
                     ? tr(lang, '2:00 Min Search Complete', '2 منٹ کی تلاش مکمل ہو گئی')
                     : tr(lang, 'Searching Nearby Captains...', 'قریبی کیپٹنز تلاش کیے جا رہے ہیں...')}
                 </h3>
-                <p className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                <p className={`text-[11px] leading-snug truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                   {isTimedOut
                     ? tr(lang, 'Extend timer, boost fare, or cancel ride.', 'وقت بڑھائیں، کرایہ بڑھائیں یا رائیڈ کینسل کریں۔')
                     : currentPhrase}
@@ -673,225 +724,237 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
               </div>
             </div>
 
-            <div className="text-end shrink-0">
+            <div className="text-end shrink-0 flex flex-col items-end">
               <div
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-black border ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-black border ${
                   isTimedOut
                     ? 'bg-red-500/15 border-red-500 text-red-500'
                     : isDark
-                    ? 'bg-zinc-900 border-ds-gold/50 text-ds-gold-bright'
-                    : 'bg-amber-50 border-amber-300 text-[#8F6500]'
+                    ? 'bg-zinc-900 border-emerald-500/50 text-emerald-400'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-700'
                 }`}
               >
-                <Clock className="w-3.5 h-3.5" />
+                <Clock className="w-3 h-3" />
                 <span>{formatCountdown(secondsLeft)}</span>
               </div>
-              <div className="font-mono font-black text-base text-ds-gold-deep dark:text-ds-gold-bright tabular-nums mt-0.5">
+              <div className="font-mono font-black text-[14.5px] text-ds-gold-deep dark:text-ds-gold-bright tabular-nums mt-0.5">
                 Rs {currentFare.toLocaleString()}
               </div>
             </div>
           </div>
 
-          {/* 2-Minute Progress Bar */}
-          <div className="w-full bg-zinc-200 dark:bg-zinc-800 rounded-full h-2 overflow-hidden">
+          {/* Ultra-Slim Progress Bar */}
+          <div className="w-full bg-zinc-200 dark:bg-zinc-800 rounded-full h-1 overflow-hidden">
             <motion.div
               className={`h-full transition-all duration-300 ${
-                isTimedOut ? 'bg-red-500' : 'bg-gradient-to-r from-ds-gold-deep via-ds-gold to-[#F5CA42]'
+                isTimedOut ? 'bg-red-500' : 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-ds-gold'
               }`}
               style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          {/* LIVE NEARBY CAPTAINS ACTIVITY FEED (WHO IS BEING CALLED / WHO IS VIEWING / DISTANCE) */}
-          <div
-            className={`rounded-2xl border p-2.5 space-y-2 ${
-              isDark ? 'bg-ds-obsidian-elevated border-white/10' : 'bg-ds-canvas-soft border-zinc-200'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 text-ds-micro font-extrabold">
-              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                <PhoneCall className="w-3.5 h-3.5 animate-pulse" />
-                {tr(
-                  lang,
-                  `Calling: ${callingCount} · Viewing: ${viewingCount}`,
-                  `کال جا رہی ہے: ${callingCount} · دیکھ رہے ہیں: ${viewingCount}`
-                )}
-              </span>
-              <span className="text-zinc-500 dark:text-zinc-400">
-                {displayedCaptains.length > 0
-                  ? tr(lang, `${displayedCaptains.length} Online`, `${displayedCaptains.length} آن لائن`)
-                  : tr(lang, 'Live Radar ON', 'لائیو ریڈار آن')}
-              </span>
-            </div>
-
-            {captainDispatchFeed.length > 0 ? (
-              <div className="flex gap-2 overflow-x-auto pb-0.5">
-                {captainDispatchFeed.map((cap) => {
-                  const isCalling = cap.dispatchState === 'calling';
-                  const isViewing = cap.dispatchState === 'viewing';
-                  return (
-                    <div
-                      key={cap.id}
-                      className={`shrink-0 rounded-xl border px-2.5 py-2 min-w-[9.6875rem] flex items-center gap-2 ${
-                        isCalling
-                          ? isDark
-                            ? 'bg-emerald-950/40 border-emerald-500/50'
-                            : 'bg-emerald-50 border-emerald-300'
-                          : isViewing
-                          ? isDark
-                            ? 'bg-amber-950/35 border-ds-gold/50'
-                            : 'bg-amber-50 border-amber-300'
-                          : isDark
-                          ? 'bg-ds-obsidian-soft border-white/10'
-                          : 'bg-white border-zinc-200'
-                      }`}
-                    >
-                      <div
-                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                          isCalling
-                            ? 'bg-emerald-600 text-white'
-                            : isViewing
-                            ? 'bg-ds-gold-bright text-ds-text'
-                            : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
-                        }`}
-                      >
-                        {isCalling ? (
-                          <PhoneCall className="w-4 h-4 animate-bounce" />
-                        ) : isViewing ? (
-                          <Eye className="w-4 h-4" />
-                        ) : (
-                          <CarFront className="w-4 h-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <span className="block text-xs font-extrabold truncate">{cap.name}</span>
-                        <span
-                          className={`block text-ds-2xs font-bold truncate ${
-                            isCalling
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : isViewing
-                              ? 'text-ds-gold-deep dark:text-ds-gold-bright'
-                              : 'text-zinc-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {isCalling
-                            ? tr(lang, `Ringing · ${cap.distanceKm} km`, `کال جا رہی ہے · ${cap.distanceKm} km`)
-                            : isViewing
-                            ? tr(lang, `Viewing ride · ${cap.distanceKm} km`, `رائیڈ دیکھ رہا ہے · ${cap.distanceKm} km`)
-                            : tr(lang, `Notified · ${cap.distanceKm} km`, `اطلاع بھیجی گئی · ${cap.distanceKm} km`)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                {tr(
-                  lang,
-                  `Request broadcasted live to all ${requestedCategoryLabel} Captains in your area. Incoming offers will pop up here immediately.`,
-                  `آپ کی درخواست علاقے کے تمام ${requestedCategoryLabel} کیپٹنز کو لائیو بھیج دی گئی ہے۔ آفرز فوراً یہاں اسکرین پر آ جائیں گی۔`
-                )}
-              </p>
-            )}
-          </div>
-
-          {/* Collapsible Route & Vehicle Bar */}
-          <div>
+          {/* Slim 1-Line Live Captain & Route Summary Bar (Tap to expand captain feed & full route) */}
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setDetailsExpanded((v) => !v)}
-              className={`w-full px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition-colors ${
+              onClick={() => setSheetExpanded((v) => !v)}
+              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 transition-colors ${
                 isDark
-                  ? 'bg-ds-obsidian-elevated border-white/10 text-zinc-200 hover:border-ds-gold-deep'
-                  : 'bg-ds-canvas-soft border-zinc-200 text-ds-text hover:border-ds-gold-deep'
+                  ? 'bg-ds-obsidian-elevated border-white/10 text-zinc-200 hover:border-ds-gold/50'
+                  : 'bg-ds-canvas-soft border-zinc-200 text-ds-text hover:border-ds-gold/60'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span className="truncate font-semibold">{booking.pickup_address}</span>
-              </div>
-              <span className="text-ds-micro text-ds-gold-deep dark:text-ds-gold-bright font-extrabold shrink-0 ml-2">
-                {detailsExpanded ? tr(lang, 'Hide ▲', 'چھپائیں ▲') : tr(lang, 'Route ▼', 'تفصیل ▼')}
+              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 truncate">
+                <PhoneCall className="w-3 h-3 animate-pulse shrink-0" />
+                <span className="truncate">
+                  {displayedCaptains.length > 0
+                    ? tr(
+                        lang,
+                        `Calling ${callingCount} · Viewing ${viewingCount} · ${displayedCaptains.length} Online`,
+                        `کال ${callingCount} · دیکھ رہے ${viewingCount} · ${displayedCaptains.length} آن لائن`
+                      )
+                    : tr(lang, `Live Radar ON · ${requestedCategoryLabel}`, `لائیو ریڈار آن · ${requestedCategoryLabel}`)}
+                </span>
+              </span>
+              <span className="text-[10px] text-ds-gold-deep dark:text-ds-gold-bright font-extrabold shrink-0">
+                {sheetExpanded ? tr(lang, 'Less ▼', 'کم ▼') : tr(lang, 'Details ▲', 'تفصیل ▲')}
               </span>
             </button>
-
-            <AnimatePresence>
-              {detailsExpanded && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="text-xs overflow-hidden mt-1.5"
-                >
-                  <div
-                    className={`p-3 rounded-xl border space-y-2 ${
-                      isDark ? 'bg-ds-obsidian-elevated border-white/10 text-zinc-200' : 'bg-white border-zinc-200 text-ds-text'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 mt-1 shrink-0" />
-                      <div className="min-w-0">
-                        <span className="text-ds-2xs font-bold text-zinc-500 block uppercase">
-                          {tr(lang, 'Pickup', 'پک اپ')}
-                        </span>
-                        <span className="font-semibold break-words block">{booking.pickup_address}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1 shrink-0" />
-                      <div className="min-w-0">
-                        <span className="text-ds-2xs font-bold text-zinc-500 block uppercase">
-                          {tr(lang, 'Drop-off', 'منزل')}
-                        </span>
-                        <span className="font-semibold break-words block">{booking.dropoff_address}</span>
-                      </div>
-                    </div>
-                    <div className="border-t border-zinc-200 dark:border-zinc-800 pt-2 flex items-center justify-between text-ds-micro">
-                      <span className="text-zinc-500 font-medium">{tr(lang, 'Vehicle & Distance', 'گاڑی اور فاصلہ')}</span>
-                      <span className="font-extrabold text-ds-gold-deep dark:text-ds-gold-bright">
-                        {booking.vehicle_category_name || 'Economy'} · {route?.distanceKm || booking.distance_km || 8} km
-                      </span>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
 
-          {/* ACTION BUTTONS: BOOST FARE / EXTEND 2 MIN / CANCEL */}
-          <div className="pt-0.5 space-y-2">
+          {/* Expandable Captain Feed & Route Breakdown (Shown cleanly when sheetExpanded is open) */}
+          {sheetExpanded && (
+            <div className="space-y-2 pt-0.5">
+              {captainDispatchFeed.length > 0 && (
+                <div className="flex gap-2 overflow-x-auto pr-hide-scrollbar pb-0.5 snap-x">
+                  {captainDispatchFeed.map((cap) => {
+                    const isCalling = cap.dispatchState === 'calling';
+                    const isViewing = cap.dispatchState === 'viewing';
+                    return (
+                      <div
+                        key={cap.id}
+                        className={`snap-start shrink-0 rounded-xl border px-2.5 py-1.5 min-w-[10.5rem] max-w-[13rem] flex items-center gap-2 ${
+                          isCalling
+                            ? isDark
+                              ? 'bg-emerald-950/45 border-emerald-500/55'
+                              : 'bg-emerald-50/90 border-emerald-300'
+                            : isViewing
+                            ? isDark
+                              ? 'bg-amber-950/35 border-ds-gold/50'
+                              : 'bg-amber-50 border-amber-300'
+                            : isDark
+                            ? 'bg-ds-obsidian-soft border-white/10'
+                            : 'bg-white border-zinc-200'
+                        }`}
+                      >
+                        <div
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                            isCalling
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : isViewing
+                              ? 'bg-ds-gold-bright text-ds-text'
+                              : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                          }`}
+                        >
+                          {isCalling ? (
+                            <PhoneCall className="w-3.5 h-3.5 animate-bounce" />
+                          ) : isViewing ? (
+                            <Eye className="w-3.5 h-3.5" />
+                          ) : (
+                            <CarFront className="w-3.5 h-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-[11.5px] font-extrabold truncate">{cap.name}</span>
+                          <span
+                            className={`block text-[10px] font-bold truncate ${
+                              isCalling
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : isViewing
+                                ? 'text-ds-gold-deep dark:text-ds-gold-bright'
+                                : 'text-zinc-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            {isCalling
+                              ? tr(lang, `Ringing · ${cap.distanceKm} km`, `کال جا رہی ہے · ${cap.distanceKm} km`)
+                              : isViewing
+                              ? tr(lang, `Viewing · ${cap.distanceKm} km`, `دیکھ رہا ہے · ${cap.distanceKm} km`)
+                              : tr(lang, `Notified · ${cap.distanceKm} km`, `اطلاع بھیجی · ${cap.distanceKm} km`)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setDetailsExpanded((v) => !v)}
+                  className={`w-full px-3 py-1.5 rounded-xl border text-xs flex items-center justify-between transition-colors ${
+                    isDark
+                      ? 'bg-ds-obsidian-elevated border-white/10 text-zinc-200 hover:border-ds-gold-deep'
+                      : 'bg-ds-canvas-soft border-zinc-200 text-ds-text hover:border-ds-gold-deep'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="truncate font-semibold">{booking.pickup_address}</span>
+                  </div>
+                  <span className="text-ds-micro text-ds-gold-deep dark:text-ds-gold-bright font-extrabold shrink-0 ml-2">
+                    {detailsExpanded ? tr(lang, 'Hide ▲', 'چھپائیں ▲') : tr(lang, 'Route ▼', 'روٹ ▼')}
+                  </span>
+                </button>
+
+                <AnimatePresence>
+                  {detailsExpanded && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="text-xs overflow-hidden mt-1.5"
+                    >
+                      <div
+                        className={`p-2.5 rounded-xl border space-y-1.5 ${
+                          isDark ? 'bg-ds-obsidian-elevated border-white/10 text-zinc-200' : 'bg-white border-zinc-200 text-ds-text'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="w-2 h-2 rounded-full bg-emerald-600 mt-1 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold text-zinc-500 block uppercase">
+                              {tr(lang, 'Pickup', 'پک اپ')}
+                            </span>
+                            <span className="font-semibold break-words block">{booking.pickup_address}</span>
+                          </div>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <span className="w-2 h-2 rounded-full bg-red-600 mt-1 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold text-zinc-500 block uppercase">
+                              {tr(lang, 'Drop-off', 'منزل')}
+                            </span>
+                            <span className="font-semibold break-words block">{booking.dropoff_address}</span>
+                          </div>
+                        </div>
+                        <div className="border-t border-zinc-200 dark:border-zinc-800 pt-1.5 flex items-center justify-between text-[11px]">
+                          <span className="text-zinc-500 font-medium">{tr(lang, 'Vehicle & Distance', 'گاڑی اور فاصلہ')}</span>
+                          <span className="font-extrabold text-ds-gold-deep dark:text-ds-gold-bright">
+                            {booking.vehicle_category_name || 'Economy'} · {route?.distanceKm || booking.distance_km || 8} km
+                          </span>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          )}
+
+          {/* ACTION BUTTONS: COMPACT QUICK BOOST (+50 / +100) OR CANCEL */}
+          <div className="pt-0.5 space-y-1.5">
             {!isTimedOut ? (
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-12 gap-2">
                 <button
                   type="button"
                   disabled={boosting}
                   onClick={() => handleBoost(50)}
-                  className="pr-no-3d pr-no-recolor min-h-ds-touch-md py-3 px-3 rounded-xl font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-1.5"
+                  className="pr-no-3d pr-no-recolor col-span-4 min-h-[40px] py-2 px-2 rounded-xl font-extrabold text-xs shadow-sm flex items-center justify-center gap-1"
                   style={{
                     background: 'linear-gradient(180deg, #F5CA42 0%, #D4A017 100%)',
                     color: '#0D0D10',
                   }}
                 >
                   {boosting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <TrendingUp className="w-4 h-4 stroke-[2.5]" />
+                    <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" />
                   )}
-                  <span>{tr(lang, 'Boost +Rs 50', 'کرایہ بڑھائیں +50')}</span>
+                  <span>+Rs 50</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={boosting}
+                  onClick={() => handleBoost(100)}
+                  className="pr-no-3d pr-no-recolor col-span-4 min-h-[40px] py-2 px-2 rounded-xl font-extrabold text-xs shadow-[0_4px_14px_rgba(16,185,129,0.35)] bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600 text-white flex items-center justify-center gap-1"
+                >
+                  <Zap className="w-3.5 h-3.5 fill-white" />
+                  <span>+Rs 100</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setShowCancelModal(true)}
-                  className={`pr-no-3d min-h-ds-touch-md py-3 px-3 rounded-xl border-2 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`pr-no-3d col-span-4 min-h-[40px] py-2 px-2 rounded-xl border-2 font-bold text-xs flex items-center justify-center gap-1 transition-colors ${
                     isDark
                       ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-red-500 hover:text-red-400'
                       : 'border-zinc-300 bg-white text-zinc-800 hover:border-red-500 hover:text-red-600'
                   }`}
                 >
-                  <X className="w-4 h-4" />
-                  <span>{tr(lang, 'Cancel Ride', 'رائیڈ کینسل')}</span>
+                  <X className="w-3.5 h-3.5" />
+                  <span>{tr(lang, 'Cancel', 'کینسل')}</span>
                 </button>
               </div>
             ) : (
@@ -961,60 +1024,19 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         </div>
       </div>
 
-      {/* 6. CANCELLATION CONFIRMATION MODAL */}
-      {showCancelModal && (
-        <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div
-            className={`w-full max-w-sm rounded-2xl border p-5 sm:p-6 space-y-4 shadow-2xl ${
-              isDark ? 'bg-ds-obsidian-soft border-zinc-800 text-white' : 'bg-white border-zinc-200 text-ds-text'
-            }`}
-          >
-            <div className="w-12 h-12 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center mx-auto">
-              <X className="w-6 h-6" />
-            </div>
-
-            <div className="text-center space-y-1">
-              <h4 className="font-display text-lg font-bold">
-                {tr(lang, 'Cancel this Ride Request?', 'کیا آپ یہ رائیڈ کینسل کرنا چاہتے ہیں؟')}
-              </h4>
-              <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                {tr(
-                  lang,
-                  'Nearby Captains will stop receiving your request. You can re-book anytime.',
-                  'قریبی کیپٹنز کو آپ کی درخواست ملنا بند ہو جائے گی۔ آپ کسی بھی وقت دوبارہ بُک کر سکتے ہیں۔'
-                )}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={cancelling}
-                onClick={() => setShowCancelModal(false)}
-                className={`py-3.5 px-4 rounded-xl border text-xs font-bold ${
-                  isDark ? 'border-zinc-700 bg-zinc-800 text-white' : 'border-zinc-300 bg-white text-zinc-800'
-                }`}
-              >
-                {tr(lang, 'Keep Searching', 'تلاش جاری رکھیں')}
-              </button>
-
-              <button
-                type="button"
-                disabled={cancelling}
-                onClick={handleExecuteCancel}
-                className="py-3.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md"
-              >
-                {cancelling ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <X className="w-4 h-4" />
-                )}
-                <span>{tr(lang, 'Yes, Cancel', 'جی ہاں، کینسل کریں')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 6. CANCELLATION REASON MODAL */}
+      <CancellationReasonModal
+        isOpen={showCancelModal}
+        role="passenger"
+        booking={booking}
+        config={config}
+        lang={lang}
+        busy={cancelling}
+        onClose={() => setShowCancelModal(false)}
+        onConfirmCancel={async (reasonCode, reasonText) => {
+          await handleExecuteCancel(reasonCode, reasonText);
+        }}
+      />
     </div>
   );
 };

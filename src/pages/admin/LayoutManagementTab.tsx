@@ -17,7 +17,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { APP_THEMES, AUTH_LAYOUTS, HOME_LAYOUTS, useTheme } from '../../contexts/ThemeContext';
+import {
+  APP_THEMES,
+  AUTH_LAYOUTS,
+  DRIVER_HOME_STYLES,
+  HOME_LAYOUTS,
+  PASSENGER_HOME_STYLES,
+  useTheme,
+} from '../../contexts/ThemeContext';
 import { DEFAULT_UI_CONTROLS } from '../../config/defaultConfig';
 import { tr } from '../../i18n/translations';
 import type {
@@ -171,6 +178,8 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
       layoutOverridesEnabled: uiControls.layoutOverridesEnabled,
       masterLayoutPack: uiControls.masterLayoutPack,
       passengerHomeModeLayout: uiControls.passengerHomeModeLayout,
+      passengerHomeStyle: uiControls.passengerHomeStyle || 'classic',
+      driverHomeStyle: uiControls.driverHomeStyle || 'general',
       fleetStepLayout: uiControls.fleetStepLayout,
       timePickerLayout: uiControls.timePickerLayout,
       calendarLayout: uiControls.calendarLayout,
@@ -229,7 +238,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
               themeId: targetTheme,
               homeLayout: draftHome,
               authLayout: draftAuth,
-              forceGlobal: adminDefaultConfig.forceGlobal,
+              forceGlobal: true,
               updatedAt,
             },
             uiControls: mergedControls,
@@ -244,6 +253,8 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
         layoutOverridesEnabled: mergedControls.layoutOverridesEnabled,
         masterLayoutPack: mergedControls.masterLayoutPack,
         passengerHomeModeLayout: mergedControls.passengerHomeModeLayout,
+        passengerHomeStyle: mergedControls.passengerHomeStyle || 'lite',
+        driverHomeStyle: mergedControls.driverHomeStyle || 'general',
         fleetStepLayout: mergedControls.fleetStepLayout,
         timePickerLayout: mergedControls.timePickerLayout,
         calendarLayout: mergedControls.calendarLayout,
@@ -258,7 +269,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
         themeId: targetTheme,
         homeLayout: draftHome,
         authLayout: draftAuth,
-        forceGlobal: adminDefaultConfig.forceGlobal,
+        forceGlobal: true,
         uiControls: mergedControls,
         updatedAt,
       });
@@ -377,6 +388,294 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
             </span>
           </div>
         )}
+      </div>
+
+      {/* PASSENGER HOME LAYOUT MODES (#1 CLASSIC / #2 EXPRESS MAP / #3 SIMPLE LITE) */}
+      <div className="rounded-3xl border-2 border-ds-gold/45 bg-gradient-to-br from-amber-50/55 via-white to-white p-5 sm:p-6 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold flex items-center gap-2 text-ds-text">
+              <LayoutTemplate className="w-5 h-5 text-ds-gold-deep" />
+              {tr(
+                lang,
+                'Passenger Home Layout Mode (Global Default)',
+                'پیسنجر ہوم لے آؤٹ موڈ (پوری ایپ کے لیے گلوبل کنٹرول)'
+              )}
+            </h2>
+            <p className="text-xs text-zinc-600 mt-0.5">
+              {tr(
+                lang,
+                'Choose the global Passenger Home layout across the entire app. Mode #1 Classic keeps the original design completely untouched. Passengers can also switch inside App Settings → App Layout.',
+                'پوری ایپ کے لیے پیسنجر ہوم کا لے آؤٹ یہاں سے تبدیل کریں۔ موڈ #1 کلاسک اصل ڈیزائن کو بالکل محفوظ رکھتا ہے۔ یوزرز ایپ سیٹنگز → ایپ لے آؤٹ سے بھی بدل سکتے ہیں۔'
+              )}
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-xl bg-amber-100 border border-amber-300/70 text-amber-950 text-xs font-extrabold">
+            {(() => {
+              const currentStyle =
+                PASSENGER_HOME_STYLES.find(
+                  (s) => s.id === (draftControls.passengerHomeStyle || 'lite')
+                ) || PASSENGER_HOME_STYLES[2];
+              return tr(
+                lang,
+                `Active: ${currentStyle.nameEn}`,
+                `فعال: ${currentStyle.nameUr}`
+              );
+            })()}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {PASSENGER_HOME_STYLES.map((style) => {
+            const active = (draftControls.passengerHomeStyle || 'lite') === style.id;
+            return (
+              <div
+                key={style.id}
+                className={`rounded-2xl border-2 p-4 transition-all flex flex-col justify-between gap-3.5 ${
+                  active
+                    ? 'border-ds-gold bg-amber-50/80 ring-2 ring-ds-gold/25 shadow-sm'
+                    : 'border-zinc-200 bg-white hover:border-ds-gold/55'
+                }`}
+              >
+                <div
+                  onClick={() => updateField('passengerHomeStyle', style.id)}
+                  className="cursor-pointer space-y-3"
+                >
+                  {/* Visual Wireframe Preview */}
+                  <div className="h-24 rounded-xl border border-zinc-200 bg-[#F8F5EE] p-2.5 flex flex-col justify-between overflow-hidden">
+                    {style.id === 'classic' && (
+                      <>
+                        <div className="h-6 rounded-lg bg-gradient-to-r from-[#12151C] via-[#272215] to-[#D4A017]" />
+                        <div className="grid grid-cols-4 gap-1.5">
+                          <span className="h-4 rounded bg-zinc-300/80" />
+                          <span className="h-4 rounded bg-zinc-300/80" />
+                          <span className="h-4 rounded bg-zinc-300/80" />
+                          <span className="h-4 rounded bg-zinc-300/80" />
+                        </div>
+                        <div className="h-4 rounded-full bg-gradient-to-r from-white via-emerald-500 to-[#E5B72B] border border-zinc-300" />
+                      </>
+                    )}
+                    {style.id === 'map_express' && (
+                      <>
+                        <div className="h-3.5 rounded-full bg-white border border-zinc-300/90" />
+                        <div className="flex-1 my-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 relative overflow-hidden">
+                          <span className="absolute inset-x-3 top-1/2 h-[2px] bg-[#D4A017] -rotate-6" />
+                          <span className="absolute left-4 top-2.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/30" />
+                          <span className="absolute right-5 bottom-2.5 w-2 h-2 rounded-full bg-[#D4A017] ring-2 ring-[#D4A017]/30" />
+                        </div>
+                        <div className="h-4 rounded-full bg-gradient-to-r from-white via-emerald-500 to-[#E5B72B] border border-zinc-300" />
+                      </>
+                    )}
+                    {style.id === 'lite' && (
+                      <>
+                        <div className="h-3 w-24 rounded bg-zinc-400/50" />
+                        <div className="grid grid-cols-2 gap-1.5 flex-1 my-1.5">
+                          <span className="rounded-lg bg-gradient-to-br from-[#F4C430] to-[#C89614]" />
+                          <span className="rounded-lg bg-white border border-zinc-300" />
+                          <span className="rounded-lg bg-white border border-zinc-300" />
+                          <span className="rounded-lg bg-white border border-zinc-300" />
+                        </div>
+                        <div className="h-3 rounded-full bg-zinc-300/75" />
+                      </>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-extrabold text-sm text-ds-text">
+                        {tr(lang, style.nameEn, style.nameUr)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                        {tr(lang, style.badgeEn, style.badgeUr)}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-zinc-600 leading-snug">
+                      {tr(lang, style.descEn, style.descUr)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={async () => {
+                      const nextControls: UiControlsConfig = {
+                        ...draftControls,
+                        passengerHomeStyle: style.id,
+                      };
+                      setDraftControls(nextControls);
+                      await handleSaveAndApply(undefined, nextControls);
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
+                      active
+                        ? 'bg-[#0D0D10] text-[#F5D061]'
+                        : 'bg-ds-gold hover:bg-ds-gold-bright text-[#0D0D10]'
+                    }`}
+                  >
+                    {active ? <Check className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    <span>
+                      {active
+                        ? tr(lang, 'Active Globally · Re-Apply', 'پوری ایپ پر فعال · دوبارہ لاگو کریں')
+                        : tr(lang, 'Apply Globally Now', 'پوری ایپ پر ابھی لاگو کریں')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Driver Home Layout Mode (Global Default: #1 General Mode / #2 Pro Lite / #3 Pro Express) */}
+      <div className="rounded-3xl border border-zinc-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold flex items-center gap-2 text-ds-text">
+              <Car className="w-5 h-5 text-ds-gold" />
+              {tr(
+                lang,
+                'Driver Home Layout Mode (Global Default)',
+                'ڈرائیور ہوم لے آؤٹ موڈ (گلوبل ڈیفالٹ)'
+              )}
+            </h2>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              {tr(
+                lang,
+                'Switch the default Driver ride feed globally between #1 General Mode, #2 Pro Lite (ultra-clean 3-column cards), and #3 Pro Express (bottom-up Captain OS with live Rs/km telemetry). Drivers can also switch inside App Settings → App Layout.',
+                'پوری ایپ کے ڈرائیورز کے لیے ڈیفالٹ ہوم موڈ منتخب کریں: #1 جنرل موڈ، #2 پرو لائٹ یا #3 پرو ایکسپریس (نیچے سے اوپر کھلنے والا کیپٹن سسٹم)۔ ڈرائیور خود بھی سیٹنگز سے بدل سکتے ہیں۔'
+              )}
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-ds-2xs font-bold">
+            {(() => {
+              const curr =
+                DRIVER_HOME_STYLES.find((s) => s.id === (draftControls.driverHomeStyle || 'general')) ||
+                DRIVER_HOME_STYLES[0];
+              return tr(lang, `Selected: ${curr.nameEn}`, `منتخب: ${curr.nameUr}`);
+            })()}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {DRIVER_HOME_STYLES.map((style) => {
+            const active = (draftControls.driverHomeStyle || 'general') === style.id;
+            return (
+              <div
+                key={style.id}
+                className={`rounded-2xl border-2 p-4 transition-all flex flex-col justify-between gap-3 ${
+                  active
+                    ? 'border-ds-gold bg-amber-50/75 ring-2 ring-ds-gold/25'
+                    : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-400'
+                }`}
+              >
+                <div
+                  onClick={() => updateField('driverHomeStyle', style.id)}
+                  className="cursor-pointer space-y-3"
+                >
+                  {/* Visual Mini Wireframe */}
+                  <div
+                    className={`h-24 rounded-xl border p-2.5 flex flex-col justify-between overflow-hidden ${
+                      style.id === 'pro_express'
+                        ? 'border-[#D4A017]/50 bg-[#0A0C12]'
+                        : 'border-zinc-200 bg-[#F8F5EE]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="w-4 h-4 rounded-full bg-emerald-500" />
+                      <span className="px-3 h-4 rounded-md bg-[#12141B] border border-[#D4A017]" />
+                      <span className="w-4 h-4 rounded-full bg-[#12141B] border border-[#D4A017]" />
+                    </div>
+                    {style.id === 'general' ? (
+                      <div className="flex-1 my-1.5 rounded-lg border border-zinc-300 overflow-hidden flex">
+                        <div className="flex-1 bg-white p-1.5 flex flex-col justify-center gap-1">
+                          <span className="h-1.5 w-2/3 rounded bg-zinc-300" />
+                          <span className="h-1.5 w-1/2 rounded bg-emerald-500/40" />
+                        </div>
+                        <div className="w-14 bg-[#12141B] p-1.5 flex flex-col items-center justify-center gap-1">
+                          <span className="h-1.5 w-8 rounded bg-[#F4C430]/80" />
+                          <span className="h-3 w-10 rounded bg-[#F4C430]" />
+                        </div>
+                      </div>
+                    ) : style.id === 'pro_express' ? (
+                      <div className="flex-1 my-1.5 rounded-lg border border-[#F4C430]/40 bg-[#141720] p-1.5 flex items-center justify-between gap-2">
+                        <div className="flex-1 flex flex-col gap-1">
+                          <span className="h-1.5 w-3/4 rounded bg-[#F4C430]/85" />
+                          <span className="h-1.5 w-1/2 rounded bg-emerald-400/70" />
+                        </div>
+                        <div className="px-2 py-1 rounded-md bg-[#F4C430] text-[8px] font-black text-[#0B0C10]">
+                          PRO
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex-1 my-1.5 rounded-lg border border-zinc-300 bg-white p-1.5 grid grid-cols-3 gap-1.5">
+                        <div className="flex flex-col justify-center gap-1">
+                          <span className="h-1.5 w-full rounded bg-emerald-500/45" />
+                          <span className="h-1.5 w-3/4 rounded bg-zinc-300" />
+                        </div>
+                        <div className="flex flex-col justify-center gap-1">
+                          <span className="h-2 w-full rounded bg-zinc-200" />
+                          <span className="h-2 w-2/3 rounded bg-zinc-800" />
+                        </div>
+                        <div className="rounded-md bg-[#FAF6EC] border border-[#E5D3A6] flex items-center justify-center">
+                          <span className="h-3 w-8 rounded bg-[#0D0D10]" />
+                        </div>
+                      </div>
+                    )}
+                    <div
+                      className={`h-2.5 rounded-full border ${
+                        style.id === 'pro_express'
+                          ? 'bg-[#171B26] border-[#F4C430]/60'
+                          : 'bg-white border-[#D4A017]/50'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-extrabold text-sm text-ds-text">
+                        {tr(lang, style.nameEn, style.nameUr)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                        {tr(lang, style.badgeEn, style.badgeUr)}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-zinc-600 leading-snug">
+                      {tr(lang, style.descEn, style.descUr)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={async () => {
+                      const nextControls: UiControlsConfig = {
+                        ...draftControls,
+                        driverHomeStyle: style.id,
+                      };
+                      setDraftControls(nextControls);
+                      await handleSaveAndApply(undefined, nextControls);
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
+                      active
+                        ? 'bg-[#0D0D10] text-[#F5D061]'
+                        : 'bg-ds-gold hover:bg-ds-gold-bright text-[#0D0D10]'
+                    }`}
+                  >
+                    {active ? <Check className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    <span>
+                      {active
+                        ? tr(lang, 'Active Globally · Re-Apply', 'پوری ایپ پر فعال · دوبارہ لاگو کریں')
+                        : tr(lang, 'Apply Globally Now', 'پوری ایپ پر ابھی لاگو کریں')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* 0. Global App Visual Themes (#1 - #7) with Live Preview Before Confirm */}

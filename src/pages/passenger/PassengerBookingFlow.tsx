@@ -120,7 +120,12 @@ import {
 } from '../../utils/bookingExpiry';
 import { isActiveBookingStatus, isPendingBookingStatus } from './PassengerSecondaryViews';
 import { enableInAppNotifications } from '../../utils/permissions';
-import { computeSeatFareMultiplier, getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
+import {
+  computeSeatFareMultiplier,
+  getFleetCategoryShortLabel,
+  isPickAndDropOnlyLargeVehicle,
+  normalizeFleetCategoryId,
+} from '../../utils/fleetCategory';
 import {
   calculateGoNowEstimate,
   getGoNowMinFareFloor,
@@ -130,6 +135,7 @@ import {
 import {
   calculateMonthlyScheduleFare,
   getMonthlyOfferMinFare,
+  getMonthlyScheduleMinFloorPkr,
   PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
 } from '../../utils/scheduledFarePricing';
 import { shareBookingPdf } from '../../utils/pdfGenerator';
@@ -225,7 +231,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     boostAvailableRideFareInFirestore,
     submitAvailableRideRatingInFirestore,
   } = useFirebase();
-  const { isDark } = useTheme();
+  const { isDark, passengerHomeStyle } = useTheme();
+  const hasFixedTopHeader = passengerHomeStyle !== 'lite';
 
   // Initialize booking mode & service type (supports direct launch from home poster buttons)
   const [bookingMode, setBookingMode] = useState<'go_now' | 'schedule'>(() => {
@@ -449,6 +456,43 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [invoiceModalBooking, setInvoiceModalBooking] = useState<Booking | null>(null);
   const [viewActiveTripTab, setViewActiveTripTab] = useState(false);
 
+  // Authoritative Schedule Ride trigger (works from Pro Express Map menu, Classic/Lite menus, or when switching back from another tab)
+  const openScheduleWizardRef = useRef<() => void>(() => {});
+  openScheduleWizardRef.current = () => {
+    try {
+      sessionStorage.removeItem('pr_pending_schedule_ride');
+    } catch {
+      // ignore
+    }
+    setRouteBrowserOpen(false);
+    setViewActiveTripTab(false);
+    setConfirmedBooking(null);
+    setTrackedBookingId(null);
+    setBookingMode('schedule');
+    setServiceType('pick_and_drop');
+    resetWizardInputs('schedule', 22);
+    if (pickup && pickup.label) {
+      setCurrentStep(2);
+    } else {
+      setCurrentStep(1);
+    }
+  };
+
+  useEffect(() => {
+    const onOpenSchedule = () => openScheduleWizardRef.current();
+    window.addEventListener('pr:open-monthly-schedule', onOpenSchedule);
+    try {
+      if (sessionStorage.getItem('pr_pending_schedule_ride') === '1') {
+        openScheduleWizardRef.current();
+      }
+    } catch {
+      // ignore
+    }
+    return () => {
+      window.removeEventListener('pr:open-monthly-schedule', onOpenSchedule);
+    };
+  }, []);
+
   // Number Masking & In-App Comm Modal + 4-Pillar AI States (Pillars 1, 2, 3)
   const [secureCommTarget, setSecureCommTarget] = useState<{
     booking: Booking;
@@ -507,9 +551,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       setRoute(draft.route);
       setSelectedVehicleId(draft.vehicleCategoryId);
       const rawCustomFare = Number(draft.proposedFarePkr || draft.estimatedFarePkr);
+      const draftMinFloor =
+        Number(draft.minFloorPkr) > 0
+          ? Number(draft.minFloorPkr)
+          : getMonthlyScheduleMinFloorPkr(
+              draft.serviceType,
+              false,
+              { id: draft.vehicleCategoryId, name: draft.vehicleCategoryName },
+              config?.uiControls?.monthlyPickDropMinLocks
+            );
       const safeCustomFare =
         draft.bookingMode === 'schedule' && draft.serviceType === 'pick_and_drop'
-          ? Math.max(PICK_AND_DROP_MIN_MONTHLY_FARE_PKR, rawCustomFare || PICK_AND_DROP_MIN_MONTHLY_FARE_PKR)
+          ? Math.max(draftMinFloor, rawCustomFare || draftMinFloor)
           : rawCustomFare;
       pendingAiOfferFareRef.current = safeCustomFare > 0 ? safeCustomFare : null;
       setOfferedFare(safeCustomFare > 0 ? safeCustomFare : draft.estimatedFarePkr);
@@ -897,7 +950,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
   // Dynamic rate resolver per fleet vehicle
   const calculateVehiclePrice = (v: FleetCategory) => {
-    const directDist = pickup && dropoff ? calculateHaversineDistanceKm(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng) : 3.5;
+    const directDist =
+      pickup && dropoff
+        ? Math.max(1, Math.round(calculateHaversineDistanceKm(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng) * 1.25 * 10) / 10)
+        : 3.5;
     const dist = route?.distanceKm && route.distanceKm > 0 ? route.distanceKm : directDist;
 
     // 1. INSTANT BOOKING (Entire vehicle, single point-to-point trip, shared floor-locked calculation)
@@ -920,7 +976,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       };
     }
 
-    // 2. SCHEDULED / MONTHLY PACKAGES (Pick & Drop locked >= Rs 15,000; Ride Sharing & Fuel Sharing flexible)
+    // 2. SCHEDULED / MONTHLY PACKAGES (Per-vehicle Pick & Drop lock; Ride Sharing & Fuel Sharing flexible)
     return calculateMonthlyScheduleFare({
       vehicle: v,
       distanceKm: dist,
@@ -929,6 +985,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       packageDays: selectedPackageDays,
       seatsRequested: passengersCount,
       isDriverRouteSeat: Boolean(selectedRouteSeatContext),
+      customMinLocks: config?.uiControls?.monthlyPickDropMinLocks,
     });
   };
 
@@ -940,6 +997,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       if (bookingMode === 'schedule' && serviceType === 'pick_and_drop') {
         const canonical = normalizeFleetCategoryId(f.id, f.name);
         if (canonical === 'fleet-bike' || canonical === 'fleet-rickshaw') return false;
+      }
+      if (
+        bookingMode === 'schedule' &&
+        (serviceType === 'ride_sharing' || serviceType === 'fuel_sharing') &&
+        isPickAndDropOnlyLargeVehicle(f.id, f.name)
+      ) {
+        return false;
       }
       if (Array.isArray(f.services_eligible) && f.services_eligible.length > 0) {
         if (!f.services_eligible.includes(serviceType)) return false;
@@ -971,27 +1035,39 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const selectedVehiclePricing = useMemo(() => {
     if (!selectedVehicle) return null;
     return calculateVehiclePrice(selectedVehicle);
-  }, [selectedVehicle, route?.distanceKm, returnJourney, selectedPackageDays, serviceType, bookingMode, passengersCount, selectedRouteSeatContext]);
+  }, [selectedVehicle, route?.distanceKm, returnJourney, selectedPackageDays, serviceType, bookingMode, passengersCount, selectedRouteSeatContext, config?.uiControls?.monthlyPickDropMinLocks]);
 
   const referenceFare = selectedVehiclePricing ? selectedVehiclePricing.totalPrice : 20240;
+
+  const selectedVehicleMinFloorPkr = useMemo(() => {
+    if (selectedVehiclePricing?.minFloorPkr && bookingMode === 'schedule') {
+      return selectedVehiclePricing.minFloorPkr;
+    }
+    return getMonthlyScheduleMinFloorPkr(
+      serviceType,
+      Boolean(selectedRouteSeatContext),
+      selectedVehicle,
+      config?.uiControls?.monthlyPickDropMinLocks
+    );
+  }, [selectedVehiclePricing?.minFloorPkr, bookingMode, serviceType, selectedRouteSeatContext, selectedVehicle, config?.uiControls?.monthlyPickDropMinLocks]);
 
   const isPickAndDropMinLocked =
     bookingMode === 'schedule' &&
     serviceType === 'pick_and_drop' &&
     !selectedRouteSeatContext &&
-    Boolean(selectedVehiclePricing?.minFloorApplied || offeredFare <= PICK_AND_DROP_MIN_MONTHLY_FARE_PKR);
+    Boolean(selectedVehiclePricing?.minFloorApplied || offeredFare <= selectedVehicleMinFloorPkr);
 
   useEffect(() => {
     if (pendingAiOfferFareRef.current && pendingAiOfferFareRef.current > 0) {
       const floor =
         bookingMode === 'schedule' && serviceType === 'pick_and_drop' && !selectedRouteSeatContext
-          ? PICK_AND_DROP_MIN_MONTHLY_FARE_PKR
+          ? selectedVehicleMinFloorPkr
           : 0;
       setOfferedFare(Math.max(floor, pendingAiOfferFareRef.current));
       return;
     }
     setOfferedFare(referenceFare);
-  }, [referenceFare, bookingMode, serviceType, selectedRouteSeatContext]);
+  }, [referenceFare, bookingMode, serviceType, selectedRouteSeatContext, selectedVehicleMinFloorPkr]);
 
   const minOfferFare =
     bookingMode === 'go_now' && selectedVehicle
@@ -999,9 +1075,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           selectedVehicle,
           referenceFare,
           (config?.goNowMinOfferPct ?? 80) / 100,
-          (config?.goNowMaxOfferPct ?? 135) / 100
+          (config?.goNowMaxOfferPct ?? 135) / 100,
+          selectedVehiclePricing?.totalKm || route?.distanceKm
         ).minFare
-      : getMonthlyOfferMinFare(serviceType, referenceFare, Boolean(selectedRouteSeatContext), 0.9);
+      : getMonthlyOfferMinFare(
+          serviceType,
+          referenceFare,
+          Boolean(selectedRouteSeatContext),
+          0.9,
+          selectedVehicle,
+          config?.uiControls?.monthlyPickDropMinLocks,
+          passengersCount
+        );
 
   const toast = useToast();
 
@@ -1111,6 +1196,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     route?: RouteResult | null;
     vehicleId?: string;
     proposedFarePkr?: number;
+    notesOverride?: string;
   }
 
   const pendingConfirmAfterAuthRef = useRef<{ viaWhatsApp?: boolean; override?: DirectBookingOverride } | null>(null);
@@ -1154,16 +1240,25 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const calc = calculateVehiclePrice(effectiveVehicle);
     const effectiveOfferedFare =
       ov?.proposedFarePkr && ov.proposedFarePkr > 0 ? Math.round(ov.proposedFarePkr) : offeredFare;
+    const vehicleMinFloor =
+      calc.minFloorPkr ||
+      getMonthlyScheduleMinFloorPkr(
+        effectiveServiceType,
+        Boolean(selectedRouteSeatContext),
+        effectiveVehicle,
+        config?.uiControls?.monthlyPickDropMinLocks
+      ) ||
+      PICK_AND_DROP_MIN_MONTHLY_FARE_PKR;
     if (
       effectiveBookingMode === 'schedule' &&
       effectiveServiceType === 'pick_and_drop' &&
       !selectedRouteSeatContext &&
-      effectiveOfferedFare < PICK_AND_DROP_MIN_MONTHLY_FARE_PKR
+      effectiveOfferedFare < vehicleMinFloor
     ) {
       const msg = tr(
         lang,
-        `Pick & Drop monthly fare is locked at minimum Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()}. Bookings below Rs. 15,000 are not available — switch to Ride Sharing or Fuel Sharing for lower shared rates.`,
-        `پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()} پر لاک ہے — اس سے کم کرایہ پر پک اینڈ ڈراپ دستیاب نہیں۔ کم کرایہ کے لیے رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔`
+        `Pick & Drop monthly fare for this vehicle is locked at minimum Rs. ${vehicleMinFloor.toLocaleString()}. Bookings below Rs. ${vehicleMinFloor.toLocaleString()} are not available — switch to Ride Sharing or Fuel Sharing for lower shared rates.`,
+        `اس گاڑی کے لیے پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs. ${vehicleMinFloor.toLocaleString()} پر لاک ہے — اس سے کم کرایہ پر پک اینڈ ڈراپ دستیاب نہیں۔ کم کرایہ کے لیے رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔`
       );
       setSubmitError(msg);
       toast.warning(msg);
@@ -1181,7 +1276,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const routeTag = selectedRouteSeatContext
       ? `[RouteSeat:${selectedRouteSeatContext.routeId}#${selectedRouteSeatContext.seatNumbers.join(',')}:${selectedRouteSeatContext.gender}]`
       : '';
-    const trimmedNotes = notes.trim();
+    const trimmedNotes = (ov?.notesOverride ?? notes).trim();
     const finalNotes = routeTag
       ? `${routeTag}${trimmedNotes ? ` ${trimmedNotes}` : ''}`.slice(0, 480)
       : trimmedNotes;
@@ -1917,6 +2012,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     };
   }, [isFullMapStep, onFullScreenChange]);
 
+  useEffect(() => {
+    if (!viewActiveTripTab && currentStep >= 3 && currentStep <= 7 && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [currentStep, viewActiveTripTab]);
+
   return (
     <div className={isFullMapStep ? `flex-1 flex flex-col w-full ${isDark ? 'bg-ds-obsidian-deep' : 'bg-ds-surface-warm'}` : 'flex-1 flex flex-col w-full'}>
 
@@ -2370,6 +2471,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     route: handoff.route,
                     vehicleId: handoff.vehicleId,
                     proposedFarePkr: handoff.proposedFarePkr,
+                    notesOverride: handoff.notesOverride,
                   },
                 });
                 return;
@@ -3000,7 +3102,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* STEP 5: CHOOSE VEHICLE & FARE — CLEAN HORIZONTAL CARDS WITH INLINE - / + OFFER */}
       {!viewActiveTripTab && currentStep === 5 && (
-        <div className="max-w-2xl w-full mx-auto px-3 sm:px-5 pt-2 sm:pt-3 pb-44 md:pb-32 space-y-3.5">
+        <div
+          className={`max-w-2xl w-full mx-auto px-3 sm:px-5 pb-36 md:pb-32 space-y-3.5 ${
+            hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-5'
+          }`}
+        >
           <div className="rounded-3xl border border-[#DDD5C1] dark:border-zinc-800 bg-white dark:bg-ds-surface text-[#0D0D10] dark:text-ds-text p-3.5 sm:p-5 space-y-4 shadow-[0_4px_18px_rgba(13,13,16,0.05)]">
             <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-[#EFEAD9] dark:border-zinc-800">
               <div className="min-w-0 space-y-0.5">
@@ -3120,9 +3226,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               </div>
             )}
 
-            {/* Clean Horizontal Fleet Selection Cards with Details Toggle, Gold Radio & Inline - / + Fare Offer */}
+            {/* Clean Horizontal Fleet Selection Cards — Selected Vehicle Pops Smoothly to Top */}
             <div className="space-y-2.5">
-              {vehiclesList.map((vehicle, idx) => {
+              {(() => {
+                const activeVehicle = vehiclesList.find((v) => v.id === selectedVehicleId);
+                const orderedStep5Vehicles = activeVehicle
+                  ? [activeVehicle, ...vehiclesList.filter((v) => v.id !== selectedVehicleId)]
+                  : vehiclesList;
+                return orderedStep5Vehicles.map((vehicle, idx) => {
                 const active = selectedVehicleId === vehicle.id;
                 const lockedOutByQr = Boolean(lockedQrVehicleCategoryId && vehicle.id !== lockedQrVehicleCategoryId);
                 const vehicleCalc = calculateVehiclePrice(vehicle);
@@ -3140,7 +3251,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 const maxRecommendedFare = Math.round(vehicleCalc.totalPrice * 1.35);
 
                 return (
-                  <div
+                  <motion.div
+                    layout
+                    transition={{ type: 'spring', stiffness: 400, damping: 32, mass: 0.85 }}
                     key={vehicle.id}
                     role="button"
                     tabIndex={lockedOutByQr ? -1 : 0}
@@ -3149,6 +3262,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       if (lockedOutByQr) return;
                       pendingAiOfferFareRef.current = null;
                       setSelectedVehicleId(vehicle.id);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     onKeyDown={(e) => {
                       if (lockedOutByQr) return;
@@ -3156,18 +3270,19 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         e.preventDefault();
                         pendingAiOfferFareRef.current = null;
                         setSelectedVehicleId(vehicle.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
                       }
                     }}
-                    className={`pr-no-3d w-full rounded-2xl p-3 sm:p-3.5 transition-all space-y-2.5 ${
+                    className={`pr-no-3d w-full rounded-[1.35rem] p-3 sm:p-3.5 transition-all space-y-2.5 ${
                       lockedOutByQr
                         ? 'opacity-40 cursor-not-allowed border border-[#DDD5C1] dark:border-zinc-800 bg-[#FAF8F2] dark:bg-zinc-900/50'
                         : active
-                        ? 'cursor-pointer border-2 border-[#DBA92F] bg-[#FFFDF2] dark:bg-ds-surface-gold/50 shadow-[0_6px_18px_rgba(219,169,47,0.14)]'
-                        : 'cursor-pointer border border-[#DDD5C1] dark:border-zinc-700/90 bg-[#FAF8F2] dark:bg-zinc-900/75 hover:border-[#C89B22]'
+                        ? 'cursor-pointer border-2 border-[#D4A017] bg-gradient-to-br from-[#FFFDF4] via-[#FDF5DC] to-[#F8E9BE] dark:from-[#1D1810] dark:via-[#15141B] dark:to-[#0F1016] shadow-[0_14px_32px_-10px_rgba(212,160,23,0.42)] relative z-10'
+                        : 'cursor-pointer border border-[#E4D8B8] dark:border-[#D4A017]/24 bg-white dark:bg-[#12141D] hover:border-[#D4A017]/70 shadow-[0_6px_18px_-10px_rgba(13,13,16,0.12)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2.5 sm:gap-3">
-                      {/* Left Framed Vehicle Thumbnail with Expand Trigger */}
+                      {/* Left Framed Vehicle Thumbnail — Jet-Black Illuminated Gold Showroom Frame (100% Uncropped) */}
                       <button
                         type="button"
                         disabled={lockedOutByQr}
@@ -3179,20 +3294,22 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           setExpandedRateCardId((prev) => (prev === vehicle.id ? null : vehicle.id));
                         }}
                         aria-label={tr(lang, `View ${cleanTitle} details`, `${cleanTitle} کی تفصیل دیکھیں`)}
-                        className="pr-no-3d relative w-24 h-16 sm:w-28 sm:h-[4.25rem] rounded-xl bg-white dark:bg-zinc-950 border border-[#E5DEC9] dark:border-zinc-700 flex items-center justify-center shrink-0 overflow-hidden hover:border-[#DBA92F] transition-colors cursor-pointer"
+                        className={`pr-no-3d relative w-28 h-[4.5rem] sm:w-32 sm:h-[4.75rem] rounded-2xl bg-[#06070A] border flex items-center justify-center shrink-0 p-1.5 overflow-hidden transition-colors cursor-pointer shadow-[inset_0_0_20px_rgba(212,160,23,0.16)] ${
+                          active ? 'border-[#E6BC4A]' : 'border-[#D4A017]/45 hover:border-[#E6BC4A]'
+                        }`}
                       >
                         <VehicleImage
                           src={vehicle.image_url}
                           alt={vehicle.name}
-                          categorySlug={vehicle.slug}
-                          className="w-full h-full object-cover object-center !rounded-none"
+                          categorySlug={vehicle.slug || vehicle.id}
+                          className="w-full h-full object-contain !rounded-lg"
                         />
-                        <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-white/95 dark:bg-zinc-900 border border-[#DDD5C1] dark:border-zinc-700 flex items-center justify-center text-zinc-600 shadow-2xs">
+                        <span className="absolute bottom-1 right-1 w-4.5 h-4.5 rounded-full bg-black/80 border border-[#D4A017]/60 flex items-center justify-center text-[#F5D061]">
                           <Maximize2 className="w-2.5 h-2.5" />
                         </span>
                       </button>
 
-                      {/* Middle Title + Details Pill + Compact Meta */}
+                      {/* Middle Title + Details Pill + Compact Meta + Clear Fare Mode Tag */}
                       <div className="min-w-0 flex-1 space-y-1 text-start">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="block font-display text-[15px] sm:text-base font-extrabold leading-tight truncate text-[#0D0D10] dark:text-white">
@@ -3216,12 +3333,33 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                             <span>{tr(lang, 'Details', 'تفصیل')}</span>
                           </button>
                         </div>
-                        <span className="block text-[11.5px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
+                        <span className="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
                           {vehicle.seating_capacity} {tr(lang, 'seats', 'سیٹیں')} ·{' '}
                           {bookingMode === 'schedule'
                             ? `${selectedPackageDays}d`
                             : `${etaMin}m`}{' '}
                           · Rs {vehicleCalc.ratePerKm}/km
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#9A6E08] dark:text-[#F5D061] uppercase tracking-wide">
+                          {bookingMode === 'go_now'
+                            ? tr(lang, 'Instant · Entire Vehicle', 'فوری · مکمل گاڑی')
+                            : serviceType === 'pick_and_drop' && !selectedRouteSeatContext
+                            ? tr(
+                                lang,
+                                `Pick & Drop · ${returnJourney ? '2-Way' : '1-Way'} · ${Math.max(1, passengersCount)} Seat${passengersCount > 1 ? 's' : ''}${vehicleCalc.seatPricing.discountPct > 0 ? ` (${vehicleCalc.seatPricing.discountPct}% Off)` : ''}`,
+                                `پک اینڈ ڈراپ · ${returnJourney ? 'دو طرفہ' : 'یک طرفہ'} · ${Math.max(1, passengersCount)} سیٹ${vehicleCalc.seatPricing.discountPct > 0 ? ` (${vehicleCalc.seatPricing.discountPct}% ڈسکاؤنٹ)` : ''}`
+                              )
+                            : serviceType === 'ride_sharing'
+                            ? tr(
+                                lang,
+                                `Ride Share · ${Math.max(1, passengersCount)} Seat${passengersCount > 1 ? 's' : ''}${vehicleCalc.seatPricing.discountPct > 0 ? ` (${vehicleCalc.seatPricing.discountPct}% Off)` : ''}`,
+                                `رائیڈ شیئرنگ · ${Math.max(1, passengersCount)} سیٹ${vehicleCalc.seatPricing.discountPct > 0 ? ` (${vehicleCalc.seatPricing.discountPct}% ڈسکاؤنٹ)` : ''}`
+                              )
+                            : tr(
+                                lang,
+                                `Fuel Split · ${Math.max(1, passengersCount)} Seat${passengersCount > 1 ? 's' : ''}${vehicleCalc.seatPricing.discountPct > 0 ? ` (${vehicleCalc.seatPricing.discountPct}% Off)` : ''}`,
+                                `فیول شیئرنگ · ${Math.max(1, passengersCount)} سیٹ${vehicleCalc.seatPricing.discountPct > 0 ? ` (${vehicleCalc.seatPricing.discountPct}% ڈسکاؤنٹ)` : ''}`
+                              )}
                         </span>
                       </div>
 
@@ -3235,8 +3373,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         <span
                           className={`w-6 h-6 rounded-full flex items-center justify-center border-2 transition-colors ${
                             active
-                              ? 'pr-no-recolor bg-[#DBA92F] border-[#B78216] text-[#0D0D10]'
-                              : 'border-[#C9C1AC] dark:border-zinc-600 bg-transparent'
+                              ? 'pr-no-recolor bg-gradient-to-br from-[#F5D061] to-[#C89614] border-[#A6780E] text-[#0D0D10]'
+                              : 'border-[#D4A017]/45 bg-transparent'
                           }`}
                         >
                           {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
@@ -3326,9 +3464,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         </div>
                       </div>
                     )}
-                  </div>
+                  </motion.div>
                 );
-              })}
+              });
+              })()}
             </div>
 
             {/* Compact Inline Payment Selection for Instant Rides only (Scheduled rides use top-right dropdown on Final Review) */}
@@ -3368,8 +3507,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             )}
           </div>
 
-          {/* Consistent Pinned Bottom Action Bar anchored cleanly above Bottom Nav */}
-          <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-ds-obsidian/95 backdrop-blur-md border-t border-zinc-200/80 dark:border-zinc-800 px-4 py-3">
+          {/* Consistent Pinned Bottom Action Bar anchored cleanly at bottom edge */}
+          <div className="fixed bottom-0 left-0 right-0 md:left-64 z-30 bg-white/97 dark:bg-ds-obsidian/97 border-t border-zinc-200/80 dark:border-zinc-800 px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
             <div className="relative max-w-lg mx-auto space-y-1.5">
               <button
                 type="button"
@@ -3377,7 +3516,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 aria-label={tr(lang, 'Scroll vehicles up', 'گاڑیاں اوپر اسکرول کریں')}
                 className="pr-no-3d absolute -top-6 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full border border-ds-gold/60 bg-ds-surface shadow-sm inline-flex items-center gap-1 text-[10px] font-extrabold text-ds-gold-deep dark:text-ds-gold-bright"
               >
-                <ChevronsUp className="w-3.5 h-3.5 animate-bounce text-ds-gold" />
+                <ChevronsUp className="w-3.5 h-3.5 text-ds-gold" />
                 <span>{tr(lang, 'Choose Your Car', 'اپنی کار منتخب کریں')}</span>
               </button>
 
@@ -3447,7 +3586,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
       {/* STEP 6: BILLING, EMBEDDED ROUTE MAP & COHESIVE FINAL FARE SUMMARY */}
       {!viewActiveTripTab && currentStep === 6 && (
-        <div className="max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 pb-24 md:pb-10">
+        <div
+          className={`max-w-5xl w-full mx-auto px-3 sm:px-6 pb-24 md:pb-10 ${
+            hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-5'
+          }`}
+        >
           <div className="rounded-ds-3xl border border-ds-border bg-ds-surface text-ds-text p-4 sm:p-6 space-y-5 shadow-sm">
             {/* Clean Step Header */}
             <div className="flex items-center gap-3">
@@ -3495,12 +3638,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   {/* Cohesive Card Header */}
                   <div className="p-4 sm:p-5 bg-ds-surface flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-16 h-11 rounded-xl border border-ds-border bg-ds-surface-alt flex items-center justify-center shrink-0 overflow-hidden">
+                      <div className="w-20 h-13 rounded-xl border border-[#D4A017]/50 bg-[#06070A] p-1 flex items-center justify-center shrink-0 overflow-hidden">
                         <VehicleImage
                           src={selectedVehicle?.image_url}
                           alt={selectedVehicle?.name || 'Vehicle'}
                           categorySlug={selectedVehicle?.slug || selectedVehicle?.id}
-                          className="w-full h-full object-cover object-center !rounded-none"
+                          className="w-full h-full object-contain !rounded-md"
                         />
                       </div>
                       <div className="min-w-0 space-y-0.5">
@@ -3692,8 +3835,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                           <span>
                             {tr(
                               lang,
-                              'Pick & Drop minimum monthly fare is locked at Rs. 15,000 — bookings below Rs. 15,000 are not available. Want a lower fare? Switch to Ride Sharing or Fuel Sharing:',
-                              'پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ 15,000 روپے پر لاک ہے — اس سے کم کرایہ پر سواری دستیاب نہیں ہوگی۔ کم کرایہ کے لیے رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں:'
+                              `Pick & Drop minimum monthly fare for ${selectedVehicle ? getFleetCategoryShortLabel(selectedVehicle.name) : 'this vehicle'} is locked at Rs. ${selectedVehicleMinFloorPkr.toLocaleString()} (scales higher automatically on longer routes). Want a lower fare? Switch to Ride Sharing or Fuel Sharing:`,
+                              `${selectedVehicle ? getFleetCategoryShortLabel(selectedVehicle.name) : 'اس گاڑی'} کے لیے پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs. ${selectedVehicleMinFloorPkr.toLocaleString()} پر لاک ہے (زیادہ فاصلے پر کرایہ خودکار بڑھ جائے گا)۔ کم کرایہ کے لیے رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں:`
                             )}
                           </span>
                         </div>
@@ -4181,82 +4324,92 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-0 relative">
-                      {/* Left Column: PICKUP (A) */}
-                      <div className="pe-2.5 border-e border-[#D8B454]/65 space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="pr-no-recolor w-5 h-5 rounded-full bg-[#B78216] text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
+                    <div className="grid grid-cols-2 gap-2.5 items-stretch">
+                      {/* Left Unified Section: PICKUP (A) */}
+                      <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/75 overflow-hidden flex flex-col min-w-0">
+                        <div className="px-2.5 py-2 border-b border-[#E5DEC9] dark:border-zinc-700/80 bg-[#F4EFE0]/75 dark:bg-zinc-800/75 flex items-center gap-1.5">
+                          <span className="pr-no-recolor w-5 h-5 rounded-full bg-emerald-600 text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
                             A
                           </span>
-                          <span className="text-xs font-black tracking-tight uppercase truncate">
+                          <span className="text-[11.5px] font-black tracking-tight uppercase truncate text-[#0D0D10] dark:text-white">
                             {tr(lang, 'Pickup (A)', 'پِک اپ (A)')}
                           </span>
                         </div>
 
-                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
-                            {tr(lang, 'Street', 'گلی / مقام')}
-                          </span>
-                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
-                            {pickupAddr.street}
-                          </span>
-                        </div>
+                        <div className="flex-1 px-2.5 py-2 divide-y divide-[#E7DFCC] dark:divide-zinc-800">
+                          <div className="pb-1.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                              {tr(lang, 'Location', 'لوکیشن')}
+                            </span>
+                            <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 line-clamp-2">
+                              {pickupAddr.street}
+                            </span>
+                          </div>
 
-                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
-                            {tr(lang, 'Area', 'علاقہ')}
-                          </span>
-                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
-                            {pickupAddr.area}
-                          </span>
-                        </div>
+                          {pickupAddr.area &&
+                            pickupAddr.area.trim().toLowerCase() !== pickupAddr.street.trim().toLowerCase() && (
+                              <div className="py-1.5">
+                                <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                                  {tr(lang, 'Area', 'علاقہ')}
+                                </span>
+                                <span className="block text-[11.5px] font-bold text-[#0D0D10] dark:text-zinc-200 leading-snug mt-0.5 truncate">
+                                  {pickupAddr.area}
+                                </span>
+                              </div>
+                            )}
 
-                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
-                            {tr(lang, 'City', 'شہر')}
-                          </span>
-                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
-                            {pickupAddr.city}
-                          </span>
+                          <div className="pt-1.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                              {tr(lang, 'City', 'شہر')}
+                            </span>
+                            <span className="block text-[11.5px] font-extrabold text-[#9A6E08] dark:text-[#F5D061] leading-snug mt-0.5 truncate">
+                              {pickupAddr.city}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
-                      {/* Right Column: DROP-OFF (B) */}
-                      <div className="ps-2.5 space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      {/* Right Unified Section: DROP-OFF (B) */}
+                      <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/75 overflow-hidden flex flex-col min-w-0">
+                        <div className="px-2.5 py-2 border-b border-[#E5DEC9] dark:border-zinc-700/80 bg-[#F4EFE0]/75 dark:bg-zinc-800/75 flex items-center gap-1.5">
                           <span className="pr-no-recolor w-5 h-5 rounded-full bg-[#B78216] text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
                             B
                           </span>
-                          <span className="text-xs font-black tracking-tight uppercase truncate">
+                          <span className="text-[11.5px] font-black tracking-tight uppercase truncate text-[#0D0D10] dark:text-white">
                             {tr(lang, 'Drop-off (B)', 'ڈراپ آف (B)')}
                           </span>
                         </div>
 
-                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
-                            {tr(lang, 'Street', 'گلی / مقام')}
-                          </span>
-                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
-                            {dropoffAddr.street}
-                          </span>
-                        </div>
+                        <div className="flex-1 px-2.5 py-2 divide-y divide-[#E7DFCC] dark:divide-zinc-800">
+                          <div className="pb-1.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                              {tr(lang, 'Location', 'لوکیشن')}
+                            </span>
+                            <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 line-clamp-2">
+                              {dropoffAddr.street}
+                            </span>
+                          </div>
 
-                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
-                            {tr(lang, 'Area', 'علاقہ')}
-                          </span>
-                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
-                            {dropoffAddr.area}
-                          </span>
-                        </div>
+                          {dropoffAddr.area &&
+                            dropoffAddr.area.trim().toLowerCase() !== dropoffAddr.street.trim().toLowerCase() && (
+                              <div className="py-1.5">
+                                <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                                  {tr(lang, 'Area', 'علاقہ')}
+                                </span>
+                                <span className="block text-[11.5px] font-bold text-[#0D0D10] dark:text-zinc-200 leading-snug mt-0.5 truncate">
+                                  {dropoffAddr.area}
+                                </span>
+                              </div>
+                            )}
 
-                        <div className="rounded-lg border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/70 px-2 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
-                            {tr(lang, 'City', 'شہر')}
-                          </span>
-                          <span className="block text-[11.5px] font-extrabold text-[#0D0D10] dark:text-white leading-snug mt-0.5 truncate">
-                            {dropoffAddr.city}
-                          </span>
+                          <div className="pt-1.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 leading-none">
+                              {tr(lang, 'City', 'شہر')}
+                            </span>
+                            <span className="block text-[11.5px] font-extrabold text-[#9A6E08] dark:text-[#F5D061] leading-snug mt-0.5 truncate">
+                              {dropoffAddr.city}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -4300,12 +4453,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </div>
 
                       <div className="flex-1 flex items-center justify-center">
-                        <div className="w-full aspect-[16/10] rounded-xl overflow-hidden border border-[#E5DEC9] dark:border-zinc-700 bg-white dark:bg-zinc-950 flex items-center justify-center">
+                        <div className="w-full aspect-[16/10] rounded-xl overflow-hidden border border-[#D4A017]/50 bg-[#06070A] p-1.5 shadow-[inset_0_0_16px_rgba(212,160,23,0.14)] flex items-center justify-center">
                           <VehicleImage
                             src={selectedVehicle?.image_url}
                             alt={selectedVehicle?.name || 'Vehicle'}
                             categorySlug={selectedVehicle?.slug || selectedVehicle?.id}
-                            className="w-full h-full object-cover object-center !rounded-none"
+                            className="w-full h-full object-contain object-center !rounded-none"
                           />
                         </div>
                       </div>
@@ -4451,7 +4604,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   </button>
                 </div>
 
-                {/* Concise Pick & Drop Minimum Rs. 15,000 Lock Notice (No Duplicate Buttons) */}
+                {/* Concise Per-Vehicle Pick & Drop Minimum Lock Notice (No Duplicate Buttons) */}
                 {isPickAndDropMinLocked && (
                   <div className="pr-no-recolor rounded-xl border border-[#E5C158] bg-[#FFFBEB] px-3 py-2 text-[#4A3205]">
                     <div className="flex items-start gap-2 text-[11px] font-bold leading-snug">
@@ -4459,8 +4612,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       <span>
                         {tr(
                           lang,
-                          'Pick & Drop minimum fare is locked at Rs. 15,000/month — no Pick & Drop ride is available below Rs. 15,000. Select Ride Sharing or Fuel Sharing above for lower fares.',
-                          'پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ 15,000 روپے پر لاک ہے — اس سے کم پر پک اینڈ ڈراپ دستیاب نہیں۔ کم کرایہ کے لیے اوپر رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔'
+                          `Pick & Drop minimum fare for ${selectedVehicle ? getFleetCategoryShortLabel(selectedVehicle.name) : 'this car'} is locked at Rs. ${selectedVehicleMinFloorPkr.toLocaleString()}/month (increases automatically with distance). Select Ride Sharing or Fuel Sharing above for lower fares.`,
+                          `${selectedVehicle ? getFleetCategoryShortLabel(selectedVehicle.name) : 'اس گاڑی'} کے لیے پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs. ${selectedVehicleMinFloorPkr.toLocaleString()} پر لاک ہے (زیادہ کلومیٹر پر کرایہ خودکار بڑھ جائے گا)۔ کم کرایہ کے لیے اوپر رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔`
                         )}
                       </span>
                     </div>
@@ -4645,6 +4798,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               lang={lang}
               isDark={isDark}
               booking={liveConfirmed}
+              config={config}
               pickup={{
                 label: liveConfirmed.pickup_address || pickup?.label || 'Pickup Point',
                 lat: liveConfirmed.pickup_lat || pickup?.lat || 33.6844,
@@ -4657,7 +4811,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               }}
               route={route}
               livePartnerLocations={livePartnerLocations}
-              onCancelBooking={() => handleCancelBooking(liveConfirmed)}
+              onCancelBooking={(reasonCode, reasonText) =>
+                handleCancelBooking(liveConfirmed, reasonCode, reasonText)
+              }
               onBoostFare={handleBoostFare}
               onDismissOrBack={() => {
                 resetWizardInputs(bookingMode);
@@ -4669,7 +4825,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         }
 
         return (
-          <div className="max-w-lg w-full mx-auto px-3.5 py-4 sm:p-6">
+          <div
+            className={`max-w-lg w-full mx-auto px-3.5 pb-8 sm:px-6 sm:pb-6 ${
+              hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-6'
+            }`}
+          >
             <motion.div
               layout
               initial={{ opacity: 0, y: 16, scale: 0.97 }}

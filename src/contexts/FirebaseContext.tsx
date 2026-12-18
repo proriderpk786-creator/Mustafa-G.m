@@ -39,6 +39,7 @@ import {
   googleProvider,
   handleFirestoreError,
   isFirestoreQuotaOrOfflineError,
+  markFirestoreOffline,
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
@@ -793,7 +794,7 @@ async function shrinkDataUrlForFirestore(dataUrl: string, maxChars = 700_000): P
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [firestoreOnline, setFirestoreOnline] = useState(true);
+  const [firestoreOnline, setFirestoreOnline] = useState(false);
   const [redirectAuthUser, setRedirectAuthUser] = useState<FirebaseUser | null>(null);
   const [redirectError, setRedirectError] = useState<string | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlaceItem[]>([]);
@@ -923,13 +924,23 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => unsub();
   }, []);
 
-  // Single-document real-time sync for global Admin layout/theme config (0 query cost, cross-device persistence)
+  // Single-document boot sync for global Admin layout/theme config (throttled every 5 min, avoids excessive read quota)
   useEffect(() => {
+    if (!firestoreOnline) return;
+    try {
+      const checkedAt = Number(sessionStorage.getItem('pr_cloud_layout_checked_at') || '0');
+      if (checkedAt > 0 && Date.now() - checkedAt < 5 * 60 * 1000) {
+        return;
+      }
+      sessionStorage.setItem('pr_cloud_layout_checked_at', String(Date.now()));
+    } catch {
+      // ignore storage failure
+    }
+    let cancelled = false;
     const configRef = doc(db, 'app_config', 'public_layout');
-    const unsubConfig = onSnapshot(
-      configRef,
-      (snap) => {
-        if (!snap.exists()) return;
+    void getDoc(configRef)
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
         const data = snap.data() as PublicLayoutConfigCloud;
         const cloudTs = Number(data?.clientUpdatedAtMs || 0);
         if (!cloudTs) return;
@@ -976,13 +987,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } catch {
           // ignore storage/parse issues
         }
-      },
-      () => {
-        // Ignore when offline or before config document exists
-      }
-    );
-    return () => unsubConfig();
-  }, []);
+      })
+      .catch((err) => {
+        if (!cancelled && isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [firestoreOnline]);
 
   const ensureUserProfile = useCallback(
     async (user: FirebaseUser, role: 'passenger' | 'partner', city = 'Islamabad', preferredLang: Language = 'en') => {
@@ -1053,9 +1069,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
-  // Subscribe to saved places & AI threads strictly when authenticated & emailVerified
+  // Subscribe to saved places & AI threads strictly when authenticated, verified, & Firestore is healthy
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
       setSavedPlaces([]);
       setAiThreads([]);
       return;
@@ -1079,6 +1095,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
       },
       (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          markFirestoreOffline('unavailable');
+          setFirestoreOnline(false);
+          return;
+        }
         if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, placesPath);
         }
@@ -1103,6 +1124,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
       },
       (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          markFirestoreOffline('unavailable');
+          setFirestoreOnline(false);
+          return;
+        }
         if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, threadsPath);
         }
@@ -1113,7 +1139,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubPlaces();
       unsubThreads();
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, firestoreOnline, firebaseUser]);
 
   // Global UID-gated real-time Firestore listeners for shared available_rides
   useEffect(() => {
@@ -1128,14 +1154,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     };
 
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
       setAvailableRidesRaw([]);
       setMyPartnerTrips([]);
       setMyPassengerRidesRaw([]);
       setAdminAvailableRides([]);
       setMyRideAppsMap({});
       setPassengerRideAppsMap({});
-      setRidesSyncReady(false);
+      setRidesSyncReady(!firestoreOnline && authReady);
       notifySubscribers([]);
       return;
     }
@@ -1162,7 +1188,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const openRidesQuery = query(
       collection(db, 'available_rides'),
       where('status', 'in', ['searching', 'negotiating']),
-      limit(60)
+      limit(150)
     );
     const unsubOpen = onSnapshot(
       openRidesQuery,
@@ -1175,6 +1201,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         notifySubscribers(list);
       },
       (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+          setRidesSyncReady(true);
+          return;
+        }
         if (auth.currentUser?.uid === activeUid && err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, 'available_rides');
         }
@@ -1184,7 +1217,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const partnerTripsQuery = query(
       collection(db, 'available_rides'),
       where('partnerId', '==', activeUid),
-      limit(60)
+      limit(50)
     );
     const unsubPartnerTrips = onSnapshot(
       partnerTripsQuery,
@@ -1195,6 +1228,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setMyPartnerTrips(list);
       },
       (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+          return;
+        }
         if (auth.currentUser?.uid === activeUid && err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, 'available_rides');
         }
@@ -1204,7 +1243,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const passengerRidesQuery = query(
       collection(db, 'available_rides'),
       where('passengerId', '==', activeUid),
-      limit(60)
+      limit(50)
     );
     const unsubPassengerRides = onSnapshot(
       passengerRidesQuery,
@@ -1215,6 +1254,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setMyPassengerRidesRaw(list);
       },
       (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+          return;
+        }
         if (auth.currentUser?.uid === activeUid && err instanceof Error && err.message.toLowerCase().includes('permission')) {
           handleFirestoreError(err, OperationType.LIST, 'available_rides');
         }
@@ -1223,7 +1268,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     let unsubAdminRides: (() => void) | null = null;
     if (isSuperAdmin) {
-      const adminQuery = query(collection(db, 'available_rides'), limit(100));
+      const adminQuery = query(collection(db, 'available_rides'), limit(40));
       const scheduleAppsCache = new Map<string, { sig: string; apps: RideApplicationCloud[] }>();
       unsubAdminRides = onSnapshot(
         adminQuery,
@@ -1234,7 +1279,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const openScheduleIds = new Set(
             baseList
               .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
-              .slice(0, 15)
+              .slice(0, 12)
               .map((r) => r.id)
           );
           const withApps = await Promise.all(
@@ -1247,7 +1292,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
               try {
                 const appsSnap = await getDocs(
-                  query(collection(db, 'available_rides', ride.id, 'applications'), limit(20))
+                  query(collection(db, 'available_rides', ride.id, 'applications'), limit(15))
                 );
                 const apps = appsSnap.docs.map((ad) => ({
                   ...(ad.data() as RideApplicationCloud),
@@ -1262,8 +1307,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           );
           setAdminAvailableRides(withApps);
         },
-        () => {
-          // Non-fatal fallback
+        (err) => {
+          if (isFirestoreQuotaOrOfflineError(err)) {
+            const msg = String((err as any)?.message || '').toLowerCase();
+            markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+            setFirestoreOnline(false);
+          }
         }
       );
     } else {
@@ -1276,9 +1325,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubPassengerRides();
       if (unsubAdminRides) unsubAdminRides();
     };
-  }, [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
+  }, [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
 
-  // Force Firestore connection test and sync refresh on window focus / online event (fixes PWA Play Store refresh sync)
+  // Re-test Firestore connection only when browser transitions back online (respects cooldowns)
   useEffect(() => {
     const handleRefreshSync = () => {
       if (typeof window !== 'undefined' && navigator.onLine) {
@@ -1286,15 +1335,17 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           .then((ok) => setFirestoreOnline(ok))
           .catch(() => {});
       } else {
+        markFirestoreOffline('offline');
         setFirestoreOnline(false);
       }
     };
-    const handleOffline = () => setFirestoreOnline(false);
-    window.addEventListener('focus', handleRefreshSync);
+    const handleOffline = () => {
+      markFirestoreOffline('offline');
+      setFirestoreOnline(false);
+    };
     window.addEventListener('online', handleRefreshSync);
     window.addEventListener('offline', handleOffline);
     return () => {
-      window.removeEventListener('focus', handleRefreshSync);
       window.removeEventListener('online', handleRefreshSync);
       window.removeEventListener('offline', handleOffline);
     };
@@ -1308,7 +1359,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     .join(',');
 
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) return;
     const uid = sanitizeId(firebaseUser.uid);
     const scheduleOpen = availableRidesRaw.filter((r) => r.bookingMode === 'schedule').slice(0, 15);
     if (scheduleOpen.length > 0) {
@@ -1336,7 +1387,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     }
     setMyRideAppsMap({});
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, scheduleOpenKey]);
+  }, [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.emailVerified, scheduleOpenKey]);
 
   const passengerScheduleKey = myPassengerRidesRaw
     .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
@@ -1345,7 +1396,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     .join(',');
 
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) return;
     const passengerOpenSchedule = myPassengerRidesRaw
       .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
       .slice(0, 10);
@@ -1380,16 +1431,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       cancelled = true;
     };
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, passengerScheduleKey]);
+  }, [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.emailVerified, passengerScheduleKey]);
 
   // Real-time listeners for user's Wallet Balance, Top-Up Requests, and Partner Verification/Docs
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
       setMyWalletCloud(null);
       setMyTopupRequestsCloud([]);
       setMyPartnerAppCloud(null);
-      setPartnerCloudReady(false);
+      setPartnerCloudReady(authReady && (!firestoreOnline || !firebaseUser));
       setMyPartnerDocsCloud([]);
+      if (authReady && !firestoreOnline) {
+        setDriverRoutesSyncReady(true);
+      }
       return;
     }
 
@@ -1404,15 +1458,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setMyWalletCloud(null);
         }
       },
-      () => {
-        // Ignore transient permission or offline errors
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
       }
     );
 
     const topupQuery = query(
       collection(db, 'walletTopupRequests'),
       where('uid', '==', activeUid),
-      limit(40)
+      limit(20)
     );
     const unsubTopups = onSnapshot(
       topupQuery,
@@ -1426,8 +1484,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         setMyTopupRequestsCloud(list);
       },
-      () => {
-        // Ignore offline errors
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
       }
     );
 
@@ -1437,8 +1499,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setMyPartnerAppCloud(snap.exists() ? (snap.data() as PartnerApplicationCloud) : null);
         setPartnerCloudReady(true);
       },
-      () => {
-        // Ignore if user is passenger or offline
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
         setPartnerCloudReady(true);
       }
     );
@@ -1453,26 +1519,34 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       (snap) => {
         setMyPartnerDocsCloud(snap.docs.map((d) => d.data() as PartnerApplicationDocCloud));
       },
-      () => {
-        // Ignore offline errors
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
       }
     );
 
     const unsubOnlinePartners = onSnapshot(
-      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(100)),
+      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(40)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ ...(d.data() as OnlinePartnerCloud), uid: d.data().uid || d.id }))
           .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
         setOnlinePartners(list);
       },
-      () => {
-        // Ignore offline errors
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
       }
     );
 
     const unsubDriverRoutes = onSnapshot(
-      query(collection(db, 'driver_routes'), limit(80)),
+      query(collection(db, 'driver_routes'), limit(35)),
       (snap) => {
         const mapped: DriverRoute[] = snap.docs.map((d) => {
           const data = d.data() as any;
@@ -1548,7 +1622,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setDriverRoutes(mapped);
         setDriverRoutesSyncReady(true);
       },
-      () => {
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
         setDriverRoutesSyncReady(true);
       }
     );
@@ -1561,7 +1640,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubOnlinePartners();
       unsubDriverRoutes();
     };
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified]);
+  }, [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.emailVerified]);
 
   const signInWithGooglePopup = useCallback(
     async (role: 'passenger' | 'partner', city = 'Islamabad', lang: Language = 'en') => {
@@ -3119,7 +3198,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
       window.addEventListener('pr:attendance-updated', onLocalUpdate);
 
-      if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+      if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
         return () => {
           window.removeEventListener('pr:attendance-updated', onLocalUpdate);
         };
@@ -3162,7 +3241,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
           emitMerged(cloudList);
         },
-        () => {
+        (err) => {
+          if (isFirestoreQuotaOrOfflineError(err)) {
+            markFirestoreOffline('unavailable');
+            setFirestoreOnline(false);
+          }
           // Non-fatal fallback to local cache if ride is not yet synced to Firestore
         }
       );
@@ -3172,7 +3255,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsub();
       };
     },
-    [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]
+    [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]
   );
 
   const toggleRideAttendanceDay = useCallback(

@@ -412,13 +412,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   }, [route?.distanceKm, selectedVehicle]);
 
   const { minFare: minInstantFare, maxFare: maxInstantFare } = useMemo(() => {
+    const dist = route?.distanceKm || 5.0;
     return getGoNowOfferBounds(
       selectedVehicle,
       recommendedFare,
       (config?.goNowMinOfferPct ?? 80) / 100,
-      (config?.goNowMaxOfferPct ?? 135) / 100
+      (config?.goNowMaxOfferPct ?? 135) / 100,
+      dist
     );
-  }, [selectedVehicle, recommendedFare, config?.goNowMinOfferPct, config?.goNowMaxOfferPct]);
+  }, [selectedVehicle, recommendedFare, route?.distanceKm, config?.goNowMinOfferPct, config?.goNowMaxOfferPct]);
 
   useEffect(() => {
     setOfferedFare(recommendedFare);
@@ -780,6 +782,21 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             pickup={pickup}
             dropoff={dropoff}
             route={route}
+            fitPadding={
+              instantStep === 'fare_offer' || instantStep === 'searching' || instantStep === 'active'
+                ? {
+                    top: 64,
+                    bottom: Math.round((typeof window !== 'undefined' ? window.innerHeight : 760) * 0.42),
+                    left: 28,
+                    right: 28,
+                  }
+                : null
+            }
+            searchingRadarPickup={
+              instantStep === 'searching' && pickup && Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)
+                ? { lat: pickup.lat, lng: pickup.lng }
+                : null
+            }
             showDemandLayer={instantStep === 'searching'}
             centerPinMode={instantStep === 'pickup_select' || instantStep === 'dropoff_select'}
             hideMarkers={false}
@@ -876,9 +893,9 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
           {instantStep === 'active' && tr(lang, 'Ride confirmed & on the way!', 'رائیڈ کنفرم ہو گئی ہے!')}
         </div>
 
-        {/* BOTTOM SHEET: IN-DRIVE STYLE WORKFLOW */}
-        <div className="absolute bottom-0 inset-x-0 z-30 p-3 sm:p-5">
-          <div className="rounded-ds-3xl border border-ds-border bg-ds-surface/95 text-ds-text shadow-2xl p-4 sm:p-5 space-y-4 backdrop-blur-md">
+        {/* BOTTOM SHEET: SLIM IN-DRIVE STYLE WORKFLOW (KEEPS UPPER MAP CLEAR) */}
+        <div className="absolute bottom-0 inset-x-0 z-30 p-2.5 sm:p-4">
+          <div className="rounded-ds-3xl border border-ds-border bg-ds-surface/96 text-ds-text shadow-2xl p-3 sm:p-4 space-y-2.5 max-h-[45dvh] overflow-y-auto overscroll-contain backdrop-blur-md">
             {/* 1. PICKUP SELECT STEP */}
             {instantStep === 'pickup_select' && (
               <div className="space-y-3.5">
@@ -1067,11 +1084,18 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             {instantStep === 'searching' && (() => {
               const instantWindow = getInstantWindowInfo(activeBooking, lang, nowMs);
               return (
-              <div className="space-y-4">
+              <div className="pr-fade-scale space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-ds-gold-bright/20 border border-ds-gold-bright flex items-center justify-center animate-spin shrink-0">
-                      <Loader2 className="w-5 h-5 text-ds-gold-bright" />
+                    <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
+                      <span className="pr-radar-ring absolute inset-0 rounded-full border-2 border-ds-gold-bright/70" />
+                      <span
+                        className="pr-radar-ring absolute inset-0 rounded-full border border-ds-gold/50"
+                        style={{ animationDelay: '550ms' }}
+                      />
+                      <div className="relative w-9 h-9 rounded-full bg-[#0D0D10] border border-ds-gold-bright flex items-center justify-center shadow-sm">
+                        <Loader2 className="w-4 h-4 text-ds-gold-bright animate-spin" />
+                      </div>
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -1079,8 +1103,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                           {tr(lang, 'Searching for Pro Partners...', 'پرو پارٹنرز کی تلاش جاری ہے...')}
                         </h3>
                         {instantWindow.active && (
-                          <span className="px-2 py-0.5 rounded-full bg-ds-gold-bright/15 border border-ds-gold/60 text-ds-gold-bright font-mono text-ds-2xs font-bold">
-                            {instantWindow.label}
+                          <span className="font-mono text-ds-2xs font-bold text-ds-gold-bright tabular-nums">
+                            · {instantWindow.label}
                           </span>
                         )}
                       </div>
@@ -1099,7 +1123,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         setInstantStep('fare_offer');
                       }
                     }}
-                    className="px-3 py-1.5 rounded-xl border border-red-500/50 text-red-400 text-xs font-semibold hover:bg-red-500/10 shrink-0 disabled:opacity-50"
+                    className="pr-tap px-3 py-1.5 rounded-xl border border-red-500/50 text-red-400 text-xs font-semibold hover:bg-red-500/10 shrink-0 disabled:opacity-50"
                   >
                     {tr(lang, 'Cancel Ride', 'منسوخ کریں')}
                   </button>
@@ -1121,7 +1145,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                   </p>
 
                   {realPendingOffers.length === 0 ? (
-                    <div className={`p-4 rounded-2xl border text-center space-y-2 ${
+                    <div className={`pr-shimmer p-4 rounded-2xl border text-center space-y-2 ${
                       isDark ? 'bg-ds-obsidian-elevated border-zinc-800 text-zinc-400' : 'bg-ds-surface-warm border-zinc-200 text-zinc-600'
                     }`}>
                       <p className="text-xs font-semibold">
@@ -1134,7 +1158,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                       <div className="w-6 h-6 border-2 border-ds-gold-bright border-t-transparent rounded-full animate-spin mx-auto" />
                     </div>
                   ) : (
-                    realPendingOffers.map((offer: any) => {
+                    realPendingOffers.map((offer: any, offerIdx: number) => {
                       const offerFare = Number(offer.amount_pkr || offeredFare);
                       const partnerName = offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر');
                       const selfieUrl = offer.partner_selfie_url || offer.partner_avatar_url || '';
@@ -1142,10 +1166,18 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                       const vehPlate = offer.partner_vehicle_number || '';
                       const rating = Number(offer.partner_rating || 4.9).toFixed(1);
                       const busyOffer = offerBusyId === offer.id;
+                      const staggerClass =
+                        offerIdx === 0
+                          ? 'pr-stagger-1'
+                          : offerIdx === 1
+                          ? 'pr-stagger-2'
+                          : offerIdx === 2
+                          ? 'pr-stagger-3'
+                          : 'pr-stagger-4';
                       return (
                         <div
                           key={offer.id}
-                          className={`p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
+                          className={`pr-slide-up-sm ${staggerClass} p-3.5 rounded-2xl border-2 transition-colors flex items-center justify-between gap-3 ${
                             isDark
                               ? 'bg-ds-obsidian-elevated border-ds-gold/60 hover:border-ds-gold-bright'
                               : 'bg-white border-ds-gold/70 shadow-sm'

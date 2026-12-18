@@ -61,7 +61,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261214-v2';
+const SW_PURGE_VERSION = 'pr-sw-20261218-v3';
 
 sw.skipWaiting();
 clientsClaim();

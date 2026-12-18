@@ -81,23 +81,29 @@ export const D3DemandLayer: React.FC<D3DemandLayerProps> = ({
       private svgEl: SVGSVGElement | null = null;
 
       onAdd() {
-        const panes = this.getPanes();
-        if (!panes) return;
+        try {
+          const panes = this.getPanes();
+          if (!panes) return;
 
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.style.position = 'absolute';
-        svg.style.pointerEvents = 'none';
-        svg.style.overflow = 'visible';
-        svg.setAttribute('aria-label', 'D3 Booking Demand and Surge Layer');
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.style.position = 'absolute';
+          svg.style.pointerEvents = 'none';
+          svg.style.overflow = 'visible';
+          svg.setAttribute('aria-label', 'D3 Booking Demand and Surge Layer');
 
-        const targetPane = panes.overlayMouseTarget || panes.overlayLayer;
-        targetPane.appendChild(svg);
-        this.svgEl = svg;
+          const targetPane = panes.overlayMouseTarget || panes.overlayLayer;
+          if (!targetPane) return;
+          targetPane.appendChild(svg);
+          this.svgEl = svg;
+        } catch {
+          // ignore mid-teardown overlay mount errors
+        }
       }
 
       draw() {
-        const svgEl = this.svgEl;
-        if (!svgEl) return;
+        try {
+          const svgEl = this.svgEl;
+          if (!svgEl) return;
 
         const {
           hotspots: currentHotspots,
@@ -160,15 +166,20 @@ export const D3DemandLayer: React.FC<D3DemandLayerProps> = ({
         // Project hotspots into local SVG pixel space
         const projectedHotspots: ProjectedHotspot[] = [];
         for (const hs of currentHotspots) {
-          const centerPx = projection.fromLatLngToDivPixel(new SafeLatLng(hs.lat, hs.lng));
+          if (!hs || !Number.isFinite(Number(hs.lat)) || !Number.isFinite(Number(hs.lng))) continue;
+          const hsLat = Number(hs.lat);
+          const hsLng = Number(hs.lng);
+          const centerPx = projection.fromLatLngToDivPixel(new SafeLatLng(hsLat, hsLng));
           if (!centerPx) continue;
           const x = centerPx.x - viewLeft;
           const y = centerPx.y - viewTop;
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
           if (x < -300 || x > svgWidth + 300 || y < -300 || y > svgHeight + 300) continue;
 
           // Geographic radius in current zoom pixels
-          const edgeLat = hs.lat + hs.radiusKm / 111.32;
-          const edgePx = projection.fromLatLngToDivPixel(new SafeLatLng(edgeLat, hs.lng));
+          const radiusKm = Number.isFinite(Number(hs.radiusKm)) ? Number(hs.radiusKm) : 3;
+          const edgeLat = hsLat + radiusKm / 111.32;
+          const edgePx = projection.fromLatLngToDivPixel(new SafeLatLng(edgeLat, hsLng));
           const geoPxRadius = edgePx ? Math.abs(centerPx.y - edgePx.y) * 0.42 : 48;
           const pxRadius = Math.max(28, Math.min(220, geoPxRadius));
 
@@ -178,12 +189,14 @@ export const D3DemandLayer: React.FC<D3DemandLayerProps> = ({
         // Project density points
         const projectedPoints: ProjectedPoint[] = [];
         for (const pt of currentPoints) {
-          const px = projection.fromLatLngToDivPixel(new SafeLatLng(pt.lat, pt.lng));
+          if (!pt || !Number.isFinite(Number(pt.lat)) || !Number.isFinite(Number(pt.lng))) continue;
+          const px = projection.fromLatLngToDivPixel(new SafeLatLng(Number(pt.lat), Number(pt.lng)));
           if (!px) continue;
           const x = px.x - viewLeft;
           const y = px.y - viewTop;
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
           if (x < -120 || x > svgWidth + 120 || y < -120 || y > svgHeight + 120) continue;
-          projectedPoints.push({ point: pt, x, y, weight: pt.weight });
+          projectedPoints.push({ point: pt, x, y, weight: Number.isFinite(Number(pt.weight)) ? Number(pt.weight) : 1 });
         }
 
         // D3 scales for demand score, color intensity, and hotspot radius
@@ -379,22 +392,40 @@ export const D3DemandLayer: React.FC<D3DemandLayerProps> = ({
             .attr('font-family', 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace')
             .text(labelText);
         });
+        } catch {
+          // ignore mid-teardown projection/D3 errors inside Maps callback
+        }
       }
 
       onRemove() {
-        if (this.svgEl?.parentNode) {
-          this.svgEl.parentNode.removeChild(this.svgEl);
+        try {
+          if (this.svgEl?.parentNode) {
+            this.svgEl.parentNode.removeChild(this.svgEl);
+          }
+        } catch {
+          // ignore DOM removal errors
+        } finally {
+          this.svgEl = null;
         }
-        this.svgEl = null;
       }
     }
 
-    const overlay = new DemandOverlayView();
-    overlay.setMap(map);
-    overlayRef.current = overlay;
+    let overlay: google.maps.OverlayView | null = null;
+    try {
+      overlay = new DemandOverlayView();
+      overlay.setMap(map);
+      overlayRef.current = overlay;
+    } catch {
+      overlay = null;
+      overlayRef.current = null;
+    }
 
     return () => {
-      overlay.setMap(null);
+      try {
+        overlay?.setMap(null);
+      } catch {
+        // ignore teardown errors
+      }
       if (overlayRef.current === overlay) {
         overlayRef.current = null;
       }
@@ -403,7 +434,11 @@ export const D3DemandLayer: React.FC<D3DemandLayerProps> = ({
 
   // Redraw D3 SVG layer whenever demand metrics, visibility, or selection updates
   useEffect(() => {
-    overlayRef.current?.draw();
+    try {
+      overlayRef.current?.draw();
+    } catch {
+      // ignore redraw errors before projection settles
+    }
   }, [hotspots, points, visible, audience, interactive, selectedHotspotId]);
 
   return null;

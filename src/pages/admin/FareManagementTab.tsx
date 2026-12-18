@@ -18,12 +18,15 @@ import {
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import { apiRequest } from '../../utils/api';
-import type { FleetCategory, Language } from '../../types';
+import { DEFAULT_PICK_AND_DROP_MIN_LOCKS } from '../../utils/scheduledFarePricing';
+import type { FleetCategory, Language, UiControlsConfig } from '../../types';
 
 interface FareManagementTabProps {
   fleet: FleetCategory[];
   settings: Record<string, string>;
+  uiControls?: UiControlsConfig;
   lang?: Language;
+  onSyncMonthlyMinLocks?: (locks: Record<string, number>) => Promise<void>;
   onReload: () => Promise<void>;
   onShowToast: (msg: string, type?: ToastType) => void;
 }
@@ -31,7 +34,9 @@ interface FareManagementTabProps {
 export const FareManagementTab: React.FC<FareManagementTabProps> = ({
   fleet,
   settings,
+  uiControls,
   lang = 'en',
+  onSyncMonthlyMinLocks,
   onReload,
   onShowToast,
 }) => {
@@ -65,21 +70,29 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     cancellation_penalty_enabled: settings.cancellation_penalty_enabled || '1',
     driver_cancel_enabled: settings.driver_cancel_enabled || '0',
     // Exact user-specified cross-calculation tariff rules
-    rate_economy_pick_drop_min: settings.rate_economy_pick_drop_min || '35',
-    rate_economy_pick_drop_max: settings.rate_economy_pick_drop_max || '45',
-    rate_economy_ride_share_min: settings.rate_economy_ride_share_min || '30',
-    rate_economy_ride_share_max: settings.rate_economy_ride_share_max || '40',
-    rate_economy_fuel_share_min: settings.rate_economy_fuel_share_min || '20',
-    rate_economy_fuel_share_max: settings.rate_economy_fuel_share_max || '30',
+    rate_economy_pick_drop_min: settings.rate_economy_pick_drop_min || '25',
+    rate_economy_pick_drop_max: settings.rate_economy_pick_drop_max || '35',
+    rate_economy_ride_share_min: settings.rate_economy_ride_share_min || '20',
+    rate_economy_ride_share_max: settings.rate_economy_ride_share_max || '30',
+    rate_economy_fuel_share_min: settings.rate_economy_fuel_share_min || '18',
+    rate_economy_fuel_share_max: settings.rate_economy_fuel_share_max || '28',
     rate_comfort_addon_per_km: settings.rate_comfort_addon_per_km || '5',
     rate_sedan_addon_per_km: settings.rate_sedan_addon_per_km || '20',
     rate_luxury_multiplier_pct: settings.rate_luxury_multiplier_pct || '10',
+    rate_comfort_pick_drop_min: settings.rate_comfort_pick_drop_min || '30',
+    rate_comfort_pick_drop_max: settings.rate_comfort_pick_drop_max || '40',
+    rate_comfort_plus_pick_drop_min: settings.rate_comfort_plus_pick_drop_min || '40',
+    rate_comfort_plus_pick_drop_max: settings.rate_comfort_plus_pick_drop_max || '50',
+    rate_luxury_pick_drop_min: settings.rate_luxury_pick_drop_min || '70',
+    rate_luxury_pick_drop_max: settings.rate_luxury_pick_drop_max || '100',
     rate_van_7_min: settings.rate_van_7_min || '20',
     rate_van_7_max: settings.rate_van_7_max || '30',
+    rate_van_12_min: settings.rate_van_12_min || '20',
+    rate_van_12_max: settings.rate_van_12_max || '30',
     rate_van_15_min: settings.rate_van_15_min || '15',
     rate_van_15_max: settings.rate_van_15_max || '25',
-    rate_coaster_min: settings.rate_coaster_min || '12',
-    rate_coaster_max: settings.rate_coaster_max || '25',
+    rate_coaster_min: settings.rate_coaster_min || '10',
+    rate_coaster_max: settings.rate_coaster_max || '20',
     min_partner_wallet_pkr: settings.min_partner_wallet_pkr || '500',
     min_monthly_partner_wallet_pkr: settings.min_monthly_partner_wallet_pkr || '0',
     instant_commission_pct: settings.instant_commission_pct || '15',
@@ -89,6 +102,39 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     monthly_escrow_mode: settings.monthly_escrow_mode || 'per_duty_release',
     monthly_request_expiry_hours: settings.monthly_request_expiry_hours || '24',
     require_driver_proximity_for_arrived: settings.require_driver_proximity_for_arrived || '0',
+    min_lock_economy:
+      settings.min_lock_economy ||
+      String(uiControls?.monthlyPickDropMinLocks?.economy ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.economy),
+    min_lock_comfort:
+      settings.min_lock_comfort ||
+      String(uiControls?.monthlyPickDropMinLocks?.comfort ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.comfort),
+    min_lock_comfort_plus:
+      settings.min_lock_comfort_plus ||
+      String(uiControls?.monthlyPickDropMinLocks?.['comfort-plus'] ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['comfort-plus']),
+    min_lock_sedan:
+      settings.min_lock_sedan ||
+      String(uiControls?.monthlyPickDropMinLocks?.sedan ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.sedan),
+    min_lock_suv:
+      settings.min_lock_suv ||
+      String(uiControls?.monthlyPickDropMinLocks?.suv ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.suv),
+    min_lock_premium:
+      settings.min_lock_premium ||
+      String(uiControls?.monthlyPickDropMinLocks?.premium ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.premium),
+    min_lock_luxury:
+      settings.min_lock_luxury ||
+      String(uiControls?.monthlyPickDropMinLocks?.luxury ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.luxury),
+    min_lock_van_7:
+      settings.min_lock_van_7 ||
+      String(uiControls?.monthlyPickDropMinLocks?.['van-7'] ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-7']),
+    min_lock_van_12:
+      settings.min_lock_van_12 ||
+      String(uiControls?.monthlyPickDropMinLocks?.['van-12'] ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-12']),
+    min_lock_van_15:
+      settings.min_lock_van_15 ||
+      String(uiControls?.monthlyPickDropMinLocks?.['van-15'] ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-15']),
+    min_lock_coaster:
+      settings.min_lock_coaster ||
+      String(uiControls?.monthlyPickDropMinLocks?.coaster ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.coaster),
   }));
   const setLocalSettings: React.Dispatch<React.SetStateAction<Record<string, string>>> = (updater) => {
     isDirtyRef.current = true;
@@ -129,8 +175,41 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
         settings.monthly_request_expiry_hours || prev.monthly_request_expiry_hours || '24',
       require_driver_proximity_for_arrived:
         settings.require_driver_proximity_for_arrived || prev.require_driver_proximity_for_arrived || '0',
+      min_lock_economy:
+        settings.min_lock_economy ||
+        String(uiControls?.monthlyPickDropMinLocks?.economy ?? prev.min_lock_economy ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.economy),
+      min_lock_comfort:
+        settings.min_lock_comfort ||
+        String(uiControls?.monthlyPickDropMinLocks?.comfort ?? prev.min_lock_comfort ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.comfort),
+      min_lock_comfort_plus:
+        settings.min_lock_comfort_plus ||
+        String(uiControls?.monthlyPickDropMinLocks?.['comfort-plus'] ?? prev.min_lock_comfort_plus ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['comfort-plus']),
+      min_lock_sedan:
+        settings.min_lock_sedan ||
+        String(uiControls?.monthlyPickDropMinLocks?.sedan ?? prev.min_lock_sedan ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.sedan),
+      min_lock_suv:
+        settings.min_lock_suv ||
+        String(uiControls?.monthlyPickDropMinLocks?.suv ?? prev.min_lock_suv ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.suv),
+      min_lock_premium:
+        settings.min_lock_premium ||
+        String(uiControls?.monthlyPickDropMinLocks?.premium ?? prev.min_lock_premium ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.premium),
+      min_lock_luxury:
+        settings.min_lock_luxury ||
+        String(uiControls?.monthlyPickDropMinLocks?.luxury ?? prev.min_lock_luxury ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.luxury),
+      min_lock_van_7:
+        settings.min_lock_van_7 ||
+        String(uiControls?.monthlyPickDropMinLocks?.['van-7'] ?? prev.min_lock_van_7 ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-7']),
+      min_lock_van_12:
+        settings.min_lock_van_12 ||
+        String(uiControls?.monthlyPickDropMinLocks?.['van-12'] ?? prev.min_lock_van_12 ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-12']),
+      min_lock_van_15:
+        settings.min_lock_van_15 ||
+        String(uiControls?.monthlyPickDropMinLocks?.['van-15'] ?? prev.min_lock_van_15 ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-15']),
+      min_lock_coaster:
+        settings.min_lock_coaster ||
+        String(uiControls?.monthlyPickDropMinLocks?.coaster ?? prev.min_lock_coaster ?? DEFAULT_PICK_AND_DROP_MIN_LOCKS.coaster),
     }));
-  }, [settings]);
+  }, [settings, uiControls?.monthlyPickDropMinLocks]);
 
   const openEditTariff = (f: FleetCategory) => {
     setEditingFleet(f);
@@ -182,11 +261,35 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     e.preventDefault();
     setSavingSettings(true);
     try {
-      await apiRequest('/api/admin/settings', {
-        method: 'PUT',
-        role: 'admin',
-        body: localSettings,
-      });
+      try {
+        await apiRequest('/api/admin/settings', {
+          method: 'PUT',
+          role: 'admin',
+          body: localSettings,
+        });
+      } catch (apiErr: any) {
+        // Still allow cloud uiControls sync even if backend settings API isn't reachable
+        if (!onSyncMonthlyMinLocks) throw apiErr;
+      }
+      if (onSyncMonthlyMinLocks) {
+        const cleanLock = (raw: string | undefined, fallback: number) => {
+          const n = Math.round(Number(raw));
+          return Number.isFinite(n) && n >= 1000 ? n : fallback;
+        };
+        await onSyncMonthlyMinLocks({
+          economy: cleanLock(localSettings.min_lock_economy, DEFAULT_PICK_AND_DROP_MIN_LOCKS.economy),
+          comfort: cleanLock(localSettings.min_lock_comfort, DEFAULT_PICK_AND_DROP_MIN_LOCKS.comfort),
+          'comfort-plus': cleanLock(localSettings.min_lock_comfort_plus, DEFAULT_PICK_AND_DROP_MIN_LOCKS['comfort-plus']),
+          sedan: cleanLock(localSettings.min_lock_sedan, DEFAULT_PICK_AND_DROP_MIN_LOCKS.sedan),
+          suv: cleanLock(localSettings.min_lock_suv, DEFAULT_PICK_AND_DROP_MIN_LOCKS.suv),
+          premium: cleanLock(localSettings.min_lock_premium, DEFAULT_PICK_AND_DROP_MIN_LOCKS.premium),
+          luxury: cleanLock(localSettings.min_lock_luxury, DEFAULT_PICK_AND_DROP_MIN_LOCKS.luxury),
+          'van-7': cleanLock(localSettings.min_lock_van_7, DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-7']),
+          'van-12': cleanLock(localSettings.min_lock_van_12, DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-12']),
+          'van-15': cleanLock(localSettings.min_lock_van_15, DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-15']),
+          coaster: cleanLock(localSettings.min_lock_coaster, DEFAULT_PICK_AND_DROP_MIN_LOCKS.coaster),
+        });
+      }
       lastSavedAtRef.current = Date.now();
       isDirtyRef.current = false;
       try {
@@ -197,8 +300,8 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       onShowToast(
         tr(
           lang,
-          'Global fare rules and negotiation bounds saved successfully.',
-          'عالمی کرایہ قوانین اور بات چیت کی حدود کامیابی سے محفوظ ہو گئیں۔'
+          'Global fare rules and per-vehicle minimum monthly locks saved & synced.',
+          'عالمی کرایہ قوانین اور ہر گاڑی کے کم از کم ماہانہ لاک محفوظ اور سنک ہو گئے۔'
         ),
         'success'
       );
@@ -213,6 +316,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     }
   };
 
+  const sampleEconLock = Math.max(1000, Math.round(Number(localSettings.min_lock_economy || 15000)));
   const sampleMonthlyReturnMult = Number(localSettings.return_journey_multiplier || 1.85);
   const sampleEconPickDropMid = Math.round(
     (Number(localSettings.rate_economy_pick_drop_min || 35) + Number(localSettings.rate_economy_pick_drop_max || 45)) / 2
@@ -223,7 +327,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
   const sampleEconFuelShareMid = Math.round(
     (Number(localSettings.rate_economy_fuel_share_min || 20) + Number(localSettings.rate_economy_fuel_share_max || 30)) / 2
   );
-  const preview18kmPickDrop = Math.max(15000, Math.round(18 * sampleEconPickDropMid * sampleMonthlyReturnMult * 22));
+  const preview18kmPickDrop = Math.max(sampleEconLock, Math.round(18 * sampleEconPickDropMid * sampleMonthlyReturnMult * 22));
   const preview18kmRideShare = Math.round(18 * sampleEconRideShareMid * sampleMonthlyReturnMult * 22);
   const preview18kmFuelShare = Math.round(18 * sampleEconFuelShareMid * sampleMonthlyReturnMult * 22);
 
@@ -326,7 +430,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   fareScope === 'monthly' ? 'text-zinc-300' : 'text-zinc-500'
                 }`}
               >
-                {tr(lang, 'Pick & Drop (Rs 15k min), Ride/Fuel Sharing, Vans & Escrow', 'پک اینڈ ڈراپ (15 ہزار لاک)، رائیڈ/فیول شیئرنگ اور ایسکرو')}
+                {tr(lang, 'Pick & Drop (Per-Car Min Lock), Ride/Fuel Sharing, Vans & Escrow', 'پک اینڈ ڈراپ (ہر گاڑی کا کم از کم لاک)، رائیڈ/فیول شیئرنگ اور ایسکرو')}
               </span>
             </div>
           </div>
@@ -690,7 +794,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
          ===================================================================== */}
       {fareScope === 'monthly' && (
         <>
-          {/* Live 18 km · 22-Day · 2-Way Monthly Calculation Preview & Rs. 15,000 Floor Notice */}
+          {/* Live 18 km · 22-Day · 2-Way Monthly Calculation Preview & Per-Vehicle Lock Notice */}
           <div className="bg-white rounded-3xl border border-[#DDD5C1] shadow-sm p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -698,12 +802,12 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   {tr(lang, 'Monthly Pick & Drop — Live Fare Preview (18 km · 22 Days · 2-Way)', 'ماہانہ پک اینڈ ڈراپ — لائیو کرایہ حساب (18 کلومیٹر · 22 دن · دو طرفہ)')}
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  {tr(lang, 'Verify exact Economy monthly totals before saving. Pick & Drop is strictly locked at minimum Rs. 15,000/month.', 'محفوظ کرنے سے پہلے اکانومی گاڑی کا ماہانہ کرایہ چیک کریں۔ پک اینڈ ڈراپ کم از کم 15,000 روپے پر لاک ہے۔')}
+                  {tr(lang, 'Each vehicle category enforces its own minimum monthly lock and increases automatically as route distance rises.', 'ہر گاڑی کیٹیگری پر اس کا اپنا کم از کم ماہانہ لاک لاگو ہوتا ہے اور زیادہ فاصلے پر کرایہ خودکار بڑھتا ہے۔')}
                 </p>
               </div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FFF9E6] border border-[#E5CF8B] text-[#8F6400] text-xs font-extrabold">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                {tr(lang, 'Pick & Drop Lock: Min Rs. 15,000', 'پک اینڈ ڈراپ لاک: کم از کم 15,000 روپے')}
+                {tr(lang, `Economy Min Lock: Rs. ${sampleEconLock.toLocaleString()}`, `اکانومی کم از کم لاک: Rs. ${sampleEconLock.toLocaleString()}`)}
               </span>
             </div>
 
@@ -716,7 +820,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   Rs. {preview18kmPickDrop.toLocaleString()}/mo
                 </span>
                 <span className="text-[11px] text-zinc-600 font-mono">
-                  Rs {localSettings.rate_economy_pick_drop_min}–{localSettings.rate_economy_pick_drop_max}/km · Min Rs 15,000
+                  Rs {localSettings.rate_economy_pick_drop_min}–{localSettings.rate_economy_pick_drop_max}/km · Min Rs {sampleEconLock.toLocaleString()}
                 </span>
               </div>
               <div className="rounded-2xl border border-[#DDD5C1] bg-[#FAF8F2] p-3.5">
@@ -936,7 +1040,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                 <div className="space-y-2">
                   <div>
                     <label className="block text-zinc-700 font-semibold mb-1">
-                      {tr(lang, '7-Seater Van: PKR / km', '7 سیٹر وین: روپے / کلومیٹر')}
+                      {tr(lang, '7-Seater Van (Pick & Drop Only): PKR / km', '7 سیٹر وین (صرف پک اینڈ ڈراپ): روپے / کلومیٹر')}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -962,7 +1066,33 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
                   <div>
                     <label className="block text-zinc-700 font-semibold mb-1">
-                      {tr(lang, '15-Seater Van: PKR / km', '15 سیٹر وین: روپے / کلومیٹر')}
+                      {tr(lang, '12-Seater HiAce (Pick & Drop Only): PKR / km', '12 سیٹر ہائی ایس (صرف پک اینڈ ڈراپ): روپے / کلومیٹر')}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        value={localSettings.rate_van_12_min}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_van_12_min: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Min 20', 'کم از کم 20')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        value={localSettings.rate_van_12_max}
+                        onChange={(e) =>
+                          setLocalSettings((s) => ({ ...s, rate_van_12_max: e.target.value }))
+                        }
+                        placeholder={tr(lang, 'Max 30', 'زیادہ سے زیادہ 30')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, '15-Seater Van (Pick & Drop Only): PKR / km', '15 سیٹر وین (صرف پک اینڈ ڈراپ): روپے / کلومیٹر')}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -988,7 +1118,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
 
                   <div>
                     <label className="block text-zinc-700 font-semibold mb-1">
-                      {tr(lang, 'Coaster (28-Seater): PKR / km', 'کوسٹر (28 سیٹر): روپے / کلومیٹر')}
+                      {tr(lang, 'Coaster 28-Seater (Pick & Drop Only): PKR / km', 'کوسٹر 28 سیٹر (صرف پک اینڈ ڈراپ): روپے / کلومیٹر')}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -997,7 +1127,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                         onChange={(e) =>
                           setLocalSettings((s) => ({ ...s, rate_coaster_min: e.target.value }))
                         }
-                        placeholder={tr(lang, 'Min 12', 'کم از کم 12')}
+                        placeholder={tr(lang, 'Min 10', 'کم از کم 10')}
                         className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
                       />
                       <input
@@ -1006,7 +1136,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                         onChange={(e) =>
                           setLocalSettings((s) => ({ ...s, rate_coaster_max: e.target.value }))
                         }
-                        placeholder={tr(lang, 'Max 25', 'زیادہ سے زیادہ 25')}
+                        placeholder={tr(lang, 'Max 20', 'زیادہ سے زیادہ 20')}
                         className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDD5C1] bg-white font-mono text-xs font-bold"
                       />
                     </div>
@@ -1168,6 +1298,54 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                     }
                     className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white font-mono font-bold text-xs"
                   />
+                </div>
+              </div>
+
+              {/* PER-VEHICLE PICK & DROP MINIMUM MONTHLY LOCKS */}
+              <div className="md:col-span-2 lg:col-span-3 p-4 rounded-2xl bg-[#FFFDF7] border border-[#E5CF8B] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8F6400]">
+                    <ShieldCheck className="w-4 h-4 text-[#B78216]" />
+                    {tr(lang, 'Pick & Drop Minimum Monthly Locks (Per Vehicle Category)', 'پک اینڈ ڈراپ کم از کم ماہانہ لاک (ہر گاڑی کے لیے الگ)')}
+                  </div>
+                  <span className="text-[11px] font-semibold text-zinc-600">
+                    {tr(lang, 'Short routes use this floor; longer km routes scale higher automatically.', 'کم فاصلے پر یہ کم از کم لاک لاگو ہوگا؛ زیادہ کلومیٹر پر کرایہ خودکار بڑھ جائے گا۔')}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  {[
+                    { key: 'min_lock_economy', labelEn: 'Economy / Mini', labelUr: 'اکانومی / منی', def: '15000' },
+                    { key: 'min_lock_comfort', labelEn: 'Comfort', labelUr: 'کمفرٹ', def: '18000' },
+                    { key: 'min_lock_comfort_plus', labelEn: 'Comfort Plus', labelUr: 'کمفرٹ پلس', def: '21000' },
+                    { key: 'min_lock_sedan', labelEn: 'Sedan', labelUr: 'سیڈان', def: '25000' },
+                    { key: 'min_lock_suv', labelEn: 'SUV', labelUr: 'ایس یو وی', def: '30000' },
+                    { key: 'min_lock_premium', labelEn: 'Premium', labelUr: 'پریمیم', def: '35000' },
+                    { key: 'min_lock_luxury', labelEn: 'Luxury', labelUr: 'لگژری', def: '45000' },
+                    { key: 'min_lock_van_7', labelEn: '7-Seater Van', labelUr: '7 سیٹر وین', def: '9000' },
+                    { key: 'min_lock_van_12', labelEn: '12-Seater Van', labelUr: '12 سیٹر وین', def: '9000' },
+                    { key: 'min_lock_van_15', labelEn: '15-Seater Van', labelUr: '15 سیٹر وین', def: '7500' },
+                    { key: 'min_lock_coaster', labelEn: 'Coaster', labelUr: 'کوسٹر', def: '5500' },
+                  ].map((item) => (
+                    <div key={item.key} className="rounded-xl border border-[#E6D9B5] bg-white p-2.5">
+                      <label className="block text-[11px] font-bold text-zinc-700 mb-1 truncate">
+                        {tr(lang, item.labelEn, item.labelUr)}
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-[10px] font-bold text-zinc-400">Rs</span>
+                        <input
+                          type="number"
+                          min={1000}
+                          step={500}
+                          value={localSettings[item.key] ?? item.def}
+                          onChange={(e) =>
+                            setLocalSettings((s) => ({ ...s, [item.key]: e.target.value }))
+                          }
+                          className="w-full px-2 py-1 rounded-lg border border-[#DDD5C1] bg-[#FAF8F2] font-mono text-xs font-extrabold text-[#0D0D10] tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

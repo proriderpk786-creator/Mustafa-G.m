@@ -140,6 +140,12 @@ interface StreetMapProps {
   onNavMetrics?: (metrics: { distanceKm: number; durationMin: number; hasTraffic: boolean } | null) => void;
   /** Render Pickup (1), intermediate waypoints (2..N-1), and Drop-off (N) as sequential numbered badges */
   numberedSequentialMarkers?: boolean;
+  /** Play gentle intro camera settle when the map opens */
+  cinematicIntro?: boolean;
+  /** Optional viewport inset padding (px) so routes & pins frame cleanly above bottom sheets / below headers */
+  fitPadding?: { top?: number; bottom?: number; left?: number; right?: number } | null;
+  /** When set during live ride search, starts zoomed close on pickup and progressively zooms out smoothly */
+  searchingRadarPickup?: { lat: number; lng: number } | null;
 }
 
 type VehicleMarkerKind = 'bike' | 'rickshaw' | 'van' | 'coaster' | 'car';
@@ -354,6 +360,10 @@ const MapController: React.FC<{
   hotspots: DemandHotspot[];
   d3Active: boolean;
   focusTarget?: MapFocusTarget | null;
+  cinematicIntro?: boolean;
+  initialZoom?: number;
+  fitPadding?: { top?: number; bottom?: number; left?: number; right?: number } | null;
+  searchingRadarPickup?: { lat: number; lng: number } | null;
   isFullscreen: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
   centerPinMode?: boolean;
@@ -362,6 +372,7 @@ const MapController: React.FC<{
   onLocateUser?: (lat: number, lng: number) => void;
   setGpsNotice: (msg: string | null) => void;
   onNavMetrics?: (metrics: { distanceKm: number; durationMin: number; hasTraffic: boolean } | null) => void;
+  onGlidePinPhaseChange?: (phase: 'idle' | 'gliding' | 'landed') => void;
   mapActionsRef: React.MutableRefObject<{
     zoomIn: () => void;
     zoomOut: () => void;
@@ -382,6 +393,10 @@ const MapController: React.FC<{
   hotspots,
   d3Active,
   focusTarget,
+  cinematicIntro = false,
+  initialZoom = 15,
+  fitPadding = null,
+  searchingRadarPickup = null,
   isFullscreen,
   containerRef,
   centerPinMode,
@@ -390,12 +405,16 @@ const MapController: React.FC<{
   onLocateUser,
   setGpsNotice,
   onNavMetrics,
+  onGlidePinPhaseChange,
   mapActionsRef,
 }) => {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
   const mapsLib = useMapsLibrary('maps');
   const coreLib = useMapsLibrary('core');
+  const onGlidePinPhaseChangeRef = useRef(onGlidePinPhaseChange);
+  onGlidePinPhaseChangeRef.current = onGlidePinPhaseChange;
+  const glideSettleTimerRef = useRef<number>(0);
 
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
   const liveNavPolylinesRef = useRef<google.maps.Polyline[]>([]);
@@ -413,6 +432,9 @@ const MapController: React.FC<{
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({ lat: center[0], lng: center[1] });
   const userGestureActiveRef = useRef(false);
   const programmaticMoveUntilRef = useRef<number>(0);
+  const cameraAnimRafRef = useRef<number>(0);
+  const didCinematicIntroRef = useRef<boolean>(false);
+  const lastFocusTsRef = useRef<number>(0);
 
   // Guardrail against duplicate / looping Routes API calls
   const inFlightMainKeyRef = useRef<string | null>(null);
@@ -486,6 +508,270 @@ const MapController: React.FC<{
     };
   }, [map, mapsLib, liveRouteTarget, fitFocusMode]);
 
+  const radarUserTouchedRef = useRef(false);
+
+  // Fast, Silky Zero-Stutter Camera Glide Helper (flat 2D camera, crisp cubic ease-out, no heavy 3D tilt jank)
+  const runCinematicFlyTo = React.useCallback(
+    (
+      targetLat: number,
+      targetLng: number,
+      targetZoom: number,
+      options?: { aerialStart?: boolean; durationMs?: number }
+    ) => {
+      if (!map) return;
+      if (cameraAnimRafRef.current) {
+        window.cancelAnimationFrame(cameraAnimRafRef.current);
+        cameraAnimRafRef.current = 0;
+      }
+      if (glideSettleTimerRef.current) {
+        window.clearTimeout(glideSettleTimerRef.current);
+        glideSettleTimerRef.current = 0;
+      }
+      const curCenter = map.getCenter();
+      const curLat = curCenter?.lat() ?? targetLat;
+      const curLng = curCenter?.lng() ?? targetLng;
+      const curZoom = map.getZoom() ?? targetZoom;
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const shouldShowPinGlide = Boolean((options as any)?.pinLockGlide) && !centerPinMode;
+      const alreadyClose =
+        !options?.aerialStart &&
+        !shouldShowPinGlide &&
+        Math.abs(curLat - targetLat) < 0.00018 &&
+        Math.abs(curLng - targetLng) < 0.00018 &&
+        Math.abs(curZoom - targetZoom) < 0.15;
+
+      if (prefersReduced || alreadyClose) {
+        programmaticMoveUntilRef.current = Date.now() + 350;
+        syncedCenterRef.current = { lat: targetLat, lng: targetLng };
+        if (typeof (map as any).moveCamera === 'function') {
+          (map as any).moveCamera({
+            center: { lat: targetLat, lng: targetLng },
+            zoom: targetZoom,
+            heading: 0,
+            tilt: 0,
+          });
+        } else {
+          map.panTo({ lat: targetLat, lng: targetLng });
+          map.setZoom(targetZoom);
+        }
+        onGlidePinPhaseChangeRef.current?.('idle');
+        return;
+      }
+
+      const aerialStart = Boolean(options?.aerialStart);
+      const rawDistDeg = Math.hypot(targetLat - curLat, targetLng - curLng);
+      // Guarantee a brisk sideways street swoosh underneath the fixed center pin even when GPS is nearby
+      const needsSideSwoosh = aerialStart || (shouldShowPinGlide && rawDistDeg < 0.006);
+      const startLat = aerialStart
+        ? targetLat + 0.018
+        : needsSideSwoosh
+        ? targetLat + 0.0095
+        : curLat;
+      const startLng = aerialStart
+        ? targetLng - 0.034
+        : needsSideSwoosh
+        ? targetLng - 0.019
+        : curLng;
+      const startZoom = aerialStart
+        ? Math.max(12.2, targetZoom - 2.6)
+        : needsSideSwoosh
+        ? Math.max(13.6, targetZoom - 1.5)
+        : curZoom;
+      const distDeg = Math.hypot(targetLat - startLat, targetLng - startLng);
+      const defaultDuration = aerialStart
+        ? 860
+        : distDeg > 0.04
+        ? 880
+        : distDeg > 0.01
+        ? 760
+        : 640;
+      const durationMs = Math.min(960, options?.durationMs ?? defaultDuration);
+      const zoomDip =
+        !aerialStart && !needsSideSwoosh && distDeg > 0.015
+          ? Math.min(1.6, Math.max(0.45, distDeg * 18))
+          : 0;
+      // Strictly flat 2D camera glide (no 3D tilt/heading wobble) so the center pin never shifts off target
+      const startTilt = 0;
+      const startHeading = 0;
+
+      if (shouldShowPinGlide) {
+        onGlidePinPhaseChangeRef.current?.('gliding');
+      }
+
+      const startTime = performance.now();
+      programmaticMoveUntilRef.current = Date.now() + durationMs + 340;
+      syncedCenterRef.current = { lat: targetLat, lng: targetLng };
+
+      const tick = (now: number) => {
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / durationMs);
+        // Fast-launch quint/expo ease-out: streets race swiftly ("shrrr") under the locked pin & snap cleanly
+        const ease =
+          t >= 1
+            ? 1
+            : aerialStart || needsSideSwoosh
+            ? 1 - Math.pow(2, -9.5 * t)
+            : 1 - Math.pow(1 - t, 4.2);
+        const lat = startLat + (targetLat - startLat) * ease;
+        const lng = startLng + (targetLng - startLng) * ease;
+        const baseZ = startZoom + (targetZoom - startZoom) * ease;
+        const z = zoomDip > 0 ? Math.max(10.8, baseZ - zoomDip * Math.sin(t * Math.PI)) : baseZ;
+        const tilt = startTilt > 0 ? startTilt * Math.pow(1 - t, 2.2) : 0;
+        const heading = startHeading !== 0 ? startHeading * Math.pow(1 - t, 2.4) : 0;
+
+        programmaticMoveUntilRef.current = Date.now() + 300;
+        try {
+          if (typeof (map as any).moveCamera === 'function') {
+            (map as any).moveCamera({
+              center: { lat, lng },
+              zoom: z,
+              heading,
+              tilt,
+            });
+          } else {
+            map.setCenter({ lat, lng });
+            map.setZoom(z);
+          }
+        } catch {
+          // ignore mid-unmount camera errors
+        }
+
+        if (t < 1) {
+          cameraAnimRafRef.current = window.requestAnimationFrame(tick);
+        } else {
+          cameraAnimRafRef.current = 0;
+          syncedCenterRef.current = { lat: targetLat, lng: targetLng };
+          if (shouldShowPinGlide) {
+            onGlidePinPhaseChangeRef.current?.('landed');
+            glideSettleTimerRef.current = window.setTimeout(() => {
+              onGlidePinPhaseChangeRef.current?.('idle');
+            }, 440);
+          }
+        }
+      };
+
+      cameraAnimRafRef.current = window.requestAnimationFrame(tick);
+    },
+    [map, centerPinMode]
+  );
+
+  // Cancel camera glide & progressive radar zoom-out immediately if user touches/drags the map
+  useEffect(() => {
+    if (!map) return;
+    const gEvent = (window as any).google?.maps?.event;
+    if (!gEvent) return;
+    const cancelOnDrag = gEvent.addListener(map, 'dragstart', () => {
+      if (cameraAnimRafRef.current) {
+        window.cancelAnimationFrame(cameraAnimRafRef.current);
+        cameraAnimRafRef.current = 0;
+      }
+      if (glideSettleTimerRef.current) {
+        window.clearTimeout(glideSettleTimerRef.current);
+        glideSettleTimerRef.current = 0;
+      }
+      onGlidePinPhaseChangeRef.current?.('idle');
+      userGestureActiveRef.current = true;
+      radarUserTouchedRef.current = true;
+    });
+    return () => {
+      gEvent.removeListener(cancelOnDrag);
+      if (cameraAnimRafRef.current) {
+        window.cancelAnimationFrame(cameraAnimRafRef.current);
+        cameraAnimRafRef.current = 0;
+      }
+      if (glideSettleTimerRef.current) {
+        window.clearTimeout(glideSettleTimerRef.current);
+        glideSettleTimerRef.current = 0;
+      }
+    };
+  }, [map]);
+
+  // Fast 2D intro swoosh: map races swiftly from underneath right onto the stationary center pin
+  useEffect(() => {
+    if (!map || !cinematicIntro || didCinematicIntroRef.current || searchingRadarPickup) return;
+    didCinematicIntroRef.current = true;
+    if (focusTarget?.ts) {
+      lastFocusTsRef.current = focusTarget.ts;
+    }
+    const timer = window.setTimeout(() => {
+      (runCinematicFlyTo as any)(center[0], center[1], initialZoom || 16.2, {
+        aerialStart: true,
+        pinLockGlide: !centerPinMode,
+        durationMs: 780,
+      });
+    }, 35);
+    return () => window.clearTimeout(timer);
+  }, [map, cinematicIntro, center[0], center[1], initialZoom, searchingRadarPickup, centerPinMode, focusTarget?.ts, runCinematicFlyTo]);
+
+  // Progressive Radar Zoom-Out from Pickup during Live Driver Search
+  // Starts zoomed closely onto pickup (framed cleanly in visible upper map space above the bottom sheet)
+  // and gently eases zoom out step-by-step so the search area opens up smoothly.
+  useEffect(() => {
+    if (!map || !searchingRadarPickup || !isValidGpsCoord(searchingRadarPickup.lat, searchingRadarPickup.lng)) {
+      radarUserTouchedRef.current = false;
+      return;
+    }
+    radarUserTouchedRef.current = false;
+    didCinematicIntroRef.current = true;
+    const pLat = Number(searchingRadarPickup.lat);
+    const pLng = Number(searchingRadarPickup.lng);
+
+    const getFramedCenter = (z: number) => {
+      const topPad = Number(fitPadding?.top ?? 72);
+      const bottomPad = Number(fitPadding?.bottom ?? 250);
+      const offsetPx = Math.max(0, (bottomPad - topPad) * 0.5);
+      const metersPerPx =
+        (156543.03392 * Math.cos((pLat * Math.PI) / 180)) / Math.pow(2, z);
+      const deltaLat = (offsetPx * metersPerPx) / 111320;
+      return { lat: pLat - deltaLat, lng: pLng };
+    };
+
+    const zoomSteps = [16.2, 15.4, 14.6, 13.8, 13.1];
+    let stepIdx = 0;
+
+    // Step 0: immediately lock closely onto pickup in the open upper half
+    const c0 = getFramedCenter(zoomSteps[0]);
+    programmaticMoveUntilRef.current = Date.now() + 500;
+    if (typeof (map as any).moveCamera === 'function') {
+      (map as any).moveCamera({ center: c0, zoom: zoomSteps[0], heading: 0, tilt: 0 });
+    } else {
+      map.setCenter(c0);
+      map.setZoom(zoomSteps[0]);
+    }
+
+    const interval = window.setInterval(() => {
+      if (radarUserTouchedRef.current) {
+        window.clearInterval(interval);
+        return;
+      }
+      stepIdx += 1;
+      if (stepIdx >= zoomSteps.length) {
+        window.clearInterval(interval);
+        return;
+      }
+      const nextZoom = zoomSteps[stepIdx];
+      const nextCenter = getFramedCenter(nextZoom);
+      runCinematicFlyTo(nextCenter.lat, nextCenter.lng, nextZoom, {
+        aerialStart: false,
+        durationMs: 520,
+      });
+    }, 3200);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [
+    map,
+    searchingRadarPickup?.lat,
+    searchingRadarPickup?.lng,
+    fitPadding?.top,
+    fitPadding?.bottom,
+    runCinematicFlyTo,
+  ]);
+
   // Center-pin drag listener
   useEffect(() => {
     if (!map || !centerPinMode) return;
@@ -503,7 +789,7 @@ const MapController: React.FC<{
       const lng = c.lng();
       const prev = syncedCenterRef.current;
       const isProgrammatic = Date.now() < programmaticMoveUntilRef.current;
-      const moved = Math.abs(lat - prev.lat) > 0.00025 || Math.abs(lng - prev.lng) > 0.00025;
+      const moved = Math.abs(lat - prev.lat) > 0.00018 || Math.abs(lng - prev.lng) > 0.00018;
       if (userGestureActiveRef.current || (!isProgrammatic && moved)) {
         userGestureActiveRef.current = false;
         syncedCenterRef.current = { lat, lng };
@@ -518,7 +804,7 @@ const MapController: React.FC<{
     };
   }, [map, centerPinMode]);
 
-  // Keep map centered when centerPinMode center prop updates externally
+  // Keep map centered when centerPinMode center prop updates externally (skip drag-originated updates)
   useEffect(() => {
     if (!map || !centerPinMode) return;
     const targetLat = center[0];
@@ -526,32 +812,30 @@ const MapController: React.FC<{
     const prev = syncedCenterRef.current;
     const current = map.getCenter();
     const matchesSynced =
-      Math.abs(prev.lat - targetLat) < 0.00005 && Math.abs(prev.lng - targetLng) < 0.00005;
+      Math.abs(prev.lat - targetLat) < 0.00012 && Math.abs(prev.lng - targetLng) < 0.00012;
     const matchesMap =
       current &&
-      Math.abs(current.lat() - targetLat) < 0.00005 &&
-      Math.abs(current.lng() - targetLng) < 0.00005;
+      Math.abs(current.lat() - targetLat) < 0.00012 &&
+      Math.abs(current.lng() - targetLng) < 0.00012;
     if (matchesSynced || matchesMap) return;
     userGestureActiveRef.current = false;
-    programmaticMoveUntilRef.current = Date.now() + 900;
-    syncedCenterRef.current = { lat: targetLat, lng: targetLng };
-    map.panTo({ lat: targetLat, lng: targetLng });
-    if ((map.getZoom() ?? 12) < 15) {
-      map.setZoom(15);
-    }
-  }, [map, center[0], center[1], centerPinMode]);
+    runCinematicFlyTo(targetLat, targetLng, Math.max(15, map.getZoom() ?? 15), {
+      aerialStart: false,
+      durationMs: 360,
+    });
+  }, [map, center[0], center[1], centerPinMode, runCinematicFlyTo]);
 
   // Map toolbar actions (zoom in/out, locate GPS)
   useEffect(() => {
     mapActionsRef.current = {
       zoomIn: () => {
         if (!map) return;
-        programmaticMoveUntilRef.current = Date.now() + 500;
+        programmaticMoveUntilRef.current = Date.now() + 400;
         map.setZoom((map.getZoom() ?? 12) + 1);
       },
       zoomOut: () => {
         if (!map) return;
-        programmaticMoveUntilRef.current = Date.now() + 500;
+        programmaticMoveUntilRef.current = Date.now() + 400;
         map.setZoom(Math.max(3, (map.getZoom() ?? 12) - 1));
       },
       locateMe: () => {
@@ -564,10 +848,11 @@ const MapController: React.FC<{
           (pos) => {
             const { latitude, longitude } = pos.coords;
             userGestureActiveRef.current = false;
-            programmaticMoveUntilRef.current = Date.now() + 900;
-            syncedCenterRef.current = { lat: latitude, lng: longitude };
-            map?.panTo({ lat: latitude, lng: longitude });
-            map?.setZoom(15);
+            (runCinematicFlyTo as any)(latitude, longitude, 16.2, {
+              aerialStart: false,
+              pinLockGlide: true,
+              durationMs: 720,
+            });
             onLocateUser?.(latitude, longitude);
           },
           (err) => {
@@ -581,18 +866,19 @@ const MapController: React.FC<{
         );
       },
     };
-  }, [map, onLocateUser, setGpsNotice, mapActionsRef]);
+  }, [map, onLocateUser, setGpsNotice, mapActionsRef, runCinematicFlyTo]);
 
-  // Explicit focusTarget pan/zoom
+  // Explicit focusTarget pan/zoom: map races swiftly underneath stationary center pin and locks onto location
   useEffect(() => {
     if (!map || !focusTarget) return;
-    programmaticMoveUntilRef.current = Date.now() + 900;
-    syncedCenterRef.current = { lat: focusTarget.lat, lng: focusTarget.lng };
-    map.panTo({ lat: focusTarget.lat, lng: focusTarget.lng });
-    if (focusTarget.zoom) {
-      map.setZoom(focusTarget.zoom);
-    }
-  }, [map, focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom]);
+    if (focusTarget.ts && focusTarget.ts === lastFocusTsRef.current) return;
+    lastFocusTsRef.current = focusTarget.ts || Date.now();
+    didCinematicIntroRef.current = true;
+    (runCinematicFlyTo as any)(focusTarget.lat, focusTarget.lng, focusTarget.zoom || 16.4, {
+      aerialStart: false,
+      pinLockGlide: !centerPinMode,
+    });
+  }, [map, focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, centerPinMode, runCinematicFlyTo]);
 
   // Resize trigger when toggling fullscreen, resizing container, or changing UI scale
   useEffect(() => {
@@ -723,42 +1009,81 @@ const MapController: React.FC<{
         }
       }
 
+      if (searchingRadarPickup) return;
+
       const mapDiv = typeof map.getDiv === 'function' ? map.getDiv() : null;
-      const containerH = mapDiv?.clientHeight || 220;
-      const containerW = mapDiv?.clientWidth || 320;
-      const padY = Math.max(16, Math.min(44, Math.round(containerH * 0.14)));
-      const padX = Math.max(18, Math.min(48, Math.round(containerW * 0.12)));
-      const padObj = { top: padY, bottom: padY, left: padX, right: padX };
+      const containerH = mapDiv?.clientHeight || 420;
+      const containerW = mapDiv?.clientWidth || 360;
+      const defaultPadY = Math.max(16, Math.min(44, Math.round(containerH * 0.14)));
+      const defaultPadX = Math.max(18, Math.min(48, Math.round(containerW * 0.12)));
+
+      let padTop = fitPadding?.top !== undefined ? Math.max(12, Math.round(fitPadding.top)) : defaultPadY;
+      let padBottom = fitPadding?.bottom !== undefined ? Math.max(12, Math.round(fitPadding.bottom)) : defaultPadY;
+      const padLeft = fitPadding?.left !== undefined ? Math.max(12, Math.round(fitPadding.left)) : defaultPadX;
+      const padRight = fitPadding?.right !== undefined ? Math.max(12, Math.round(fitPadding.right)) : defaultPadX;
+
+      // Guarantee at least 110px of vertical visible viewport so Google Maps always computes a clean zoom
+      const maxTotalPadY = Math.max(32, containerH - 110);
+      if (padTop + padBottom > maxTotalPadY) {
+        const scale = maxTotalPadY / Math.max(1, padTop + padBottom);
+        padTop = Math.max(12, Math.round(padTop * scale));
+        padBottom = Math.max(12, Math.round(padBottom * scale));
+      }
+      const padObj = { top: padTop, bottom: padBottom, left: padLeft, right: padRight };
 
       if (hasBoundsPts) {
-        map.fitBounds(bounds, padObj);
-        const gEvent = (window as any).google?.maps?.event;
-        if (gEvent?.addListenerOnce) {
-          gEvent.addListenerOnce(map, 'bounds_changed', () => {
-            const z = map.getZoom();
-            if (typeof z !== 'number') return;
-            if (z > 16) {
-              map.setZoom(16);
-              return;
-            }
-            if (pickup && dropoff && isValidGpsCoord(pickup.lat, pickup.lng) && isValidGpsCoord(dropoff.lat, dropoff.lng)) {
-              const spanKm = haversineKmQuick(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
-              const minSafeZoom = spanKm <= 25 ? 11 : spanKm <= 75 ? 10 : 0;
-              if (minSafeZoom > 0 && z < minSafeZoom) {
-                map.setZoom(minSafeZoom);
-                map.setCenter({
-                  lat: (pickup.lat + dropoff.lat) / 2,
-                  lng: (pickup.lng + dropoff.lng) / 2,
-                });
+        programmaticMoveUntilRef.current = Date.now() + 450;
+        try {
+          map.fitBounds(bounds, padObj);
+          const gEvent = (window as any).google?.maps?.event;
+          if (gEvent?.addListenerOnce) {
+            gEvent.addListenerOnce(map, 'bounds_changed', () => {
+              try {
+                const z = map.getZoom();
+                if (typeof z !== 'number') return;
+                if (z > 16) {
+                  map.setZoom(16);
+                  return;
+                }
+                if (pickup && dropoff && isValidGpsCoord(pickup.lat, pickup.lng) && isValidGpsCoord(dropoff.lat, dropoff.lng)) {
+                  const spanKm = haversineKmQuick(pickup.lat, pickup.lng, dropoff.lat, dropoff.lng);
+                  const minSafeZoom = spanKm <= 25 ? 11 : spanKm <= 75 ? 10 : 0;
+                  if (minSafeZoom > 0 && z < minSafeZoom) {
+                    map.setZoom(minSafeZoom);
+                  }
+                }
+              } catch {
+                // ignore mid-teardown bounds listener error
               }
-            }
-          });
+            });
+          }
+        } catch {
+          // ignore fitBounds errors during teardown
         }
       }
-    } else if (routeViewport) {
-      map.fitBounds(routeViewport, { top: 24, bottom: 24, left: 24, right: 24 });
+    } else if (routeViewport && !searchingRadarPickup) {
+      try {
+        map.fitBounds(routeViewport, {
+          top: fitPadding?.top ?? 24,
+          bottom: fitPadding?.bottom ?? 24,
+          left: fitPadding?.left ?? 24,
+          right: fitPadding?.right ?? 24,
+        });
+      } catch {
+        // ignore viewport fit errors
+      }
     }
   };
+
+  // Re-frame route cleanly whenever viewport bottom-sheet padding changes (when user hasn't dragged)
+  useEffect(() => {
+    if (!map || !fitPadding || searchingRadarPickup || centerPinMode || userGestureActiveRef.current) return;
+    if (!pickup || !dropoff) return;
+    const t = window.setTimeout(() => {
+      fitMapBounds(routeRef.current?.coordinates);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [map, fitPadding?.top, fitPadding?.bottom, pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, searchingRadarPickup, centerPinMode]);
 
   // Effect A: Live Partner-to-Pickup / Partner-to-Dropoff Navigation Route
   useEffect(() => {
@@ -1208,6 +1533,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   routeError = null,
   onNavMetrics = undefined,
   numberedSequentialMarkers = false,
+  cinematicIntro = false,
+  fitPadding = null,
+  searchingRadarPickup = null,
 }) => {
   const hasGoogleKey = isGoogleMapsEnabled();
   const [mapAuthError, setMapAuthError] = useState(false);
@@ -1347,10 +1675,11 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   useEffect(() => {
     const onAuthFailure = () => setMapAuthError(true);
     window.addEventListener('gmp-auth-failure', onAuthFailure);
-    (window as any).gm_authFailure = () => setMapAuthError(true);
+    (window as any).gm_authFailure = () => {
+      window.dispatchEvent(new CustomEvent('gmp-auth-failure'));
+    };
     return () => {
       window.removeEventListener('gmp-auth-failure', onAuthFailure);
-      delete (window as any).gm_authFailure;
     };
   }, []);
 
@@ -1426,6 +1755,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   const hasDemandOverlay = resolvedHotspots.length > 0 || resolvedPoints.length > 0;
   const d3Visible = Boolean(layerEnabled && hasDemandOverlay);
   const inspectedHotspot = selectedHotspot || hoveredHotspot;
+  const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
 
   const mapNode = (
     <div
@@ -1479,8 +1809,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           <LeafletStreetMap
             center={safeCenter}
             zoom={zoom}
-            pickup={safePickup}
-            dropoff={safeDropoff}
+            pickup={hideMarkers || centerPinMode ? null : safePickup}
+            dropoff={hideMarkers || centerPinMode ? null : safeDropoff}
             routeStops={safeRouteStops}
             route={route}
             partnerMarkers={safePartnerMarkers}
@@ -1490,8 +1820,11 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             zones={zones}
             hotspots={resolvedHotspots}
             pickMode={pickMode}
+            focusTarget={safeFocusTarget}
+            cinematicIntro={cinematicIntro}
             onMapPick={onMapPick}
             onCenterChange={onCenterChange}
+            onMoveStateChange={onMoveStateChange}
           />
         ) : (
           <ErrorBoundary
@@ -1504,8 +1837,12 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             <GoogleMap
               mapId="DEMO_MAP_ID"
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            defaultCenter={{ lat: safeCenter[0], lng: safeCenter[1] }}
-            defaultZoom={zoom}
+            defaultCenter={
+              cinematicIntro
+                ? { lat: safeCenter[0] + 0.024, lng: safeCenter[1] - 0.032 }
+                : { lat: safeCenter[0], lng: safeCenter[1] }
+            }
+            defaultZoom={cinematicIntro ? Math.max(10.5, zoom - 4.2) : zoom}
             mapTypeId={mapStyleMode === 'satellite' ? 'hybrid' : 'roadmap'}
             gestureHandling="greedy"
             disableDefaultUI
@@ -1537,6 +1874,10 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               hotspots={resolvedHotspots}
               d3Active={d3Visible}
               focusTarget={safeFocusTarget}
+              cinematicIntro={cinematicIntro}
+              initialZoom={zoom}
+              fitPadding={fitPadding}
+              searchingRadarPickup={searchingRadarPickup}
               isFullscreen={isFullscreen}
               containerRef={mapContainerRef}
               centerPinMode={centerPinMode}
@@ -1545,6 +1886,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               onLocateUser={onLocateUser}
               setGpsNotice={setGpsNotice}
               onNavMetrics={handleNavMetrics}
+              onGlidePinPhaseChange={setGlidePinPhase}
               mapActionsRef={mapActionsRef}
             />
 
@@ -1562,7 +1904,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               }}
             />
 
-            {!hideMarkers && safePickup && (
+            {!hideMarkers && !centerPinMode && safePickup && glidePinPhase === 'idle' && (
               <AdvancedMarker
                 position={{ lat: safePickup.lat, lng: safePickup.lng }}
                 title={safePickup.label || 'Pickup Point'}
@@ -1750,6 +2092,30 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             )}
           </GoogleMap>
           </ErrorBoundary>
+        )}
+
+        {/* Strictly Stationary Center-Locked Pin Overlay: Pin stays 100% still in exact center while map swoops underneath! */}
+        {hasGoogleKey && !mapAuthError && !centerPinMode && !hideMarkers && glidePinPhase !== 'idle' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full z-30 flex flex-col items-center"
+          >
+            {/* Stationary Pin Head + Stem */}
+            <div className="flex flex-col items-center">
+              <div className="w-8 h-8 rounded-full bg-[#15803D] border-[2.5px] border-white shadow-[0_8px_20px_rgba(0,0,0,0.36)] flex items-center justify-center ring-2 ring-[#F4C430]/75">
+                <span className="w-2.5 h-2.5 rounded-full bg-white shadow-inner" />
+              </div>
+              <div className="w-[3px] h-3 bg-gradient-to-b from-[#15803D] to-[#0D0D10] rounded-b-full -mt-0.5 shadow-sm" />
+            </div>
+
+            {/* Ground Contact Shadow + Lock-On Ripple Ring */}
+            <div className="relative flex items-center justify-center -mt-1">
+              <span className="block w-3 h-1.5 rounded-full bg-black/35 blur-[1px] opacity-80" />
+              {glidePinPhase === 'landed' && (
+                <span className="absolute w-10 h-10 rounded-full border-2 border-emerald-500 bg-emerald-400/20 animate-ping" />
+              )}
+            </div>
+          </div>
         )}
 
         {/* D3 Demand & Surge Layer Control + Live Heat Banner */}

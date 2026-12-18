@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   Car,
+  ChevronDown,
   ChevronRight,
   ClipboardList,
   FileCheck,
@@ -370,9 +371,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { themeId, setThemeId, isDark, uiControls, layoutConfig } = useTheme();
+  const { themeId, setThemeId, isDark, uiControls, layoutConfig, driverHomeStyle } = useTheme();
   const toast = useToast();
   const driverSurfaceStyle = layoutConfig.driverSurfaceStyle;
+  const isProExpressDriver = driverHomeStyle === 'pro_express';
+  const proExpressNavSwipeYRef = useRef<number | null>(null);
   const {
     firebaseUser,
     authReady,
@@ -408,8 +411,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [documents, setDocuments] = useState<PartnerDocument[]>(() =>
     readStoredPartnerDocs(initialStorageUid)
   );
-  const [tab, setTab] = useState<PartnerTab>('requests');
-  const [homeFeedMode, setHomeFeedMode] = useState<'scheduled' | 'instant'>('scheduled');
+  const [tab, setTab] = useState<PartnerTab>(() => {
+    try {
+      const saved = sessionStorage.getItem('pr_partner_active_tab');
+      if (
+        saved === 'requests' ||
+        saved === 'routes' ||
+        saved === 'earnings' ||
+        saved === 'wallet' ||
+        saved === 'notifications' ||
+        saved === 'support' ||
+        saved === 'profile'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'requests';
+  });
   const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>('trips');
   const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(undefined);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -417,6 +437,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
 
   useEffect(() => {
+    try {
+      sessionStorage.setItem('pr_partner_active_tab', tab);
+    } catch {
+      // ignore
+    }
     try {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
       document.documentElement.scrollTop = 0;
@@ -1146,7 +1171,6 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
 
       setTab('requests');
-      setHomeFeedMode(target.booking_mode === 'schedule' ? 'scheduled' : 'instant');
       dispatchPartnerRideDetailsAiCommand({ type: 'open_ride_details', booking: target });
 
       return {
@@ -1608,7 +1632,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         partnerCategoryId: partnerCatId,
         partnerVehicleName: partnerVehName,
         allowUncategorizedForOpenPickAndDrop: true,
-        partnerAcceptLowerCategories: Boolean(profile?.accept_lower_categories),
+        partnerAcceptLowerCategories: profile?.accept_lower_categories !== 0,
       });
 
     const cloudOpenBookings = availableRides
@@ -2005,7 +2029,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           partnerCategoryId: activeCatId,
           partnerVehicleName: activeVehName,
           allowUncategorizedForOpenPickAndDrop: true,
-          partnerAcceptLowerCategories: Boolean(resolvedPartnerProf?.accept_lower_categories),
+          partnerAcceptLowerCategories: resolvedPartnerProf?.accept_lower_categories !== 0,
         });
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRides
@@ -2242,7 +2266,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   partnerCategoryId: localProfile?.vehicle_category_id,
                   partnerVehicleName: localProfile?.vehicle_name,
                   allowUncategorizedForOpenPickAndDrop: true,
-                  partnerAcceptLowerCategories: Boolean(localProfile?.accept_lower_categories),
+                  partnerAcceptLowerCategories: localProfile?.accept_lower_categories !== 0,
                 })
             )
         );
@@ -2340,8 +2364,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   useEffect(() => {
     if (!token) return;
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void loadDemand();
-    }, 30000);
+    }, 35000);
     return () => clearInterval(timer);
   }, [token, loadDemand]);
 
@@ -2349,11 +2374,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   useEffect(() => {
     if (!token) return;
     const pruneTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const now = Date.now();
       setRequests((prev) => prev.filter((r) => !isRidePurged(r, now)));
       setTrips((prev) => prev.filter((tItem) => !isRidePurged(tItem, now)));
       setIncomingRideNotice((prev) => (prev && isRidePurged(prev, now) ? null : prev));
-    }, 10000);
+    }, 15000);
     return () => clearInterval(pruneTimer);
   }, [token]);
 
@@ -2389,7 +2415,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           partnerCategoryId: profileRef.current?.vehicle_category_id,
           partnerVehicleName: profileRef.current?.vehicle_name,
           allowUncategorizedForOpenPickAndDrop: true,
-          partnerAcceptLowerCategories: Boolean(profileRef.current?.accept_lower_categories),
+          partnerAcceptLowerCategories: profileRef.current?.accept_lower_categories !== 0,
         })
     );
     if (newlyArrived.length > 0) {
@@ -2463,7 +2489,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             partnerCategoryId: profileRef.current?.vehicle_category_id,
             partnerVehicleName: profileRef.current?.vehicle_name,
             allowUncategorizedForOpenPickAndDrop: true,
-            partnerAcceptLowerCategories: Boolean(profileRef.current?.accept_lower_categories),
+            partnerAcceptLowerCategories: profileRef.current?.accept_lower_categories !== 0,
           });
 
     if (event === 'config:updated') {
@@ -2631,7 +2657,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         pushPartnerGpsUpdate(pos.coords.latitude, pos.coords.longitude);
       },
       () => setGpsSharing(false),
-      { enableHighAccuracy: true, maximumAge: 4000 }
+      { enableHighAccuracy: true, maximumAge: 8000, timeout: 12000 }
     );
     return () => {
       if (watchIdRef.current !== null) {
@@ -3126,9 +3152,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       <div className="flex-1 flex flex-col min-w-0 w-full">
         <header
           className={`sticky top-0 z-20 px-3 sm:px-6 h-14 sm:h-16 border-b backdrop-blur-md transition-colors ${
-            tab === 'requests' ? 'hidden md:flex' : 'flex'
+            tab === 'requests' ? 'hidden' : 'flex'
           } items-center justify-between gap-2 w-full ${
-            driverSurfaceStyle === 'obsidian_gold'
+            isProExpressDriver
+              ? 'pr-no-recolor bg-[#0B0D14]/96 border-[#D4A017]/35 text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)]'
+              : driverSurfaceStyle === 'obsidian_gold'
               ? 'bg-[#101218]/95 border-[#F4C430]/35 text-white'
               : driverSurfaceStyle === 'studio_clean'
               ? 'bg-white/95 border-slate-200 text-[#0F172A]'
@@ -3138,20 +3166,33 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0 shrink">
-            <button
-              type="button"
-              onClick={() => setTab('requests')}
-              className="md:hidden shrink-0"
-              aria-label="PRO RIDER Home"
-            >
-              <LuxuryMonogram size="md" dark={isDark} />
-            </button>
+            {isProExpressDriver ? (
+              <button
+                type="button"
+                onClick={() => setTab('requests')}
+                className="md:hidden w-9 h-9 rounded-full border border-[#D4A017]/55 bg-[#151824] text-[#F5D266] flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label={tr(lang, 'Back to Cockpit', 'کاک پٹ پر واپس')}
+              >
+                <ChevronDown className="w-4.5 h-4.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setTab('requests')}
+                className="md:hidden shrink-0"
+                aria-label="PRO RIDER Home"
+              >
+                <LuxuryMonogram size="md" dark={isDark} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleToggleOnline()}
-              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-ds-micro font-bold border whitespace-nowrap shrink-0 transition-colors ${
+              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-ds-micro font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 profile.is_online
                   ? 'bg-emerald-50 border-emerald-500/60 text-emerald-800'
+                  : isProExpressDriver
+                  ? 'bg-[#171A24] border-[#D4A017]/50 text-[#F5D266]'
                   : isDark
                   ? 'bg-ds-obsidian-elevated border-white/15 text-white'
                   : 'bg-ds-surface-warm border-ds-gold/35 text-ds-text'
@@ -3199,21 +3240,39 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </div>
         </header>
 
-        {/* Quick Menu Slide-Over Drawer for Pro Partner */}
+        {/* Quick Menu Slide-Over Drawer for Pro Partner (Full-Screen Bottom-Up in Pro Express) */}
         {quickMenuOpen && (
-          <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
+          <div className={`fixed inset-0 z-50 flex ${isProExpressDriver ? 'items-end justify-center' : 'justify-end'} animate-in fade-in duration-200`}>
             <div
               onClick={() => setQuickMenuOpen(false)}
-              className="absolute inset-0 bg-black/45 backdrop-blur-xs"
+              className="absolute inset-0 bg-black/58 backdrop-blur-xs"
             />
-            <div className={`relative w-72 sm:w-80 h-full p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between shadow-2xl border-l z-10 transition-transform overflow-y-auto ${
-              isDark ? 'bg-ds-obsidian-soft border-white/15 text-white' : 'bg-white border-ds-gold/40 text-ds-text'
+            <div className={`relative p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between shadow-2xl z-10 transition-transform overflow-y-auto ${
+              isProExpressDriver
+                ? `pr-express-sheet-up w-full sm:max-w-lg h-[100dvh] sm:h-[calc(100dvh-2rem)] sm:my-4 sm:rounded-[2.2rem] border-t sm:border pt-[max(1rem,env(safe-area-inset-top))] ${
+                    isDark
+                      ? 'bg-gradient-to-b from-[#161924] via-[#10131C] to-[#0A0C12] border-[#D4A017]/40 text-white'
+                      : 'bg-gradient-to-b from-[#FFFFFF] via-[#FCFBF7] to-[#F6F1E5] border-[#D4A017]/45 text-ds-text'
+                  }`
+                : `w-72 sm:w-80 h-full border-l ${
+                    isDark ? 'bg-ds-obsidian-soft border-white/15 text-white' : 'bg-white border-ds-gold/40 text-ds-text'
+                  }`
             }`}>
               <div className="space-y-4">
+                {isProExpressDriver && (
+                  <div className="flex justify-center">
+                    <span className="w-11 h-1.5 rounded-full bg-zinc-300 dark:bg-[#D4A017]/45" />
+                  </div>
+                )}
                 <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-ds-border-warm'}`}>
                   <div className="flex items-center gap-2.5">
                     <LuxuryMonogram size="sm" dark={isDark} />
                     <div>
+                      {isProExpressDriver && (
+                        <span className="block text-[9.5px] font-black uppercase tracking-[0.14em] text-[#B58308] dark:text-[#F5D266] mb-0.5">
+                          {tr(lang, 'Pro Express Captain', 'پرو ایکسپریس کیپٹن')}
+                        </span>
+                      )}
                       <div className="font-serif font-bold text-sm tracking-wide text-ds-gold">{tr(lang, 'PRO PARTNER', 'پرو پارٹنر')}</div>
                       <p className={`text-ds-2xs truncate max-w-[10rem] ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>{user.email || user.phone}</p>
                     </div>
@@ -3221,11 +3280,45 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   <button
                     type="button"
                     onClick={() => setQuickMenuOpen(false)}
-                    className="p-1.5 rounded-lg text-zinc-500 hover:text-ds-text"
+                    className={`p-2 rounded-full cursor-pointer ${isProExpressDriver ? 'bg-[#0B0D14] border border-[#D4A017]/50 text-[#F5D266]' : 'rounded-lg text-zinc-500 hover:text-ds-text'}`}
                   >
-                    <X className="w-5 h-5" />
+                    {isProExpressDriver ? <ChevronDown className="w-5 h-5" /> : <X className="w-5 h-5" />}
                   </button>
                 </div>
+
+                {isProExpressDriver && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleOnline()}
+                      className={`rounded-2xl border p-2.5 text-start transition-all ${
+                        profile.is_online
+                          ? 'bg-emerald-500/12 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                          : isDark
+                          ? 'bg-white/[0.04] border-white/10 text-zinc-300'
+                          : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-70">{tr(lang, 'Status', 'اسٹیٹس')}</div>
+                      <div className="text-xs font-black mt-0.5">{profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickMenuOpen(false);
+                        setTab('wallet');
+                      }}
+                      className={`rounded-2xl border p-2.5 text-start transition-all ${
+                        isDark ? 'bg-[#1A170D] border-[#D4A017]/40 text-white' : 'bg-[#FFFBF0] border-[#D4A017]/45 text-[#0D0D10]'
+                      }`}
+                    >
+                      <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-70">{tr(lang, 'Wallet', 'والیٹ')}</div>
+                      <div className="text-xs font-mono font-black text-[#A17408] dark:text-[#F5D266] mt-0.5 tabular-nums truncate">
+                        Rs. {Number(earnings.availableBalancePkr || 0).toLocaleString()}
+                      </div>
+                    </button>
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <button
@@ -3440,7 +3533,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           </div>
         )}
 
-        <main className="flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4">
+        <main
+          key={isProExpressDriver && tab !== 'requests' ? `pro-express-drv-${tab}` : undefined}
+          className={`flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4 ${
+            isProExpressDriver && tab !== 'requests' ? 'pr-express-pop-full' : ''
+          }`}
+        >
           {availabilityError && (
             <div className="rounded-xl border px-4 py-3 text-xs font-semibold bg-ds-surface-gold border-ds-gold/50 text-[#5C4100]">
               {availabilityError}
@@ -3452,9 +3550,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               lang={lang}
               config={config}
               approved={approved}
-              feedScope={homeFeedMode === 'scheduled' ? 'shared_only' : 'instant_only'}
-              homeFeedMode={homeFeedMode}
-              onChangeHomeFeedMode={setHomeFeedMode}
+              feedScope="all"
               scheduledCount={sharedRequestsCount}
               instantCount={instantRequestsCount}
               latestNotificationTitle={latestNotif?.title || latestNotif?.body || null}
@@ -3537,6 +3633,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onToggleOnline={handleToggleOnline}
               onChangeLang={onChangeLang}
               onLogout={handleLogout}
+              onOpenQrScanner={() => setQrScannerOpen(true)}
+              onSwitchToPassenger={() => onNavigate('/passenger')}
             />
           )}
           {tab === 'routes' && (
@@ -3809,8 +3907,33 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         </main>
       </div>
 
-      {/* Mobile Bright Golden & White Bottom Navigation Dock */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 h-16 pb-safe border-t transition-colors bg-white/95 backdrop-blur-md border-ds-gold/40 text-ds-text shadow-[0_-4px_16px_rgba(212,160,23,0.12)]">
+      {/* Soft Bottom Fade Under Lifted Floating Dock so Scrolling Cards Glide Underneath Cleanly */}
+      <div
+        aria-hidden="true"
+        className="md:hidden pointer-events-none fixed bottom-0 left-0 right-0 h-14 z-20 bg-gradient-to-t from-black/10 dark:from-black/45 to-transparent"
+      />
+
+      {/* Lifted Floating Mobile Bottom Navigation Capsule (Swipe Up in Pro Express to Open Full-Screen Menu) */}
+      <nav
+        onTouchStart={(e) => {
+          if (!isProExpressDriver) return;
+          proExpressNavSwipeYRef.current = e.touches[0]?.clientY ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (!isProExpressDriver) return;
+          const startY = proExpressNavSwipeYRef.current;
+          const endY = e.changedTouches[0]?.clientY ?? null;
+          proExpressNavSwipeYRef.current = null;
+          if (startY !== null && endY !== null && startY - endY > 24) {
+            setQuickMenuOpen(true);
+          }
+        }}
+        className={`md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 z-30 grid grid-cols-5 h-[62px] border backdrop-blur-xl transition-all px-1 ${
+          isProExpressDriver
+            ? 'pr-no-recolor rounded-[1.85rem] bg-[#0B0D14]/96 border-[#D4A017]/50 text-white shadow-[0_18px_42px_rgba(0,0,0,0.68)]'
+            : 'rounded-[1.55rem] bg-white/92 dark:bg-[#12141C]/92 border-[#D4A017]/40 dark:border-[#D4A017]/35 text-ds-text shadow-[0_14px_34px_-8px_rgba(13,27,42,0.28)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.75)]'
+        }`}
+      >
         {(
           [
             { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: safeRequests.length || undefined },
@@ -3822,25 +3945,43 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         ).map((item) => {
           const Icon = item.icon;
           if (item.kind === 'scanner') {
+            if (isProExpressDriver) {
+              return (
+                <button
+                  key="scanner"
+                  type="button"
+                  onClick={() => setQrScannerOpen(true)}
+                  aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
+                  className="relative w-full h-full flex flex-col items-center justify-center transition-all active:scale-95"
+                >
+                  <span className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-b from-[#F5D266] via-[#E5B82E] to-[#C49218] text-[#0B0D14] border-[3px] border-[#0B0D14] shadow-[0_10px_24px_rgba(212,160,23,0.5)] flex items-center justify-center">
+                    <Icon className="w-6 h-6 stroke-[2.4]" />
+                  </span>
+                  <span className="text-[9.5px] font-black tracking-wide text-[#F5D266] leading-none mt-1">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            }
             return (
               <button
                 key="scanner"
                 type="button"
                 onClick={() => setQrScannerOpen(true)}
                 aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
-                className={`relative w-full h-full flex flex-col items-center justify-center gap-0.5 text-ds-2xs transition-colors active:scale-95 ${
+                className={`relative w-full h-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] rounded-2xl transition-all active:scale-95 ${
                   qrScannerOpen
-                    ? 'text-ds-gold-deep font-extrabold'
-                    : 'text-zinc-500 font-semibold hover:text-ds-text'
+                    ? 'text-ds-gold-deep dark:text-[#F5D266] font-extrabold'
+                    : 'text-zinc-500 dark:text-zinc-400 font-semibold hover:text-ds-text'
                 }`}
               >
                 {qrScannerOpen && (
-                  <span className="absolute top-0 w-8 h-0.5 rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                  <span className="absolute top-1 w-7 h-1 rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
                 )}
                 <div className="relative flex items-center justify-center">
-                  <Icon className="w-[1.125rem] h-[1.125rem]" />
+                  <Icon className="w-[1.2rem] h-[1.2rem]" />
                 </div>
-                <span>{item.label}</span>
+                <span className="leading-none">{item.label}</span>
               </button>
             );
           }
@@ -3856,24 +3997,28 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 }
                 setTab(item.id);
               }}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-ds-2xs transition-colors ${
-                active
-                  ? 'text-ds-gold-deep font-extrabold'
-                  : 'text-zinc-500 font-semibold hover:text-ds-text'
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] rounded-2xl transition-all active:scale-95 ${
+                isProExpressDriver
+                  ? active
+                    ? 'text-[#F5D266] font-black'
+                    : 'text-zinc-400 font-semibold hover:text-white'
+                  : active
+                  ? 'text-ds-gold-deep dark:text-[#F5D266] font-extrabold'
+                  : 'text-zinc-500 dark:text-zinc-400 font-semibold hover:text-ds-text'
               }`}
             >
               {active && (
-                <span className="absolute top-0 w-8 h-0.5 rounded-full bg-ds-gold shadow-[0_0_8px_rgba(212,160,23,0.8)]" />
+                <span className="absolute top-1 w-7 h-1 rounded-full bg-[#F4C430] shadow-[0_0_10px_rgba(244,196,48,0.85)]" />
               )}
               <div className="relative">
-                <Icon className="w-[1.125rem] h-[1.125rem]" />
+                <Icon className="w-[1.2rem] h-[1.2rem]" />
                 {'badge' in item && item.badge ? (
-                  <span className="absolute -top-1.5 -right-2 min-w-[0.875rem] h-[0.875rem] px-0.5 rounded-full bg-ds-gold text-ds-text text-ds-3xs font-black flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2 min-w-[0.95rem] h-[0.95rem] px-0.5 rounded-full bg-[#F4C430] text-[#0D0D10] text-[9px] font-black flex items-center justify-center shadow-xs">
                     {item.badge}
                   </span>
                 ) : null}
               </div>
-              <span>{item.label}</span>
+              <span className="leading-none">{item.label}</span>
             </button>
           );
         })}

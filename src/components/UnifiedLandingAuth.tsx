@@ -28,7 +28,7 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { uiControls } = useTheme();
+  const { uiControls, authLayout } = useTheme();
   const effectiveControls = config?.uiControls || uiControls;
 
   const {
@@ -732,6 +732,11 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
 
   return (
     <OnboardingAuthShell
+      variant={
+        authLayout === 'pro-obsidian' || authLayout === 'editorial-cream'
+          ? authLayout
+          : 'onboarding-carousel'
+      }
       role={role}
       lang={lang}
       onChangeLang={onChangeLang}

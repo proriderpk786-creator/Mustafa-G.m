@@ -139,6 +139,23 @@ export function isMonthlyPickAndDropRide(
   return mode === 'schedule' && service === 'pick_and_drop';
 }
 
+/**
+ * Large multi-seat group vehicles (7-Seater Van, 12-Seater HiAce, 15-Seater Van, 28-Seater Coaster)
+ * are strictly eligible for Pick & Drop (never Ride Sharing or Fuel Sharing).
+ */
+export function isPickAndDropOnlyLargeVehicle(
+  categoryId?: string | null,
+  vehicleLabel?: string | null
+): boolean {
+  const canonical = normalizeFleetCategoryId(categoryId, vehicleLabel);
+  return (
+    canonical === 'fleet-van-7' ||
+    canonical === 'fleet-van-12' ||
+    canonical === 'fleet-van-15' ||
+    canonical === 'fleet-coaster'
+  );
+}
+
 export interface RideEligibilityParams {
   bookingMode?: string | null;
   serviceType?: string | null;
@@ -166,6 +183,17 @@ const TIER_RANKS: Record<CanonicalFleetCategoryId, number> = {
   'fleet-coaster': 5,
 };
 
+type VehicleKind = 'bike' | 'rickshaw' | 'van' | 'car';
+
+function getVehicleKind(cat: CanonicalFleetCategoryId | ''): VehicleKind {
+  if (cat === 'fleet-bike') return 'bike';
+  if (cat === 'fleet-rickshaw') return 'rickshaw';
+  if (cat === 'fleet-van-7' || cat === 'fleet-van-12' || cat === 'fleet-van-15' || cat === 'fleet-coaster') {
+    return 'van';
+  }
+  return 'car';
+}
+
 /**
  * Unified partner dispatch & visibility rule with Lower Category / Free Picker mode support.
  */
@@ -183,14 +211,28 @@ export function isRideEligibleForPartner(params: RideEligibilityParams): boolean
     return true;
   }
 
+  if (!rideCat) {
+    return true;
+  }
+
+  if (!partnerCat) {
+    return Boolean(params.allowUncategorizedForOpenPickAndDrop);
+  }
+
   if (isSameFleetCategory(params.partnerCategoryId, params.partnerVehicleName, params.rideCategoryId, params.rideCategoryName)) {
     return true;
   }
 
-  if (params.partnerAcceptLowerCategories && partnerCat && rideCat) {
+  const pKind = getVehicleKind(partnerCat);
+  const rKind = getVehicleKind(rideCat);
+  if (pKind !== rKind) {
+    return false;
+  }
+
+  if (params.partnerAcceptLowerCategories !== false) {
     const pRank = TIER_RANKS[partnerCat] || 1;
     const rRank = TIER_RANKS[rideCat] || 1;
-    if (pRank > rRank) {
+    if (pRank >= rRank) {
       return true;
     }
   }

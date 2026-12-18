@@ -613,35 +613,31 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border overflow-hidden shadow-2xl max-h-[92vh] flex flex-col ${
-          effectiveDark
-            ? 'bg-ds-obsidian-soft border-ds-gold/50 text-zinc-100'
-            : 'bg-white border-ds-gold/40 text-ds-text'
-        }`}
+        className="pr-no-recolor w-full sm:max-w-md rounded-t-[2rem] sm:rounded-[2rem] border border-white/18 bg-[#0B0D14]/72 backdrop-blur-2xl text-white overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.6)] max-h-[94vh] flex flex-col"
       >
-        {/* Clean Top Modal Bar with Compact My QR Toggle */}
-        <div className="px-4 sm:px-5 py-3 bg-ds-obsidian text-white border-b-2 border-ds-gold flex items-center justify-between gap-2 shrink-0">
+        {/* Sleek Frosted Transparent Top Navigation Bar */}
+        <div className="px-4 py-3 bg-white/[0.05] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-ds-gold-bright to-ds-gold-deep text-ds-text flex items-center justify-center shrink-0">
-              <ScanLine className="w-5 h-5" />
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[#F7D774] via-[#D4A017] to-[#9E720B] text-[#0D0D10] flex items-center justify-center shrink-0 shadow-[0_4px_16px_rgba(212,160,23,0.4)]">
+              <ScanLine className="w-4.5 h-4.5" />
             </span>
             <div className="min-w-0">
-              <h3 className="font-display font-bold text-sm sm:text-base truncate">
+              <h3 className="font-display font-extrabold text-[15px] tracking-tight text-white truncate">
                 {role === 'passenger'
                   ? tr(lang, 'QR Scanner', 'کیو آر سکینر')
                   : tr(lang, 'Captain QR Scanner', 'ڈرائیور کیو آر سکینر')}
               </h3>
-              <p className="text-[11px] text-ds-gold-bright/90 truncate">
+              <p className="text-[11px] font-medium text-[#F5D678]/90 truncate">
                 {activeView === 'my_qr'
-                  ? tr(lang, 'Your Digital QR Pass', 'آپ کا ڈیجیٹل کیو آر پاس')
+                  ? tr(lang, 'Digital QR Pass', 'ڈیجیٹل کیو آر پاس')
                   : role === 'passenger' && scanPurpose === 'instant'
-                  ? tr(lang, 'Instant Booking Scanner', 'انسٹنٹ بکنگ سکینر')
-                  : tr(lang, 'Auto 22-Day Attendance Sync', 'خودکار 22 دن حاضری نظام')}
+                  ? tr(lang, 'Instant Ride Scanner', 'فوری رائیڈ سکینر')
+                  : tr(lang, '22-Day Auto Attendance', 'خودکار ماہانہ حاضری')}
               </p>
             </div>
           </div>
@@ -654,7 +650,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 setSuccessResult(null);
                 setActiveView((v) => (v === 'scan' ? 'my_qr' : 'scan'));
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-ds-gold/45 text-ds-gold-bright text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              className="pr-no-3d px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/18 backdrop-blur-xl border border-[#F5D061]/40 text-[#F5D678] text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               {activeView === 'scan' ? (
                 <>
@@ -672,20 +668,20 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label={tr(lang, 'Close Scanner', 'بند کریں')}
-              className="w-9 h-9 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex items-center justify-center shrink-0 cursor-pointer"
+              className="pr-no-3d w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/12 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4.5 h-4.5" />
             </button>
           </div>
         </div>
 
-        {/* Scrollable Modal Body */}
-        <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+        {/* Scrollable Frosted Glass Body */}
+        <div className="p-3.5 sm:p-4 space-y-3 overflow-y-auto flex-1">
           {activeView === 'scan' ? (
             <>
-              {/* ONLY 2 CLEAN PRIMARY MODE BUTTONS: INSTANT BOOKING vs SCHEDULED RIDE */}
+              {/* Sleek Translucent Segmented Mode Switcher (Instant vs Scheduled) */}
               {role === 'passenger' && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="p-1 rounded-2xl bg-white/[0.07] border border-white/12 grid grid-cols-2 gap-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -693,33 +689,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       setSuccessResult(null);
                       setScanError('');
                     }}
-                    className={`pr-no-3d min-h-[52px] px-3 py-2.5 rounded-2xl border-2 text-start transition-all flex items-center gap-2.5 cursor-pointer ${
+                    className={`pr-no-3d min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                       scanPurpose === 'instant'
-                        ? 'pr-no-recolor bg-[#0D0D10] border-[#D4A017] text-white shadow-sm'
-                        : effectiveDark
-                        ? 'bg-zinc-900/70 border-zinc-800 text-zinc-400'
-                        : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+                        ? 'bg-gradient-to-r from-[#F5D061] to-[#D4A017] text-[#0D0D10] shadow-[0_4px_14px_rgba(212,160,23,0.35)]'
+                        : 'text-white/75 hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
-                    <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                        scanPurpose === 'instant'
-                          ? 'bg-ds-gold text-[#0D0D10]'
-                          : effectiveDark
-                          ? 'bg-zinc-800 text-zinc-400'
-                          : 'bg-white text-zinc-500 border border-zinc-200'
-                      }`}
-                    >
-                      <Zap className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-black truncate">
-                        {tr(lang, 'Instant Booking', 'انسٹنٹ بکنگ')}
-                      </div>
-                      <div className="text-[10px] opacity-75 truncate">
-                        {tr(lang, 'Scan car QR', 'فوری رائیڈ')}
-                      </div>
-                    </div>
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tr(lang, 'Instant Ride', 'انسٹنٹ رائیڈ')}</span>
                   </button>
 
                   <button
@@ -729,67 +706,44 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       setSuccessResult(null);
                       setScanError('');
                     }}
-                    className={`pr-no-3d min-h-[52px] px-3 py-2.5 rounded-2xl border-2 text-start transition-all flex items-center gap-2.5 cursor-pointer ${
+                    className={`pr-no-3d min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                       scanPurpose === 'monthly'
-                        ? 'pr-no-recolor bg-emerald-700 border-emerald-500 text-white shadow-sm'
-                        : effectiveDark
-                        ? 'bg-zinc-900/70 border-zinc-800 text-zinc-400'
-                        : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+                        ? 'bg-emerald-500/90 text-white shadow-[0_4px_14px_rgba(16,185,129,0.35)]'
+                        : 'text-white/75 hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
-                    <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                        scanPurpose === 'monthly'
-                          ? 'bg-white text-emerald-700'
-                          : effectiveDark
-                          ? 'bg-zinc-800 text-zinc-400'
-                          : 'bg-white text-zinc-500 border border-zinc-200'
-                      }`}
-                    >
-                      <UserCheck className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-black truncate">
-                        {tr(lang, 'Scheduled Ride', 'شیڈول رائیڈ')}
-                      </div>
-                      <div className="text-[10px] opacity-80 truncate">
-                        {tr(lang, 'Morning / Evening', 'صبح و شام حاضری')}
-                      </div>
-                    </div>
+                    <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tr(lang, 'Scheduled', 'شیڈول حاضری')}</span>
                   </button>
                 </div>
               )}
 
-              {/* SIMPLE MORNING / EVENING SHIFT TOGGLE (ONLY IN SCHEDULED MODE OR CAPTAIN MODE) */}
+              {/* Compact Frosted Morning / Evening Shift Selector (Scheduled / Captain Mode) */}
               {(role === 'partner' || scanPurpose === 'monthly') && (
                 <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setShift('morning')}
-                      className={`pr-no-3d min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-black inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`pr-no-3d min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                         shift === 'morning'
-                          ? 'pr-no-recolor bg-amber-400 text-[#0D0D10] border-amber-500 shadow-xs'
-                          : effectiveDark
-                          ? 'bg-zinc-900 border-zinc-800 text-zinc-300'
-                          : 'bg-white border-zinc-200 text-zinc-700'
+                          ? 'bg-amber-400/95 text-[#0D0D10] border-amber-300 shadow-sm'
+                          : 'bg-white/[0.06] border-white/12 text-white/80 hover:bg-white/10'
                       }`}
                     >
-                      <Sun className="w-4 h-4 shrink-0" />
+                      <Sun className="w-3.5 h-3.5 shrink-0" />
                       <span>{tr(lang, 'Morning', 'صبح')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setShift('evening')}
-                      className={`pr-no-3d min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-black inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`pr-no-3d min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                         shift === 'evening'
-                          ? 'pr-no-recolor bg-indigo-600 text-white border-indigo-500 shadow-xs'
-                          : effectiveDark
-                          ? 'bg-zinc-900 border-zinc-800 text-zinc-300'
-                          : 'bg-white border-zinc-200 text-zinc-700'
+                          ? 'bg-indigo-500/90 text-white border-indigo-400 shadow-sm'
+                          : 'bg-white/[0.06] border-white/12 text-white/80 hover:bg-white/10'
                       }`}
                     >
-                      <Moon className="w-4 h-4 shrink-0" />
+                      <Moon className="w-3.5 h-3.5 shrink-0" />
                       <span>{tr(lang, 'Evening', 'شام')}</span>
                     </button>
                   </div>
@@ -798,14 +752,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                     <select
                       value={selectedMonthlyId}
                       onChange={(e) => setSelectedMonthlyId(e.target.value)}
-                      className={`w-full min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold ${
-                        effectiveDark
-                          ? 'bg-zinc-900 border-zinc-700 text-zinc-100'
-                          : 'bg-white border-zinc-300 text-ds-text'
-                      }`}
+                      className="w-full min-h-[38px] rounded-xl border border-white/15 bg-black/45 backdrop-blur-xl px-3 py-1.5 text-xs font-semibold text-white"
                     >
                       {monthlyBookings.map((mb) => (
-                        <option key={mb.id} value={mb.id}>
+                        <option key={mb.id} value={mb.id} className="bg-[#0D0E14] text-white">
                           {mb.id} · {trService(lang, mb.service_type)} ·{' '}
                           {role === 'passenger'
                             ? mb.partner_name || tr(lang, 'Driver', 'ڈرائیور')
@@ -814,25 +764,19 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       ))}
                     </select>
                   ) : selectedMonthlyBooking ? (
-                    <div
-                      className={`rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] ${
-                        effectiveDark
-                          ? 'bg-zinc-900/80 border-zinc-800 text-zinc-300'
-                          : 'bg-[#FAF9F5] border-[#E8DEC5] text-zinc-800'
-                      }`}
-                    >
+                    <div className="rounded-xl border border-white/12 bg-white/[0.06] backdrop-blur-xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-white/90">
                       <span className="font-bold truncate">
                         {role === 'passenger'
                           ? selectedMonthlyBooking.partner_name || tr(lang, 'Assigned Captain', 'مقررہ ڈرائیور')
                           : selectedMonthlyBooking.passenger_name || tr(lang, 'Monthly Passenger', 'ماہانہ مسافر')}{' '}
-                        · <span className="font-mono text-ds-gold">{selectedMonthlyBooking.id}</span>
+                        · <span className="font-mono text-[#F5D678]">{selectedMonthlyBooking.id}</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-extrabold shrink-0">
-                        {tr(lang, 'Auto-Tick ✓', 'آٹو حاضری ✓')}
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-extrabold shrink-0">
+                        {tr(lang, 'Auto ✓', 'آٹو ✓')}
                       </span>
                     </div>
                   ) : (
-                    <div className="text-[11px] text-amber-600 font-semibold flex items-center gap-1.5 px-1">
+                    <div className="text-[11px] text-amber-300 font-semibold flex items-center gap-1.5 px-1">
                       <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {tr(
@@ -846,28 +790,24 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 </div>
               )}
 
-              {/* Success Result Banner OR Live Camera Viewfinder */}
+              {/* Success Result Banner OR Immersive Transparent Camera Viewfinder */}
               {successResult ? (
-                <div
-                  className={`rounded-3xl border-2 border-emerald-500 p-5 text-center space-y-3 ${
-                    effectiveDark ? 'bg-emerald-950/35 text-emerald-100' : 'bg-emerald-50 text-emerald-950'
-                  }`}
-                >
-                  <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
+                <div className="rounded-3xl border border-emerald-400/45 bg-emerald-950/55 backdrop-blur-xl p-5 text-center space-y-3 text-emerald-50">
+                  <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
                   <div className="space-y-1">
                     <h4 className="font-display text-lg font-extrabold">
                       {successResult.shift === 'morning'
                         ? tr(lang, `Morning Attendance Verified!`, `صبح کی حاضری لگ گئی!`)
                         : tr(lang, `Evening Attendance Verified!`, `شام کی حاضری لگ گئی!`)}
                     </h4>
-                    <p className="text-xs font-mono font-bold">
+                    <p className="text-xs font-mono font-bold text-emerald-200">
                       {tr(
                         lang,
                         `Day ${successResult.dayNumber} ✓ · ${trService(lang, successResult.booking.service_type)}`,
                         `دن ${successResult.dayNumber} ✓ · ${trService(lang, successResult.booking.service_type)}`
                       )}
                     </p>
-                    <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    <p className="text-xs font-semibold text-emerald-300/90">
                       {tr(
                         lang,
                         `Synced with ${successResult.counterpartyName} & Admin`,
@@ -882,7 +822,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                         setSuccessResult(null);
                         setScanError('');
                       }}
-                      className="min-h-ds-touch px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-ds-touch px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#052016] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-4 h-4" />
                       {tr(lang, 'Scan Again', 'دوبارہ سکین')}
@@ -890,11 +830,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                     <button
                       type="button"
                       onClick={onClose}
-                      className={`min-h-ds-touch px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                        effectiveDark
-                          ? 'border-zinc-700 bg-zinc-900 text-zinc-200'
-                          : 'border-zinc-300 bg-white text-ds-text'
-                      }`}
+                      className="min-h-ds-touch px-4 py-2 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
                     >
                       {tr(lang, 'Done', 'مکمل')}
                     </button>
@@ -902,41 +838,46 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="relative rounded-3xl overflow-hidden bg-black border-2 border-ds-gold/60 aspect-[4/3] flex items-center justify-center">
+                  {/* Sleek Transparent Frame Live Viewfinder */}
+                  <div className="relative rounded-[1.75rem] overflow-hidden bg-black/60 border border-white/18 aspect-[4/4.1] flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.65)]">
                     <video
                       ref={videoRef}
                       playsInline
                       muted
-                      className={`w-full h-full object-cover ${cameraState === 'active' ? 'opacity-100' : 'opacity-20'}`}
+                      className={`w-full h-full object-cover transition-opacity duration-300 ${
+                        cameraState === 'active' ? 'opacity-100' : 'opacity-25'
+                      }`}
                     />
                     <canvas ref={canvasRef} className="hidden" />
 
-                    {/* Targeting Reticle */}
+                    {/* Modern Transparent Glass Targeting Reticle */}
                     {cameraState === 'active' && (
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                        <div className="w-52 h-52 sm:w-56 sm:h-56 relative">
-                          <span className="absolute top-0 left-0 w-7 h-7 border-t-4 border-l-4 border-ds-gold-bright rounded-tl-xl" />
-                          <span className="absolute top-0 right-0 w-7 h-7 border-t-4 border-r-4 border-ds-gold-bright rounded-tr-xl" />
-                          <span className="absolute bottom-0 left-0 w-7 h-7 border-b-4 border-l-4 border-ds-gold-bright rounded-bl-xl" />
-                          <span className="absolute bottom-0 right-0 w-7 h-7 border-b-4 border-r-4 border-ds-gold-bright rounded-br-xl" />
-                          <div className="absolute inset-x-3 top-1/2 h-0.5 bg-ds-gold-bright/80 shadow-[0_0_12px_#F4C430] animate-pulse" />
+                        <div className="w-52 h-52 sm:w-56 sm:h-56 relative rounded-3xl shadow-[0_0_0_9999px_rgba(6,8,14,0.42)]">
+                          <span className="absolute -top-0.5 -left-0.5 w-8 h-8 border-t-[3.5px] border-l-[3.5px] border-[#F5D061] rounded-tl-2xl drop-shadow-[0_0_8px_rgba(245,208,97,0.7)]" />
+                          <span className="absolute -top-0.5 -right-0.5 w-8 h-8 border-t-[3.5px] border-r-[3.5px] border-[#F5D061] rounded-tr-2xl drop-shadow-[0_0_8px_rgba(245,208,97,0.7)]" />
+                          <span className="absolute -bottom-0.5 -left-0.5 w-8 h-8 border-b-[3.5px] border-l-[3.5px] border-[#F5D061] rounded-bl-2xl drop-shadow-[0_0_8px_rgba(245,208,97,0.7)]" />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-8 h-8 border-b-[3.5px] border-r-[3.5px] border-[#F5D061] rounded-br-2xl drop-shadow-[0_0_8px_rgba(245,208,97,0.7)]" />
+                          <div className="absolute inset-x-4 top-1/2 h-[2px] bg-gradient-to-r from-transparent via-[#F5D061] to-transparent shadow-[0_0_14px_#F5D061] animate-pulse" />
                         </div>
-                        <span className="mt-3 px-3 py-1 rounded-full bg-black/75 text-ds-gold-bright text-[11px] font-bold">
+                        <span className="mt-4 px-3.5 py-1.5 rounded-full bg-black/45 backdrop-blur-xl border border-white/15 text-[#F5D678] text-[11px] font-bold shadow-lg">
                           {role === 'passenger' && scanPurpose === 'instant'
-                            ? tr(lang, 'Scan Captain Vehicle QR for Instant Ride', 'فوری رائیڈ کے لیے گاڑی کا QR سکین کریں')
+                            ? tr(lang, 'Align Captain QR inside frame', 'گاڑی کا کیو آر فریم کے اندر رکھیں')
                             : tr(
                                 lang,
-                                `Scan Driver QR · ${shift === 'morning' ? 'Morning' : 'Evening'} Auto-Attendance`,
-                                `ڈرائیور QR سکین کریں · ${shift === 'morning' ? 'صبح' : 'شام'} کی خودکار حاضری`
+                                `Align Driver QR · ${shift === 'morning' ? 'Morning' : 'Evening'}`,
+                                `ڈرائیور کیو آر فریم میں رکھیں · ${shift === 'morning' ? 'صبح' : 'شام'}`
                               )}
                         </span>
                       </div>
                     )}
 
                     {cameraState !== 'active' && (
-                      <div className="absolute inset-0 p-5 flex flex-col items-center justify-center text-center text-white space-y-2">
-                        <Camera className="w-10 h-10 text-ds-gold-bright" />
-                        <p className="text-xs font-semibold max-w-xs leading-relaxed text-zinc-200">
+                      <div className="absolute inset-0 p-5 flex flex-col items-center justify-center text-center text-white space-y-2.5 bg-black/35 backdrop-blur-sm">
+                        <span className="w-12 h-12 rounded-2xl bg-white/10 border border-[#F5D061]/35 flex items-center justify-center">
+                          <Camera className="w-6 h-6 text-[#F5D061]" />
+                        </span>
+                        <p className="text-xs font-semibold max-w-xs leading-relaxed text-white/85">
                           {cameraState === 'starting'
                             ? tr(lang, 'Starting camera...', 'کیمرہ شروع ہو رہا ہے...')
                             : cameraMessage || tr(lang, 'Preparing QR camera...', 'کیو آر کیمرہ تیار ہو رہا ہے...')}
@@ -946,12 +887,12 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   </div>
 
                   {scanError && (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-500">
+                    <div className="rounded-xl border border-rose-400/40 bg-rose-500/18 backdrop-blur-xl px-3 py-2 text-xs font-semibold text-rose-200">
                       {scanError}
                     </div>
                   )}
 
-                  {/* Single Compact Footer Row: Gallery Photo + Manual Code */}
+                  {/* Translucent Frosted Bottom Action Row: Gallery Photo + Manual Code */}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -973,30 +914,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       disabled={busy}
                       onClick={() => fileInputRef.current?.click()}
                       title={tr(lang, 'Scan from Gallery Photo', 'گیلری سے QR سکین')}
-                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
-                        effectiveDark
-                          ? 'bg-zinc-900 border-zinc-700 text-zinc-200'
-                          : 'bg-[#FAF9F5] border-[#DFB44B]/60 text-[#0D0D10]'
-                      }`}
+                      className="pr-no-3d min-h-[42px] px-3 rounded-2xl border border-white/15 bg-white/10 hover:bg-white/18 backdrop-blur-xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer"
                     >
-                      <ImagePlus className="w-4 h-4 text-ds-gold" />
-                      <span className="hidden sm:inline">{tr(lang, 'Photo', 'تصویر')}</span>
+                      <ImagePlus className="w-4 h-4 text-[#F5D061]" />
+                      <span className="hidden sm:inline">{tr(lang, 'Gallery', 'گیلری')}</span>
                     </button>
                     <input
                       type="text"
                       value={manualCode}
                       onChange={(e) => setManualCode(e.target.value)}
-                      placeholder={tr(lang, 'Or paste QR / Booking ID...', 'یا کوڈ / بکنگ آئی ڈی...')}
-                      className={`flex-1 min-w-0 min-h-[42px] rounded-xl border px-3 py-2 text-xs ${
-                        effectiveDark
-                          ? 'bg-zinc-900 border-zinc-800 text-zinc-100 placeholder:text-zinc-500'
-                          : 'bg-zinc-50 border-zinc-200 text-ds-text placeholder:text-zinc-400'
-                      }`}
+                      placeholder={tr(lang, 'Or paste QR / Booking ID...', 'یا کوڈ / بکنگ آئی ڈی لکھیں...')}
+                      className="flex-1 min-w-0 min-h-[42px] rounded-2xl border border-white/15 bg-white/[0.08] backdrop-blur-xl px-3.5 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-[#F5D061]/60"
                     />
                     <button
                       type="submit"
                       disabled={busy || !manualCode.trim()}
-                      className="pr-no-recolor min-h-[42px] px-3.5 rounded-xl bg-ds-gold text-[#0D0D10] text-xs font-extrabold disabled:opacity-45 shrink-0 cursor-pointer"
+                      className="pr-no-3d min-h-[42px] px-4 rounded-2xl bg-gradient-to-r from-[#F5D061] to-[#D4A017] text-[#0D0D10] text-xs font-black disabled:opacity-40 shrink-0 shadow-[0_4px_14px_rgba(212,160,23,0.35)] cursor-pointer"
                     >
                       {busy ? '...' : tr(lang, 'Go', 'درج')}
                     </button>
@@ -1005,20 +938,16 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               )}
             </>
           ) : (
-            /* TAB 2: MY ATTENDANCE QR (Passenger) OR MY VEHICLE & DUTY QR (Partner) */
-            <div className="space-y-4">
+            /* TAB 2: GLASSMORPHIC DIGITAL QR PASS */
+            <div className="space-y-3.5">
               {role === 'passenger' ? (
                 monthlyBookings.length === 0 ? (
-                  <div
-                    className={`rounded-2xl border p-6 text-center space-y-2 ${
-                      effectiveDark ? 'bg-zinc-900/70 border-zinc-800 text-zinc-300' : 'bg-ds-surface-warm border-ds-border-warm text-zinc-700'
-                    }`}
-                  >
-                    <Sparkles className="w-8 h-8 text-ds-gold mx-auto" />
-                    <h4 className="font-display font-bold text-sm">
+                  <div className="rounded-3xl border border-white/15 bg-white/[0.07] backdrop-blur-xl p-6 text-center space-y-2 text-white/90">
+                    <Sparkles className="w-8 h-8 text-[#F5D061] mx-auto" />
+                    <h4 className="font-display font-bold text-sm text-white">
                       {tr(lang, 'No Active Monthly Package Assigned', 'کوئی فعال ماہانہ پیکیج موجود نہیں')}
                     </h4>
-                    <p className="text-xs opacity-80 leading-relaxed">
+                    <p className="text-xs text-white/70 leading-relaxed">
                       {tr(
                         lang,
                         'Once your Pick & Drop, Ride Sharing, or Fuel Sharing monthly package is assigned a driver, your daily Morning & Evening Attendance QR pass appears here.',
@@ -1032,14 +961,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       <select
                         value={selectedMonthlyId}
                         onChange={(e) => setSelectedMonthlyId(e.target.value)}
-                        className={`w-full min-h-ds-touch rounded-xl border px-3 py-2 text-xs font-semibold ${
-                          effectiveDark
-                            ? 'bg-zinc-900 border-zinc-700 text-zinc-100'
-                            : 'bg-zinc-50 border-zinc-300 text-ds-text'
-                        }`}
+                        className="w-full min-h-ds-touch rounded-2xl border border-white/15 bg-black/45 backdrop-blur-xl px-3 py-2 text-xs font-semibold text-white"
                       >
                         {monthlyBookings.map((mb) => (
-                          <option key={mb.id} value={mb.id}>
+                          <option key={mb.id} value={mb.id} className="bg-[#0D0E14] text-white">
                             {mb.id} · {trService(lang, mb.service_type)} · {mb.partner_name || 'Captain'}
                           </option>
                         ))}
@@ -1047,15 +972,15 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                     )}
 
                     {selectedMonthlyBooking && (
-                      <div className="rounded-3xl border-2 border-ds-gold bg-white text-ds-text p-4 sm:p-5 text-center space-y-3 shadow-md">
-                        <div className="text-ds-micro font-extrabold uppercase tracking-wider text-ds-gold-dark">
+                      <div className="rounded-3xl border border-[#F5D061]/40 bg-white/[0.08] backdrop-blur-2xl text-white p-4 sm:p-5 text-center space-y-3 shadow-xl">
+                        <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#F5D678]">
                           {tr(lang, 'PASSENGER MONTHLY ATTENDANCE PASS', 'مسافر ماہانہ حاضری کیو آر پاس')}
                         </div>
-                        <div className="text-xs font-bold">
+                        <div className="text-xs font-bold text-white/90">
                           {trService(lang, selectedMonthlyBooking.service_type)} ·{' '}
-                          <span className="font-mono text-ds-text">{selectedMonthlyBooking.id}</span>
+                          <span className="font-mono text-[#F5D678]">{selectedMonthlyBooking.id}</span>
                         </div>
-                        <div className="inline-block p-3 rounded-2xl border-2 border-zinc-200 bg-white">
+                        <div className="inline-block p-3 rounded-2xl border-2 border-[#F5D061]/70 bg-white shadow-[0_8px_30px_rgba(212,160,23,0.28)]">
                           {myQrDataUrl ? (
                             <img src={myQrDataUrl} alt="Monthly Attendance QR" className="w-48 h-48 mx-auto" />
                           ) : (
@@ -1064,7 +989,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                             </div>
                           )}
                         </div>
-                        <p className="text-ds-micro text-zinc-600 leading-relaxed">
+                        <p className="text-[11px] text-white/75 leading-relaxed">
                           {tr(
                             lang,
                             'Show this QR code to your captain every Morning & Evening so both your attendances sync automatically.',
@@ -1072,24 +997,23 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                           )}
                         </p>
 
-                        {/* Live Today Morning & Evening Sync Status */}
                         <div className="grid grid-cols-2 gap-2 pt-1 text-start">
-                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5">
-                            <div className="flex items-center gap-1 text-ds-micro font-extrabold text-amber-900">
-                              <Sun className="w-3.5 h-3.5 text-amber-600" />
+                          <div className="rounded-2xl border border-amber-300/25 bg-amber-400/12 backdrop-blur-xl p-2.5">
+                            <div className="flex items-center gap-1 text-[11px] font-extrabold text-amber-200">
+                              <Sun className="w-3.5 h-3.5 text-amber-300" />
                               <span>{tr(lang, 'Morning', 'صبح کی حاضری')}</span>
                             </div>
-                            <div className="text-ds-2xs mt-1 font-semibold text-zinc-700">
+                            <div className="text-[11px] mt-1 font-semibold text-white/80">
                               {tr(lang, 'Driver:', 'ڈرائیور:')} {morningDriverDone ? '✓' : '—'} ·{' '}
                               {tr(lang, 'You:', 'آپ:')} {morningPassengerDone ? '✓' : '—'}
                             </div>
                           </div>
-                          <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-2.5">
-                            <div className="flex items-center gap-1 text-ds-micro font-extrabold text-indigo-900">
-                              <Moon className="w-3.5 h-3.5 text-indigo-600" />
+                          <div className="rounded-2xl border border-indigo-300/25 bg-indigo-400/15 backdrop-blur-xl p-2.5">
+                            <div className="flex items-center gap-1 text-[11px] font-extrabold text-indigo-200">
+                              <Moon className="w-3.5 h-3.5 text-indigo-300" />
                               <span>{tr(lang, 'Evening', 'شام کی حاضری')}</span>
                             </div>
-                            <div className="text-ds-2xs mt-1 font-semibold text-zinc-700">
+                            <div className="text-[11px] mt-1 font-semibold text-white/80">
                               {tr(lang, 'Driver:', 'ڈرائیور:')} {eveningDriverDone ? '✓' : '—'} ·{' '}
                               {tr(lang, 'You:', 'آپ:')} {eveningPassengerDone ? '✓' : '—'}
                             </div>
@@ -1100,21 +1024,21 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   </div>
                 )
               ) : (
-                /* Partner "My Vehicle & Duty QR" View */
-                <div className="rounded-3xl border-2 border-ds-gold bg-white text-ds-text p-4 sm:p-5 text-center space-y-3 shadow-md">
-                  <div className="text-ds-micro font-extrabold uppercase tracking-wider text-ds-gold-dark flex items-center justify-center gap-1">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                /* Partner "My Vehicle & Duty QR" Glass Pass */
+                <div className="rounded-3xl border border-[#F5D061]/40 bg-white/[0.08] backdrop-blur-2xl text-white p-4 sm:p-5 text-center space-y-3 shadow-xl">
+                  <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#F5D678] flex items-center justify-center gap-1">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
                     <span>{tr(lang, 'OFFICIAL CAPTAIN QR PASS', 'ڈرائیور آفیشل کیو آر پاس')}</span>
                   </div>
-                  <div className="text-sm font-display font-extrabold">
+                  <div className="text-sm font-display font-extrabold text-white">
                     {partnerSelfName || tr(lang, 'Pro Partner', 'پرو پارٹنر')}
                   </div>
                   {(partnerVehicleName || partnerVehicleNumber) && (
-                    <div className="text-xs font-mono font-bold text-zinc-700">
+                    <div className="text-xs font-mono font-bold text-[#F5D678]">
                       {partnerVehicleName} {partnerVehicleNumber ? `· ${partnerVehicleNumber}` : ''}
                     </div>
                   )}
-                  <div className="inline-block p-3 rounded-2xl border-2 border-zinc-200 bg-white">
+                  <div className="inline-block p-3 rounded-2xl border-2 border-[#F5D061]/70 bg-white shadow-[0_8px_30px_rgba(212,160,23,0.28)]">
                     {myQrDataUrl ? (
                       <img src={myQrDataUrl} alt="Captain Vehicle QR" className="w-48 h-48 mx-auto" />
                     ) : (
@@ -1123,7 +1047,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       </div>
                     )}
                   </div>
-                  <p className="text-ds-micro text-zinc-600 leading-relaxed">
+                  <p className="text-[11px] text-white/75 leading-relaxed">
                     {tr(
                       lang,
                       'Passengers can scan this QR to book an Instant Ride OR mark daily Morning & Evening Monthly Attendance with you.',
@@ -1132,22 +1056,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   </p>
                   {selectedMonthlyBooking && (
                     <div className="grid grid-cols-2 gap-2 pt-1 text-start">
-                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5">
-                        <div className="flex items-center gap-1 text-ds-micro font-extrabold text-amber-900">
-                          <Sun className="w-3.5 h-3.5 text-amber-600" />
+                      <div className="rounded-2xl border border-amber-300/25 bg-amber-400/12 backdrop-blur-xl p-2.5">
+                        <div className="flex items-center gap-1 text-[11px] font-extrabold text-amber-200">
+                          <Sun className="w-3.5 h-3.5 text-amber-300" />
                           <span>{tr(lang, 'Morning', 'صبح')}</span>
                         </div>
-                        <div className="text-ds-2xs mt-1 font-semibold text-zinc-700">
+                        <div className="text-[11px] mt-1 font-semibold text-white/80">
                           {tr(lang, 'You:', 'آپ:')} {morningDriverDone ? '✓' : '—'} ·{' '}
                           {tr(lang, 'Rider:', 'مسافر:')} {morningPassengerDone ? '✓' : '—'}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-2.5">
-                        <div className="flex items-center gap-1 text-ds-micro font-extrabold text-indigo-900">
-                          <Moon className="w-3.5 h-3.5 text-indigo-600" />
+                      <div className="rounded-2xl border border-indigo-300/25 bg-indigo-400/15 backdrop-blur-xl p-2.5">
+                        <div className="flex items-center gap-1 text-[11px] font-extrabold text-indigo-200">
+                          <Moon className="w-3.5 h-3.5 text-indigo-300" />
                           <span>{tr(lang, 'Evening', 'شام')}</span>
                         </div>
-                        <div className="text-ds-2xs mt-1 font-semibold text-zinc-700">
+                        <div className="text-[11px] mt-1 font-semibold text-white/80">
                           {tr(lang, 'You:', 'آپ:')} {eveningDriverDone ? '✓' : '—'} ·{' '}
                           {tr(lang, 'Rider:', 'مسافر:')} {eveningPassengerDone ? '✓' : '—'}
                         </div>

@@ -4081,6 +4081,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <FleetManagementTab
               fleet={effectiveFleet}
               settings={settings}
+              uiControls={currentUiControls}
               lang={lang}
               onReload={async () => {
                 await loadAll();
@@ -4143,7 +4144,52 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           <FareManagementTab
             fleet={fleet}
             settings={settings}
+            uiControls={currentUiControls}
             lang={lang}
+            onSyncMonthlyMinLocks={async (locks) => {
+              const nowTs = Date.now();
+              const nextUiControls = {
+                ...currentUiControls,
+                monthlyPickDropMinLocks: locks,
+              };
+              try {
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      uiControls: nextUiControls,
+                    },
+                  })
+                );
+              } catch {
+                // Continue to Firestore + local live sync even in serverless mode
+              }
+              await savePublicLayoutConfigToFirestore({
+                themeId: adminDefaultConfig.themeId,
+                homeLayout: adminDefaultConfig.homeLayout,
+                authLayout: adminDefaultConfig.authLayout,
+                forceGlobal: true,
+                clientUpdatedAtMs: nowTs,
+                uiControls: nextUiControls,
+              }).catch(() => false);
+              window.dispatchEvent(
+                new CustomEvent('pr:apply-local-config', {
+                  detail: {
+                    themeId: adminDefaultConfig.themeId,
+                    homeLayout: adminDefaultConfig.homeLayout,
+                    authLayout: adminDefaultConfig.authLayout,
+                    forceGlobal: true,
+                    updatedAt: nowTs,
+                    uiControls: nextUiControls,
+                  },
+                })
+              );
+            }}
             onReload={async () => {
               await loadAll();
               await onRefreshConfig?.();

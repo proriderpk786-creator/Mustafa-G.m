@@ -27,8 +27,9 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import fallbackSedanHeroImg from '../../assets/images/fleet_premium_1794584050155.jpg';
-import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_1794584048013.jpg';
+import { STUDIO_FLEET_IMAGES } from '../../config/brandAssets';
+import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_1794584048013.webp';
+const fallbackSedanHeroImg = STUDIO_FLEET_IMAGES.premium;
 import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandMark';
 import { OnboardingAuthShell } from '../../components/OnboardingAuthShell';
 import { DocumentCameraScannerModal, type DocumentOcrResult } from '../../components/DocumentCameraScannerModal';
@@ -1274,7 +1275,11 @@ export const PartnerAuth: React.FC<{
     </div>
   );
 
-  if (authLayout === 'onboarding-carousel' || authLayout === 'editorial-cream') {
+  if (
+    authLayout === 'pro-obsidian' ||
+    authLayout === 'onboarding-carousel' ||
+    authLayout === 'editorial-cream'
+  ) {
     return (
       <OnboardingAuthShell
         variant={authLayout}

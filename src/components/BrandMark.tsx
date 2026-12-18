@@ -3,15 +3,13 @@ import { Car, Check, Copy, Download, ExternalLink, Globe, Moon, Smartphone, Sun,
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
 import { usePWAInstall } from '../utils/pwaInstall';
-import economyImg from '../assets/images/fleet_economy_1794584047757.jpg';
-import comfortImg from '../assets/images/fleet_comfort_1794584048991.jpg';
-import comfortPlusImg from '../assets/images/fleet_comfort_plus_1797237226107.jpg';
-import sedanImg from '../assets/images/fleet_sedan_1794584048087.jpg';
-import premiumImg from '../assets/images/fleet_premium_1794584050155.jpg';
-import suvImg from '../assets/images/fleet_suv_1797237223388.jpg';
-import luxuryImg from '../assets/images/fleet_luxury_1797237225312.jpg';
-import bikeImg from '../assets/images/fleet_bike_1797237225540.jpg';
-import heroMobilityImg from '../assets/images/hero_mobility_pakistan_1794584048013.jpg';
+import heroMobilityImg from '../assets/images/hero_mobility_pakistan_1794584048013.webp';
+import {
+  getStudioFleetImageBySlug,
+  isStudioBlackVehicleImage,
+  isStudioWhiteVehicleImage,
+  STUDIO_FLEET_IMAGES,
+} from '../config/brandAssets';
 import type { Language } from '../types';
 
 export const OFFICIAL_BRAND_LOGO =
@@ -476,44 +474,62 @@ export const OfflineIndicator: React.FC<{ lang?: Language }> = ({ lang = 'en' })
 };
 
 const BUNDLED_IMAGE_MAP: Record<string, string> = {
-  '/src/assets/images/fleet_economy_1794584047757.jpg': economyImg,
-  '/src/assets/images/fleet_comfort_1794584048991.jpg': comfortImg,
-  '/src/assets/images/fleet_comfort_plus_1797237226107.jpg': comfortPlusImg,
-  '/src/assets/images/fleet_sedan_1794584048087.jpg': sedanImg,
-  '/src/assets/images/fleet_premium_1794584050155.jpg': premiumImg,
-  '/src/assets/images/fleet_suv_1797237223388.jpg': suvImg,
-  '/src/assets/images/fleet_luxury_1797237225312.jpg': luxuryImg,
-  '/src/assets/images/fleet_bike_1797237225540.jpg': bikeImg,
+  '/src/assets/images/fleet_economy_1794584047757.jpg': STUDIO_FLEET_IMAGES.economy,
+  '/src/assets/images/fleet_comfort_1794584048991.jpg': STUDIO_FLEET_IMAGES.comfort,
+  '/src/assets/images/fleet_comfort_plus_1797237226107.jpg': STUDIO_FLEET_IMAGES.comfortPlus,
+  '/src/assets/images/fleet_sedan_1794584048087.jpg': STUDIO_FLEET_IMAGES.sedan,
+  '/src/assets/images/fleet_premium_1794584050155.jpg': STUDIO_FLEET_IMAGES.premium,
+  '/src/assets/images/fleet_suv_1797237223388.jpg': STUDIO_FLEET_IMAGES.suv,
+  '/src/assets/images/fleet_luxury_1797237225312.jpg': STUDIO_FLEET_IMAGES.luxurySedan,
+  '/src/assets/images/fleet_bike_1797237225540.jpg': STUDIO_FLEET_IMAGES.bike,
+  '/assets/aistudio/IMG_20261216_212002_456_62d315d8.jpg': STUDIO_FLEET_IMAGES.coaster,
+  '/assets/aistudio/IMG_20261122_060330_306_a2637dae.jpg': STUDIO_FLEET_IMAGES.van12,
+  '/assets/aistudio/IMG_20261122_060311_220_97064aac.jpg': STUDIO_FLEET_IMAGES.coaster,
   '/src/assets/images/hero_mobility_pakistan_1794584048013.jpg': heroMobilityImg,
 };
 
+function upgradeLegacyFleetUrl(src?: string, slug?: string, alt?: string): string | undefined {
+  if (!src) return undefined;
+  if (BUNDLED_IMAGE_MAP[src]) return BUNDLED_IMAGE_MAP[src];
+  if (src.includes('62d315d8') || src.includes('IMG_20261122_060311')) return STUDIO_FLEET_IMAGES.coaster;
+  if (src.includes('IMG_20261122_060330')) return STUDIO_FLEET_IMAGES.van12;
+  if (src.includes('925784482')) return STUDIO_FLEET_IMAGES.van7;
+  if (src.includes('916953855')) return STUDIO_FLEET_IMAGES.rickshaw;
+  if (src.includes('bdc66892')) return STUDIO_FLEET_IMAGES.economy;
+  if (src.includes('07f55188')) return STUDIO_FLEET_IMAGES.comfort;
+  if (src.includes('41da016d')) return STUDIO_FLEET_IMAGES.comfortPlus;
+  if (src.includes('69428081')) return STUDIO_FLEET_IMAGES.sedan;
+  if (src.includes('c0a1f9c4')) return STUDIO_FLEET_IMAGES.premium;
+  if (src.includes('0098bb35')) return STUDIO_FLEET_IMAGES.luxurySedan;
+  if (src.includes('5738bcef')) return STUDIO_FLEET_IMAGES.suv;
+  if (src.includes('870b3d87')) return STUDIO_FLEET_IMAGES.van7;
+  if (src.includes('490eae0d')) {
+    const key = `${slug || ''} ${alt || ''}`.toLowerCase();
+    return key.includes('15') || key.includes('grand cabin') ? STUDIO_FLEET_IMAGES.van15 : STUDIO_FLEET_IMAGES.van12;
+  }
+  if (src.includes('c7652efa')) return STUDIO_FLEET_IMAGES.bike;
+  if (src.includes('3f8f2fd2')) return STUDIO_FLEET_IMAGES.rickshaw;
+  if (src.includes('c909eb12')) return STUDIO_FLEET_IMAGES.courier;
+  if (src.includes('f0892ee4')) return STUDIO_FLEET_IMAGES.fastback;
+  if (src.includes('fca14c88.jpg') || src.includes('45238946.jpg')) {
+    return getStudioFleetImageBySlug(slug, alt);
+  }
+  if (src.includes('fleet_economy')) return STUDIO_FLEET_IMAGES.economy;
+  if (src.includes('fleet_comfort_plus')) return STUDIO_FLEET_IMAGES.comfortPlus;
+  if (src.includes('fleet_comfort')) return STUDIO_FLEET_IMAGES.comfort;
+  if (src.includes('fleet_luxury')) return STUDIO_FLEET_IMAGES.luxurySedan;
+  if (src.includes('fleet_premium')) return STUDIO_FLEET_IMAGES.premium;
+  if (src.includes('fleet_sedan')) return STUDIO_FLEET_IMAGES.sedan;
+  if (src.includes('fleet_suv')) return STUDIO_FLEET_IMAGES.suv;
+  if (src.includes('fleet_bike')) return STUDIO_FLEET_IMAGES.bike;
+  if (src.startsWith('/src/assets/') || src.startsWith('/assets/fleet_')) {
+    return getStudioFleetImageBySlug(slug, alt);
+  }
+  return src;
+}
+
 function resolveFallbackFleetImage(alt?: string, slug?: string): string | undefined {
-  const key = `${slug || ''} ${alt || ''}`.toLowerCase();
-  if (key.includes('bike') || key.includes('motorcycle') || key.includes('cd70') || key.includes('cg125') || key.includes('ybr')) {
-    return bikeImg;
-  }
-  if (key.includes('suv') || key.includes('fortuner') || key.includes('prado') || key.includes('land cruiser')) {
-    return suvImg;
-  }
-  if (key.includes('luxury') || key.includes('executive') || key.includes('grande') || key.includes('mercedes') || key.includes('bmw')) {
-    return luxuryImg;
-  }
-  if (key.includes('premium') || key.includes('accord') || key.includes('camry')) {
-    return premiumImg;
-  }
-  if (key.includes('comfort-plus') || key.includes('comfort plus') || key.includes('comfortplus') || key.includes('brv') || key.includes('starex')) {
-    return comfortPlusImg;
-  }
-  if (key.includes('sedan') || key.includes('corolla') || key.includes('civic') || key.includes('city') || key.includes('yaris')) {
-    return sedanImg;
-  }
-  if (key.includes('comfort') || key.includes('van') || key.includes('coaster') || key.includes('hiace') || key.includes('every')) {
-    return comfortImg;
-  }
-  if (key.includes('economy') || key.includes('alto') || key.includes('cultus') || key.includes('wagon') || key.includes('rickshaw')) {
-    return economyImg;
-  }
-  return comfortImg;
+  return getStudioFleetImageBySlug(slug, alt);
 }
 
 export const VehicleImage: React.FC<{ src?: string; alt: string; className?: string; categorySlug?: string }> = ({
@@ -528,7 +544,7 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
     setFailed(false);
   }, [src]);
 
-  const directSrc = src ? BUNDLED_IMAGE_MAP[src] || src : undefined;
+  const directSrc = upgradeLegacyFleetUrl(src, categorySlug, alt);
   const fallbackSrc = resolveFallbackFleetImage(alt, categorySlug);
   const effectiveSrc = !failed && directSrc ? directSrc : fallbackSrc;
 
@@ -546,21 +562,73 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
     );
   }
   const hasExplicitObjectFit = /\bobject-(contain|cover|fill|none|scale-down)\b/.test(className);
-  const isObjectCover = /\bobject-cover\b/.test(className);
-  const isLocalStudioFleet =
-    typeof effectiveSrc === 'string' &&
-    (effectiveSrc.includes('fleet_') ||
-      effectiveSrc.startsWith('/assets/fleet') ||
-      effectiveSrc.startsWith('data:image'));
-  const hasPrintedStudioFrame =
-    typeof effectiveSrc === 'string' &&
-    (effectiveSrc.includes('fleet_economy') ||
-      effectiveSrc.includes('fleet_comfort') ||
-      effectiveSrc.includes('fleet_sedan') ||
-      effectiveSrc.includes('fleet_luxury') ||
-      effectiveSrc.includes('fleet_premium') ||
-      effectiveSrc.includes('fleet_suv') ||
-      effectiveSrc.includes('fleet_bike'));
+  const isObsidianCutout = isStudioBlackVehicleImage(effectiveSrc);
+  const isWhiteStudioCutout = isStudioWhiteVehicleImage(effectiveSrc);
+
+  if (isWhiteStudioCutout) {
+    return (
+      <div
+        style={{ background: 'linear-gradient(180deg, #FFFFFF 0%, #F1F4FA 65%, #E0E7F3 100%)' }}
+        className={`${className} pr-no-recolor relative overflow-hidden rounded-xl shrink-0 select-none flex items-center justify-center`}
+      >
+        <img
+          src={effectiveSrc}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!failed) setFailed(true);
+          }}
+          className="relative z-10 w-full h-full object-contain object-center mix-blend-multiply scale-[1.06] select-none pointer-events-none"
+        />
+      </div>
+    );
+  }
+
+  if (isObsidianCutout) {
+    const key = `${categorySlug || ''} ${alt || ''}`.toLowerCase();
+    const studioBg =
+      key.includes('bike') || key.includes('motor')
+        ? 'linear-gradient(180deg, #217360 0%, #103C31 60%, #071B16 100%)'
+        : key.includes('rickshaw') || key.includes('auto')
+        ? 'linear-gradient(180deg, #6A7529 0%, #353C14 60%, #161908 100%)'
+        : key.includes('courier') || key.includes('parcel')
+        ? 'linear-gradient(180deg, #227383 0%, #103D48 60%, #071C22 100%)'
+        : key.includes('suv') || key.includes('sportage') || key.includes('tucson')
+        ? 'linear-gradient(180deg, #8B4E27 0%, #462612 60%, #1B0F07 100%)'
+        : key.includes('premium') || key.includes('luxury') || key.includes('sedan')
+        ? 'linear-gradient(180deg, #866226 0%, #443011 60%, #191206 100%)'
+        : key.includes('van') || key.includes('coaster') || key.includes('hiace')
+        ? 'linear-gradient(180deg, #4E428B 0%, #27204D 60%, #110E22 100%)'
+        : 'linear-gradient(180deg, #38659B 0%, #1D375E 60%, #0C182B 100%)';
+
+    return (
+      <div
+        style={{ background: studioBg }}
+        className={`${className} pr-no-recolor relative overflow-hidden rounded-xl shrink-0 select-none flex items-center justify-center`}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: 'radial-gradient(circle at 50% 24%, rgba(255,255,255,0.28) 0%, rgba(0,0,0,0) 68%)',
+          }}
+        />
+        <img
+          src={effectiveSrc}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!failed) setFailed(true);
+          }}
+          className="relative z-10 w-full h-full object-contain object-center mix-blend-lighten brightness-[1.1] contrast-[1.06] scale-[1.08] select-none pointer-events-none"
+        />
+      </div>
+    );
+  }
 
   return (
     <img
@@ -572,19 +640,9 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
       onError={() => {
         if (!failed) setFailed(true);
       }}
-      className={`${className} ${hasExplicitObjectFit ? '' : 'object-cover object-center'} ${
-        isObjectCover && hasPrintedStudioFrame ? 'scale-[1.13]' : ''
-      } rounded-xl shrink-0 select-none ${
-        isObjectCover
-          ? 'bg-transparent'
-          : isDark
-          ? isLocalStudioFleet
-            ? 'bg-[#EAE6DC]/95 border border-white/10'
-            : 'bg-transparent'
-          : isLocalStudioFleet
-          ? 'mix-blend-multiply bg-transparent'
-          : 'bg-transparent'
-      }`}
+      className={`${className} ${
+        hasExplicitObjectFit ? 'object-center bg-[#F8F6F0]' : '!object-contain object-center bg-[#F8F6F0]'
+      } rounded-xl shrink-0 select-none`}
     />
   );
 };

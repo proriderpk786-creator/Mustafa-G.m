@@ -19,11 +19,13 @@ import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trService } from '../../i18n/translations';
 import { apiRequest, isNotFoundOrOfflineError } from '../../utils/api';
 import { processVehiclePhotoUpload } from '../../utils/imageUpload';
-import type { FleetCategory, Language, ServiceType } from '../../types';
+import { getMonthlyScheduleMinFloorPkr } from '../../utils/scheduledFarePricing';
+import type { FleetCategory, Language, ServiceType, UiControlsConfig } from '../../types';
 
 interface FleetManagementTabProps {
   fleet: FleetCategory[];
   settings?: Record<string, string>;
+  uiControls?: UiControlsConfig;
   lang?: Language;
   onReload: () => Promise<void>;
   onSyncDisabledFleetIds?: (disabledCsv: string) => Promise<void> | void;
@@ -66,6 +68,7 @@ const DEFAULT_FLEET_DATA: FleetModalData = {
 export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
   fleet,
   settings = {},
+  uiControls,
   lang = 'en',
   onReload,
   onSyncDisabledFleetIds,
@@ -110,7 +113,15 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
 
     const rawMonthly18km = Math.round(18 * pdRate * returnMult * 22);
     const isCarTier = !key.includes('bike') && !key.includes('rickshaw');
-    const lockedMonthly18km = isCarTier ? Math.max(15000, rawMonthly18km) : rawMonthly18km;
+    const minLock = isCarTier
+      ? getMonthlyScheduleMinFloorPkr(
+          'pick_and_drop',
+          false,
+          f,
+          uiControls?.monthlyPickDropMinLocks || settings
+        )
+      : 0;
+    const lockedMonthly18km = isCarTier ? Math.max(minLock, rawMonthly18km) : rawMonthly18km;
     return {
       pdRate,
       rsRate: Math.max(12, Math.round(pdRate * (econRsMin / Math.max(1, econPdMin)))),
@@ -437,8 +448,8 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             <span>
               {tr(
                 lang,
-                'Monthly Pick & Drop cars automatically enforce the Rs. 15,000 minimum monthly fare lock. Edit monthly per-km rates in Fare Controls → Monthly Pick & Drop.',
-                'ماہانہ پک اینڈ ڈراپ گاڑیوں پر کم از کم 15,000 روپے کرایہ لاک خودکار لاگو ہوتا ہے۔ ماہانہ فی کلومیٹر ریٹس کرایہ کنٹرول کے ماہانہ ٹیب سے تبدیل کریں۔'
+                'Monthly Pick & Drop vehicles enforce per-category minimum monthly locks (from Rs. 15,000 for Economy upward) and scale automatically with distance. Edit per-vehicle locks & rates in Fare Controls → Monthly Pick & Drop.',
+                'ماہانہ پک اینڈ ڈراپ کی ہر گاڑی پر الگ کم از کم کرایہ لاک لاگو ہوتا ہے (اکانومی 15,000 سے اوپر) اور زیادہ فاصلے پر خودکار بڑھتا ہے۔ ریٹس اور لاک کرایہ کنٹرول کے ماہانہ ٹیب سے تبدیل کریں۔'
               )}
             </span>
           </div>

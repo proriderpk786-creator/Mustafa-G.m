@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Calendar,
   Check,
@@ -11,6 +12,7 @@ import {
   Route,
   Users,
 } from 'lucide-react';
+import { useTheme } from '../contexts/ThemeContext';
 import { tr, trDay } from '../i18n/translations';
 import type { Language } from '../types';
 
@@ -176,9 +178,18 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
   checkingMatchingRoutes = false,
   matchingRoutesCount = null,
 }) => {
+  const { passengerHomeStyle } = useTheme();
+  const hasFixedTopHeader = passengerHomeStyle !== 'lite';
   const [daysDropdownOpen, setDaysDropdownOpen] = useState(false);
   const [openTimeMenu, setOpenTimeMenu] = useState<'pickup' | 'dropoff' | null>(null);
+  const [scheduleReviewPromptVisible, setScheduleReviewPromptVisible] = useState(false);
+  const [scheduleReviewAcknowledged, setScheduleReviewAcknowledged] = useState(false);
   const timingBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const resetScheduleReviewPrompt = () => {
+    setScheduleReviewAcknowledged(false);
+    setScheduleReviewPromptVisible(false);
+  };
 
   const pickupParts = useMemo(() => parseTimeString(pickupTime || '09:00 AM', 9, 0, 'AM'), [pickupTime]);
   const dropoffParts = useMemo(() => parseTimeString(dropoffTime || '06:00 PM', 6, 0, 'PM'), [dropoffTime]);
@@ -245,12 +256,24 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
     if (returnJourney && !dropoffTime) onChangeDropoffTime(formatTimeParts(dropoffParts));
     if (!startDate) onChangeStartDate(todayIso);
     if (passengersCount < 1) onChangePassengersCount(1);
+    if (!scheduleReviewAcknowledged) {
+      setScheduleReviewAcknowledged(true);
+      setScheduleReviewPromptVisible(true);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
     onProceedToVehicles();
   };
 
   return (
-    <div className="w-full min-h-[calc(100dvh-7.5rem)] bg-[#F7F5EE] dark:bg-ds-obsidian text-[#0D0D10] dark:text-white">
-      <div className="w-full max-w-xl mx-auto flex flex-col justify-between px-3.5 sm:px-5 pt-2.5 pb-40 md:pb-28 space-y-3">
+    <div className="w-full min-h-[100dvh] bg-[#F7F5EE] dark:bg-ds-obsidian text-[#0D0D10] dark:text-white">
+      <div
+        className={`w-full max-w-xl mx-auto flex flex-col px-3.5 sm:px-5 pb-32 md:pb-28 space-y-3.5 ${
+          hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-5'
+        }`}
+      >
         {/* TOP ROUTE SUMMARY CARD (PRO RIDER AI Brand Frame) */}
         <div className="rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-[0_3px_12px_rgba(13,13,16,0.045)]">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -270,6 +293,37 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
             {tr(lang, 'Ready ✓', 'تیار ✓')}
           </span>
         </div>
+
+        {scheduleReviewPromptVisible && (
+          <div
+            role="alert"
+            className="rounded-2xl border-2 border-[#D4A017] bg-[#FFF8DF] dark:bg-[#241E0F] px-3.5 py-3 shadow-[0_8px_22px_-12px_rgba(212,160,23,0.45)] flex items-start gap-2.5"
+          >
+            <span className="w-8 h-8 rounded-xl bg-[#0D0D10] text-[#F5D061] flex items-center justify-center shrink-0 mt-0.5">
+              <AlertTriangle className="w-4.5 h-4.5" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-display text-[13px] font-black text-[#0D0D10] dark:text-[#F7DC84] leading-snug">
+                {tr(
+                  lang,
+                  'Double-check your days, timings & trip type first',
+                  'آگے بڑھنے سے پہلے دن، اوقات اور سفر کی نوعیت چیک کر لیں'
+                )}
+              </p>
+              <p className="text-[11.5px] font-semibold text-zinc-700 dark:text-zinc-200 leading-relaxed">
+                {tr(
+                  lang,
+                  `Selected: ${selectedDaysSummary} · Pick-up ${formatTimeParts(pickupParts)}${
+                    returnJourney ? ` & Return ${formatTimeParts(dropoffParts)} (2-Way)` : ' (1-Way)'
+                  } · ${Math.max(1, passengersCount)} seat${passengersCount > 1 ? 's' : ''}. Tap Next again if everything looks right.`,
+                  `منتخب کردہ: ${selectedDaysSummary} · پک اپ ${formatTimeParts(pickupParts)}${
+                    returnJourney ? ` اور واپسی ${formatTimeParts(dropoffParts)} (آنا جانا)` : ' (یک طرفہ)'
+                  } · ${Math.max(1, passengersCount)} سیٹ۔ اگر سب درست ہے تو نیچے بٹن دوبارہ دبائیں۔`
+                )}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* CARD 1: MONTHLY PACKAGE (22 | 26 | 30 Days) + SELECT DAYS DROPDOWN */}
         <div className="rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] p-3 space-y-2.5 shadow-[0_3px_12px_rgba(13,13,16,0.045)]">
@@ -292,7 +346,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                 <button
                   key={p.days}
                   type="button"
-                  onClick={() => onSelectPackagePreset(p.days, p.list)}
+                  onClick={() => {
+                    resetScheduleReviewPrompt();
+                    onSelectPackagePreset(p.days, p.list);
+                  }}
                   className={`pr-no-3d px-2 py-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 transition-all cursor-pointer ${
                     active
                       ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] ring-1 ring-[#DBA92F]/40 text-white shadow-[0_6px_14px_rgba(13,13,16,0.16)]'
@@ -350,6 +407,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         key={`dd-${p.days}`}
                         type="button"
                         onClick={() => {
+                          resetScheduleReviewPrompt();
                           onSelectPackagePreset(p.days, p.list);
                           setDaysDropdownOpen(false);
                         }}
@@ -373,7 +431,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                       <button
                         key={day}
                         type="button"
-                        onClick={() => onToggleTravelDay(day)}
+                        onClick={() => {
+                          resetScheduleReviewPrompt();
+                          onToggleTravelDay(day);
+                        }}
                         className={`pr-no-3d min-h-[38px] rounded-lg text-[11px] font-mono font-extrabold border transition-all cursor-pointer flex items-center justify-center ${
                           active
                             ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680] shadow-2xs'
@@ -433,9 +494,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                       <button
                         key={`pu-${period}`}
                         type="button"
-                        onClick={() =>
-                          onChangePickupTime(formatTimeParts({ ...pickupParts, ampm: period }))
-                        }
+                        onClick={() => {
+                          resetScheduleReviewPrompt();
+                          onChangePickupTime(formatTimeParts({ ...pickupParts, ampm: period }));
+                        }}
                         className={`pr-no-3d px-1.5 py-0.5 rounded-md font-mono text-[10px] font-black leading-none transition-colors cursor-pointer ${
                           active
                             ? 'pr-no-recolor bg-[#0D0D10] text-[#F5D680] shadow-2xs'
@@ -489,6 +551,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         key={`pu-slot-${slot.label}`}
                         type="button"
                         onClick={() => {
+                          resetScheduleReviewPrompt();
                           onChangePickupTime(
                             formatTimeParts({
                               hour: slot.hour,
@@ -523,6 +586,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                       key={`pu-q-${preset.label}`}
                       type="button"
                       onClick={() => {
+                        resetScheduleReviewPrompt();
                         onChangePickupTime(formatTimeParts(preset));
                         setOpenTimeMenu(null);
                       }}
@@ -557,9 +621,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         <button
                           key={`ret-${period}`}
                           type="button"
-                          onClick={() =>
-                            onChangeDropoffTime(formatTimeParts({ ...dropoffParts, ampm: period }))
-                          }
+                          onClick={() => {
+                            resetScheduleReviewPrompt();
+                            onChangeDropoffTime(formatTimeParts({ ...dropoffParts, ampm: period }));
+                          }}
                           className={`pr-no-3d px-1.5 py-0.5 rounded-md font-mono text-[10px] font-black leading-none transition-colors cursor-pointer ${
                             active
                               ? 'pr-no-recolor bg-[#0D0D10] text-[#F5D680] shadow-2xs'
@@ -613,6 +678,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                           key={`ret-slot-${slot.label}`}
                           type="button"
                           onClick={() => {
+                            resetScheduleReviewPrompt();
                             onChangeDropoffTime(
                               formatTimeParts({
                                 hour: slot.hour,
@@ -647,6 +713,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         key={`ret-q-${preset.label}`}
                         type="button"
                         onClick={() => {
+                          resetScheduleReviewPrompt();
                           onChangeDropoffTime(formatTimeParts(preset));
                           setOpenTimeMenu(null);
                         }}
@@ -705,7 +772,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
               <div className="inline-flex items-center rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-950 overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => onChangePassengersCount(Math.max(1, passengersCount - 1))}
+                  onClick={() => {
+                    resetScheduleReviewPrompt();
+                    onChangePassengersCount(Math.max(1, passengersCount - 1));
+                  }}
                   disabled={passengersCount <= 1}
                   className="pr-no-3d w-9 h-10 flex items-center justify-center text-[#0D0D10] dark:text-white hover:bg-[#EFEAD9] dark:hover:bg-zinc-800 disabled:opacity-35 cursor-pointer transition-colors"
                   aria-label={tr(lang, 'Decrease seats', 'سیٹ کم کریں')}
@@ -717,7 +787,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onChangePassengersCount(Math.min(12, passengersCount + 1))}
+                  onClick={() => {
+                    resetScheduleReviewPrompt();
+                    onChangePassengersCount(Math.min(12, passengersCount + 1));
+                  }}
                   disabled={passengersCount >= 12}
                   className="pr-no-3d w-9 h-10 flex items-center justify-center text-[#0D0D10] dark:text-white hover:bg-[#EFEAD9] dark:hover:bg-zinc-800 disabled:opacity-35 cursor-pointer transition-colors"
                   aria-label={tr(lang, 'Increase seats', 'سیٹ بڑھائیں')}
@@ -741,7 +814,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
             <div className="flex-1 min-w-[168px] grid grid-cols-2 p-1 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-950">
               <button
                 type="button"
-                onClick={() => onChangeReturnJourney(true)}
+                onClick={() => {
+                  resetScheduleReviewPrompt();
+                  onChangeReturnJourney(true);
+                }}
                 className={`pr-no-3d min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   returnJourney
                     ? 'pr-no-recolor bg-[#0D0D10] border border-[#DBA92F]/80 text-[#F5D680] shadow-xs'
@@ -754,6 +830,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  resetScheduleReviewPrompt();
                   onChangeReturnJourney(false);
                   if (openTimeMenu === 'dropoff') setOpenTimeMenu(null);
                 }}
@@ -772,7 +849,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
       </div>
 
       {/* PINNED SINGLE-TAP BOTTOM ACTION BAR */}
-      <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-30 bg-[#FAF8F2]/95 dark:bg-ds-obsidian/95 backdrop-blur-md border-t border-[#DDD5C1] dark:border-zinc-800 px-3.5 py-2.5">
+      <div className="fixed bottom-0 left-0 right-0 md:left-64 z-30 bg-[#FAF8F2]/96 dark:bg-ds-obsidian/96 border-t border-[#DDD5C1] dark:border-zinc-800 px-3.5 pt-2.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">
         <div className="max-w-xl mx-auto flex items-center gap-2.5">
           <button
             type="button"
@@ -788,7 +865,11 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
             onClick={handlePrimaryNext}
             className="pr-no-3d pr-no-recolor flex-1 min-h-[46px] px-4 py-2.5 rounded-xl font-extrabold text-sm sm:text-[15px] inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-all cursor-pointer bg-gradient-to-r from-[#F3D37A] via-[#DBA92F] to-[#B78216] hover:brightness-105 text-[#0D0D10] border border-[#C69218]/60 shadow-[0_6px_18px_rgba(212,160,23,0.34)]"
           >
-            <span>{tr(lang, 'Choose Vehicle & Fare', 'گاڑی اور کرایہ دیکھیں')}</span>
+            <span>
+              {scheduleReviewPromptVisible
+                ? tr(lang, 'Confirm & Choose Vehicle', 'تصدیق کریں اور گاڑی دیکھیں')
+                : tr(lang, 'Choose Vehicle & Fare', 'گاڑی اور کرایہ دیکھیں')}
+            </span>
             <ArrowRight className={`w-4 h-4 stroke-[2.5] shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
           </button>
         </div>

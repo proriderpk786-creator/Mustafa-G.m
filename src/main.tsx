@@ -17,14 +17,23 @@ if (typeof window !== 'undefined') {
 initPWAInstallCapture();
 runOneTimeCleanSlatePurge();
 runMobileCacheRefreshPurge();
-registerSW({
-  immediate: true,
-  onRegisteredSW(_swUrl, registration) {
-    if (registration) {
-      void registration.update().catch(() => {});
-    }
-  },
-});
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext) {
+  try {
+    registerSW({
+      immediate: true,
+      onRegisteredSW(_swUrl, registration) {
+        if (registration) {
+          void registration.update().catch(() => {});
+        }
+      },
+      onRegisterError() {
+        // Ignore service worker registration errors inside restricted preview contexts
+      },
+    });
+  } catch {
+    // Ignore synchronous service worker registration failures
+  }
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

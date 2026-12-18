@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import { Clock, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
-import type { MapPoint } from '../types';
+import type { Language, MapPoint } from '../types';
 import { apiRequest } from '../utils/api';
 import { isGoogleMapsEnabled } from '../utils/mapsConfig';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
@@ -30,6 +30,10 @@ interface LocationAutocompleteProps {
   recentHeaderLabel?: string;
   onFocusChange?: (focused: boolean) => void;
   dropdownMaxHeightPx?: number;
+  searchBarLg?: boolean;
+  clearResetsValue?: boolean;
+  lang?: Language;
+  voiceSearchQuery?: string | null;
 }
 
 interface SearchOption {
@@ -85,6 +89,10 @@ const LocationAutocompleteInner: React.FC<
   recentHeaderLabel = 'Your Ride History',
   onFocusChange,
   dropdownMaxHeightPx,
+  searchBarLg = false,
+  clearResetsValue = false,
+  lang = 'en',
+  voiceSearchQuery = null,
   hasGoogleKey,
   placesLib,
 }) => {
@@ -98,6 +106,16 @@ const LocationAutocompleteInner: React.FC<
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const compactInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const trimmed = String(voiceSearchQuery || '').trim();
+    if (!trimmed) return;
+    setQuery(trimmed);
+    setOpen(true);
+    onFocusChange?.(true);
+    window.requestAnimationFrame(() => compactInputRef.current?.focus());
+  }, [voiceSearchQuery, onFocusChange]);
 
   const matchingRecentPlaces: SearchOption[] = React.useMemo(() => {
     if (!recentPlaces || recentPlaces.length === 0) return [];
@@ -309,8 +327,13 @@ const LocationAutocompleteInner: React.FC<
     return (
       <div ref={wrapRef} className="relative">
         <div className="relative flex items-center">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" />
+          <Search
+            className={`${
+              searchBarLg ? 'w-4.5 h-4.5 text-zinc-500 start-3.5' : 'w-4 h-4 text-zinc-400 left-3.5'
+            } absolute pointer-events-none`}
+          />
           <input
+            ref={compactInputRef}
             type="text"
             disabled={disabled}
             value={query}
@@ -333,12 +356,20 @@ const LocationAutocompleteInner: React.FC<
               setQuery(e.target.value);
               setOpen(true);
               onFocusChange?.(true);
+              if (clearResetsValue && !e.target.value.trim()) {
+                onSelect(null);
+              }
             }}
-            className="w-full pl-9 pr-24 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-ds-obsidian-soft text-xs font-medium text-ds-text dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-ds-gold shadow-2xs"
+            className={
+              searchBarLg
+                ? 'w-full ps-10 pe-20 py-3 rounded-2xl border border-black/10 dark:border-white/15 bg-zinc-100/95 dark:bg-[#171B26] text-[14.5px] font-bold text-ds-text dark:text-white placeholder:font-semibold placeholder:text-zinc-500 focus:outline-none focus:border-ds-gold focus:bg-white dark:focus:bg-[#1C2130] shadow-inner transition-colors'
+                : 'w-full pl-9 pr-24 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-ds-obsidian-soft text-xs font-medium text-ds-text dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-ds-gold shadow-2xs'
+            }
           />
-          <div className="absolute right-2 flex items-center gap-1">
+          <div className={`absolute ${searchBarLg ? 'end-2.5' : 'right-2'} flex items-center gap-1`}>
             {(loading || gpsLoading) && <Loader2 className="w-4 h-4 text-ds-gold animate-spin" />}
             <VoiceTranscribeButton
+              lang={lang}
               disabled={disabled}
               title="Speak location name"
               onTranscript={(text) => {
@@ -346,6 +377,7 @@ const LocationAutocompleteInner: React.FC<
                 setOpen(true);
                 onFocusChange?.(true);
                 setErrorMsg(null);
+                window.requestAnimationFrame(() => compactInputRef.current?.focus());
               }}
               onError={(msg) => setErrorMsg(msg)}
             />
@@ -356,11 +388,14 @@ const LocationAutocompleteInner: React.FC<
                 onClick={() => {
                   setQuery('');
                   setResults([]);
+                  if (clearResetsValue) {
+                    onSelect(null);
+                  }
                   setOpen(true);
                   onFocusChange?.(true);
                 }}
                 aria-label="Clear search"
-                className="p-1 text-zinc-400 hover:text-zinc-700"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

@@ -789,6 +789,12 @@ export function registerAppRoutes(app: Express) {
           passengerHomeModeLayout: ['classic', 'center_hero_steps', 'curved_podium'].includes(parsed.passengerHomeModeLayout)
             ? parsed.passengerHomeModeLayout
             : 'classic',
+          passengerHomeStyle: ['classic', 'map_express', 'lite'].includes(parsed.passengerHomeStyle)
+            ? parsed.passengerHomeStyle
+            : 'classic',
+          driverHomeStyle: ['general', 'lite', 'pro_express'].includes(parsed.driverHomeStyle)
+            ? parsed.driverHomeStyle
+            : 'general',
           fleetStepLayout: ['classic', 'carousel_arc', 'studio_lineup', 'hero_grid_4'].includes(parsed.fleetStepLayout)
             ? parsed.fleetStepLayout
             : 'classic',
@@ -1114,7 +1120,7 @@ export function registerAppRoutes(app: Express) {
       process.env.GOOGLE_MAPS_API_KEY ||
       process.env.VITE_GOOGLE_MAPS_API_KEY ||
       process.env.MAPS_API_KEY ||
-      'AIzaSyCd5EKcxb2wZVrmyYZs9OpNBx1CPDC-SYs'
+      ''
     ).trim();
 
   const decodeGooglePolyline = (encoded: string): [number, number][] => {
@@ -2628,6 +2634,7 @@ export function registerAppRoutes(app: Express) {
     // Fare calculation separating Instant Booking (go_now) and Monthly Package / Schedule
     let estimatedFare = 0;
     let goNowCategoryFloor = 0;
+    let schedulePickAndDropFloor = 0;
     if (bookingMode === 'go_now') {
       goNowCategoryFloor = getGoNowMinFareFloor(fleet);
       estimatedFare = calculateGoNowEstimate(fleet, dist);
@@ -2640,6 +2647,16 @@ export function registerAppRoutes(app: Express) {
           : packageId === 'pkg-22-days'
           ? 22
           : 22;
+      const customMinLocks: Record<string, number> = {};
+      const lockRows = db
+        .prepare("SELECT key, value FROM app_settings WHERE key LIKE 'min_lock_%'")
+        .all() as Array<{ key: string; value: string }>;
+      for (const row of lockRows) {
+        const parsed = Number(row.value);
+        if (Number.isFinite(parsed) && parsed >= 1000) {
+          customMinLocks[row.key] = Math.round(parsed);
+        }
+      }
       const scheduleCalc = calculateMonthlyScheduleFare({
         vehicle: fleet,
         distanceKm: dist,
@@ -2647,8 +2664,12 @@ export function registerAppRoutes(app: Express) {
         returnJourney: Boolean(returnJourney),
         packageDays: inferredPkgDays,
         seatsRequested: seats,
+        customMinLocks,
       });
       estimatedFare = scheduleCalc.totalPrice;
+      if (serviceType === 'pick_and_drop') {
+        schedulePickAndDropFloor = scheduleCalc.minFloorPkr;
+      }
     }
 
     if (packageId && !['pkg-22-days', 'pkg-26-days', 'pkg-custom'].includes(String(packageId))) {
@@ -2662,8 +2683,6 @@ export function registerAppRoutes(app: Express) {
 
     const minPct = Number(getSetting('go_now_min_offer_pct', '80')) / 100;
     const maxPct = Number(getSetting('go_now_max_offer_pct', '135')) / 100;
-    const schedulePickAndDropFloor =
-      bookingMode === 'schedule' && serviceType === 'pick_and_drop' ? PICK_AND_DROP_MIN_MONTHLY_FARE_PKR : 0;
     const minAllowedFare =
       bookingMode === 'go_now'
         ? Math.max(goNowCategoryFloor, Math.floor(estimatedFare * minPct))
@@ -2674,7 +2693,7 @@ export function registerAppRoutes(app: Express) {
       const candidate = Math.round(Number(proposedFarePkr));
       if (schedulePickAndDropFloor > 0 && candidate < schedulePickAndDropFloor) {
         res.status(400).json({
-          error: `Minimum Pick & Drop monthly fare is locked at Rs. ${PICK_AND_DROP_MIN_MONTHLY_FARE_PKR.toLocaleString()}. Switch to Ride Sharing or Fuel Sharing for lower shared rates.`,
+          error: `Minimum Pick & Drop monthly fare for ${seats} seat${seats > 1 ? 's' : ''} is locked at Rs. ${schedulePickAndDropFloor.toLocaleString()}. Switch to Ride Sharing or Fuel Sharing for lower shared rates.`,
         });
         return;
       }
@@ -2745,7 +2764,7 @@ export function registerAppRoutes(app: Express) {
       const onlinePartners = db
         .prepare(`
           SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.service_eligibility,
-                 COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+                 COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
                  (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
                  (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
           FROM partner_profiles pp
@@ -2780,7 +2799,7 @@ export function registerAppRoutes(app: Express) {
             rideCategoryName: fleet.name,
             partnerCategoryId: p.vehicle_category_id,
             partnerVehicleName: p.vehicle_name,
-            partnerAcceptLowerCategories: p.accept_lower_categories === 1,
+            partnerAcceptLowerCategories: p.accept_lower_categories !== 0,
           })
         )
         .map((p) => {
@@ -2883,7 +2902,7 @@ export function registerAppRoutes(app: Express) {
       const candidatePartners = db
         .prepare(`
           SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online,
-                 COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+                 COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
                  (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
                  (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
           FROM partner_profiles pp
@@ -2914,7 +2933,7 @@ export function registerAppRoutes(app: Express) {
             partnerCategoryId: p.vehicle_category_id,
             partnerVehicleName: p.vehicle_name,
             allowUncategorizedForOpenPickAndDrop: true,
-            partnerAcceptLowerCategories: p.accept_lower_categories === 1,
+            partnerAcceptLowerCategories: p.accept_lower_categories !== 0,
           })
         )
         .map((p) => ({
@@ -4354,7 +4373,7 @@ export function registerAppRoutes(app: Express) {
           AND b.partner_id IS NULL
           AND b.id NOT IN (SELECT booking_id FROM booking_skips WHERE partner_id = ?)
           AND (
-            (b.booking_mode = 'go_now' AND datetime(b.created_at) > datetime('now', '-5 minutes'))
+            (b.booking_mode = 'go_now' AND datetime(b.created_at) > datetime('now', '-15 minutes'))
             OR
             (b.booking_mode = 'schedule' AND datetime(b.created_at) > datetime('now', ?))
           )
@@ -4425,7 +4444,6 @@ export function registerAppRoutes(app: Express) {
     const filtered = rows
       .filter(
         (r) =>
-          Boolean(partnerCategory) &&
           isRideEligibleForPartner({
             bookingMode: r.booking_mode,
             serviceType: r.service_type,
@@ -4433,7 +4451,8 @@ export function registerAppRoutes(app: Express) {
             rideCategoryName: r.vehicle_category_name,
             partnerCategoryId: profile?.vehicle_category_id,
             partnerVehicleName: profile?.vehicle_name,
-            partnerAcceptLowerCategories: profile?.accept_lower_categories === 1,
+            allowUncategorizedForOpenPickAndDrop: !partnerCategory || true,
+            partnerAcceptLowerCategories: profile?.accept_lower_categories !== 0,
           })
       )
       .filter((r) => !isBusy || r.booking_mode === 'schedule')
@@ -4520,7 +4539,7 @@ export function registerAppRoutes(app: Express) {
         rideCategoryName: fleet?.name,
         partnerCategoryId: profile?.vehicle_category_id,
         partnerVehicleName: profile?.vehicle_name,
-        partnerAcceptLowerCategories: profile?.accept_lower_categories === 1,
+        partnerAcceptLowerCategories: profile?.accept_lower_categories !== 0,
       })
     ) {
       res.status(403).json({
@@ -4772,7 +4791,7 @@ export function registerAppRoutes(app: Express) {
         rideCategoryName: offerFleet?.name,
         partnerCategoryId: profile?.vehicle_category_id,
         partnerVehicleName: profile?.vehicle_name,
-        partnerAcceptLowerCategories: profile?.accept_lower_categories === 1,
+        partnerAcceptLowerCategories: profile?.accept_lower_categories !== 0,
       })
     ) {
       res.status(403).json({

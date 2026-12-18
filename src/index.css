@@ -8,10 +8,10 @@
    ========================================================================== */
 @theme {
   /* Fonts */
-  --font-display: 'Outfit', system-ui, sans-serif;
+  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --font-urdu: 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', serif;
+  --font-urdu: 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', sans-serif;
 
   /* Semantic Surface & Canvas Colors */
   --color-ds-bg: var(--ds-bg);
@@ -98,10 +98,10 @@ html[data-theme="classic-ivory"] {
   --ds-scale: 1.0625;
 
   /* Font Families */
-  --font-display: 'Outfit', system-ui, sans-serif;
+  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --font-urdu: 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', serif;
+  --font-urdu: 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', sans-serif;
 
   /* Core Global Design Tokens (PRO RIDER AI Unified Warm Ivory & Obsidian Gold) */
   --ds-bg: #f7f5ee;
@@ -164,19 +164,19 @@ html[data-theme="classic-ivory"] {
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: none;
 
-  /* Elevation & Specular Bevel Tokens */
-  --pr-3d-edge-gold: rgba(13, 13, 16, 0.24);
-  --pr-3d-edge-gold-soft: rgba(13, 13, 16, 0.11);
-  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.70);
-  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.10);
-  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.14);
+  /* Elevation & Soft Satin Specular Bevel Tokens */
+  --pr-3d-edge-gold: rgba(13, 13, 16, 0.16);
+  --pr-3d-edge-gold-soft: rgba(13, 13, 16, 0.068);
+  --pr-3d-edge-contrast: rgba(13, 13, 16, 0.55);
+  --pr-3d-edge-contrast-soft: rgba(13, 13, 16, 0.07);
+  --pr-3d-edge-contrast-outline: rgba(13, 13, 16, 0.10);
   --pr-3d-lip-color: transparent;
   --pr-3d-side-shine-l: transparent;
   --pr-3d-side-shine-r: transparent;
-  --pr-3d-top-shine: rgba(255, 255, 255, 0.96);
-  --pr-3d-shadow-black: rgba(13, 13, 16, 0.12);
-  --pr-3d-shadow-gold: rgba(13, 13, 16, 0.09);
-  --pr-3d-shadow-ambient: rgba(13, 13, 16, 0.11);
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.92);
+  --pr-3d-shadow-black: rgba(13, 13, 16, 0.075);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.08);
+  --pr-3d-shadow-ambient: rgba(13, 13, 16, 0.075);
 
   /* Theme-Reactive Profile Identity Banner & Unified Action Buttons */
   --pr-profile-banner-bg: linear-gradient(155deg, #0d214f 0%, #07122e 58%, #040a1d 100%);
@@ -233,15 +233,15 @@ html[data-theme="obsidian-gold"] {
   --pr-sidebar-text: #ffffff;
   --pr-hero-glow: radial-gradient(circle at 75% 15%, rgba(212, 160, 23, 0.16), transparent 60%);
 
-  --pr-3d-edge-gold: rgba(244, 196, 48, 0.72);
-  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.34);
-  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.65);
-  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.16);
-  --pr-3d-edge-contrast-outline: rgba(244, 196, 48, 0.24);
-  --pr-3d-top-shine: rgba(255, 255, 255, 0.24);
-  --pr-3d-shadow-black: rgba(0, 0, 0, 0.55);
-  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.20);
-  --pr-3d-shadow-ambient: rgba(0, 0, 0, 0.55);
+  --pr-3d-edge-gold: rgba(244, 196, 48, 0.52);
+  --pr-3d-edge-gold-soft: rgba(244, 196, 48, 0.22);
+  --pr-3d-edge-contrast: rgba(255, 255, 255, 0.48);
+  --pr-3d-edge-contrast-soft: rgba(255, 255, 255, 0.11);
+  --pr-3d-edge-contrast-outline: rgba(244, 196, 48, 0.16);
+  --pr-3d-top-shine: rgba(255, 255, 255, 0.14);
+  --pr-3d-shadow-black: rgba(0, 0, 0, 0.42);
+  --pr-3d-shadow-gold: rgba(212, 160, 23, 0.14);
+  --pr-3d-shadow-ambient: rgba(0, 0, 0, 0.42);
 
   --pr-profile-banner-bg: linear-gradient(155deg, #1d1f29 0%, #111218 60%, #08090c 100%);
   --pr-profile-banner-border: rgba(244, 196, 48, 0.45);
@@ -641,12 +641,42 @@ html[data-ui-scale="large"] {
     color: var(--ds-text);
     overflow-x: clip;
     max-width: 100%;
+    scroll-behavior: smooth;
+    touch-action: pan-y;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior-y: contain;
-    transition: background-color 0.22s ease, color 0.22s ease;
+    transition: background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.28s ease;
+  }
+
+  html[data-ui-scale="normal"],
+  html:not([data-ui-scale]) {
+    letter-spacing: 0.015em;
+    line-height: 1.54;
+  }
+
+  html[data-ui-scale="normal"] :is(p, span, li, a, td, th),
+  html:not([data-ui-scale]) :is(p, span, li, a, td, th) {
+    letter-spacing: 0.016em;
+  }
+
+  html[data-ui-scale="normal"] :is(h1, h2, h3, h4, .font-display),
+  html:not([data-ui-scale]) :is(h1, h2, h3, h4, .font-display) {
+    letter-spacing: 0.008em;
+    font-weight: 600;
+  }
+
+  html[data-ui-scale="normal"] .font-black,
+  html:not([data-ui-scale]) .font-black {
+    font-weight: 700;
+    letter-spacing: 0.014em;
+  }
+
+  html[data-ui-scale="normal"] .font-extrabold,
+  html:not([data-ui-scale]) .font-extrabold {
+    font-weight: 600;
+    letter-spacing: 0.014em;
   }
 
   html[data-ui-scale="large"] :is(button, a[class*="rounded-"], input, select, textarea):not([class*="gm-"]):not(.gm-style *) {
@@ -668,7 +698,7 @@ html[data-ui-scale="large"] {
   .font-display {
     font-family: var(--font-display);
     font-weight: 700;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.012em;
     text-wrap: balance;
   }
 
@@ -700,7 +730,7 @@ html[data-ui-scale="large"] {
   [dir="rtl"] body,
   [dir="rtl"] .font-urdu {
     font-family: var(--font-urdu);
-    line-height: 2.05;
+    line-height: 1.62;
   }
 
   [dir="rtl"] h1,
@@ -708,8 +738,9 @@ html[data-ui-scale="large"] {
   [dir="rtl"] h3,
   [dir="rtl"] h4,
   [dir="rtl"] .font-display {
+    font-family: var(--font-urdu);
     letter-spacing: 0;
-    line-height: 1.75;
+    line-height: 1.45;
   }
 
   [dir="rtl"] :is(button, a, span, p, label, h1, h2, h3, h4) {
@@ -898,13 +929,13 @@ html.dark body {
 }
 
 html.dark
-  .bg-white:not(.pr-preserve-light):not(.pr-preserve-light *):not(.gm-style-iw):not(.gm-style-iw *) {
+  .bg-white:not(.pr-preserve-light):not(.pr-preserve-light *):not(.pr-glass-card):not(.pr-glass-emerald):not(.pr-glass-bar):not(.pr-sleek-glass):not(.pr-sleek-glass-emerald):not(.gm-style-iw):not(.gm-style-iw *) {
   background-color: var(--ds-surface) !important;
   color: var(--ds-text);
 }
 
 html.dark
-  [class*="bg-white/"]:not(.pr-preserve-light):not(.pr-preserve-light *) {
+  [class*="bg-white/"]:not(.pr-preserve-light):not(.pr-preserve-light *):not(.pr-glass-card):not(.pr-glass-emerald):not(.pr-glass-bar):not(.pr-sleek-glass):not(.pr-sleek-glass-emerald) {
   background-color: var(--pr-header-bg) !important;
   color: var(--ds-text);
 }
@@ -1118,11 +1149,12 @@ html.dark
   border-color: var(--pr-3d-edge-gold-soft);
   box-shadow:
     inset 0 1px 0 var(--pr-3d-top-shine),
-    0 2px 6px -2px var(--pr-3d-shadow-ambient) !important;
+    0 4px 12px -4px var(--pr-3d-shadow-ambient) !important;
   transition:
-    box-shadow 150ms ease,
-    border-color 150ms ease,
-    background-color 150ms ease;
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :is(
@@ -1134,7 +1166,7 @@ html.dark
   border-color: var(--pr-3d-edge-gold);
   box-shadow:
     inset 0 1px 0 var(--pr-3d-top-shine),
-    0 4px 10px -2px var(--pr-3d-shadow-ambient) !important;
+    0 8px 20px -6px var(--pr-3d-shadow-ambient) !important;
 }
 
 :is(
@@ -1144,8 +1176,8 @@ html.dark
   .pr-3d-btn
 ):not(.pr-no-3d):not([class*="gm-"]):not(.gm-style *):not(nav.fixed.bottom-0 button):not(:disabled):active {
   box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.18),
-    0 1px 2px var(--pr-3d-shadow-ambient) !important;
+    inset 0 1px 2px rgba(0, 0, 0, 0.09),
+    0 2px 5px -2px var(--pr-3d-shadow-ambient) !important;
 }
 
 :is(
@@ -1162,8 +1194,8 @@ html.dark
 ):not(.inset-0):not(.pr-no-3d):not(.pr-virtual-item *):not([class*="gm-"]):not(.gm-style *) {
   border-color: var(--pr-3d-edge-gold-soft);
   box-shadow:
-    inset 0 1px 1px 0 var(--pr-3d-top-shine),
-    0 3px 10px -2px var(--pr-3d-shadow-ambient);
+    inset 0 1px 0 0 var(--pr-3d-top-shine),
+    0 8px 24px -8px var(--pr-3d-shadow-ambient);
 }
 
 .pr-virtual-item {
@@ -1175,21 +1207,21 @@ html.dark
 .pr-raised-card {
   background-color: var(--ds-surface);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 8px 22px -5px rgba(13, 13, 16, 0.13),
-    0 3px 8px -2px rgba(13, 13, 16, 0.07);
-  transition: box-shadow 180ms ease, border-color 180ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 12px 30px -10px rgba(13, 13, 16, 0.085),
+    0 4px 12px -4px rgba(13, 13, 16, 0.045);
+  transition: box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 260ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pr-raised-card:hover {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 12px 26px -6px rgba(13, 13, 16, 0.16),
-    0 6px 14px -3px rgba(13, 13, 16, 0.10);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 16px 36px -10px rgba(13, 13, 16, 0.11),
+    0 6px 16px -4px rgba(13, 13, 16, 0.06);
 }
 
 .pr-raised-card:active {
-  transform: translateY(-1px) scale(0.992);
+  transform: scale(0.992);
 }
 
 .pr-raised-box {
@@ -1466,11 +1498,743 @@ nav.fixed.bottom-0 button:not(.pr-no-3d):active {
   mix-blend-mode: multiply;
 }
 
+/* ==========================================================================
+   60fps "Malai" GPU-Composited Motion & Tactile Spring Engine
+   Only animates transform + opacity for locked 60fps in Android WebView & iOS
+   ========================================================================== */
+@keyframes pr-sheet-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pr-fade-scale {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pr-slide-up-sm {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pr-radar-ring {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+@keyframes pr-shimmer-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(120%, 0, 0);
+  }
+}
+
+.pr-tap {
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), opacity 130ms ease;
+  will-change: transform;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pr-tap:active {
+  transform: scale(0.965);
+}
+
+.pr-sheet-up {
+  animation: pr-sheet-up 310ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-fade-scale {
+  animation: pr-fade-scale 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-slide-up-sm {
+  animation: pr-slide-up-sm 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-stagger-1 { animation-delay: 30ms; }
+.pr-stagger-2 { animation-delay: 65ms; }
+.pr-stagger-3 { animation-delay: 100ms; }
+.pr-stagger-4 { animation-delay: 135ms; }
+
+.pr-radar-ring {
+  animation: pr-radar-ring 1.65s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.pr-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.pr-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 232, 148, 0.16) 50%, transparent 100%);
+  animation: pr-shimmer-sweep 1.85s ease-in-out infinite;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.pr-hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.pr-hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pr-studio-pedestal {
+  background: radial-gradient(ellipse at 50% 60%, #2e3445 0%, #171a24 56%, #0c0d13 100%);
+}
+
+/* Tactile Cushion-Soft Spring Pop-Out Buttons (narm aur malai feel) */
+.pr-pop-btn {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease,
+    border-color 220ms ease,
+    filter 200ms ease;
+  will-change: transform;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pr-pop-btn:hover {
+  transform: translate3d(0, -1px, 0) scale(1.012);
+}
+
+.pr-pop-btn:active {
+  transform: translate3d(0, 0.5px, 0) scale(0.975);
+}
+
+/* Left-Side Airy Drawer Glide + Backdrop Fade */
+@keyframes pr-drawer-slide-left {
+  from {
+    opacity: 0.78;
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pr-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pr-step-slide {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pr-bloom-open {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.972);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pr-map-cinema-enter {
+  from {
+    opacity: 0.88;
+    transform: perspective(1200px) rotateX(9deg) scale(1.05);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes pr-express-sheet-up {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pr-express-pop-full {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 44px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.pr-drawer-slide-left {
+  animation: pr-drawer-slide-left 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-express-sheet-up {
+  animation: pr-express-sheet-up 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-express-pop-full {
+  animation: pr-express-pop-full 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-backdrop-fade {
+  animation: pr-backdrop-fade 280ms ease-out both;
+  will-change: opacity;
+}
+
+.pr-step-slide {
+  animation: pr-step-slide 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-bloom-open {
+  animation: pr-bloom-open 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.pr-map-cinema-enter {
+  animation: pr-map-cinema-enter 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pr-orbital-float,
   .pr-orbit-ring-spin,
-  .pr-orbit-ring-spin-reverse {
+  .pr-orbit-ring-spin-reverse,
+  .pr-sheet-up,
+  .pr-fade-scale,
+  .pr-slide-up-sm,
+  .pr-radar-ring,
+  .pr-drawer-slide-left,
+  .pr-express-sheet-up,
+  .pr-express-pop-full,
+  .pr-backdrop-fade,
+  .pr-step-slide,
+  .pr-bloom-open,
+  .pr-map-cinema-enter,
+  .pr-shimmer::after {
+    animation: none !important;
+  }
+  .pr-tap,
+  .pr-tap:active,
+  .pr-pop-btn,
+  .pr-pop-btn:hover,
+  .pr-pop-btn:active {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Automatic Obsidian-Gold Dark Mode Adaptation for Ivory & Gold Studio Showcase Cards */
+.pr-ivory-card-dark-adapt {
+  transition: filter 260ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark .pr-ivory-card-dark-adapt,
+[data-theme-mode="dark"] .pr-ivory-card-dark-adapt {
+  filter: invert(0.92) hue-rotate(180deg) saturate(1.22) contrast(1.06) brightness(0.96);
+}
+
+/* Radiant High-Visibility Emerald Lighting Beam for AI Voice Trigger */
+@keyframes pr-ai-light-sweep {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-20deg);
+  }
+  52%,
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-20deg);
+  }
+}
+
+.pr-ai-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.pr-ai-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.52) 50%,
+    transparent 100%
+  );
+  animation: pr-ai-light-sweep 2.4s ease-in-out infinite;
+  pointer-events: none;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-ai-sheen::after {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   PRO RIDER AI — Dual-Theme Transparent Frosted Glass System (Light & Dark)
+   Seamlessly converts between Warm Ivory Pearl Glass (Light) and
+   Translucent Obsidian-Gold / Emerald Glass (Dark) without color glitches.
+   ========================================================================== */
+.pr-home-ambient-canvas {
+  background:
+    radial-gradient(circle at 12% 4%, rgba(244, 196, 48, 0.14), transparent 40%),
+    radial-gradient(circle at 88% 18%, rgba(16, 185, 129, 0.08), transparent 36%),
+    radial-gradient(circle at 50% 65%, rgba(212, 160, 23, 0.07), transparent 48%),
+    linear-gradient(180deg, #fffdf8 0%, #faf6ec 48%, #f4efe2 100%);
+}
+
+html.dark .pr-home-ambient-canvas {
+  background:
+    radial-gradient(circle at 15% 4%, rgba(212, 160, 23, 0.18), transparent 42%),
+    radial-gradient(circle at 86% 24%, rgba(16, 185, 129, 0.16), transparent 40%),
+    radial-gradient(circle at 50% 72%, rgba(212, 160, 23, 0.10), transparent 46%),
+    linear-gradient(180deg, #080a0f 0%, #0b0e15 52%, #07090d 100%);
+}
+
+.pr-glass-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 252, 245, 0.72) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(212, 160, 23, 0.30);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 14px 34px -16px rgba(15, 23, 42, 0.14),
+    0 4px 12px -6px rgba(212, 160, 23, 0.12);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.pr-glass-card:hover {
+  border-color: rgba(212, 160, 23, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 18px 40px -16px rgba(15, 23, 42, 0.18),
+    0 6px 18px -6px rgba(212, 160, 23, 0.22);
+}
+
+html.dark .pr-glass-card {
+  background: linear-gradient(180deg, rgba(26, 30, 42, 0.72) 0%, rgba(14, 17, 25, 0.78) 100%);
+  border-color: rgba(245, 208, 97, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 214, 0.14),
+    0 20px 44px -18px rgba(0, 0, 0, 0.78),
+    0 0 22px -12px rgba(245, 208, 97, 0.24);
+}
+
+html.dark .pr-glass-card:hover {
+  border-color: rgba(245, 208, 97, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 214, 0.22),
+    0 24px 48px -16px rgba(0, 0, 0, 0.85),
+    0 0 28px -10px rgba(245, 208, 97, 0.36);
+}
+
+.pr-glass-emerald {
+  position: relative;
+  background: linear-gradient(180deg, rgba(226, 252, 240, 0.88) 0%, rgba(246, 254, 250, 0.82) 55%, rgba(255, 255, 255, 0.84) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1.5px solid rgba(16, 185, 129, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 16px 36px -14px rgba(16, 185, 129, 0.22);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.pr-glass-emerald:hover {
+  border-color: rgba(16, 185, 129, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 20px 44px -14px rgba(16, 185, 129, 0.32);
+}
+
+html.dark .pr-glass-emerald {
+  background: linear-gradient(180deg, rgba(12, 62, 46, 0.72) 0%, rgba(11, 32, 28, 0.78) 55%, rgba(11, 16, 22, 0.84) 100%);
+  border-color: rgba(52, 211, 153, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.20),
+    0 20px 44px -16px rgba(0, 0, 0, 0.82),
+    0 0 32px -10px rgba(16, 185, 129, 0.34);
+}
+
+html.dark .pr-glass-emerald:hover {
+  border-color: rgba(52, 211, 153, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.28),
+    0 24px 48px -16px rgba(0, 0, 0, 0.88),
+    0 0 38px -8px rgba(16, 185, 129, 0.46);
+}
+
+.pr-glass-bar {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(212, 160, 23, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 14px 36px -14px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .pr-glass-bar {
+  background: rgba(20, 24, 34, 0.74);
+  border-color: rgba(245, 208, 97, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 40px -16px rgba(0, 0, 0, 0.78);
+}
+
+.pr-cta-gold {
+  background: linear-gradient(180deg, #f7d96c 0%, #e5b72b 52%, #c69214 100%) !important;
+  color: #0d0d10 !important;
+  border: 1px solid rgba(254, 240, 138, 0.65) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 6px 18px -6px rgba(212, 160, 23, 0.55) !important;
+}
+
+.pr-cta-emerald {
+  background: linear-gradient(180deg, #22d67a 0%, #10b968 55%, #059656 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(110, 231, 183, 0.55) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 6px 18px -6px rgba(16, 185, 129, 0.55) !important;
+}
+
+/* ==========================================================================
+   PRO RIDER AI — Sleek Whisper-Thin Frosted Glass & Theme-Reactive Home Canvas
+   Default Light (#1) & Dark (#2) remain locked to Obsidian & Warm Gold.
+   Extra Color Themes (#3 Emerald Noir, #4 Frosted Pearl, #5 Royal Navy,
+   #6 Pearl Marble, #7 Sovereign Velvet) dynamically style canvas & glass cards.
+   ========================================================================== */
+.pr-home-canvas {
+  background: linear-gradient(180deg, #fffdf9 0%, #faf7f0 52%, #f5f0e6 100%);
+}
+
+html[data-theme="classic-ivory"] .pr-home-canvas {
+  background: #ffffff;
+}
+
+html.dark .pr-home-canvas {
+  background: linear-gradient(180deg, #0b0c10 0%, #0e1016 52%, #090a0d 100%);
+}
+
+html[data-theme="emerald-noir"] .pr-home-canvas {
+  background: radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.16) 0%, transparent 48%),
+    linear-gradient(180deg, #061810 0%, #081e14 50%, #05120c 100%);
+}
+
+html[data-theme="frosted-glass"] .pr-home-canvas {
+  background: linear-gradient(180deg, #eef2f7 0%, #e4eaf2 52%, #dce4ee 100%);
+}
+
+html[data-theme="royal-navy"] .pr-home-canvas {
+  background: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.16) 0%, transparent 48%),
+    linear-gradient(180deg, #06122c 0%, #091838 52%, #040d21 100%);
+}
+
+html[data-theme="pearl-marble"] .pr-home-canvas {
+  background: linear-gradient(180deg, #fbf6ea 0%, #f4ead4 52%, #ede0c4 100%);
+}
+
+html[data-theme="sovereign-noir"] .pr-home-canvas {
+  background: radial-gradient(circle at 50% 0%, rgba(244, 196, 48, 0.14) 0%, transparent 48%),
+    linear-gradient(180deg, #100d07 0%, #15110a 52%, #0a0805 100%);
+}
+
+.pr-sleek-glass {
+  position: relative;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(253, 250, 243, 0.78) 100%);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(212, 160, 23, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 8px 22px -12px rgba(15, 23, 42, 0.13);
+}
+
+html[data-theme="classic-ivory"] .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.99) 0%, rgba(255, 255, 255, 0.95) 100%);
+  border-color: rgba(212, 175, 55, 0.26);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 10px 26px -12px rgba(15, 23, 42, 0.12),
+    0 0 16px -10px rgba(255, 255, 255, 0.9);
+}
+
+html.dark .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(24, 29, 39, 0.74) 0%, rgba(14, 17, 24, 0.82) 100%);
+  border-color: rgba(245, 208, 97, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 214, 0.14),
+    0 12px 28px -12px rgba(0, 0, 0, 0.76),
+    0 0 18px -10px rgba(245, 208, 97, 0.24);
+}
+
+html[data-theme="emerald-noir"] .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(13, 46, 33, 0.78) 0%, rgba(8, 28, 21, 0.86) 100%);
+  border-color: rgba(24, 201, 100, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.16),
+    0 12px 28px -12px rgba(0, 0, 0, 0.78),
+    0 0 22px -10px rgba(24, 201, 100, 0.34);
+}
+
+html[data-theme="frosted-glass"] .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(241, 245, 249, 0.74) 100%);
+  border-color: rgba(148, 163, 184, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 24px -12px rgba(15, 23, 42, 0.16);
+}
+
+html[data-theme="royal-navy"] .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(16, 38, 84, 0.78) 0%, rgba(9, 23, 54, 0.86) 100%);
+  border-color: rgba(244, 196, 48, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(191, 219, 254, 0.18),
+    0 12px 28px -12px rgba(0, 0, 0, 0.82),
+    0 0 22px -10px rgba(59, 130, 246, 0.34);
+}
+
+html[data-theme="pearl-marble"] .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(255, 250, 238, 0.92) 0%, rgba(245, 234, 208, 0.84) 100%);
+  border-color: rgba(200, 148, 29, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 24px -12px rgba(120, 88, 24, 0.18);
+}
+
+html[data-theme="sovereign-noir"] .pr-sleek-glass {
+  background: linear-gradient(180deg, rgba(36, 28, 16, 0.82) 0%, rgba(20, 16, 10, 0.88) 100%);
+  border-color: rgba(255, 216, 107, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 179, 0.18),
+    0 12px 28px -12px rgba(0, 0, 0, 0.84),
+    0 0 22px -10px rgba(244, 196, 48, 0.32);
+}
+
+.pr-sleek-glass-emerald {
+  position: relative;
+  background: linear-gradient(180deg, rgba(232, 252, 243, 0.90) 0%, rgba(249, 254, 251, 0.84) 58%, rgba(255, 255, 255, 0.86) 100%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(16, 185, 129, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 24px -12px rgba(16, 185, 129, 0.20);
+}
+
+html.dark .pr-sleek-glass-emerald {
+  background: linear-gradient(180deg, rgba(13, 56, 42, 0.76) 0%, rgba(12, 31, 28, 0.82) 56%, rgba(12, 16, 22, 0.86) 100%);
+  border-color: rgba(52, 211, 153, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.18),
+    0 12px 28px -12px rgba(0, 0, 0, 0.78),
+    0 0 24px -10px rgba(16, 185, 129, 0.36);
+}
+
+/* Continuous Left-Gliding Marquee for Travel More with PRO RIDER AI */
+@keyframes pr-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.pr-marquee-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%);
+}
+
+.pr-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: pr-marquee-left 36s linear infinite;
+}
+
+.pr-marquee-track-slow {
+  animation-duration: 50s;
+}
+
+.pr-marquee-track-fast {
+  animation-duration: 20s;
+}
+
+.pr-marquee-viewport:hover .pr-marquee-track,
+.pr-marquee-viewport:focus-within .pr-marquee-track,
+.pr-marquee-track.pr-marquee-paused {
+  animation-play-state: paused;
+}
+
+.pr-marquee-track .pr-sleek-glass,
+.pr-marquee-track .pr-sleek-glass-emerald {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (max-width: 768px) {
+  .pr-sleek-glass,
+  .pr-sleek-glass-emerald {
+    backdrop-filter: blur(8px) saturate(118%);
+    -webkit-backdrop-filter: blur(8px) saturate(118%);
+  }
+}
+
+/* Flowing woven connector line animation for Services row */
+@keyframes pr-ribbon-dash {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -48;
+  }
+}
+
+.pr-ribbon-animated {
+  stroke-dasharray: 7 7;
+  animation: pr-ribbon-dash 3s linear infinite;
+}
+
+/* Vibrant Glowing Emerald AI Voice Beacon (GPU-composited transform only — zero software repaint) */
+@keyframes pr-ai-beacon-glow {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.96;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+.pr-ai-beacon {
+  box-shadow:
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.8),
+    0 0 18px rgba(34, 197, 94, 0.72),
+    0 0 30px rgba(16, 185, 129, 0.36);
+  animation: pr-ai-beacon-glow 2.4s ease-in-out infinite;
+}
+
+@keyframes pr-arrow-in-left {
+  0% {
+    opacity: 0.25;
+    transform: translateX(-3px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(1.5px);
+  }
+  100% {
+    opacity: 0.25;
+    transform: translateX(-3px);
+  }
+}
+
+@keyframes pr-arrow-in-right {
+  0% {
+    opacity: 0.25;
+    transform: translateX(3px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-1.5px);
+  }
+  100% {
+    opacity: 0.25;
+    transform: translateX(3px);
+  }
+}
+
+.pr-arrow-in-left {
+  animation: pr-arrow-in-left 1.35s ease-in-out infinite;
+}
+
+.pr-arrow-in-right {
+  animation: pr-arrow-in-right 1.35s ease-in-out infinite;
+}
+
+html.pr-app-hidden *,
+html.pr-app-hidden *::before,
+html.pr-app-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-marquee-viewport {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .pr-marquee-track,
+  .pr-ribbon-animated,
+  .pr-ai-beacon,
+  .pr-arrow-in-left,
+  .pr-arrow-in-right {
+    animation: none !important;
+  }
+}
+
+
 

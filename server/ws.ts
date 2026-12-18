@@ -812,7 +812,7 @@ export function emitToApprovedOnlinePartners(
   const partnerRows = db
     .prepare(
       `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy, pp.verification_status,
-              COALESCE(pp.accept_lower_categories, 0) AS accept_lower_categories,
+              COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
               COALESCE(u.status, 'active') AS user_status,
               EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
        FROM partner_profiles pp
@@ -859,7 +859,7 @@ export function emitToApprovedOnlinePartners(
           partnerCategoryId: prof.vehicle_category_id,
           partnerVehicleName: prof.vehicle_name,
           allowUncategorizedForOpenPickAndDrop: isOpenDispatch,
-          partnerAcceptLowerCategories: prof.accept_lower_categories === 1,
+          partnerAcceptLowerCategories: prof.accept_lower_categories !== 0,
         });
         if (!eligible) continue;
       }

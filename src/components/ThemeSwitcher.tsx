@@ -221,66 +221,86 @@ export const ThemePickerModal: React.FC<{
           </button>
         </div>
 
-        <div className="p-3 space-y-2 max-h-[70vh] overflow-y-auto">
-          {APP_THEMES.map((item) => {
-            const selected = themeId === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setThemeId(item.id);
-                  onClose();
-                }}
-                className={`w-full p-3 rounded-2xl border text-start transition-all flex items-center justify-between gap-3 ${
-                  selected
-                    ? 'border-ds-gold bg-ds-gold/15 ring-1 ring-ds-gold/60'
-                    : isDark
-                    ? 'border-zinc-800 bg-[#181920] hover:border-zinc-600'
-                    : 'border-zinc-200 bg-white hover:border-ds-gold/60'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex -space-x-1.5 shrink-0">
-                    <span
-                      className="w-6 h-6 rounded-full border-2 border-white/70 shadow-xs"
-                      style={{ backgroundColor: item.bgHex }}
-                    />
-                    <span
-                      className="w-6 h-6 rounded-full border-2 border-white/80 shadow-xs"
-                      style={{ backgroundColor: item.accentHex }}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold truncate">
-                        {lang === 'ur' ? item.nameUr : item.nameEn}
-                      </span>
-                      <span
-                        className={`text-ds-3xs font-mono font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
-                          item.isDark
-                            ? 'bg-zinc-800 text-zinc-300'
-                            : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        {item.isDark ? tr(lang, 'Dark', 'ڈارک') : tr(lang, 'Light', 'لائٹ')}
-                      </span>
-                    </div>
-                    <p className={`text-ds-2xs truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      {lang === 'ur' ? item.descUr : item.descEn}
-                    </p>
-                  </div>
-                </div>
-                {selected ? (
-                  <span className="w-6 h-6 rounded-full bg-ds-gold text-ds-text flex items-center justify-center shrink-0">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  </span>
-                ) : (
-                  <ChevronRight className={`w-4 h-4 shrink-0 opacity-40 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                )}
-              </button>
-            );
-          })}
+        <div className="p-3 space-y-3 max-h-[70vh] overflow-y-auto">
+          {([
+            {
+              key: 'default',
+              heading: tr(lang, 'Default Modes (Light & Dark)', 'ڈیفالٹ موڈز (لائٹ اور ڈارک)'),
+              items: APP_THEMES.filter((t) => t.id === 'classic-ivory' || t.id === 'obsidian-gold'),
+            },
+            {
+              key: 'extra',
+              heading: tr(lang, 'Extra Color Themes', 'اضافی کلر تھیمز'),
+              items: APP_THEMES.filter((t) => t.id !== 'classic-ivory' && t.id !== 'obsidian-gold'),
+            },
+          ] as const).map((group) => (
+            <div key={group.key} className="space-y-1.5">
+              <div className={`px-1 text-[10px] font-extrabold uppercase tracking-wider ${isDark ? 'text-ds-gold-bright/85' : 'text-zinc-500'}`}>
+                {group.heading}
+              </div>
+              <div className="space-y-1.5">
+                {group.items.map((item) => {
+                  const selected = themeId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setThemeId(item.id);
+                        onClose();
+                      }}
+                      className={`w-full p-2.5 rounded-2xl border text-start transition-all flex items-center justify-between gap-3 ${
+                        selected
+                          ? 'border-ds-gold bg-ds-gold/15 ring-1 ring-ds-gold/60'
+                          : isDark
+                          ? 'border-zinc-800 bg-[#181920] hover:border-zinc-600'
+                          : 'border-zinc-200 bg-white hover:border-ds-gold/60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex -space-x-1.5 shrink-0">
+                          <span
+                            className="w-6 h-6 rounded-full border-2 border-white/70 shadow-xs"
+                            style={{ backgroundColor: item.bgHex }}
+                          />
+                          <span
+                            className="w-6 h-6 rounded-full border-2 border-white/80 shadow-xs"
+                            style={{ backgroundColor: item.accentHex }}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold truncate">
+                              {lang === 'ur' ? item.nameUr : item.nameEn}
+                            </span>
+                            <span
+                              className={`text-ds-3xs font-mono font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                                item.isDark
+                                  ? 'bg-zinc-800 text-zinc-300'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {item.isDark ? tr(lang, 'Dark', 'ڈارک') : tr(lang, 'Light', 'لائٹ')}
+                            </span>
+                          </div>
+                          <p className={`text-ds-2xs truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                            {lang === 'ur' ? item.descUr : item.descEn}
+                          </p>
+                        </div>
+                      </div>
+                      {selected ? (
+                        <span className="w-6 h-6 rounded-full bg-ds-gold text-ds-text flex items-center justify-center shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </span>
+                      ) : (
+                        <ChevronRight className={`w-4 h-4 shrink-0 opacity-40 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
 
         {hasLocalOverride && (
@@ -1074,7 +1094,7 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => updateControl('welcomeHeroImageUrl', '/src/assets/images/fleet_premium_1794584050155.jpg')}
+                  onClick={() => updateControl('welcomeHeroImageUrl', '/assets/fleet/premium.webp')}
                   className="px-3 py-2 rounded-xl border border-ds-gold/60 bg-amber-50 text-ds-text text-xs font-bold hover:bg-amber-100 min-h-ds-touch-sm"
                 >
                   {tr(lang, 'Use Gold Poster', 'گولڈ پوسٹر لگائیں')}

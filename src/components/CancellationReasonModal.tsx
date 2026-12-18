@@ -11,6 +11,11 @@ export interface CancellationReasonOption {
 
 export const PASSENGER_CANCEL_REASONS: CancellationReasonOption[] = [
   {
+    code: 'too_long_no_driver',
+    en: 'Taking too long to find a Captain',
+    ur: 'کیپٹن ملنے میں زیادہ دیر لگ رہی ہے',
+  },
+  {
     code: 'driver_demanded_extra_fare',
     en: 'Driver demanded extra payment / higher fare',
     ur: 'ڈرائیور نے زیادہ کرایہ / اضافی پیسے مانگے',

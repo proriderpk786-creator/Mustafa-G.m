@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapPoint, DemandHotspot } from '../types';
@@ -17,8 +17,11 @@ interface LeafletStreetMapProps {
   zones?: any[];
   hotspots?: DemandHotspot[];
   pickMode?: string | null;
+  focusTarget?: { lat: number; lng: number; zoom?: number; ts: number } | null;
+  cinematicIntro?: boolean;
   onMapPick?: (lat: number, lng: number) => void;
   onCenterChange?: (lat: number, lng: number) => void;
+  onMoveStateChange?: (moving: boolean) => void;
   className?: string;
 }
 
@@ -64,8 +67,11 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   livePartner,
   passengerLive,
   pickMode,
+  focusTarget,
+  cinematicIntro = false,
   onMapPick,
   onCenterChange,
+  onMoveStateChange,
   className = 'w-full h-full min-h-[22rem]',
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -73,18 +79,37 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const polylineLayerRef = useRef<L.Polyline | null>(null);
   const onPartnerSelectRef = useRef(onPartnerSelect);
+  const onCenterChangeRef = useRef(onCenterChange);
+  const onMoveStateChangeRef = useRef(onMoveStateChange);
+  const onMapPickRef = useRef(onMapPick);
+  const lastFocusTsRef = useRef<number>(0);
+  const glideTimerRef = useRef<number>(0);
+  const syncedCenterRef = useRef<{ lat: number; lng: number }>({
+    lat: Number.isFinite(center[0]) ? center[0] : 33.6844,
+    lng: Number.isFinite(center[1]) ? center[1] : 73.0479,
+  });
+  const programmaticUntilRef = useRef<number>(0);
+  const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
+
   onPartnerSelectRef.current = onPartnerSelect;
+  onCenterChangeRef.current = onCenterChange;
+  onMoveStateChangeRef.current = onMoveStateChange;
+  onMapPickRef.current = onMapPick;
 
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
     const lat = Number.isFinite(center[0]) ? center[0] : 33.6844;
     const lng = Number.isFinite(center[1]) ? center[1] : 73.0479;
+    const startZoom = cinematicIntro ? Math.max(10, zoom - 4.5) : zoom;
+    const startLat = cinematicIntro ? lat + 0.032 : lat;
+    const startLng = cinematicIntro ? lng - 0.042 : lng;
 
     const map = L.map(mapContainerRef.current, {
-      center: [lat, lng],
-      zoom: zoom,
+      center: [startLat, startLng],
+      zoom: startZoom,
       attributionControl: false,
+      zoomSnap: 0.25,
     });
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -96,21 +121,44 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     markersLayerRef.current = layerGroup;
 
     map.on('click', (e: L.LeafletMouseEvent) => {
-      if (onMapPick) {
-        onMapPick(e.latlng.lat, e.latlng.lng);
-      }
+      onMapPickRef.current?.(e.latlng.lat, e.latlng.lng);
+    });
+
+    map.on('dragstart', () => {
+      onMoveStateChangeRef.current?.(true);
     });
 
     map.on('dragend', () => {
+      onMoveStateChangeRef.current?.(false);
+      if (Date.now() < programmaticUntilRef.current) return;
       const c = map.getCenter();
-      onCenterChange?.(c.lat, c.lng);
+      syncedCenterRef.current = { lat: c.lat, lng: c.lng };
+      onCenterChangeRef.current?.(c.lat, c.lng);
     });
 
     mapInstanceRef.current = map;
 
+    let introTimer = 0;
     const rafId = window.requestAnimationFrame(() => {
       try {
         map.invalidateSize({ pan: false });
+        if (cinematicIntro) {
+          setGlidePinPhase('gliding');
+          introTimer = window.setTimeout(() => {
+            if (!mapInstanceRef.current) return;
+            programmaticUntilRef.current = Date.now() + 950;
+            syncedCenterRef.current = { lat, lng };
+            map.flyTo([lat, lng], zoom, {
+              animate: true,
+              duration: 0.85,
+              easeLinearity: 0.14,
+            });
+            glideTimerRef.current = window.setTimeout(() => {
+              setGlidePinPhase('landed');
+              glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 440);
+            }, 850);
+          }, 60);
+        }
       } catch {
         // ignore
       }
@@ -130,11 +178,49 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (introTimer) window.clearTimeout(introTimer);
+      if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
       resizeObs?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !focusTarget) return;
+    if (focusTarget.ts && focusTarget.ts === lastFocusTsRef.current) return;
+    lastFocusTsRef.current = focusTarget.ts || Date.now();
+    const targetLat = Number(focusTarget.lat);
+    const targetLng = Number(focusTarget.lng);
+    if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng)) return;
+    const targetZoom = focusTarget.zoom || zoom || 16;
+    if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
+    try {
+      const cur = map.getCenter();
+      const distDeg = Math.hypot(targetLat - cur.lat, targetLng - cur.lng);
+      programmaticUntilRef.current = Date.now() + 920;
+      syncedCenterRef.current = { lat: targetLat, lng: targetLng };
+      if (distDeg < 0.006) {
+        map.setView([targetLat + 0.0095, targetLng - 0.019], Math.max(13.5, targetZoom - 1.5), {
+          animate: false,
+        });
+      }
+      setGlidePinPhase('gliding');
+      map.flyTo([targetLat, targetLng], targetZoom, {
+        animate: true,
+        duration: 0.8,
+        easeLinearity: 0.14,
+      });
+      glideTimerRef.current = window.setTimeout(() => {
+        setGlidePinPhase('landed');
+        glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 440);
+      }, 810);
+    } catch {
+      map.setView([targetLat, targetLng], targetZoom);
+      setGlidePinPhase('idle');
+    }
+  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -227,5 +313,28 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     }
   }, [pickup, dropoff, route, livePartner, partnerMarkers]);
 
-  return <div ref={mapContainerRef} className={`${className} z-10`} />;
+  return (
+    <div className={`relative ${className}`}>
+      <div ref={mapContainerRef} className={`w-full h-full z-10 ${cinematicIntro ? 'pr-map-cinema-enter' : ''}`} />
+      {glidePinPhase !== 'idle' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full z-30 flex flex-col items-center"
+        >
+          <div className="flex flex-col items-center">
+            <div className="w-8 h-8 rounded-full bg-[#15803D] border-[2.5px] border-white shadow-[0_8px_20px_rgba(0,0,0,0.36)] flex items-center justify-center ring-2 ring-[#F4C430]/75">
+              <span className="w-2.5 h-2.5 rounded-full bg-white shadow-inner" />
+            </div>
+            <div className="w-[3px] h-3 bg-gradient-to-b from-[#15803D] to-[#0D0D10] rounded-b-full -mt-0.5 shadow-sm" />
+          </div>
+          <div className="relative flex items-center justify-center -mt-1">
+            <span className="block w-3 h-1.5 rounded-full bg-black/35 blur-[1px] opacity-80" />
+            {glidePinPhase === 'landed' && (
+              <span className="absolute w-10 h-10 rounded-full border-2 border-emerald-500 bg-emerald-400/20 animate-ping" />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };

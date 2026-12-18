@@ -15,8 +15,9 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import fallbackSedanHeroImg from '../assets/images/fleet_premium_1794584050155.jpg';
-import heroMobilityImg from '../assets/images/hero_mobility_pakistan_1794584048013.jpg';
+import { STUDIO_FLEET_IMAGES } from '../config/brandAssets';
+import heroMobilityImg from '../assets/images/hero_mobility_pakistan_1794584048013.webp';
+const fallbackSedanHeroImg = STUDIO_FLEET_IMAGES.premium;
 import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton, ThemeModeToggle } from '../components/BrandMark';
 import { UnifiedLandingAuth } from '../components/UnifiedLandingAuth';
 import { useFirebase } from '../contexts/FirebaseContext';
