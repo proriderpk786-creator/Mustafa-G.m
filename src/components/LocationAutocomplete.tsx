@@ -49,17 +49,68 @@ interface SearchOption {
 }
 
 export async function reverseGeocodePakistan(lat: number, lng: number): Promise<string> {
+  // 1. Browser-native Google Maps JS Geocoder (works with HTTP-referrer-restricted Web API keys!)
   try {
-    const rev = await apiRequest<{ label: string }>(`/api/map/reverse?lat=${lat}&lng=${lng}`, {
-      timeoutMs: 5500,
-    });
-    if (rev?.label && !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())) {
+    const gMaps = typeof window !== 'undefined' ? (window as any).google?.maps : null;
+    if (gMaps && typeof gMaps.Geocoder === 'function') {
+      const geocoder = new gMaps.Geocoder();
+      const googleLabel = await new Promise<string | null>((resolve) => {
+        const timer = window.setTimeout(() => resolve(null), 4000);
+        geocoder.geocode(
+          { location: { lat, lng } },
+          (results: Array<{ formatted_address?: string; types?: string[] }> | null, status: string) => {
+            window.clearTimeout(timer);
+            if (status === 'OK' && Array.isArray(results) && results.length > 0) {
+              // Prefer street/route/neighborhood result over raw Plus Code
+              const best =
+                results.find(
+                  (r) =>
+                    r.formatted_address &&
+                    !/^[A-Z0-9]{4,8}\+[A-Z0-9]{2,3}/i.test(r.formatted_address.trim())
+                ) || results[0];
+              const raw = String(best?.formatted_address || '').trim();
+              if (raw) {
+                const clean = raw
+                  .replace(/^[A-Z0-9]{4,8}\+[A-Z0-9]{2,3},?\s*/i, '')
+                  .split(',')
+                  .slice(0, 3)
+                  .join(',')
+                  .trim();
+                resolve(clean || raw);
+                return;
+              }
+            }
+            resolve(null);
+          }
+        );
+      });
+      if (googleLabel && !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(googleLabel)) {
+        return googleLabel;
+      }
+    }
+  } catch {
+    // Fall through to backend / Nominatim
+  }
+
+  // 2. Backend /api/map/reverse (ignore hardcoded generic fallback so Nominatim can resolve real street)
+  try {
+    const rev = await apiRequest<{ label: string; provider?: string }>(
+      `/api/map/reverse?lat=${lat}&lng=${lng}`,
+      { timeoutMs: 5500 }
+    );
+    if (
+      rev?.label &&
+      rev.provider !== 'fallback' &&
+      !rev.label.includes('Main Street, Sector Area') &&
+      !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())
+    ) {
       return rev.label;
     }
   } catch {
-    // Fallback to direct Nominatim below (works on Vercel / static hosting)
+    // Fallback to direct Nominatim below
   }
 
+  // 3. Direct OpenStreetMap Nominatim reverse geocoding (real road/colony/sector name)
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? window.setTimeout(() => controller.abort(), 5000) : null;
@@ -81,7 +132,7 @@ export async function reverseGeocodePakistan(lat: number, lng: number): Promise<
       const parts = [
         data?.name && !/^\d+$/.test(data.name) ? data.name : '',
         addr.road || addr.residential || addr.pedestrian || '',
-        addr.neighbourhood || addr.suburb || addr.quarter || addr.city_district || '',
+        addr.neighbourhood || addr.suburb || addr.quarter || addr.village || addr.city_district || '',
         addr.city || addr.town || addr.county || '',
       ]
         .map((s) => String(s || '').trim())

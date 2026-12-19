@@ -1412,6 +1412,54 @@ export function registerAppRoutes(app: Express) {
       }
     }
 
+    // 2. Fallback to OpenStreetMap Nominatim (real street/colony/sector names, no API key needed)
+    try {
+      const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`;
+      const nomRes = await fetch(nomUrl, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'ProRiderAI/1.0 (https://pro-rider-ai.vercel.app)',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (nomRes.ok) {
+        const nomData = (await nomRes.json()) as {
+          name?: string;
+          display_name?: string;
+          address?: Record<string, string>;
+        };
+        const addr = nomData?.address || {};
+        const parts = [
+          nomData?.name && !/^\d+$/.test(nomData.name) ? nomData.name : '',
+          addr.road || addr.residential || addr.pedestrian || '',
+          addr.neighbourhood || addr.suburb || addr.quarter || addr.village || addr.city_district || '',
+          addr.city || addr.town || addr.county || '',
+        ]
+          .map((s) => String(s || '').trim())
+          .filter(Boolean);
+        const uniqueParts = parts.filter(
+          (p, idx) => parts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx
+        );
+        const nomLabel =
+          uniqueParts.length > 0
+            ? uniqueParts.slice(0, 3).join(', ')
+            : nomData?.display_name
+            ? nomData.display_name.split(',').slice(0, 3).join(',').trim()
+            : '';
+        if (nomLabel) {
+          res.json({
+            label: nomLabel,
+            lat,
+            lng,
+            provider: 'nominatim',
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fall through to region fallback
+    }
+
     res.json({
       label: fallbackPakistanReverseGeocode(lat, lng),
       lat,
