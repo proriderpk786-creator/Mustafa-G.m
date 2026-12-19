@@ -87,6 +87,31 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     const indexPath = path.join(distDir, 'index.html');
     if (fs.existsSync(indexPath)) {
+      const resolveRuntimeMapsKey = (): string =>
+        String(
+          process.env.VITE_GOOGLE_MAPS_API_KEY ||
+            process.env.GOOGLE_MAPS_API_KEY ||
+            process.env.MAPS_API_KEY ||
+            ''
+        ).trim();
+
+      let cachedIndexHtml: string | null = null;
+      const getInjectedIndexHtml = (): string => {
+        if (!cachedIndexHtml) {
+          cachedIndexHtml = fs.readFileSync(indexPath, 'utf-8');
+        }
+        const mapsKey = resolveRuntimeMapsKey();
+        if (!mapsKey) return cachedIndexHtml;
+        const safeJson = JSON.stringify({ googleMapsApiKey: mapsKey })
+          .replace(/</g, '\\u003c')
+          .replace(/\u2028|\u2029/g, '');
+        const runtimeScript = `<script>window.__PR_PUBLIC_CONFIG__=${safeJson};</script>`;
+        if (cachedIndexHtml.includes('</head>')) {
+          return cachedIndexHtml.replace('</head>', `${runtimeScript}</head>`);
+        }
+        return `${runtimeScript}${cachedIndexHtml}`;
+      };
+
       const hashedAssetsDir = path.join(distDir, 'assets');
       if (fs.existsSync(hashedAssetsDir)) {
         app.use(
@@ -99,6 +124,7 @@ async function startServer() {
       }
       app.use(
         express.static(distDir, {
+          index: false,
           maxAge: '1h',
           setHeaders: (res, filePath) => {
             if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('manifest.webmanifest')) {
@@ -112,8 +138,9 @@ async function startServer() {
           res.status(404).json({ error: 'API route not found' });
           return;
         }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        res.sendFile(indexPath);
+        res.send(getInjectedIndexHtml());
       });
     } else {
       app.get('/', (_req, res) => {

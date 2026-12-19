@@ -12,7 +12,11 @@ import { ToastProvider } from './contexts/ToastContext';
 import type { Language, PublicConfig } from './types';
 import { apiRequest } from './utils/api';
 import { runMobileCacheRefreshPurge, runOneTimeCleanSlatePurge } from './utils/bookingExpiry';
-import { getGoogleMapsApiKey, isGoogleMapsEnabled } from './utils/mapsConfig';
+import {
+  getGoogleMapsApiKey,
+  setRuntimeGoogleMapsApiKey,
+  subscribeGoogleMapsKey,
+} from './utils/mapsConfig';
 
 function applyUiControlsOverridesToConfig(cfg: PublicConfig): PublicConfig {
   const ui = cfg.uiControls;
@@ -181,9 +185,16 @@ export default function App() {
     return DEFAULT_PUBLIC_CONFIG;
   });
 
+  const [mapsApiKey, setMapsApiKey] = useState<string>(() => getGoogleMapsApiKey());
   const lastAppliedTsRef = React.useRef<number>(Number(config.themeConfig?.updatedAt || 0));
   const lastConfigSigRef = React.useRef<string>('');
   const lastFocusFetchAtRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    return subscribeGoogleMapsKey(() => {
+      setMapsApiKey(getGoogleMapsApiKey());
+    });
+  }, []);
 
   const buildConfigSig = useCallback((c: PublicConfig): string => {
     try {
@@ -381,6 +392,9 @@ export default function App() {
     (force = false) => {
       apiRequest<PublicConfig>('/api/public/config')
         .then((res) => {
+          if (res?.googleMapsApiKey) {
+            setRuntimeGoogleMapsApiKey(res.googleMapsApiKey);
+          }
           if (!res || !Array.isArray(res.fleet) || res.fleet.length === 0) return;
 
           let lockUntil = 0;
@@ -487,8 +501,7 @@ export default function App() {
     }
   };
 
-  const mapsEnabled = isGoogleMapsEnabled();
-  const mapsApiKey = getGoogleMapsApiKey();
+  const mapsEnabled = Boolean(mapsApiKey);
 
   const content = (
     <MotionConfig reducedMotion="user">

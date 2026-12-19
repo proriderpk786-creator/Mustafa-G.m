@@ -146,9 +146,9 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         : Number.isFinite(center[1])
         ? center[1]
         : 73.0479;
-    const startZoom = cinematicIntro && !searchingRadarPickup ? Math.max(10, zoom - 4.5) : zoom;
-    const startLat = cinematicIntro && !searchingRadarPickup ? initialLat + 0.032 : initialLat;
-    const startLng = cinematicIntro && !searchingRadarPickup ? initialLng - 0.042 : initialLng;
+    const startZoom = cinematicIntro && !searchingRadarPickup ? Math.max(14, zoom - 1.2) : zoom;
+    const startLat = initialLat;
+    const startLng = initialLng;
 
     const map = L.map(mapContainerRef.current, {
       center: [startLat, startLng],
@@ -332,30 +332,39 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     const targetZoom = focusTarget.zoom || zoom || 16;
     if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
     try {
-      const cur = map.getCenter();
-      const distDeg = Math.hypot(targetLat - cur.lat, targetLng - cur.lng);
       programmaticUntilRef.current = Date.now() + 920;
       syncedCenterRef.current = { lat: targetLat, lng: targetLng };
-      if (distDeg < 0.006 && centerPinMode) {
-        map.setView([targetLat + 0.0095, targetLng - 0.019], Math.max(13.5, targetZoom - 1.5), {
-          animate: false,
-        });
-      }
       setGlidePinPhase('gliding');
       map.flyTo([targetLat, targetLng], targetZoom, {
         animate: true,
-        duration: 0.8,
-        easeLinearity: 0.14,
+        duration: 0.65,
+        easeLinearity: 0.16,
       });
       glideTimerRef.current = window.setTimeout(() => {
         setGlidePinPhase('landed');
         glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 440);
-      }, 810);
+      }, 660);
     } catch {
       map.setView([targetLat, targetLng], targetZoom);
       setGlidePinPhase('idle');
     }
-  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom, searchingRadarPickup, centerPinMode]);
+  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom, searchingRadarPickup]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !centerPinMode || searchingRadarPickup) return;
+    const targetLat = Number(center[0]);
+    const targetLng = Number(center[1]);
+    if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng)) return;
+    const prev = syncedCenterRef.current;
+    if (Math.abs(prev.lat - targetLat) < 0.00012 && Math.abs(prev.lng - targetLng) < 0.00012) return;
+    programmaticUntilRef.current = Date.now() + 600;
+    syncedCenterRef.current = { lat: targetLat, lng: targetLng };
+    map.flyTo([targetLat, targetLng], Math.max(15, map.getZoom() || zoom || 15), {
+      animate: true,
+      duration: 0.4,
+    });
+  }, [center[0], center[1], centerPinMode, searchingRadarPickup, zoom]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;

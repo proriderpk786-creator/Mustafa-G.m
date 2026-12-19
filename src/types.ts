@@ -300,6 +300,7 @@ export interface UiControlsConfig {
 export interface PublicConfig {
   brand: string;
   tagline: string;
+  googleMapsApiKey?: string;
   supportWhatsapp: string;
   supportEmail: string;
   goNowMinOfferPct: number;

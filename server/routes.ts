@@ -696,6 +696,14 @@ export function registerAppRoutes(app: Express) {
     const timer = setInterval(purgeExpiredBookings, 60_000);
     timer.unref?.();
   }
+  const resolveServerMapsKey = (): string =>
+    (
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      process.env.MAPS_API_KEY ||
+      ''
+    ).trim();
+
   // ===========================================================================
   // PUBLIC CONFIGURATION & MARKETING DATA
   // ===========================================================================
@@ -710,10 +718,12 @@ export function registerAppRoutes(app: Express) {
 
     const zones = db.prepare('SELECT * FROM service_zones WHERE is_active = 1').all();
     const packages = db.prepare('SELECT * FROM monthly_packages WHERE is_active = 1').all();
+    const serverMapsKey = resolveServerMapsKey();
 
     res.json({
       brand: 'PRO RIDER AI',
       tagline: 'Travel with Trust',
+      ...(serverMapsKey ? { googleMapsApiKey: serverMapsKey } : {}),
       supportWhatsapp: getSetting('support_whatsapp', '03125007782'),
       supportEmail: getSetting('support_email', 'ProRider.pk786@gmail.com'),
       goNowMinOfferPct: Number(getSetting('go_now_min_offer_pct', '80')),
@@ -1133,13 +1143,7 @@ export function registerAppRoutes(app: Express) {
   // ===========================================================================
   // OFFICIAL GOOGLE MAPS PLATFORM PROXY ROUTES (Places New, Geocoding, Routes)
   // ===========================================================================
-  const resolveServerMapsKey = (): string =>
-    (
-      process.env.GOOGLE_MAPS_API_KEY ||
-      process.env.VITE_GOOGLE_MAPS_API_KEY ||
-      process.env.MAPS_API_KEY ||
-      ''
-    ).trim();
+  // Uses resolveServerMapsKey() defined above.
 
   const decodeGooglePolyline = (encoded: string): [number, number][] => {
     const pts: [number, number][] = [];
@@ -1373,7 +1377,9 @@ export function registerAppRoutes(app: Express) {
     return 'Main Road Location, Pakistan';
   }
 
-  app.get('/api/map/reverse', async (req: Request, res: Response) => {
+    let googleGeocodeDeniedUntil = 0;
+
+    app.get('/api/map/reverse', async (req: Request, res: Response) => {
     const lat = Number(req.query.lat);
     const lng = Number(req.query.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
@@ -1382,7 +1388,7 @@ export function registerAppRoutes(app: Express) {
     }
 
     const apiKey = resolveServerMapsKey();
-    if (apiKey) {
+    if (apiKey && Date.now() > googleGeocodeDeniedUntil) {
       try {
         const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&language=en&key=${encodeURIComponent(
           apiKey
@@ -1395,6 +1401,9 @@ export function registerAppRoutes(app: Express) {
             status?: string;
             results?: Array<{ formatted_address?: string }>;
           };
+          if (data.status === 'REQUEST_DENIED') {
+            googleGeocodeDeniedUntil = Date.now() + 5 * 60_000;
+          }
           const firstAddress = data.results?.[0]?.formatted_address;
           if (data.status === 'OK' && firstAddress) {
             const conciseLabel = String(firstAddress).split(',').slice(0, 4).join(',').trim();

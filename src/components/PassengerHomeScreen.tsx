@@ -838,10 +838,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             (secondErr) => {
               handleFinalFailure(secondErr || firstErr);
             },
-            { enableHighAccuracy: false, timeout: 12000, maximumAge: 180000 }
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: userTriggered ? 15000 : 180000 }
           );
         },
-        { enableHighAccuracy: true, timeout: 6500, maximumAge: 20000 }
+        { enableHighAccuracy: true, timeout: 6500, maximumAge: userTriggered ? 4000 : 20000 }
       );
     },
     [pickup, applyLiveGpsFix, passengerLiveLocation, lang, toast]
