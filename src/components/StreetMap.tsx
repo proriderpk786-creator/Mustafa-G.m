@@ -1651,8 +1651,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [mapStyleMode, setMapStyleMode] = useState<'street' | 'satellite'>(() => {
     try {
-      localStorage.setItem('pr_map_display_mode', 'street');
-      return 'street';
+      return localStorage.getItem('pr_map_display_mode') === 'satellite' ? 'satellite' : 'street';
     } catch {
       return 'street';
     }
@@ -1887,7 +1886,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
             <span className="font-display text-xs sm:text-sm font-bold truncate">
-              PRO RIDER · Google Maps {peakHotspot ? `· ${peakHotspot.areaName.split('/')[0].trim()}` : ''}
+              PRO RIDER · {!hasGoogleKey || mapAuthError ? 'Street Map' : 'Google Maps'}{' '}
+              {peakHotspot ? `· ${peakHotspot.areaName.split('/')[0].trim()}` : ''}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1943,6 +1943,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             onMapPick={onMapPick}
             onCenterChange={onCenterChange}
             onMoveStateChange={onMoveStateChange}
+            onLocateUser={onLocateUser}
+            mapStyleMode={mapStyleMode}
+            actionsRef={mapActionsRef}
           />
         ) : (
           <ErrorBoundary

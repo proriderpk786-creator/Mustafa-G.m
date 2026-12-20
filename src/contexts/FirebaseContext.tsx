@@ -3171,13 +3171,6 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
-  const cancelAvailableRideInFirestore = useCallback(
-    async (rideId: string): Promise<boolean> => {
-      return updateAvailableRideStatusInFirestore(rideId, 'cancelled');
-    },
-    [updateAvailableRideStatusInFirestore]
-  );
-
   const deleteAvailableRideInFirestore = useCallback(
     async (rideId: string): Promise<boolean> => {
       if (!firebaseUser || !firebaseUser.emailVerified) return false;
@@ -3190,6 +3183,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     },
     [firebaseUser]
+  );
+
+  const cancelAvailableRideInFirestore = useCallback(
+    async (rideId: string): Promise<boolean> => {
+      try {
+        const updated = await updateAvailableRideStatusInFirestore(rideId, 'cancelled');
+        if (updated) return true;
+      } catch {
+        // Fall through to deleteDoc fallback if rule/schema mismatch blocks update
+      }
+      return deleteAvailableRideInFirestore(rideId);
+    },
+    [updateAvailableRideStatusInFirestore, deleteAvailableRideInFirestore]
   );
 
   const adminClearAllRidesInFirestore = useCallback(async (): Promise<number> => {

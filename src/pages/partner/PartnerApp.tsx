@@ -2718,6 +2718,65 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       .catch(() => {});
   }, [token, gpsSharing, profile?.is_online, trips]);
 
+  // Always publish & heartbeat live online presence to Firestore online_partners whenever driver is Online
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser?.emailVerified) return;
+    const isOnlineNow = Boolean(profile?.is_online === 1);
+    if (!isOnlineNow) return;
+
+    const resolveCityFallback = (cityName?: string | null): [number, number] => {
+      const c = String(cityName || '').toLowerCase();
+      if (c.includes('lahore')) return [31.5204, 74.3587];
+      if (c.includes('karachi')) return [24.8607, 67.0011];
+      if (c.includes('rawalpindi') || c.includes('pindi')) return [33.5651, 73.0169];
+      if (c.includes('peshawar')) return [34.0151, 71.5249];
+      if (c.includes('faisalabad')) return [31.4504, 73.135];
+      if (c.includes('multan')) return [30.1575, 71.5249];
+      return [33.6844, 73.0479];
+    };
+
+    const publishPresence = () => {
+      const prof = profileRef.current;
+      const usr = userRef.current;
+      if (!prof || prof.is_online !== 1) return;
+      const hasActiveTrip = (tripsRef.current || []).some((tItem) =>
+        ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+      );
+      const [cityLat, cityLng] = resolveCityFallback(prof.operating_city || usr?.city);
+      const lat =
+        Number.isFinite(Number(prof.current_lat)) && Math.abs(Number(prof.current_lat)) > 0.01
+          ? Number(prof.current_lat)
+          : cityLat;
+      const lng =
+        Number.isFinite(Number(prof.current_lng)) && Math.abs(Number(prof.current_lng)) > 0.01
+          ? Number(prof.current_lng)
+          : cityLng;
+      void updateOnlinePartnerLocationInFirestore({
+        displayName: usr?.full_name || firebaseUser.displayName || 'Pro Partner',
+        vehicleName: prof.vehicle_name || '',
+        vehicleCategoryId: prof.vehicle_category_id || '',
+        city: prof.operating_city || usr?.city || 'Islamabad',
+        lat,
+        lng,
+        isOnline: true,
+        instantEnabled: prof.instant_booking_enabled !== 0,
+        isBusy: hasActiveTrip,
+      });
+    };
+
+    publishPresence();
+    const heartbeat = window.setInterval(publishPresence, 45_000);
+    return () => window.clearInterval(heartbeat);
+  }, [
+    token,
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.emailVerified,
+    firebaseUser?.displayName,
+    profile?.is_online,
+    updateOnlinePartnerLocationInFirestore,
+  ]);
+
   // Clean up GPS watcher
   useEffect(() => {
     if (!gpsSharing) {

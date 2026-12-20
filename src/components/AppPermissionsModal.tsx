@@ -19,6 +19,7 @@ import {
   type NativeExtraPermissionKey,
   type NativePermissionsExtrasSnapshot,
   type PermissionsSnapshot,
+  hasPromptedPermissionsBefore,
   isEmbeddedIframe,
   isNativeAndroidApp,
   markPermissionsPrompted,
@@ -134,8 +135,25 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
   });
   const [busyKey, setBusyKey] = useState<AppPermissionKey | NativeExtraPermissionKey | 'all' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mapStyleMode, setMapStyleMode] = useState<'street' | 'satellite'>(() => {
+    try {
+      return localStorage.getItem('pr_map_display_mode') === 'satellite' ? 'satellite' : 'street';
+    } catch {
+      return 'street';
+    }
+  });
 
   const isAndroidApk = isNativeAndroidApp();
+
+  const handleSelectMapStyle = (next: 'street' | 'satellite') => {
+    setMapStyleMode(next);
+    try {
+      localStorage.setItem('pr_map_display_mode', next);
+      window.dispatchEvent(new CustomEvent('pr-map-style-changed', { detail: next }));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const refresh = useCallback(async () => {
     const [next, extras] = await Promise.all([
@@ -148,8 +166,7 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     return next;
   }, [role]);
 
-  // Open ONLY upon user request via custom event or settings menu
-  // (Zero upfront blanket permission begging on page load)
+  // Open via settings menu OR automatically once on first open of Passenger/Partner app if core permissions are not yet granted
   useEffect(() => {
     const onOpenModal = () => {
       void refresh();
@@ -162,11 +179,28 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     };
     window.addEventListener('open-prorider-permissions', onOpenModal);
     window.addEventListener('pr:bell-updated', onBellUpdated);
+
+    let autoTimer = 0;
+    const isRidePortal =
+      activeRoute.startsWith('/passenger') || activeRoute.startsWith('/partner');
+    if (isRidePortal && !isEmbeddedIframe() && !hasPromptedPermissionsBefore()) {
+      autoTimer = window.setTimeout(() => {
+        void refresh().then((snap) => {
+          if (snap.location !== 'granted' || snap.notifications !== 'granted') {
+            setOpen(true);
+          } else {
+            markPermissionsPrompted();
+          }
+        });
+      }, 1100);
+    }
+
     return () => {
+      if (autoTimer) window.clearTimeout(autoTimer);
       window.removeEventListener('open-prorider-permissions', onOpenModal);
       window.removeEventListener('pr:bell-updated', onBellUpdated);
     };
-  }, [refresh, role]);
+  }, [refresh, role, activeRoute]);
 
   const inIframe = isEmbeddedIframe();
 
@@ -304,6 +338,44 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
 
         {/* Permissions List */}
         <div className="p-4 sm:p-5 space-y-2.5 overflow-y-auto">
+          {/* Map Style Preference Selector */}
+          <div className="rounded-2xl border border-ds-gold/40 bg-amber-50/60 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-ds-text">
+                {lang === 'ur' ? 'اپنی مرضی کا میپ منتخب کریں' : 'Choose Your Preferred Map View'}
+              </div>
+              <div className="text-ds-micro text-zinc-600">
+                {lang === 'ur'
+                  ? 'اسٹریٹ میپ یا سیٹلائٹ میپ کسی بھی وقت بدلیں'
+                  : 'Switch between Street Map or Satellite Map anytime'}
+              </div>
+            </div>
+            <div className="inline-flex rounded-xl bg-white border border-zinc-200 p-1 gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleSelectMapStyle('street')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  mapStyleMode === 'street'
+                    ? 'bg-ds-obsidian text-ds-gold-bright'
+                    : 'text-zinc-600 hover:bg-zinc-100'
+                }`}
+              >
+                {lang === 'ur' ? 'اسٹریٹ میپ' : 'Street Map'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMapStyle('satellite')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  mapStyleMode === 'satellite'
+                    ? 'bg-ds-obsidian text-ds-gold-bright'
+                    : 'text-zinc-600 hover:bg-zinc-100'
+                }`}
+              >
+                {lang === 'ur' ? 'سیٹلائٹ' : 'Satellite'}
+              </button>
+            </div>
+          </div>
+
           {notice && (
             <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2.5 text-xs font-medium text-amber-900 space-y-2">
               <div className="flex items-start gap-2">

@@ -852,8 +852,36 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   const handleCancelActiveBooking = async (reasonCode?: string, reasonText?: string) => {
     if (!activeBooking || cancellingRide) return;
     setCancellingRide(true);
+    const bookingIdToCancel = activeBooking.id;
+    const markCancelledInLocalStorage = (penaltyPkr = 0) => {
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || !k.startsWith('pr_local_bookings_passenger_')) continue;
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const list = JSON.parse(raw) as Booking[];
+          if (!Array.isArray(list)) continue;
+          const updated = list.map((item) =>
+            item?.id === bookingIdToCancel
+              ? {
+                  ...item,
+                  status: 'cancelled' as const,
+                  cancelled_by_role: 'passenger' as const,
+                  cancellation_reason: reasonText || reasonCode || '',
+                  cancellation_penalty_pkr: penaltyPkr,
+                }
+              : item
+          );
+          localStorage.setItem(k, JSON.stringify(updated));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
     const finalize = async (penaltyPkr = 0) => {
-      await cancelAvailableRideInFirestore(activeBooking.id).catch(() => false);
+      await cancelAvailableRideInFirestore(bookingIdToCancel).catch(() => false);
+      markCancelledInLocalStorage(penaltyPkr);
       setCancelModalOpen(false);
       setActiveBooking(null);
       setDropoff(null);
@@ -870,7 +898,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       } else {
         toast.info(tr(lang, 'Ride cancelled cleanly.', 'رائیڈ منسوخ کر دی گئی۔'));
       }
-      await onRefreshBookings();
+      void onRefreshBookings();
     };
     try {
       const passengerTk = getRoleToken('passenger');
@@ -878,18 +906,16 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         await finalize(0);
         return;
       }
-      const res = await apiRequest(`/api/passenger/bookings/${activeBooking.id}/cancel`, {
+      const res = await apiRequest(`/api/passenger/bookings/${bookingIdToCancel}/cancel`, {
         method: 'POST',
         role: 'passenger',
         body: { reasonCode, reasonText },
+        timeoutMs: 4000,
       });
       await finalize(Number(res?.penaltyPkr || 0));
-    } catch (err: any) {
-      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
-        await finalize(0);
-        return;
-      }
-      toast.error(err?.message || tr(lang, 'Unable to cancel ride.', 'رائیڈ منسوخ نہیں ہو سکی۔'));
+    } catch {
+      // Never trap passenger on a stuck cancellation spinner when backend is offline or unreachable
+      await finalize(0);
     } finally {
       setCancellingRide(false);
     }

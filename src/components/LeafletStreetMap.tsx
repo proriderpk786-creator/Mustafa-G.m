@@ -33,6 +33,13 @@ interface LeafletStreetMapProps {
   onMapPick?: (lat: number, lng: number) => void;
   onCenterChange?: (lat: number, lng: number) => void;
   onMoveStateChange?: (moving: boolean) => void;
+  onLocateUser?: (lat: number, lng: number) => void;
+  mapStyleMode?: 'street' | 'satellite';
+  actionsRef?: React.MutableRefObject<{
+    zoomIn: () => void;
+    zoomOut: () => void;
+    locateMe: () => void;
+  } | null>;
   className?: string;
 }
 
@@ -110,10 +117,14 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   onMapPick,
   onCenterChange,
   onMoveStateChange,
+  onLocateUser,
+  mapStyleMode = 'street',
+  actionsRef,
   className = 'w-full h-full min-h-[22rem]',
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const polylineLayerRef = useRef<L.LayerGroup | null>(null);
   const radarLayerRef = useRef<L.LayerGroup | null>(null);
@@ -121,6 +132,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
   const onMapPickRef = useRef(onMapPick);
+  const onLocateUserRef = useRef(onLocateUser);
   const lastFocusTsRef = useRef<number>(0);
   const lastFittedBoundsKeyRef = useRef<string>('');
   const glideTimerRef = useRef<number>(0);
@@ -139,6 +151,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
   onMapPickRef.current = onMapPick;
+  onLocateUserRef.current = onLocateUser;
 
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
@@ -167,10 +180,13 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       zoomSnap: 0.25,
     });
 
-    // 100% free, zero-API-key OpenStreetMap street tiles (never shows API key watermark)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-    }).addTo(map);
+    // 100% free, zero-API-key OpenStreetMap street tiles (never shows API key watermark or white screen)
+    tileLayerRef.current = L.tileLayer(
+      mapStyleMode === 'satellite'
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19 }
+    ).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     polylineLayerRef.current = L.layerGroup().addTo(map);
@@ -250,15 +266,79 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       resizeObs.observe(mapContainerRef.current);
     }
 
+    if (actionsRef) {
+      actionsRef.current = {
+        zoomIn: () => {
+          try {
+            map.zoomIn();
+          } catch {
+            // ignore
+          }
+        },
+        zoomOut: () => {
+          try {
+            map.zoomOut();
+          } catch {
+            // ignore
+          }
+        },
+        locateMe: () => {
+          if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const lat = pos.coords.latitude;
+              const lng = pos.coords.longitude;
+              if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+              programmaticUntilRef.current = Date.now() + 900;
+              syncedCenterRef.current = { lat, lng };
+              try {
+                map.flyTo([lat, lng], Math.max(map.getZoom(), 16), { animate: true, duration: 0.6 });
+              } catch {
+                // ignore
+              }
+              onLocateUserRef.current?.(lat, lng);
+              if (centerPinModeRef.current) {
+                onCenterChangeRef.current?.(lat, lng);
+              }
+            },
+            () => {
+              // ignore geolocation permission errors
+            },
+            { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+          );
+        },
+      };
+    }
+
     return () => {
       window.cancelAnimationFrame(rafId);
       if (introTimer) window.clearTimeout(introTimer);
       if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
       resizeObs?.disconnect();
+      if (actionsRef) actionsRef.current = null;
+      tileLayerRef.current = null;
       map.remove();
       mapInstanceRef.current = null;
     };
   }, []);
+
+  // Switch between OpenStreetMap Street tiles and free Satellite imagery smoothly
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const nextUrl =
+      mapStyleMode === 'satellite'
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    if (tileLayerRef.current) {
+      try {
+        map.removeLayer(tileLayerRef.current);
+      } catch {
+        // ignore
+      }
+    }
+    tileLayerRef.current = L.tileLayer(nextUrl, { maxZoom: 19 }).addTo(map);
+  }, [mapStyleMode]);
 
   // Automatically upgrade any 2-point straight fallback route into a real curved road route via OSRM
   useEffect(() => {

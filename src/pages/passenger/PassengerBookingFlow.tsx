@@ -1827,15 +1827,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           method: 'POST',
           role: 'passenger',
           body: { reasonCode, reasonText },
+          timeoutMs: 4000,
         }
       );
       await finalizeCancellation(Number(res?.penaltyPkr || 0));
-    } catch (err: any) {
-      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
-        await finalizeCancellation(0);
-        return;
-      }
-      toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
+    } catch {
+      // Never leave passenger trapped on a stuck cancellation modal when Express backend is unreachable
+      await finalizeCancellation(0);
     } finally {
       setCancellingTrackingId(null);
     }

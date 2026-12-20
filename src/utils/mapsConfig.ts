@@ -1,7 +1,16 @@
+/**
+ * Primary map mode toggle:
+ * When true, the entire app immediately uses free OpenStreetMap (Leaflet) Street Map + OSRM routing + OSM search,
+ * preventing any blank/white map screen caused by Google Maps API key restrictions or billing errors.
+ * Flip back to false only after a Google Maps JavaScript API key is verified with Websites restriction.
+ */
+export const FORCE_STREET_MAP_PRIMARY = true;
+
 let runtimeGoogleMapsKey = '';
 const listeners = new Set<() => void>();
 
 export function getGoogleMapsApiKey(): string {
+  if (FORCE_STREET_MAP_PRIMARY) return '';
   if (typeof window !== 'undefined') {
     const winAny = window as any;
     const fromInjected =
