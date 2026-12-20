@@ -181,12 +181,12 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       zoomSnap: 0.25,
     });
 
-    // Clean white/light CARTO Voyager street tiles (crisp Google-like clarity when fallback map is active)
+    // 100% free OpenStreetMap street tiles (never requires an API key on any domain)
     tileLayerRef.current = L.tileLayer(
       mapStyleMode === 'satellite'
         ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      { maxZoom: 19, keepBuffer: 4, subdomains: 'abcd' }
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, keepBuffer: 4 }
     ).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
@@ -329,14 +329,14 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     };
   }, []);
 
-  // Switch between clean CARTO Voyager Street tiles and Satellite imagery smoothly
+  // Switch between 100% free OpenStreetMap street tiles and Satellite imagery smoothly
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const nextUrl =
       mapStyleMode === 'satellite'
         ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     if (tileLayerRef.current) {
       try {
         map.removeLayer(tileLayerRef.current);
@@ -347,7 +347,6 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     tileLayerRef.current = L.tileLayer(nextUrl, {
       maxZoom: 19,
       keepBuffer: 4,
-      ...(mapStyleMode === 'satellite' ? {} : { subdomains: 'abcd' }),
     }).addTo(map);
   }, [mapStyleMode]);
 
