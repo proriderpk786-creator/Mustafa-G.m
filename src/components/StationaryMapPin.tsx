@@ -13,52 +13,61 @@ interface StationaryMapPinProps {
 const VARIANT_STYLES: Record<
   StationaryMapPinVariant,
   {
-    headBg: string;
+    headClass: string;
     headBorder: string;
-    innerDot: string;
+    bulbGlow: string;
+    glyphText: string;
     stemBg: string;
     anchorRing: string;
+    rippleColor: string;
     labelClass: string;
   }
 > = {
   pickup: {
-    headBg: 'bg-emerald-600',
+    headClass: 'pr-pin-head-pickup',
     headBorder: 'border-white',
-    innerDot: 'bg-white text-emerald-700',
-    stemBg: 'bg-emerald-700',
-    anchorRing: 'bg-emerald-600 border-white',
-    labelClass: 'bg-ds-obsidian text-white border-emerald-500/70',
+    bulbGlow: 'bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]',
+    glyphText: 'text-white drop-shadow-[0_1px_2px_rgba(4,120,87,0.9)]',
+    stemBg: 'bg-gradient-to-b from-emerald-500 via-emerald-700 to-zinc-900',
+    anchorRing: 'bg-emerald-500 border-white',
+    rippleColor: 'border-emerald-400/80 bg-emerald-400/20',
+    labelClass: 'bg-ds-obsidian/95 text-white border-emerald-400/70',
   },
   dropoff: {
-    headBg: 'bg-rose-600',
+    headClass: 'pr-pin-head-dropoff',
     headBorder: 'border-white',
-    innerDot: 'bg-white text-rose-700',
-    stemBg: 'bg-rose-700',
-    anchorRing: 'bg-rose-600 border-white',
-    labelClass: 'bg-ds-obsidian text-white border-rose-500/70',
+    bulbGlow: 'bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]',
+    glyphText: 'text-white drop-shadow-[0_1px_2px_rgba(190,18,60,0.9)]',
+    stemBg: 'bg-gradient-to-b from-rose-500 via-rose-700 to-zinc-900',
+    anchorRing: 'bg-rose-500 border-white',
+    rippleColor: 'border-rose-400/80 bg-rose-400/20',
+    labelClass: 'bg-ds-obsidian/95 text-white border-rose-400/70',
   },
   waypoint: {
-    headBg: 'bg-ds-obsidian',
-    headBorder: 'border-ds-gold-bright',
-    innerDot: 'bg-ds-gold-bright text-ds-ink',
-    stemBg: 'bg-ds-obsidian',
-    anchorRing: 'bg-ds-obsidian border-ds-gold-bright',
-    labelClass: 'bg-ds-obsidian text-ds-gold-bright border-ds-gold/70',
+    headClass: 'pr-pin-head-gold',
+    headBorder: 'border-white',
+    bulbGlow: 'bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]',
+    glyphText: 'text-[#0D0D10]',
+    stemBg: 'bg-gradient-to-b from-amber-500 via-amber-700 to-zinc-900',
+    anchorRing: 'bg-amber-400 border-ds-obsidian',
+    rippleColor: 'border-amber-400/80 bg-amber-400/20',
+    labelClass: 'bg-ds-obsidian/95 text-ds-gold-bright border-ds-gold/70',
   },
   gold: {
-    headBg: 'bg-ds-obsidian',
-    headBorder: 'border-ds-gold-bright',
-    innerDot: 'bg-ds-gold-bright text-ds-ink',
-    stemBg: 'bg-ds-obsidian',
-    anchorRing: 'bg-ds-gold border-ds-obsidian',
-    labelClass: 'bg-ds-obsidian text-ds-gold-bright border-ds-gold/70',
+    headClass: 'pr-pin-head-gold',
+    headBorder: 'border-white',
+    bulbGlow: 'bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]',
+    glyphText: 'text-[#0D0D10]',
+    stemBg: 'bg-gradient-to-b from-amber-500 via-amber-700 to-zinc-900',
+    anchorRing: 'bg-ds-gold-bright border-ds-obsidian',
+    rippleColor: 'border-amber-400/80 bg-amber-400/20',
+    labelClass: 'bg-ds-obsidian/95 text-ds-gold-bright border-ds-gold/70',
   },
 };
 
 /**
- * Compact, stylish, strictly stationary map center pin.
- * Anchors its pinpoint tip directly at the exact geometric center (50%, 50%)
- * of the map viewport and never lifts, bounces, or scales during pan/drag.
+ * Slim, luminous, strictly stationary map center pin.
+ * Compact glowing beacon head + longer precision needle touching exact (50%, 50%) tip.
  */
 export const StationaryMapPin: React.FC<StationaryMapPinProps> = ({
   variant = 'gold',
@@ -72,38 +81,46 @@ export const StationaryMapPin: React.FC<StationaryMapPinProps> = ({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
     >
-      {/* Anchor wrapper pinned precisely at viewport center: tip touches (0,0) */}
+      {/* Anchor wrapper pinned precisely at viewport center: needle tip touches (0,0) */}
       <div className="relative w-0 h-0">
-        {/* Exact ground crosshair dot right on the coordinate */}
+        {/* Soft luminous ground radar ring */}
         <span
-          className={`pr-no-recolor absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full border shadow-sm ${styles.anchorRing}`}
+          className={`pr-no-recolor pr-pin-ground-ripple absolute left-0 top-0 w-4 h-4 rounded-full border ${styles.rippleColor}`}
         />
 
-        {/* Stationary pin body rising upward from the exact coordinate tip */}
+        {/* Exact ground crosshair dot right on the coordinate */}
+        <span
+          className={`pr-no-recolor absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full border-[1.5px] shadow-sm ${styles.anchorRing}`}
+        />
+
+        {/* Stationary slim pin rising upward from the exact coordinate tip */}
         <div className="absolute left-0 bottom-0 -translate-x-1/2 flex flex-col items-center">
           {label && (
             <span
-              className={`pr-no-recolor mb-1 px-2 py-0.5 rounded-ds-sm border text-ds-2xs font-bold tracking-tight whitespace-nowrap shadow-md ${styles.labelClass}`}
+              className={`pr-no-recolor mb-1 px-2 py-0.5 rounded-full border text-[10px] font-bold tracking-tight whitespace-nowrap shadow-md ${styles.labelClass}`}
             >
               {label}
             </span>
           )}
 
-          {/* Compact circular pin head */}
+          {/* Compact slim glowing beacon head */}
           <div
-            className={`pr-no-recolor w-7 h-7 rounded-full border-2 flex items-center justify-center shadow-lg ${styles.headBg} ${styles.headBorder}`}
+            className={`pr-no-recolor relative w-[22px] h-[22px] rounded-full border-[1.75px] flex items-center justify-center ${styles.headClass} ${styles.headBorder}`}
           >
             {glyph !== undefined && glyph !== '' ? (
-              <span className="font-mono text-ds-2xs font-black leading-none text-white">
-                {glyph}
-              </span>
+              <>
+                <span className="pr-pin-bulb-core absolute inset-1 rounded-full bg-white/30" />
+                <span className={`relative font-mono text-[9.5px] font-black leading-none ${styles.glyphText}`}>
+                  {glyph}
+                </span>
+              </>
             ) : (
-              <span className={`w-2.5 h-2.5 rounded-full ${styles.innerDot}`} />
+              <span className={`pr-pin-bulb-core w-2 h-2 rounded-full ${styles.bulbGlow}`} />
             )}
           </div>
 
-          {/* Slim precision needle connecting head to the exact anchor dot */}
-          <div className={`pr-no-recolor w-0.5 h-2.5 rounded-b-full -mt-px ${styles.stemBg}`} />
+          {/* Longer slender precision needle connecting head down to ground tip */}
+          <div className={`pr-no-recolor w-[2px] h-[18px] rounded-b-full -mt-px shadow-sm ${styles.stemBg}`} />
         </div>
       </div>
     </div>

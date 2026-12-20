@@ -29,6 +29,7 @@ import type { Booking, Language, MapPoint, PublicConfig, RouteResult } from '../
 import { apiRequest } from '../../utils/api';
 import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
 import { getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
+import { formatShortCaptainName } from '../../utils/mapVehicleSvg';
 
 interface NearbyDriver {
   id: string;
@@ -38,6 +39,9 @@ interface NearbyDriver {
   vehicle?: string;
   vehicleCategoryId?: string;
   distanceKm?: number;
+  avatarUrl?: string | null;
+  dispatchState?: 'calling' | 'viewing' | 'notified' | 'offer';
+  offerAmountPkr?: number;
 }
 
 interface UnifiedCaptainOffer {
@@ -317,7 +321,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       if (!validCoord) continue;
       map.set(op.uid, {
         id: op.uid,
-        name: 'PRO',
+        name: op.displayName || 'Captain',
         lat: validCoord.lat,
         lng: validCoord.lng,
         vehicle: op.vehicleName || 'Vehicle',
@@ -329,12 +333,13 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         const prev = map.get(pm.id);
         map.set(pm.id, {
           id: pm.id,
-          name: 'PRO',
+          name: (pm.name && pm.name !== 'PRO' ? pm.name : prev?.name) || 'Captain',
           lat: pm.lat,
           lng: pm.lng,
           vehicle: pm.vehicle || prev?.vehicle,
           vehicleCategoryId: pm.vehicleCategoryId || prev?.vehicleCategoryId,
           distanceKm: pm.distanceKm ?? prev?.distanceKm,
+          avatarUrl: pm.avatarUrl || prev?.avatarUrl || null,
         });
       }
     }
@@ -364,11 +369,32 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   // Drivers shown on map & live radar (prefer exact category matches; fall back to nearby online so passenger sees live activity)
   const displayedCaptains = matchingCaptains.length > 0 ? matchingCaptains : allNearbyCaptains;
 
-  // Live captain dispatch statuses (Calling / Viewing / Notified) cycling realistically across real online captains
+  // Live captain dispatch statuses (Offer / Calling / Viewing / Notified) synced onto both map cars & feed
   const elapsedSec = TOTAL_SEARCH_SECONDS - secondsLeft;
   const captainDispatchFeed = useMemo(() => {
     const cycle = Math.floor(elapsedSec / 4);
-    return displayedCaptains.slice(0, 8).map((cap, idx) => {
+    const offerByName = new Map<string, UnifiedCaptainOffer>();
+    for (const offer of incomingOffers) {
+      const key = formatShortCaptainName(offer.partnerName).toLowerCase();
+      if (key && !offerByName.has(key)) offerByName.set(key, offer);
+    }
+    return displayedCaptains.slice(0, 12).map((cap, idx) => {
+      const short = formatShortCaptainName(cap.name).toLowerCase();
+      const matchedOffer = offerByName.get(short);
+      if (matchedOffer) {
+        return {
+          ...cap,
+          avatarUrl: matchedOffer.partnerAvatarUrl || cap.avatarUrl,
+          dispatchState: 'offer' as const,
+          offerAmountPkr: matchedOffer.amountPkr,
+        };
+      }
+      if (idx >= 8) {
+        return {
+          ...cap,
+          dispatchState: 'notified' as const,
+        };
+      }
       const phase = (idx + cycle) % 3;
       const state: 'calling' | 'viewing' | 'notified' =
         phase === 0 ? 'calling' : phase === 1 ? 'viewing' : 'notified';
@@ -377,10 +403,17 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         dispatchState: state,
       };
     });
-  }, [displayedCaptains, elapsedSec]);
+  }, [displayedCaptains, elapsedSec, incomingOffers]);
 
-  const callingCount = captainDispatchFeed.filter((c) => c.dispatchState === 'calling').length;
-  const viewingCount = captainDispatchFeed.filter((c) => c.dispatchState === 'viewing').length;
+  const mapSearchCaptains = useMemo(() => {
+    const byId = new Map(captainDispatchFeed.map((c) => [c.id, c]));
+    return displayedCaptains.map((cap) => byId.get(cap.id) || cap);
+  }, [displayedCaptains, captainDispatchFeed]);
+
+  const callingCaptains = captainDispatchFeed.filter((c) => c.dispatchState === 'calling');
+  const viewingCaptains = captainDispatchFeed.filter((c) => c.dispatchState === 'viewing');
+  const callingCount = callingCaptains.length;
+  const viewingCount = viewingCaptains.length;
 
   // Sync latest booking fare if changed externally
   useEffect(() => {
@@ -461,7 +494,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           dropoff={{ label: booking.dropoff_address || dropoff.label, lat: dropoff.lat, lng: dropoff.lng }}
           route={route}
           passengerLive={{ lat: pickup.lat, lng: pickup.lng, label: tr(lang, 'YOU', 'آپ') }}
-          partnerMarkers={displayedCaptains}
+          partnerMarkers={mapSearchCaptains}
           partnerDisplayMode="public_category"
           focusTarget={focusTarget}
           fitPadding={{
@@ -669,7 +702,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         </div>
       )}
 
-      {/* 5. SLIM BOTTOM LIVE CAPTAIN RADAR SHEET (Floating Sculpted Express Capsule in Express Mode) */}
+      {/* 5. SLIM BOTTOM LIVE CAPTAIN RADAR SHEET + "VIEWING YOUR REQUEST" STRIP */}
       <div
         className={`relative z-20 mt-auto flex flex-col items-center ${
           isExpressMode
@@ -677,6 +710,56 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
             : 'px-0 sm:px-4 pb-0 sm:pb-4'
         }`}
       >
+        {(viewingCaptains.length > 0 || callingCaptains.length > 0) && incomingOffers.length === 0 && (
+          <button
+            type="button"
+            onClick={() => setSheetExpanded((v) => !v)}
+            className={`pr-no-3d w-full max-w-lg mb-1.5 px-4 py-2 rounded-2xl border backdrop-blur-xl flex items-center justify-between gap-2.5 shadow-md transition-all cursor-pointer ${
+              isDark
+                ? 'bg-[#12151E]/90 border-white/15 text-white'
+                : 'bg-white/92 border-zinc-200/90 text-[#0D0D10]'
+            }`}
+          >
+            <div className="min-w-0 flex items-center gap-2 text-start">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="text-[12.5px] font-bold truncate">
+                {viewingCaptains.length > 0
+                  ? viewingCaptains.length === 1
+                    ? tr(
+                        lang,
+                        `${formatShortCaptainName(viewingCaptains[0].name)} is viewing your request`,
+                        `${formatShortCaptainName(viewingCaptains[0].name)} آپ کی درخواست دیکھ رہے ہیں`
+                      )
+                    : tr(
+                        lang,
+                        `${formatShortCaptainName(viewingCaptains[0].name)} & ${viewingCaptains.length - 1} other${viewingCaptains.length > 2 ? 's' : ''} viewing your request`,
+                        `${formatShortCaptainName(viewingCaptains[0].name)} اور ${viewingCaptains.length - 1} دیگر درخواست دیکھ رہے ہیں`
+                      )
+                  : tr(
+                      lang,
+                      `Calling ${formatShortCaptainName(callingCaptains[0].name)}…`,
+                      `${formatShortCaptainName(callingCaptains[0].name)} کو کال جا رہی ہے…`
+                    )}
+              </span>
+            </div>
+            <div className="flex items-center -space-x-1.5 shrink-0">
+              {[...viewingCaptains, ...callingCaptains].slice(0, 3).map((cap) => (
+                <div
+                  key={`strip-${cap.id}`}
+                  className="w-6 h-6 rounded-full border-2 border-white dark:border-[#12151E] bg-zinc-200 dark:bg-zinc-800 text-[10px] font-black flex items-center justify-center overflow-hidden shadow-xs"
+                  title={formatShortCaptainName(cap.name)}
+                >
+                  {cap.avatarUrl ? (
+                    <img src={cap.avatarUrl} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <span>{formatShortCaptainName(cap.name).charAt(0).toUpperCase()}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </button>
+        )}
+
         <div
           className={`w-full max-w-lg min-h-0 overflow-y-auto overscroll-contain transition-[max-height] duration-300 space-y-2 ${
             sheetExpanded ? 'max-h-[72dvh]' : 'max-h-[36dvh]'
@@ -830,7 +913,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                         </div>
                         <div className="min-w-0 flex-1">
                           <span className="block text-[11.5px] font-extrabold truncate">
-                            {tr(lang, 'PRO Captain', 'پرو کیپٹن')}
+                            {formatShortCaptainName(cap.name)}
                             {cap.vehicle ? ` · ${cap.vehicle}` : ''}
                           </span>
                           <span
@@ -846,6 +929,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                               ? tr(lang, `Ringing · ${cap.distanceKm} km`, `کال جا رہی ہے · ${cap.distanceKm} km`)
                               : isViewing
                               ? tr(lang, `Viewing · ${cap.distanceKm} km`, `دیکھ رہا ہے · ${cap.distanceKm} km`)
+                              : cap.dispatchState === 'offer'
+                              ? tr(lang, `Offer Rs ${cap.offerAmountPkr || ''} · ${cap.distanceKm} km`, `آفر Rs ${cap.offerAmountPkr || ''} · ${cap.distanceKm} km`)
                               : tr(lang, `Notified · ${cap.distanceKm} km`, `اطلاع بھیجی · ${cap.distanceKm} km`)}
                           </span>
                         </div>

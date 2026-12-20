@@ -180,6 +180,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
       passengerHomeModeLayout: uiControls.passengerHomeModeLayout,
       passengerHomeStyle: uiControls.passengerHomeStyle || 'classic',
       enabledPassengerHomeStyles: uiControls.enabledPassengerHomeStyles || ['classic', 'map_express', 'lite'],
+      classicNavBarTone: uiControls.classicNavBarTone || 'glass',
       driverHomeStyle: uiControls.driverHomeStyle || 'general',
       fleetStepLayout: uiControls.fleetStepLayout,
       timePickerLayout: uiControls.timePickerLayout,
@@ -526,6 +527,75 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* Classic Bottom Navigation Bar Glass Color Selector (Classic Glass / Blue Glass / Gold Glass) */}
+        <div className="rounded-2xl border border-ds-gold/35 bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-extrabold text-ds-text">
+              {tr(lang, 'Classic Bottom Navigation Bar Color', 'کلاسک نیچے والی نیویگیشن بار کا رنگ')}
+            </p>
+            <p className="text-[11px] text-zinc-600 mt-0.5">
+              {tr(
+                lang,
+                'Choose Classic Glass, Blue Glass, or Gold Glass for the full-width bottom bar in Classic mode.',
+                'کلاسک موڈ میں فل چوڑائی گلاسی نیویگیشن بار کے لیے کلاسک گلاس، بلو گلاس یا گولڈ گلاس منتخب کریں۔'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                const nextControls = { ...draftControls, classicNavBarTone: 'glass' as const };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border transition-all cursor-pointer disabled:opacity-60 bg-white/80 backdrop-blur-md text-[#111318] ${
+                (draftControls.classicNavBarTone || 'glass') === 'glass'
+                  ? 'border-[#111318] ring-2 ring-[#D4A017]/50 shadow-sm'
+                  : 'border-zinc-300 opacity-80 hover:opacity-100'
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-white border border-zinc-400" />
+              <span>{tr(lang, 'Classic Glass', 'کلاسک گلاس')}</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                const nextControls = { ...draftControls, classicNavBarTone: 'blue' as const };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border transition-all cursor-pointer disabled:opacity-60 bg-[#DBEAFE]/80 text-[#0C1E4A] ${
+                draftControls.classicNavBarTone === 'blue'
+                  ? 'border-[#2563EB] ring-2 ring-[#3B82F6]/45 shadow-sm'
+                  : 'border-[#93C5FD]/60 opacity-80 hover:opacity-100'
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6] border border-white/90" />
+              <span>{tr(lang, 'Blue Glass', 'بلو گلاس')}</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                const nextControls = { ...draftControls, classicNavBarTone: 'gold' as const };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border transition-all cursor-pointer disabled:opacity-60 bg-[#FEF3C7]/85 text-[#111318] ${
+                draftControls.classicNavBarTone === 'gold'
+                  ? 'border-[#B8860B] ring-2 ring-[#D4AF37]/55 shadow-sm'
+                  : 'border-[#D4A017]/50 opacity-80 hover:opacity-100'
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-[#D4A017] border border-[#FFF7DA]" />
+              <span>{tr(lang, 'Gold Glass', 'گولڈ گلاس')}</span>
+            </button>
+          </div>
         </div>
       </div>
 

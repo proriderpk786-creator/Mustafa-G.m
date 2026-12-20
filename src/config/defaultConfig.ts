@@ -30,6 +30,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   passengerHomeModeLayout: 'curved_podium',
   passengerHomeStyle: 'lite',
   enabledPassengerHomeStyles: ['classic', 'map_express', 'lite'],
+  classicNavBarTone: 'glass',
   driverHomeStyle: 'general',
   fleetStepLayout: 'studio_lineup',
   timePickerLayout: 'classic',

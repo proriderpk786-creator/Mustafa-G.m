@@ -117,9 +117,12 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 }) => {
   const {
     firebaseUser,
+    onlinePartners: firestoreOnlinePartners,
     syncBookingSummary,
     publishAvailableRide,
-    acceptAvailableRideInFirestore,
+    subscribeInstantOffersForRide,
+    acceptInstantOfferInFirestore,
+    rejectInstantOfferInFirestore,
     cancelAvailableRideInFirestore,
     deleteAvailableRideInFirestore,
     submitAvailableRideRatingInFirestore,
@@ -175,6 +178,64 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   const [completionRatingComment, setCompletionRatingComment] = useState<string>('');
   const [submittingCompletionRating, setSubmittingCompletionRating] = useState(false);
   const promptedRatingIdsRef = useRef<Set<string>>(new Set());
+  const [nearbyDriversFallback, setNearbyDriversFallback] = useState<
+    Array<{
+      id: string;
+      name: string;
+      vehicle: string;
+      vehicleCategoryId: string;
+      lat: number;
+      lng: number;
+    }>
+  >([]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{
+      drivers?: Array<{
+        id: string;
+        name: string;
+        vehicle: string;
+        vehicleCategoryId: string;
+        lat: number;
+        lng: number;
+      }>;
+    }>('/api/drivers/nearby')
+      .then((res) => {
+        if (active && Array.isArray(res?.drivers)) {
+          setNearbyDriversFallback(res.drivers);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const instantPartnerMarkers = useMemo(() => {
+    const cloudList = (firestoreOnlinePartners || [])
+      .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+      .map((p) => ({
+        id: p.uid,
+        name: p.displayName || 'Captain',
+        lat: Number(p.lat),
+        lng: Number(p.lng),
+        vehicleCategoryId: p.vehicleCategoryId || 'fleet-economy',
+        vehicle: p.vehicleName || 'Verified Vehicle',
+      }));
+    if (cloudList.length > 0) return cloudList.slice(0, 14);
+    return nearbyDriversFallback
+      .filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lng))
+      .slice(0, 14)
+      .map((d) => ({
+        id: d.id,
+        name: d.name || 'Captain',
+        lat: Number(d.lat),
+        lng: Number(d.lng),
+        vehicleCategoryId: d.vehicleCategoryId || 'fleet-economy',
+        vehicle: d.vehicle || 'Verified Vehicle',
+      }));
+  }, [firestoreOnlinePartners, nearbyDriversFallback]);
 
   useEffect(() => {
     const onIncomingCall = (ev: Event) => {
@@ -454,11 +515,54 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }, 200);
   };
 
-  // Real incoming captain offers bound strictly from live booking.offers
+  // Real-time Firestore instant counter-offers from nearby captains (works directly on Vercel + Firebase)
+  const [cloudPendingOffers, setCloudPendingOffers] = useState<any[]>([]);
+  useEffect(() => {
+    if (
+      !activeBooking?.id ||
+      !['searching', 'negotiating'].includes(String(activeBooking.status || '').toLowerCase()) ||
+      activeBooking.partner_id
+    ) {
+      setCloudPendingOffers([]);
+      return;
+    }
+    const unsub = subscribeInstantOffersForRide(activeBooking.id, (offers) => {
+      setCloudPendingOffers(
+        offers.map((o) => ({
+          id: o.id || o.partnerId,
+          booking_id: o.rideId,
+          partner_id: o.partnerId,
+          partner_name: o.partnerName,
+          partner_phone: o.partnerPhone || '',
+          partner_vehicle_name: o.partnerVehicleName || '',
+          partner_vehicle_number: o.partnerVehicleNumber || '',
+          sender_role: o.senderRole,
+          amount_pkr: o.amountPkr,
+          message: o.message || '',
+          status: o.status,
+          created_at: typeof o.createdAt?.toDate === 'function' ? o.createdAt.toDate().toISOString() : o.createdAt,
+        }))
+      );
+    });
+    return () => unsub();
+  }, [activeBooking?.id, activeBooking?.status, activeBooking?.partner_id, subscribeInstantOffersForRide]);
+
+  // Real incoming captain offers merged from API booking.offers + live Firestore subcollection
   const realPendingOffers = useMemo(() => {
+    const map = new Map<string, any>();
     const rawOffers = Array.isArray(activeBooking?.offers) ? activeBooking.offers : [];
-    return rawOffers.filter((o: any) => o && o.status === 'pending' && o.sender_role !== 'passenger');
-  }, [activeBooking?.offers]);
+    for (const o of rawOffers) {
+      if (o && o.status === 'pending' && o.sender_role !== 'passenger') {
+        map.set(String(o.partner_id || o.id), o);
+      }
+    }
+    for (const co of cloudPendingOffers) {
+      if (co && co.status === 'pending' && co.sender_role !== 'passenger') {
+        map.set(String(co.partner_id || co.id), co);
+      }
+    }
+    return Array.from(map.values());
+  }, [activeBooking?.offers, cloudPendingOffers]);
 
   const pendingFindDriverRef = useRef(false);
   const findDriverFnRef = useRef<(() => Promise<void>) | null>(null);
@@ -524,43 +628,61 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
     let resolvedBooking: Booking = newBooking;
     let apiSucceeded = false;
-    try {
-      const apiRes = await apiRequest<{ booking?: Booking }>('/api/passenger/bookings', {
-        method: 'POST',
-        role: 'passenger',
-        body: {
-          passengerName,
-          bookingMode: 'go_now',
-          serviceType: 'pick_and_drop',
-          pickupAddress: pickupLbl,
-          pickupLat: pickup.lat,
-          pickupLng: pickup.lng,
-          dropoffAddress: dropoffLbl,
-          dropoffLat: dropoff.lat,
-          dropoffLng: dropoff.lng,
-          distanceKm: route?.distanceKm || 5.0,
-          durationMin: route?.durationMin || 15,
-          vehicleCategoryId: selectedVehicle?.id || 'fleet-economy',
-          seatsRequested: 1,
-          pickupDate: new Date().toISOString().slice(0, 10),
-          pickupTime: 'Now',
-          expectedDropoffDate: new Date().toISOString().slice(0, 10),
-          expectedDropoffTime: 'Soon',
-          returnJourney: false,
-          proposedFarePkr: offeredFare,
-        },
-      });
-      if (apiRes?.booking?.id) {
-        resolvedBooking = apiRes.booking;
-        apiSucceeded = true;
+    const passengerTk = getRoleToken('passenger');
+    if (!isLocalOnlySessionToken(passengerTk)) {
+      try {
+        const apiRes = await apiRequest<{ booking?: Booking }>('/api/passenger/bookings', {
+          method: 'POST',
+          role: 'passenger',
+          body: {
+            passengerName,
+            bookingMode: 'go_now',
+            serviceType: 'pick_and_drop',
+            pickupAddress: pickupLbl,
+            pickupLat: pickup.lat,
+            pickupLng: pickup.lng,
+            dropoffAddress: dropoffLbl,
+            dropoffLat: dropoff.lat,
+            dropoffLng: dropoff.lng,
+            distanceKm: route?.distanceKm || 5.0,
+            durationMin: route?.durationMin || 15,
+            vehicleCategoryId: selectedVehicle?.id || 'fleet-economy',
+            seatsRequested: 1,
+            pickupDate: new Date().toISOString().slice(0, 10),
+            pickupTime: 'Now',
+            expectedDropoffDate: new Date().toISOString().slice(0, 10),
+            expectedDropoffTime: 'Soon',
+            returnJourney: false,
+            proposedFarePkr: offeredFare,
+          },
+        });
+        if (apiRes?.booking?.id) {
+          resolvedBooking = apiRes.booking;
+          apiSucceeded = true;
+        }
+      } catch {
+        // Offline / Vercel cloud-only fallback
       }
-    } catch {
-      // Offline / cloud-only fallback
     }
 
+    if (storageUid) {
+      try {
+        const uKey = `pr_local_bookings_passenger_${storageUid}`;
+        const existingRaw = localStorage.getItem(uKey);
+        const existing = existingRaw ? (JSON.parse(existingRaw) as Booking[]) : [];
+        const next = [resolvedBooking, ...(Array.isArray(existing) ? existing.filter((b) => b.id !== resolvedBooking.id) : [])];
+        localStorage.setItem(uKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+
+    let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
     try {
-      await publishAvailableRide(resolvedBooking);
-    } catch {}
+      cloudPublish = await publishAvailableRide(resolvedBooking);
+    } catch {
+      cloudPublish = { ok: false };
+    }
 
     if (!apiSucceeded) {
       void fetch(buildApiUrl('/api/push/dispatch-ride'), {
@@ -573,7 +695,27 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     setActiveBooking(resolvedBooking);
     onBookingCreated?.(resolvedBooking);
     setInstantStep('searching');
-    toast.success(tr(lang, 'Instant ride broadcasted to nearby Pro Partners!', 'انسٹنٹ رائیڈ قریبی پرو پارٹنرز کو بھیج دی گئی!'));
+    if (cloudPublish.ok || apiSucceeded) {
+      toast.success(
+        tr(lang, 'Instant ride broadcasted live to nearby Pro Partners!', 'انسٹنٹ رائیڈ قریبی پرو پارٹنرز کو لائیو بھیج دی گئی!')
+      );
+    } else if (cloudPublish.reason === 'unverified_email') {
+      toast.warning(
+        tr(
+          lang,
+          'Ride saved locally. Sign in with Google or verify your email so nearby drivers receive the call live.',
+          'رائیڈ محفوظ ہو گئی، لیکن دوسرے موبائل پر ڈرائیور کو کال بھیجنے کے لیے Google لاگ اِن یا ای میل تصدیق ضروری ہے۔'
+        )
+      );
+    } else {
+      toast.warning(
+        tr(
+          lang,
+          'Ride saved locally. Please sign in with Google to broadcast live to nearby drivers.',
+          'رائیڈ محفوظ ہو گئی۔ دوسرے موبائل پر ڈرائیورز کو لائیو کال بھیجنے کے لیے Google سے لاگ اِن کریں۔'
+        )
+      );
+    }
     await onRefreshBookings();
   };
 
@@ -609,33 +751,23 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }
   }, [isAuthenticated]);
 
-  // Accept a real captain offer
+  // Accept a real captain offer (works on both Express backend and Vercel + Firebase cloud)
   const handleAcceptDriverOffer = async (offer: any) => {
     if (!activeBooking || !offer?.id) return;
     setOfferBusyId(offer.id);
-    try {
-      await apiRequest(`/api/passenger/bookings/${activeBooking.id}/accept-offer`, {
-        method: 'POST',
-        role: 'passenger',
-        body: { offerId: offer.id },
-      });
-      await acceptAvailableRideInFirestore(activeBooking.id, {
-        partnerName: offer.partner_name || 'Pro Partner',
-        partnerVehicleName: offer.partner_vehicle_name || activeBooking.vehicle_category_name || '',
-        partnerVehicleNumber: offer.partner_vehicle_number || '',
-        partnerSelfieUrl: offer.partner_selfie_url || offer.partner_avatar_url || '',
-        agreedFarePkr: Number(offer.amount_pkr || activeBooking.proposed_fare_pkr),
-      }).catch(() => false);
-
+    const partnerId = String(offer.partner_id || offer.id);
+    const agreedFare = Number(offer.amount_pkr || activeBooking.proposed_fare_pkr);
+    const finalizeAcceptedOffer = async () => {
       const updated: Booking = {
         ...activeBooking,
-        partner_id: offer.partner_id,
+        partner_id: partnerId,
         partner_name: offer.partner_name || tr(lang, 'Pro Partner', 'پرو پارٹنر'),
+        partner_phone: offer.partner_phone || activeBooking.partner_phone,
         partner_vehicle_name: offer.partner_vehicle_name || activeBooking.vehicle_category_name,
         partner_vehicle_number: offer.partner_vehicle_number || '',
         partner_selfie_url: offer.partner_selfie_url || offer.partner_avatar_url || activeBooking.partner_selfie_url,
-        agreed_fare_pkr: Number(offer.amount_pkr || activeBooking.proposed_fare_pkr),
-        total_bill_pkr: Number(offer.amount_pkr || activeBooking.proposed_fare_pkr),
+        agreed_fare_pkr: agreedFare,
+        total_bill_pkr: agreedFare,
         status: 'confirmed',
       };
       setActiveBooking(updated);
@@ -649,23 +781,65 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       );
       onBookingCreated?.(updated);
       await onRefreshBookings();
+    };
+    const acceptViaCloud = async () =>
+      acceptInstantOfferInFirestore(activeBooking.id, {
+        partnerId,
+        partnerName: offer.partner_name || 'Pro Partner',
+        partnerPhone: offer.partner_phone || '',
+        partnerVehicleName: offer.partner_vehicle_name || activeBooking.vehicle_category_name || '',
+        partnerVehicleNumber: offer.partner_vehicle_number || '',
+        partnerSelfieUrl: offer.partner_selfie_url || offer.partner_avatar_url || '',
+        amountPkr: agreedFare,
+      });
+
+    try {
+      const passengerTk = getRoleToken('passenger');
+      if (isLocalOnlySessionToken(passengerTk)) {
+        const ok = await acceptViaCloud();
+        if (ok) {
+          await finalizeAcceptedOffer();
+          return;
+        }
+      }
+      await apiRequest(`/api/passenger/bookings/${activeBooking.id}/accept-offer`, {
+        method: 'POST',
+        role: 'passenger',
+        body: { offerId: offer.id },
+      });
+      await acceptViaCloud().catch(() => false);
+      await finalizeAcceptedOffer();
     } catch (err: any) {
+      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
+        const ok = await acceptViaCloud().catch(() => false);
+        if (ok) {
+          await finalizeAcceptedOffer();
+          return;
+        }
+      }
       toast.error(err?.message || tr(lang, 'Could not accept offer. Please try again.', 'آفر قبول نہیں ہو سکی، دوبارہ کوشش کریں۔'));
     } finally {
       setOfferBusyId(null);
     }
   };
 
-  // Decline a real captain offer
+  // Decline a real captain offer (works on both Express backend and Vercel + Firebase cloud)
   const handleDeclineDriverOffer = async (offerId: string) => {
     if (!activeBooking || !offerId) return;
     setOfferBusyId(offerId);
+    const matched = realPendingOffers.find((o: any) => o.id === offerId || o.partner_id === offerId);
+    const partnerId = String(matched?.partner_id || offerId);
     try {
-      await apiRequest(`/api/passenger/bookings/${activeBooking.id}/reject-offer`, {
-        method: 'POST',
-        role: 'passenger',
-        body: { offerId },
-      });
+      const passengerTk = getRoleToken('passenger');
+      if (!isLocalOnlySessionToken(passengerTk)) {
+        await apiRequest(`/api/passenger/bookings/${activeBooking.id}/reject-offer`, {
+          method: 'POST',
+          role: 'passenger',
+          body: { offerId },
+        }).catch(() => {});
+      }
+      await rejectInstantOfferInFirestore(activeBooking.id, partnerId).catch(() => false);
+      setCloudPendingOffers((prev) => prev.filter((o) => o.id !== offerId && o.partner_id !== partnerId));
       toast.info(tr(lang, 'Offer declined.', 'آفر مسترد کر دی گئی۔'));
       await onRefreshBookings();
     } catch {
@@ -799,6 +973,8 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
             showDemandLayer={instantStep === 'searching'}
             centerPinMode={instantStep === 'pickup_select' || instantStep === 'dropoff_select'}
             hideMarkers={false}
+            partnerMarkers={instantStep === 'active' ? [] : instantPartnerMarkers}
+            partnerDisplayMode={instantStep === 'fare_offer' || instantStep === 'dropoff_select' ? 'public_category' : 'public_minimal'}
             fullBleed
             controlsLayout={instantStep === 'pickup_select' || instantStep === 'dropoff_select' ? 'compact-picker' : 'default'}
             heightClass="h-full"

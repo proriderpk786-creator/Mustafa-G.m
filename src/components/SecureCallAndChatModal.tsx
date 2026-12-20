@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
+  CheckCheck,
   Loader2,
   MessageSquare,
   Mic,
@@ -64,7 +66,22 @@ interface RideMessageRow {
   audio_data_url?: string;
   duration_sec?: number;
   created_at: string;
+  delivered_at?: string | null;
+  read_at?: string | null;
 }
+
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turns:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+];
 
 function formatDuration(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -104,8 +121,11 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   const [speakerBoost, setSpeakerBoost] = useState(true);
   const [pendingOffer, setPendingOffer] = useState<IncomingCallPayload | null>(incomingOffer);
   const autoStartedRef = useRef(false);
+  const acceptedPendingRef = useRef(false);
   const callStateRef = useRef(callState);
   callStateRef.current = callState;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
 
   const [messages, setMessages] = useState<RideMessageRow[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
@@ -120,11 +140,16 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const iceServersRef = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
+  const iceLoadedRef = useRef(false);
+  const ringbackCtxRef = useRef<AudioContext | null>(null);
+  const ringbackTimerRef = useRef<number | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const typingTimerRef = useRef<number | null>(null);
+  const readingInFlightRef = useRef(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -137,10 +162,128 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       }
     } else {
       autoStartedRef.current = false;
+      acceptedPendingRef.current = false;
     }
   }, [isOpen, initialTab, incomingOffer, awaitingCallerOffer]);
 
+  const stopRingbackTone = useCallback(() => {
+    if (ringbackTimerRef.current) {
+      window.clearInterval(ringbackTimerRef.current);
+      ringbackTimerRef.current = null;
+    }
+    if (ringbackCtxRef.current) {
+      try {
+        void ringbackCtxRef.current.close();
+      } catch {
+        // ignore
+      }
+      ringbackCtxRef.current = null;
+    }
+  }, []);
+
+  const unlockAudioAndPrimePlayback = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        if (!ringbackCtxRef.current || ringbackCtxRef.current.state === 'closed') {
+          ringbackCtxRef.current = new AudioCtx();
+        }
+        if (ringbackCtxRef.current.state === 'suspended') {
+          void ringbackCtxRef.current.resume().catch(() => {});
+        }
+      }
+    } catch {
+      // ignore
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.setAttribute('playsinline', 'true');
+      remoteAudioRef.current.volume = speakerBoost ? 1.0 : 0.7;
+    }
+  }, [speakerBoost]);
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'call' || callState !== 'calling') {
+      stopRingbackTone();
+      return;
+    }
+
+    const playPulse = () => {
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!ringbackCtxRef.current || ringbackCtxRef.current.state === 'closed') {
+          ringbackCtxRef.current = new AudioCtx();
+        }
+        const ctx = ringbackCtxRef.current;
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+        if (ctx.state !== 'running') return;
+
+        const now = ctx.currentTime;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc1.type = 'sine';
+        osc2.type = 'sine';
+        osc1.frequency.setValueAtTime(440, now);
+        osc2.frequency.setValueAtTime(480, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.045, now + 0.04);
+        gain.gain.setValueAtTime(0.045, now + 0.78);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 0.86);
+        osc2.stop(now + 0.86);
+      } catch {
+        // ignore audio context restrictions
+      }
+    };
+
+    playPulse();
+    ringbackTimerRef.current = window.setInterval(playPulse, 2800);
+    return () => {
+      stopRingbackTone();
+    };
+  }, [activeTab, callState, isOpen, stopRingbackTone]);
+
+  const fetchIceServers = useCallback(async (): Promise<RTCIceServer[]> => {
+    if (iceLoadedRef.current) return iceServersRef.current;
+    try {
+      const ctrl = new AbortController();
+      const timeout = window.setTimeout(() => ctrl.abort(), 1800);
+      const res = await Promise.race([
+        apiRequest<{ iceServers?: RTCIceServer[] }>('/api/rtc/ice-servers', { role }),
+        new Promise<never>((_, reject) => {
+          ctrl.signal.addEventListener('abort', () => reject(new Error('timeout')));
+        }),
+      ]);
+      window.clearTimeout(timeout);
+      if (Array.isArray(res?.iceServers) && res.iceServers.length > 0) {
+        iceServersRef.current = res.iceServers;
+        iceLoadedRef.current = true;
+      }
+    } catch {
+      // keep default multi-STUN + OpenRelay TURN servers
+    }
+    return iceServersRef.current;
+  }, [role]);
+
+  useEffect(() => {
+    if (isOpen && bookingId) {
+      void fetchIceServers();
+    }
+  }, [bookingId, fetchIceServers, isOpen]);
+
   const cleanupCallMedia = useCallback(() => {
+    stopRingbackTone();
     try {
       pcRef.current?.close();
     } catch {
@@ -152,29 +295,77 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       localStreamRef.current = null;
     }
     pendingIceRef.current = [];
-  }, []);
+  }, [stopRingbackTone]);
 
-  const loadMessages = useCallback(async () => {
-    if (!bookingId || !isOpen) return;
-    setLoadingMsgs(true);
+  const markMessagesRead = useCallback(async () => {
+    if (!bookingId || !isOpen || readingInFlightRef.current) return;
+    readingInFlightRef.current = true;
     try {
-      const res = await apiRequest<{ messages: RideMessageRow[] }>(
-        `/api/bookings/${encodeURIComponent(bookingId)}/messages`,
-        { role }
+      const res = await apiRequest<{ ok?: boolean; readIds?: string[]; readAt?: string }>(
+        `/api/bookings/${encodeURIComponent(bookingId)}/messages/read`,
+        { method: 'POST', role }
       );
-      setMessages(Array.isArray(res?.messages) ? res.messages : []);
+      if (Array.isArray(res?.readIds) && res.readIds.length > 0 && res.readAt) {
+        const readSet = new Set(res.readIds);
+        const ts = res.readAt;
+        setMessages((prev) =>
+          prev.map((m) =>
+            readSet.has(m.id)
+              ? { ...m, delivered_at: m.delivered_at || ts, read_at: m.read_at || ts }
+              : m
+          )
+        );
+      }
     } catch {
-      // keep existing messages if backend offline
+      // ignore transient network errors
     } finally {
-      setLoadingMsgs(false);
+      readingInFlightRef.current = false;
     }
   }, [bookingId, isOpen, role]);
 
+  const loadMessages = useCallback(
+    async (silent = false) => {
+      if (!bookingId || !isOpen) return;
+      if (!silent) setLoadingMsgs(true);
+      try {
+        const res = await apiRequest<{ messages: RideMessageRow[] }>(
+          `/api/bookings/${encodeURIComponent(bookingId)}/messages`,
+          { role }
+        );
+        if (Array.isArray(res?.messages)) {
+          setMessages(res.messages);
+          const hasUnreadPeer = res.messages.some(
+            (m) => m.sender_role !== role && m.sender_role !== 'system' && !m.read_at
+          );
+          if (hasUnreadPeer && activeTabRef.current === 'chat' && document.visibilityState !== 'hidden') {
+            void markMessagesRead();
+          }
+        }
+      } catch {
+        // keep existing messages if backend offline
+      } finally {
+        if (!silent) setLoadingMsgs(false);
+      }
+    },
+    [bookingId, isOpen, markMessagesRead, role]
+  );
+
   useEffect(() => {
     if (isOpen && bookingId) {
-      void loadMessages();
+      void loadMessages(false);
     }
   }, [isOpen, bookingId, loadMessages]);
+
+  useEffect(() => {
+    if (!isOpen || !bookingId || activeTab !== 'chat') return;
+    void markMessagesRead();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadMessages(true);
+      }
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [activeTab, bookingId, isOpen, loadMessages, markMessagesRead]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -208,20 +399,134 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
     [bookingId]
   );
 
+  const createPeerConnection = useCallback(async () => {
+    cleanupCallMedia();
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+
+    localStreamRef.current = stream;
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = !muted;
+    });
+
+    const iceServers = await fetchIceServers();
+    const pc = new RTCPeerConnection({
+      iceServers,
+      iceCandidatePoolSize: 4,
+    });
+    pcRef.current = pc;
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.ontrack = (ev) => {
+      if (remoteAudioRef.current) {
+        const remoteStream = ev.streams?.[0] || new MediaStream([ev.track]);
+        remoteAudioRef.current.srcObject = remoteStream;
+        remoteAudioRef.current.setAttribute('playsinline', 'true');
+        remoteAudioRef.current.volume = speakerBoost ? 1.0 : 0.7;
+        void remoteAudioRef.current.play().catch(() => {});
+      }
+    };
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sendWsSignal(wsRef.current, 'call:ice', { candidate: ev.candidate.toJSON() });
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        setCallState('connected');
+      } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+        setCallState('ended');
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setCallState('connected');
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        setCallState('ended');
+      }
+    };
+
+    return pc;
+  }, [cleanupCallMedia, fetchIceServers, muted, sendWsSignal, speakerBoost]);
+
   const wsRef = useRoleWebSocket(role, isOpen ? token : null, async (event, data) => {
-    if (!data || data.bookingId !== bookingId) return;
+    const msgBookingId = String(data?.bookingId || data?.booking_id || '');
+    if (!data || msgBookingId !== bookingId) return;
 
     if (event === 'ride:message') {
-      setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data as RideMessageRow]));
+      const incomingMsg = data as RideMessageRow;
+      setMessages((prev) => (prev.some((m) => m.id === incomingMsg.id) ? prev : [...prev, incomingMsg]));
       setPeerTyping(false);
+      if (
+        isOpen &&
+        activeTabRef.current === 'chat' &&
+        document.visibilityState !== 'hidden' &&
+        incomingMsg.sender_role !== role
+      ) {
+        void markMessagesRead();
+      }
+    } else if (event === 'ride:message_status') {
+      const deliveredSet = new Set<string>(Array.isArray(data.deliveredIds) ? data.deliveredIds : []);
+      const readSet = new Set<string>(Array.isArray(data.readIds) ? data.readIds : []);
+      const deliveredAt = typeof data.deliveredAt === 'string' ? data.deliveredAt : undefined;
+      const readAt = typeof data.readAt === 'string' ? data.readAt : undefined;
+      if (deliveredSet.size > 0 || readSet.size > 0) {
+        setMessages((prev) =>
+          prev.map((m) => {
+            const markDeliv = deliveredSet.has(m.id) || readSet.has(m.id);
+            const markRead = readSet.has(m.id);
+            if (!markDeliv && !markRead) return m;
+            return {
+              ...m,
+              delivered_at: markDeliv ? m.delivered_at || deliveredAt || readAt || new Date().toISOString() : m.delivered_at,
+              read_at: markRead ? m.read_at || readAt || new Date().toISOString() : m.read_at,
+            };
+          })
+        );
+      }
     } else if (event === 'ride:chat_typing') {
       setPeerTyping(true);
       if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
       typingTimerRef.current = window.setTimeout(() => setPeerTyping(false), 2500);
     } else if (event === 'call:offer' && data.sdp) {
-      setPendingOffer({ bookingId, sdp: data.sdp, fromRole: data.fromRole });
-      setCallState('incoming');
-      setActiveTab('call');
+      const nextOffer: IncomingCallPayload = { bookingId, sdp: data.sdp, fromRole: data.fromRole };
+      if (acceptedPendingRef.current) {
+        acceptedPendingRef.current = false;
+        try {
+          const pc = await createPeerConnection();
+          await pc.setRemoteDescription(new RTCSessionDescription(nextOffer.sdp));
+          for (const cand of pendingIceRef.current) {
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          sendWsSignal(wsRef.current, 'call:answer', { sdp: answer });
+          setPendingOffer(null);
+          setCallState('connected');
+        } catch {
+          cleanupCallMedia();
+          setCallState('ended');
+        }
+      } else {
+        setPendingOffer(nextOffer);
+        setCallState('incoming');
+        setActiveTab('call');
+      }
     } else if (event === 'call:ready' && callStateRef.current === 'calling') {
       // Recipient woke up from background/closed Web Push; re-send a fresh WebRTC offer
       void (async () => {
@@ -269,6 +574,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       stopRideBell();
       cleanupCallMedia();
       setPendingOffer(null);
+      acceptedPendingRef.current = false;
       setCallState('ended');
       toast.info(
         event === 'call:reject'
@@ -279,48 +585,9 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
     }
   });
 
-  const createPeerConnection = useCallback(async () => {
-    cleanupCallMedia();
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    localStreamRef.current = stream;
-    stream.getAudioTracks().forEach((track) => {
-      track.enabled = !muted;
-    });
-
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    });
-    pcRef.current = pc;
-
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-    pc.ontrack = (ev) => {
-      if (remoteAudioRef.current && ev.streams[0]) {
-        remoteAudioRef.current.srcObject = ev.streams[0];
-        remoteAudioRef.current.volume = speakerBoost ? 1.0 : 0.7;
-        void remoteAudioRef.current.play().catch(() => {});
-      }
-    };
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate) {
-        sendWsSignal(wsRef.current, 'call:ice', { candidate: ev.candidate.toJSON() });
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        setCallState('connected');
-      } else if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
-        setCallState('ended');
-      }
-    };
-
-    return pc;
-  }, [cleanupCallMedia, muted, sendWsSignal, speakerBoost, wsRef]);
-
   const startOutgoingCall = useCallback(async () => {
     try {
+      unlockAudioAndPrimePlayback();
       setCallState('calling');
       // Immediately wake peer's phone via high-priority Web Push + WS ring even if their app is closed
       void apiRequest(`/api/bookings/${encodeURIComponent(bookingId)}/in-app-call`, {
@@ -350,7 +617,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
           : tr(lang, 'Unable to start audio call on this device.', 'اس ڈیوائس پر آڈیو کال شروع نہیں ہو سکی۔')
       );
     }
-  }, [bookingId, cleanupCallMedia, createPeerConnection, lang, role, sendWsSignal, toast, wsRef]);
+  }, [bookingId, cleanupCallMedia, createPeerConnection, lang, role, sendWsSignal, toast, unlockAudioAndPrimePlayback, wsRef]);
 
   useEffect(() => {
     if (isOpen && autoStartCall && !incomingOffer && !awaitingCallerOffer && !autoStartedRef.current && callState === 'idle') {
@@ -372,7 +639,10 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
   const answerIncomingCall = async () => {
     stopRideBell();
+    unlockAudioAndPrimePlayback();
     if (!pendingOffer?.sdp) {
+      acceptedPendingRef.current = true;
+      setCallState('connected');
       sendWsSignal(wsRef.current, 'call:ready', {});
       toast.info(tr(lang, 'Connecting audio channel...', 'کال کی آواز جوڑی جا رہی ہے...'));
       return;
@@ -398,6 +668,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
   const endOrDeclineCall = () => {
     stopRideBell();
+    acceptedPendingRef.current = false;
     const evt = callState === 'incoming' ? 'call:reject' : 'call:hangup';
     sendWsSignal(wsRef.current, evt, {});
     cleanupCallMedia();
@@ -525,12 +796,16 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
   if (!isOpen) return null;
 
+  const unreadPeerCount = messages.filter(
+    (m) => m.sender_role !== role && m.sender_role !== 'system' && !m.read_at
+  ).length;
+
   return (
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[9996] w-full h-[100dvh] bg-ds-obsidian flex flex-col overflow-hidden"
     >
-      <audio ref={remoteAudioRef} autoPlay className="hidden" />
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       <div
         className={`w-full h-full flex flex-col overflow-hidden ${
           isDark ? 'bg-ds-obsidian-soft text-white' : 'bg-white text-ds-text'
@@ -589,135 +864,149 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span>{tr(lang, 'Chat & Voice Notes', 'چیٹ اور وائس نوٹ')}</span>
+            {activeTab !== 'chat' && unreadPeerCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black leading-none">
+                {unreadPeerCount}
+              </span>
+            )}
           </button>
         </div>
 
         {/* Call Tab View */}
         {activeTab === 'call' && (
-          <div className="flex-1 p-6 sm:p-10 flex flex-col items-center justify-center space-y-8 bg-gradient-to-b from-ds-obsidian via-[#121318] to-ds-obsidian-soft">
-            <div className="relative">
-              <div
-                className={`w-24 h-24 rounded-full bg-gradient-to-br from-[#FEF08A] via-ds-gold-bright to-ds-gold text-ds-text flex items-center justify-center font-display font-black text-3xl shadow-[0_0_40px_rgba(244,196,48,0.4)] ${
-                  callState === 'calling' || callState === 'incoming' ? 'animate-pulse' : ''
-                }`}
-              >
-                {peerName.charAt(0).toUpperCase()}
+          <div className="flex-1 px-6 pt-7 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col justify-between bg-gradient-to-b from-ds-obsidian via-[#121318] to-ds-obsidian-soft overflow-y-auto">
+            {/* Top profile & call status section (positioned higher for thumb comfort) */}
+            <div className="flex flex-col items-center text-center pt-2">
+              <div className="relative">
+                <div
+                  className={`w-24 h-24 rounded-full bg-gradient-to-br from-[#FEF08A] via-ds-gold-bright to-ds-gold text-ds-text flex items-center justify-center font-display font-black text-3xl shadow-[0_0_40px_rgba(244,196,48,0.4)] ${
+                    callState === 'calling' || callState === 'incoming' ? 'animate-pulse' : ''
+                  }`}
+                >
+                  {peerName.charAt(0).toUpperCase()}
+                </div>
+                <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-500 border-2 border-black flex items-center justify-center">
+                  {callState === 'incoming' ? (
+                    <PhoneIncoming className="w-3.5 h-3.5 text-white animate-bounce" />
+                  ) : (
+                    <PhoneCall className="w-3.5 h-3.5 text-white" />
+                  )}
+                </div>
               </div>
-              <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-500 border-2 border-black flex items-center justify-center">
-                {callState === 'incoming' ? (
-                  <PhoneIncoming className="w-3.5 h-3.5 text-white animate-bounce" />
-                ) : (
-                  <PhoneCall className="w-3.5 h-3.5 text-white" />
+
+              <div className="mt-5 space-y-1">
+                <h3 className="font-display text-xl font-bold text-white">{peerName}</h3>
+                <p className="text-xs text-zinc-400">{peerRoleLabel}</p>
+                <p className="text-xs font-mono text-emerald-400 pt-2">
+                  {callState === 'idle' && tr(lang, 'Ready for Masked Audio Call', 'محفوظ کال کے لیے تیار')}
+                  {callState === 'calling' && tr(lang, 'Ringing via Encrypted Proxy...', 'انکرپٹڈ پراکسی کے ذریعے کال جا رہی ہے...')}
+                  {callState === 'incoming' && tr(lang, 'Incoming Masked Platform Call', 'پلیٹ فارم سے محفوظ کال آ رہی ہے')}
+                  {callState === 'connected' && `${tr(lang, 'Connected', 'منسلک')} · ${formatDuration(callSeconds)}`}
+                  {callState === 'ended' && tr(lang, 'Call Ended', 'کال ختم ہو گئی')}
+                </p>
+              </div>
+
+              {directPhoneNumber && (
+                <a
+                  href={`tel:${directPhoneNumber}`}
+                  className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 border border-ds-gold/50 text-ds-gold-bright text-xs font-extrabold transition-colors"
+                >
+                  <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr(lang, `Call Personal Number (${directPhoneNumber})`, `ذاتی نمبر پر کال کریں (${directPhoneNumber})`)}</span>
+                </a>
+              )}
+            </div>
+
+            {/* Bottom Privacy Shield text centered directly above balanced large buttons */}
+            <div className="flex flex-col items-center gap-5 pt-6">
+              <div className="text-ds-micro text-zinc-400 text-center max-w-xs leading-relaxed">
+                {tr(
+                  lang,
+                  'Privacy Shield Active: Personal phone numbers stay completely hidden. Audio connects directly through PRO RIDER secure ride relay.',
+                  'پرائیویسی شیلڈ فعال: ذاتی فون نمبر مکمل پوشیدہ رہتے ہیں۔ کال براہِ راست پرو رائیڈر کے محفوظ ریلے سے جڑتی ہے۔'
                 )}
               </div>
-            </div>
 
-            <div className="text-center space-y-1">
-              <h3 className="font-display text-lg font-bold text-white">{peerName}</h3>
-              <p className="text-xs text-zinc-400">{peerRoleLabel}</p>
-              <p className="text-xs font-mono text-emerald-400 pt-2">
-                {callState === 'idle' && tr(lang, 'Ready for Masked Audio Call', 'محفوظ کال کے لیے تیار')}
-                {callState === 'calling' && tr(lang, 'Ringing via Encrypted Proxy...', 'انکرپٹڈ پراکسی کے ذریعے کال جا رہی ہے...')}
-                {callState === 'incoming' && tr(lang, 'Incoming Masked Platform Call', 'پلیٹ فارم سے محفوظ کال آ رہی ہے')}
-                {callState === 'connected' && `${tr(lang, 'Connected', 'منسلک')} · ${formatDuration(callSeconds)}`}
-                {callState === 'ended' && tr(lang, 'Call Ended', 'کال ختم ہو گئی')}
-              </p>
-            </div>
-
-            {/* In-call controls */}
-            <div className="flex items-center gap-4 pt-2">
-              <button
-                type="button"
-                onClick={toggleMute}
-                className={`w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
-                  muted ? 'bg-red-500/20 border-red-500 text-red-400' : 'bg-zinc-800 border-zinc-700 text-white'
+              <div
+                className={`flex items-center justify-center ${
+                  callState === 'incoming' ? 'gap-4 sm:gap-6' : 'gap-6'
                 }`}
-                title={tr(lang, 'Mute Microphone', 'مائیک بند کریں')}
               >
-                {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-              </button>
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  className={`w-16 h-16 rounded-full flex items-center justify-center border transition-all active:scale-95 ${
+                    muted ? 'bg-red-500/20 border-red-500 text-red-400' : 'bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700'
+                  }`}
+                  title={tr(lang, 'Mute Microphone', 'مائیک بند کریں')}
+                >
+                  {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+                </button>
 
-              {callState === 'incoming' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={answerIncomingCall}
-                    className="w-16 h-16 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                    title={tr(lang, 'Answer Call', 'کال اٹھائیں')}
-                  >
-                    <Phone className="w-7 h-7" />
-                  </button>
+                {callState === 'incoming' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={answerIncomingCall}
+                      className="w-16 h-16 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/30 transition-transform active:scale-95"
+                      title={tr(lang, 'Answer Call', 'کال اٹھائیں')}
+                    >
+                      <Phone className="w-6 h-6" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={endOrDeclineCall}
+                      className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center shadow-lg shadow-red-600/30 transition-transform active:scale-95"
+                      title={tr(lang, 'Decline', 'مسترد کریں')}
+                    >
+                      <PhoneOff className="w-6 h-6" />
+                    </button>
+                  </>
+                ) : callState === 'calling' || callState === 'connected' ? (
                   <button
                     type="button"
                     onClick={endOrDeclineCall}
-                    className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                    title={tr(lang, 'Decline', 'مسترد کریں')}
+                    className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg shadow-red-600/30 transition-transform active:scale-95"
+                    title={tr(lang, 'End Call', 'کال بند کریں')}
                   >
                     <PhoneOff className="w-6 h-6" />
                   </button>
-                </>
-              ) : callState === 'calling' || callState === 'connected' ? (
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startOutgoingCall}
+                    className="w-16 h-16 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/30 transition-transform active:scale-95"
+                    title={tr(lang, 'Start Masked Call', 'محفوظ کال شروع کریں')}
+                  >
+                    <Phone className="w-6 h-6" />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={endOrDeclineCall}
-                  className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                  title={tr(lang, 'End Call', 'کال بند کریں')}
+                  onClick={() => {
+                    const next = !speakerBoost;
+                    setSpeakerBoost(next);
+                    if (remoteAudioRef.current) {
+                      remoteAudioRef.current.volume = next ? 1.0 : 0.7;
+                    }
+                  }}
+                  className={`w-16 h-16 rounded-full flex items-center justify-center border transition-all active:scale-95 ${
+                    speakerBoost ? 'bg-ds-gold text-ds-text border-ds-gold-bright' : 'bg-zinc-800 border-zinc-700 text-white hover:bg-zinc-700'
+                  }`}
+                  title={tr(lang, 'Speaker Volume', 'اسپیکر والیوم')}
                 >
-                  <PhoneOff className="w-7 h-7" />
+                  <Volume2 className="w-6 h-6" />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={startOutgoingCall}
-                  className="w-16 h-16 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                  title={tr(lang, 'Start Masked Call', 'محفوظ کال شروع کریں')}
-                >
-                  <Phone className="w-7 h-7" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !speakerBoost;
-                  setSpeakerBoost(next);
-                  if (remoteAudioRef.current) {
-                    remoteAudioRef.current.volume = next ? 1.0 : 0.7;
-                  }
-                }}
-                className={`w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
-                  speakerBoost ? 'bg-ds-gold text-ds-text border-ds-gold-bright' : 'bg-zinc-800 border-zinc-700 text-white'
-                }`}
-                title={tr(lang, 'Speaker Volume', 'اسپیکر والیوم')}
-              >
-                <Volume2 className="w-5 h-5" />
-              </button>
-            </div>
-
-            {directPhoneNumber && (
-              <a
-                href={`tel:${directPhoneNumber}`}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-ds-gold/50 text-ds-gold-bright text-xs font-extrabold transition-colors"
-              >
-                <PhoneCall className="w-3.5 h-3.5" />
-                <span>{tr(lang, `Call Personal Number (${directPhoneNumber})`, `ذاتی نمبر پر کال کریں (${directPhoneNumber})`)}</span>
-              </a>
-            )}
-
-            <div className="text-ds-micro text-zinc-400 text-center max-w-xs pt-1 leading-relaxed">
-              {tr(
-                lang,
-                'Privacy Shield Active: Personal phone numbers stay completely hidden. Audio connects directly through PRO RIDER secure ride relay.',
-                'پرائیویسی شیلڈ فعال: ذاتی فون نمبر مکمل پوشیدہ رہتے ہیں۔ کال براہِ راست پرو رائیڈر کے محفوظ ریلے سے جڑتی ہے۔'
-              )}
+              </div>
             </div>
           </div>
         )}
 
         {/* Chat Tab View */}
         {activeTab === 'chat' && (
-          <div className="flex-1 flex flex-col h-[24.375rem] bg-[#09090D]">
-            <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/20 text-amber-300 text-ds-micro text-center">
+          <div className="flex-1 flex flex-col min-h-0 bg-[#09090D]">
+            <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/20 text-amber-300 text-ds-micro text-center shrink-0">
               {tr(
                 lang,
                 'Masked Ride Channel · Personal numbers hidden · Real-time encrypted chat & voice notes',
@@ -758,8 +1047,32 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                           <audio controls src={m.audio_data_url} className="w-52 h-8 max-w-full" />
                         )}
                         {m.body && <div>{m.body}</div>}
-                        <div className={`text-ds-3xs text-end ${isMine ? 'text-zinc-800' : 'text-zinc-400'}`}>
-                          {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <div
+                          className={`text-ds-3xs flex items-center justify-end gap-1 ${
+                            isMine ? 'text-zinc-800' : 'text-zinc-400'
+                          }`}
+                        >
+                          <span>
+                            {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                          {isMine && (
+                            m.read_at ? (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 text-sky-700 inline-block shrink-0"
+                                aria-label={tr(lang, 'Read', 'پڑھا گیا')}
+                              />
+                            ) : m.delivered_at ? (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 text-zinc-700/80 inline-block shrink-0"
+                                aria-label={tr(lang, 'Delivered', 'پہنچ گیا')}
+                              />
+                            ) : (
+                              <Check
+                                className="w-3.5 h-3.5 text-zinc-700/75 inline-block shrink-0"
+                                aria-label={tr(lang, 'Sent', 'بھیج دیا گیا')}
+                              />
+                            )
+                          )}
                         </div>
                       </div>
                     </div>
@@ -775,7 +1088,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
             </div>
 
             {/* Input bar */}
-            <form onSubmit={handleSendText} className="p-3 bg-ds-obsidian border-t border-zinc-800 flex items-center gap-2">
+            <form onSubmit={handleSendText} className="p-3 bg-ds-obsidian border-t border-zinc-800 flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {isRecording ? (
                 <button
                   type="button"

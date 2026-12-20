@@ -379,6 +379,8 @@ export function initDatabase() {
       body TEXT NOT NULL DEFAULT '',
       audio_data_url TEXT DEFAULT '',
       duration_sec INTEGER NOT NULL DEFAULT 0,
+      delivered_at TEXT DEFAULT NULL,
+      read_at TEXT DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -625,6 +627,15 @@ export function initDatabase() {
   ];
   for (const [col, sql] of profileMigrations) {
     if (!profileCols.has(col)) db.exec(sql);
+  }
+  const msgCols = new Set(
+    (db.prepare(`PRAGMA table_info(ride_messages)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!msgCols.has('delivered_at')) {
+    db.exec(`ALTER TABLE ride_messages ADD COLUMN delivered_at TEXT DEFAULT NULL`);
+  }
+  if (!msgCols.has('read_at')) {
+    db.exec(`ALTER TABLE ride_messages ADD COLUMN read_at TEXT DEFAULT NULL`);
   }
   const hasLowerCatMigration = db
     .prepare(`SELECT 1 FROM platform_settings WHERE key = 'migrated_accept_lower_categories_default_v1'`)

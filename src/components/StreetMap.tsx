@@ -4,7 +4,6 @@ import {
   AdvancedMarker,
   InfoWindow,
   Map as GoogleMap,
-  Pin,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
@@ -37,7 +36,19 @@ import type {
 import { apiRequest } from '../utils/api';
 import { isValidGpsCoord } from '../utils/bookingExpiry';
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
-import { isGoogleMapsEnabled, subscribeGoogleMapsKey } from '../utils/mapsConfig';
+import {
+  formatShortCaptainName,
+  getTopDownVehicleSvgMarkup,
+  resolveMapVehicleKind,
+  resolveMarkerHeadingDeg,
+} from '../utils/mapVehicleSvg';
+import {
+  isGoogleClientMapsBlocked,
+  isGoogleMapsEnabled,
+  isLikelyGoogleBillingOrAuthError,
+  markGoogleClientMapsBlocked,
+  subscribeGoogleMapsKey,
+} from '../utils/mapsConfig';
 import { fetchRoadRoute } from '../utils/roadRoute';
 
 export interface RouteStopPin {
@@ -61,6 +72,10 @@ export interface PartnerMarker {
   isBusy?: boolean;
   rating?: number;
   statusLabel?: string;
+  heading?: number;
+  dispatchState?: 'calling' | 'viewing' | 'notified' | 'offer';
+  offerAmountPkr?: number;
+  avatarUrl?: string | null;
 }
 
 function formatDistinctMarkerLabel(fullName: string, plate?: string): string {
@@ -279,27 +294,55 @@ const VehicleGlyph: React.FC<{ kind: VehicleMarkerKind; className?: string }> = 
   return <CarFront className={className} />;
 };
 
-function spreadCoincidentMarkers(markers: PartnerMarker[]): PartnerMarker[] {
+function spreadCoincidentMarkers(
+  markers: PartnerMarker[],
+  avoidPoints: Array<{ lat: number; lng: number }> = []
+): PartnerMarker[] {
+  const MIN_PARTNER_SPACING = 0.00062;
+  const AVOID_PIN_RADIUS = 0.00095;
   const placed: Array<{ lat: number; lng: number }> = [];
-  return markers.map((pm) => {
+
+  return markers.map((pm, idx) => {
     const baseLat = Number(pm.lat);
     const baseLng = Number(pm.lng);
-    let collisionCount = 0;
-    for (const prev of placed) {
-      if (Math.abs(prev.lat - baseLat) < 0.00022 && Math.abs(prev.lng - baseLng) < 0.00022) {
-        collisionCount += 1;
+
+    const isClear = (lat: number, lng: number) => {
+      for (const ap of avoidPoints) {
+        if (Math.hypot(ap.lat - lat, ap.lng - lng) < AVOID_PIN_RADIUS) {
+          return false;
+        }
       }
-    }
-    if (collisionCount === 0) {
+      for (const prev of placed) {
+        if (Math.hypot(prev.lat - lat, prev.lng - lng) < MIN_PARTNER_SPACING) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    if (isClear(baseLat, baseLng)) {
       placed.push({ lat: baseLat, lng: baseLng });
       return { ...pm, lat: baseLat, lng: baseLng };
     }
-    const angle = collisionCount * 2.39996;
-    const radius = 0.00028 * Math.ceil(collisionCount / 2);
-    const nextLat = baseLat + Math.sin(angle) * radius;
-    const nextLng = baseLng + Math.cos(angle) * radius;
-    placed.push({ lat: nextLat, lng: nextLng });
-    return { ...pm, lat: nextLat, lng: nextLng };
+
+    let chosenLat = baseLat;
+    let chosenLng = baseLng;
+    for (let attempt = 1; attempt <= 18; attempt++) {
+      const angle = (attempt + idx) * 2.39996;
+      const radius = AVOID_PIN_RADIUS + 0.00028 * Math.ceil(attempt / 3);
+      const candLat = baseLat + Math.sin(angle) * radius;
+      const candLng = baseLng + Math.cos(angle) * radius;
+      if (isClear(candLat, candLng)) {
+        chosenLat = candLat;
+        chosenLng = candLng;
+        break;
+      }
+      chosenLat = candLat;
+      chosenLng = candLng;
+    }
+
+    placed.push({ lat: chosenLat, lng: chosenLng });
+    return { ...pm, lat: chosenLat, lng: chosenLng };
   });
 }
 
@@ -461,6 +504,7 @@ const MapController: React.FC<{
   const routeStopsRef = useRef(routeStops);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({ lat: center[0], lng: center[1] });
   const userGestureActiveRef = useRef(false);
+  const isDraggingRef = useRef(false);
   const programmaticMoveUntilRef = useRef<number>(0);
   const cameraAnimRafRef = useRef<number>(0);
   const didCinematicIntroRef = useRef<boolean>(false);
@@ -599,17 +643,17 @@ const MapController: React.FC<{
       const startLat = aerialStart ? targetLat : curLat;
       const startLng = aerialStart ? targetLng : curLng;
       const startZoom = aerialStart
-        ? Math.max(13.8, targetZoom - 1.2)
+        ? Math.max(12.6, targetZoom - 2.3)
         : curZoom;
       const distDeg = Math.hypot(targetLat - startLat, targetLng - startLng);
       const defaultDuration = aerialStart
-        ? 520
+        ? 640
         : distDeg > 0.04
-        ? 820
+        ? 780
         : distDeg > 0.01
-        ? 680
-        : 520;
-      const durationMs = Math.min(900, options?.durationMs ?? defaultDuration);
+        ? 640
+        : 500;
+      const durationMs = Math.min(920, options?.durationMs ?? defaultDuration);
       const zoomDip =
         !aerialStart && distDeg > 0.03
           ? Math.min(1.2, Math.max(0.4, distDeg * 14))
@@ -697,6 +741,8 @@ const MapController: React.FC<{
         glideSettleTimerRef.current = 0;
       }
       onGlidePinPhaseChangeRef.current?.('idle');
+      programmaticMoveUntilRef.current = 0;
+      isDraggingRef.current = true;
       userGestureActiveRef.current = true;
       radarUserTouchedRef.current = true;
     });
@@ -725,7 +771,7 @@ const MapController: React.FC<{
       (runCinematicFlyTo as any)(center[0], center[1], initialZoom || 16, {
         aerialStart: true,
         pinLockGlide: !centerPinMode,
-        durationMs: 520,
+        durationMs: 640,
       });
     }, 35);
     return () => window.clearTimeout(timer);
@@ -803,10 +849,14 @@ const MapController: React.FC<{
     const gEvent = (window as any).google?.maps?.event;
     if (!gEvent) return;
     const dragStartL = gEvent.addListener(map, 'dragstart', () => {
+      programmaticMoveUntilRef.current = 0;
+      isDraggingRef.current = true;
       userGestureActiveRef.current = true;
       onMoveStateChangeRef.current?.(true);
     });
     const idleL = gEvent.addListener(map, 'idle', () => {
+      const wasDragging = isDraggingRef.current;
+      isDraggingRef.current = false;
       onMoveStateChangeRef.current?.(false);
       const c = map.getCenter();
       if (!c) return;
@@ -815,7 +865,7 @@ const MapController: React.FC<{
       const prev = syncedCenterRef.current;
       const isProgrammatic = Date.now() < programmaticMoveUntilRef.current;
       const moved = Math.abs(lat - prev.lat) > 0.00018 || Math.abs(lng - prev.lng) > 0.00018;
-      if (userGestureActiveRef.current || (!isProgrammatic && moved)) {
+      if (wasDragging || userGestureActiveRef.current || (!isProgrammatic && moved)) {
         userGestureActiveRef.current = false;
         syncedCenterRef.current = { lat, lng };
         onCenterChangeRef.current?.(lat, lng);
@@ -831,17 +881,17 @@ const MapController: React.FC<{
 
   // Keep map centered when centerPinMode center prop updates externally (skip drag-originated updates)
   useEffect(() => {
-    if (!map || !centerPinMode) return;
+    if (!map || !centerPinMode || isDraggingRef.current) return;
     const targetLat = center[0];
     const targetLng = center[1];
     const prev = syncedCenterRef.current;
     const current = map.getCenter();
     const matchesSynced =
-      Math.abs(prev.lat - targetLat) < 0.00012 && Math.abs(prev.lng - targetLng) < 0.00012;
+      Math.abs(prev.lat - targetLat) < 0.00018 && Math.abs(prev.lng - targetLng) < 0.00018;
     const matchesMap =
       current &&
-      Math.abs(current.lat() - targetLat) < 0.00012 &&
-      Math.abs(current.lng() - targetLng) < 0.00012;
+      Math.abs(current.lat() - targetLat) < 0.00018 &&
+      Math.abs(current.lng() - targetLng) < 0.00018;
     if (matchesSynced || matchesMap) return;
     userGestureActiveRef.current = false;
     runCinematicFlyTo(targetLat, targetLng, Math.max(15, map.getZoom() ?? 15), {
@@ -1250,7 +1300,7 @@ const MapController: React.FC<{
 
     const runNavRoute = async () => {
       try {
-        if (routesLib && (routesLib as any).Route) {
+        if (routesLib && (routesLib as any).Route && !isGoogleClientMapsBlocked()) {
           const origin = { lat: livePartner.lat, lng: livePartner.lng };
           const destination = { lat: activeNavTargetLat, lng: activeNavTargetLng };
           let res: { routes?: any[] } | null = null;
@@ -1268,13 +1318,23 @@ const MapController: React.FC<{
                 'travelAdvisory.speedReadingIntervals',
               ],
             });
-          } catch {
-            res = await (routesLib as any).Route.computeRoutes({
-              origin,
-              destination,
-              travelMode: 'DRIVING',
-              fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-            });
+          } catch (routeErr) {
+            if (isLikelyGoogleBillingOrAuthError(routeErr)) {
+              markGoogleClientMapsBlocked('routes_nav');
+            } else {
+              try {
+                res = await (routesLib as any).Route.computeRoutes({
+                  origin,
+                  destination,
+                  travelMode: 'DRIVING',
+                  fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+                });
+              } catch (retryErr) {
+                if (isLikelyGoogleBillingOrAuthError(retryErr)) {
+                  markGoogleClientMapsBlocked('routes_nav_retry');
+                }
+              }
+            }
           }
           if (cancelled) return;
           const navPrimary = res?.routes?.[0];
@@ -1684,15 +1744,18 @@ export const StreetMap: React.FC<StreetMapProps> = ({
     [passengerLive]
   );
 
-  const safePartnerMarkers = useMemo(
-    () =>
-      spreadCoincidentMarkers(
-        (partnerMarkers || [])
-          .filter((pm) => pm && isValidGpsCoord(pm.lat, pm.lng))
-          .map((pm) => ({ ...pm, lat: Number(pm.lat), lng: Number(pm.lng) }))
-      ),
-    [partnerMarkers]
-  );
+  const safePartnerMarkers = useMemo(() => {
+    const avoid: Array<{ lat: number; lng: number }> = [];
+    if (safePickup) avoid.push({ lat: safePickup.lat, lng: safePickup.lng });
+    if (safeDropoff) avoid.push({ lat: safeDropoff.lat, lng: safeDropoff.lng });
+    if (safePassengerLive) avoid.push({ lat: safePassengerLive.lat, lng: safePassengerLive.lng });
+    return spreadCoincidentMarkers(
+      (partnerMarkers || [])
+        .filter((pm) => pm && isValidGpsCoord(pm.lat, pm.lng))
+        .map((pm) => ({ ...pm, lat: Number(pm.lat), lng: Number(pm.lng) })),
+      avoid
+    );
+  }, [partnerMarkers, safePickup, safeDropoff, safePassengerLive]);
 
   const safeFocusTarget = useMemo(
     () =>
@@ -1721,9 +1784,13 @@ export const StreetMap: React.FC<StreetMapProps> = ({
 
   // Listen for Google Maps authentication failures
   useEffect(() => {
-    const onAuthFailure = () => setMapAuthError(true);
+    const onAuthFailure = () => {
+      markGoogleClientMapsBlocked('gm_authFailure');
+      setMapAuthError(true);
+    };
     window.addEventListener('gmp-auth-failure', onAuthFailure);
     (window as any).gm_authFailure = () => {
+      markGoogleClientMapsBlocked('gm_authFailure');
       window.dispatchEvent(new CustomEvent('gmp-auth-failure'));
     };
     return () => {
@@ -1889,7 +1956,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               mapId="DEMO_MAP_ID"
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
             defaultCenter={{ lat: safeCenter[0], lng: safeCenter[1] }}
-            defaultZoom={cinematicIntro ? Math.max(13.8, zoom - 1.2) : zoom}
+            defaultZoom={cinematicIntro && !searchingRadarPickup ? Math.max(12.6, zoom - 2.3) : zoom}
             mapTypeId={mapStyleMode === 'satellite' ? 'hybrid' : 'roadmap'}
             gestureHandling="greedy"
             disableDefaultUI
@@ -1955,6 +2022,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               <AdvancedMarker
                 position={{ lat: safePickup.lat, lng: safePickup.lng }}
                 title={safePickup.label || 'Pickup Point'}
+                zIndex={40}
                 onClick={() =>
                   setActiveInfo({
                     title: numberedSequentialMarkers ? 'Stop #1 · Pickup' : 'Pickup Point',
@@ -1966,13 +2034,23 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               >
                 {numberedSequentialMarkers ? (
                   <div className="pr-no-recolor flex flex-col items-center">
-                    <div className="w-7 h-7 rounded-full bg-emerald-600 border-2 border-white text-white font-mono text-ds-xs font-black flex items-center justify-center shadow-lg tabular-nums">
+                    <div className="w-6 h-6 rounded-full pr-pin-head-pickup border-[1.75px] border-white text-white font-mono text-[10px] font-black flex items-center justify-center shadow-lg tabular-nums">
                       1
                     </div>
-                    <div className="w-0.5 h-2 bg-emerald-700 rounded-b-full -mt-px" />
+                    <div className="w-[2px] h-[16px] bg-gradient-to-b from-emerald-500 via-emerald-700 to-zinc-900 rounded-b-full -mt-px" />
+                    <span className="w-[6px] h-[6px] rounded-full bg-emerald-500 border border-white -mt-0.5 shadow-xs" />
                   </div>
                 ) : (
-                  <Pin background="#15803D" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
+                  <div className="pr-no-recolor relative flex flex-col items-center">
+                    <div className="relative w-[22px] h-[22px] rounded-full pr-pin-head-pickup border-[1.75px] border-white flex items-center justify-center">
+                      <span className="pr-pin-bulb-core w-2 h-2 rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]" />
+                    </div>
+                    <div className="w-[2px] h-[18px] bg-gradient-to-b from-emerald-500 via-emerald-700 to-zinc-900 rounded-b-full -mt-px shadow-sm" />
+                    <div className="relative w-0 h-0">
+                      <span className="pr-pin-ground-ripple absolute left-0 top-0 w-4 h-4 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+                      <span className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full bg-emerald-500 border-[1.5px] border-white shadow-sm" />
+                    </div>
+                  </div>
                 )}
               </AdvancedMarker>
             )}
@@ -1981,6 +2059,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               <AdvancedMarker
                 position={{ lat: safeDropoff.lat, lng: safeDropoff.lng }}
                 title={safeDropoff.label || 'Drop-off Point'}
+                zIndex={38}
                 onClick={() =>
                   setActiveInfo({
                     title: numberedSequentialMarkers
@@ -1994,13 +2073,22 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               >
                 {numberedSequentialMarkers ? (
                   <div className="pr-no-recolor flex flex-col items-center">
-                    <div className="w-7 h-7 rounded-full bg-rose-600 border-2 border-white text-white font-mono text-ds-xs font-black flex items-center justify-center shadow-lg tabular-nums">
+                    <div className="w-6 h-6 rounded-full pr-pin-head-dropoff border-[1.75px] border-white text-white font-mono text-[10px] font-black flex items-center justify-center shadow-lg tabular-nums">
                       {safeRouteStops.length + 2}
                     </div>
-                    <div className="w-0.5 h-2 bg-rose-700 rounded-b-full -mt-px" />
+                    <div className="w-[2px] h-[16px] bg-gradient-to-b from-rose-500 via-rose-700 to-zinc-900 rounded-b-full -mt-px" />
+                    <span className="w-[6px] h-[6px] rounded-full bg-rose-500 border border-white -mt-0.5 shadow-xs" />
                   </div>
                 ) : (
-                  <Pin background="#DC2626" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
+                  <div className="pr-no-recolor relative flex flex-col items-center">
+                    <div className="relative w-[22px] h-[22px] rounded-full pr-pin-head-dropoff border-[1.75px] border-white flex items-center justify-center">
+                      <span className="pr-pin-bulb-core w-2 h-2 rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]" />
+                    </div>
+                    <div className="w-[2px] h-[18px] bg-gradient-to-b from-rose-500 via-rose-700 to-zinc-900 rounded-b-full -mt-px shadow-sm" />
+                    <div className="relative w-0 h-0">
+                      <span className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full bg-rose-500 border-[1.5px] border-white shadow-sm" />
+                    </div>
+                  </div>
                 )}
               </AdvancedMarker>
             )}
@@ -2033,7 +2121,10 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 );
               })}
 
-            {safePassengerLive && (
+            {safePassengerLive &&
+              (fitFocusMode === 'passenger_driver' ||
+                !safePickup ||
+                Math.hypot(safePassengerLive.lat - safePickup.lat, safePassengerLive.lng - safePickup.lng) > 0.00025) && (
               <AdvancedMarker
                 position={{ lat: safePassengerLive.lat, lng: safePassengerLive.lng }}
                 title={safePassengerLive.label || 'Your Live GPS'}
@@ -2056,7 +2147,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             {safeLivePartner && isValidGpsCoord(safeLivePartner.lat, safeLivePartner.lng) && (
               <AdvancedMarker
                 position={{ lat: safeLivePartner.lat, lng: safeLivePartner.lng }}
-                title={safeLivePartner.label || 'Pro Partner'}
+                title={safeLivePartner.label || 'PRO RIDER'}
                 onClick={() =>
                   setActiveInfo({
                     title: safeLivePartner.label || 'Pro Partner',
@@ -2067,17 +2158,19 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 }
               >
                 <div className="flex flex-col items-center pointer-events-auto">
-                  <div className="w-9 h-9 rounded-xl bg-ds-obsidian border-2 border-ds-gold-bright flex items-center justify-center text-ds-gold-bright shadow-xl">
-                    <VehicleGlyph
-                      kind={resolveVehicleIconType(
-                        safeLivePartner.vehicleCategoryId,
-                        safeLivePartner.vehicle
-                      )}
-                      className="w-5 h-5"
-                    />
-                  </div>
-                  <span className="mt-0.5 px-1.5 py-0.5 rounded bg-ds-obsidian text-ds-gold-bright text-ds-3xs font-extrabold border border-ds-gold whitespace-nowrap shadow-md">
-                    {safeLivePartner.label || 'PR LIVE'}
+                  <div
+                    dangerouslySetInnerHTML={{
+                      __html: getTopDownVehicleSvgMarkup(
+                        resolveMapVehicleKind(
+                          safeLivePartner.vehicleCategoryId,
+                          safeLivePartner.vehicle
+                        ),
+                        { accent: 'gold', sizePx: 28 }
+                      ),
+                    }}
+                  />
+                  <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-ds-obsidian text-ds-gold-bright text-[9.5px] font-extrabold border border-ds-gold whitespace-nowrap shadow-md">
+                    {safeLivePartner.label || 'LIVE'}
                   </span>
                 </div>
               </AdvancedMarker>
@@ -2087,11 +2180,30 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               if (!isValidGpsCoord(pm.lat, pm.lng)) return null;
               const isAdminMap = partnerDisplayMode === 'admin_full';
               const badgeLabel = formatMapPartnerLabel(pm, partnerDisplayMode);
+              const kind = resolveMapVehicleKind(pm.vehicleCategoryId, pm.vehicle);
+              const headingDeg = resolveMarkerHeadingDeg(String(pm.id || `${pm.lat},${pm.lng}`), pm.heading);
+              const shortName = formatShortCaptainName(pm.name);
+              const accent =
+                pm.dispatchState === 'calling'
+                  ? 'calling'
+                  : pm.dispatchState === 'viewing'
+                  ? 'viewing'
+                  : pm.dispatchState === 'offer'
+                  ? 'gold'
+                  : 'silver';
+
               return (
                 <AdvancedMarker
                   key={pm.id}
                   position={{ lat: pm.lat, lng: pm.lng }}
-                  title={badgeLabel}
+                  title={isAdminMap ? badgeLabel : shortName}
+                  zIndex={
+                    pm.dispatchState === 'offer'
+                      ? 70
+                      : pm.dispatchState === 'calling' || pm.dispatchState === 'viewing'
+                      ? 60
+                      : 20
+                  }
                   onClick={
                     isAdminMap
                       ? () => {
@@ -2116,25 +2228,42 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                       isAdminMap ? 'cursor-pointer' : 'cursor-default'
                     }`}
                   >
+                    {!isAdminMap && pm.dispatchState === 'calling' && (
+                      <span className="pr-no-recolor mb-1 px-2 py-0.5 rounded-full bg-emerald-700/95 text-white border border-emerald-300 text-[9.5px] font-extrabold whitespace-nowrap shadow-md inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
+                        Calling · {shortName}
+                      </span>
+                    )}
+                    {!isAdminMap && pm.dispatchState === 'viewing' && (
+                      <span className="pr-no-recolor mb-1 px-2 py-0.5 rounded-full bg-white/95 text-[#0D0D10] border border-amber-400 text-[9.5px] font-extrabold whitespace-nowrap shadow-md inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                        Viewing · {shortName}
+                      </span>
+                    )}
+                    {!isAdminMap && pm.dispatchState === 'offer' && (
+                      <span className="pr-no-recolor mb-1 px-2 py-0.5 rounded-full bg-[#D8F328] text-[#0D0D10] border border-lime-600 text-[9.5px] font-black whitespace-nowrap shadow-md">
+                        {pm.offerAmountPkr ? `Rs ${pm.offerAmountPkr.toLocaleString()} · ` : ''}
+                        {shortName}
+                      </span>
+                    )}
+
                     <div
-                      className={`w-8 h-8 rounded-xl bg-ds-obsidian border-2 flex items-center justify-center shadow-xl transition-transform ${
+                      style={{ transform: `rotate(${headingDeg}deg)` }}
+                      className={`transition-transform duration-300 ${
                         isAdminMap ? 'group-hover:scale-110' : ''
                       } ${
-                        isAdminMap && selectedPartnerMarker?.id === pm.id
-                          ? 'border-emerald-400 text-emerald-300 scale-110 ring-2 ring-emerald-400/50'
-                          : pm.isBusy
-                          ? 'border-amber-400 text-amber-300'
-                          : 'border-ds-gold-bright text-ds-gold-bright'
+                        isAdminMap && selectedPartnerMarker?.id === pm.id ? 'scale-115 drop-shadow-[0_0_8px_rgba(52,211,153,0.9)]' : ''
                       }`}
-                    >
-                      <VehicleGlyph
-                        kind={resolveVehicleIconType(pm.vehicleCategoryId, pm.vehicle)}
-                        className="w-4 h-4 stroke-[2.2]"
-                      />
-                    </div>
-                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-ds-gold-bright text-ds-3xs font-bold border border-ds-gold/60 whitespace-nowrap shadow-md">
-                      {badgeLabel}
-                    </span>
+                      dangerouslySetInnerHTML={{
+                        __html: getTopDownVehicleSvgMarkup(kind, { accent }),
+                      }}
+                    />
+
+                    {isAdminMap && (
+                      <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-ds-gold-bright text-ds-3xs font-bold border border-ds-gold/60 whitespace-nowrap shadow-md">
+                        {badgeLabel}
+                      </span>
+                    )}
                   </button>
                 </AdvancedMarker>
               );
@@ -2155,26 +2284,21 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </ErrorBoundary>
         )}
 
-        {/* Strictly Stationary Center-Locked Pin Overlay: Pin stays 100% still in exact center while map swoops underneath! */}
+        {/* Strictly Stationary Center-Locked Slim Luminous Pin Overlay: stays dead-still at exact center while map rushes up beneath */}
         {hasGoogleKey && !mapAuthError && !centerPinMode && !hideMarkers && glidePinPhase !== 'idle' && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full z-30 flex flex-col items-center"
+            className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
           >
-            {/* Stationary Pin Head + Stem */}
-            <div className="flex flex-col items-center">
-              <div className="w-8 h-8 rounded-full bg-[#15803D] border-[2.5px] border-white shadow-[0_8px_20px_rgba(0,0,0,0.36)] flex items-center justify-center ring-2 ring-[#F4C430]/75">
-                <span className="w-2.5 h-2.5 rounded-full bg-white shadow-inner" />
+            <div className="relative w-0 h-0">
+              <span className="pr-no-recolor pr-pin-ground-ripple absolute left-0 top-0 w-4 h-4 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+              <span className="pr-no-recolor absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full bg-emerald-500 border-[1.5px] border-white shadow-sm" />
+              <div className="absolute left-0 bottom-0 -translate-x-1/2 flex flex-col items-center">
+                <div className="pr-no-recolor relative w-[22px] h-[22px] rounded-full pr-pin-head-pickup border-[1.75px] border-white flex items-center justify-center">
+                  <span className="pr-pin-bulb-core w-2 h-2 rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]" />
+                </div>
+                <div className="pr-no-recolor w-[2px] h-[18px] bg-gradient-to-b from-emerald-500 via-emerald-700 to-zinc-900 rounded-b-full -mt-px shadow-sm" />
               </div>
-              <div className="w-[3px] h-3 bg-gradient-to-b from-[#15803D] to-[#0D0D10] rounded-b-full -mt-0.5 shadow-sm" />
-            </div>
-
-            {/* Ground Contact Shadow + Lock-On Ripple Ring */}
-            <div className="relative flex items-center justify-center -mt-1">
-              <span className="block w-3 h-1.5 rounded-full bg-black/35 blur-[1px] opacity-80" />
-              {glidePinPhase === 'landed' && (
-                <span className="absolute w-10 h-10 rounded-full border-2 border-emerald-500 bg-emerald-400/20 animate-ping" />
-              )}
             </div>
           </div>
         )}

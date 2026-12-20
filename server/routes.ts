@@ -1225,8 +1225,8 @@ export function registerAppRoutes(app: Express) {
     const apiKey = resolveServerMapsKey();
     let results: Array<{ id: string; label: string; lat: number; lng: number }> = [];
 
-    // 1. Try Google Places API if key exists
-    if (apiKey) {
+    // 1. Try Google Places API if key exists and billing is not in cooldown
+    if (apiKey && Date.now() > googleGeocodeDeniedUntil) {
       try {
         const searchBody: Record<string, any> = {
           textQuery: q,
@@ -1251,6 +1251,9 @@ export function registerAppRoutes(app: Express) {
           body: JSON.stringify(searchBody),
           signal: AbortSignal.timeout(5000),
         });
+        if (upstream.status === 401 || upstream.status === 403 || upstream.status === 429) {
+          googleGeocodeDeniedUntil = Date.now() + 5 * 60_000;
+        }
         if (upstream.ok) {
           const data = (await upstream.json()) as any;
           results = (data.places || []).map((item: any, idx: number) => ({
@@ -1335,51 +1338,87 @@ export function registerAppRoutes(app: Express) {
   });
 
   function fallbackPakistanReverseGeocode(lat: number, lng: number): string {
-    if (lat >= 33.40 && lat <= 33.85 && lng >= 72.80 && lng <= 73.30) {
-      if (lat >= 33.70 && lat <= 33.75 && lng >= 73.00 && lng <= 73.06) {
-        return 'Street 24, Sector F-7/2 Markaz, Islamabad';
+    const KNOWN_AREAS: Array<{ label: string; lat: number; lng: number; maxKm: number }> = [
+      // Islamabad Sectors & Commercial Hubs
+      { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485, maxKm: 3.2 },
+      { label: 'Sector F-6 Markaz (Super Market), Islamabad', lat: 33.7294, lng: 73.0751, maxKm: 2.5 },
+      { label: 'Sector F-7 Markaz (Jinnah Super), Islamabad', lat: 33.7215, lng: 73.0566, maxKm: 2.4 },
+      { label: 'Sector F-8 Markaz, Islamabad', lat: 33.7115, lng: 73.0414, maxKm: 2.5 },
+      { label: 'Sector F-10 Markaz, Islamabad', lat: 33.6968, lng: 73.0125, maxKm: 2.6 },
+      { label: 'Sector F-11 Markaz, Islamabad', lat: 33.6838, lng: 72.9892, maxKm: 2.8 },
+      { label: 'Sector E-11 / Golra Sharif Road, Islamabad', lat: 33.7014, lng: 72.9766, maxKm: 3.2 },
+      { label: 'Sector D-12 Markaz, Islamabad', lat: 33.7031, lng: 72.9482, maxKm: 3.8 },
+      { label: 'Sector B-17 Multi Gardens, Islamabad', lat: 33.6868, lng: 72.8335, maxKm: 5.5 },
+      { label: 'Sector G-6 / Aabpara Market, Islamabad', lat: 33.7165, lng: 73.0894, maxKm: 2.5 },
+      { label: 'Sector G-7 Sitara Market, Islamabad', lat: 33.7019, lng: 73.0652, maxKm: 2.4 },
+      { label: 'PIMS Hospital / Sector G-8 Markaz, Islamabad', lat: 33.7056, lng: 73.0558, maxKm: 2.4 },
+      { label: 'Sector G-9 Markaz (Karachi Company), Islamabad', lat: 33.6892, lng: 73.0355, maxKm: 2.5 },
+      { label: 'Sector G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0155, maxKm: 2.5 },
+      { label: 'Sector G-11 Markaz, Islamabad', lat: 33.6682, lng: 72.9968, maxKm: 2.6 },
+      { label: 'Sector G-13 / Kashmir Highway, Islamabad', lat: 33.6531, lng: 72.9612, maxKm: 3.2 },
+      { label: 'Sector G-15 / Tarnol Link, Islamabad', lat: 33.6435, lng: 72.9188, maxKm: 4.0 },
+      { label: 'Sector H-8 / Zero Point, Islamabad', lat: 33.6876, lng: 73.0659, maxKm: 2.5 },
+      { label: 'Sector H-9 / H-10 Universities, Islamabad', lat: 33.6665, lng: 73.0338, maxKm: 2.8 },
+      { label: 'Sector I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.5 },
+      { label: 'Sector I-9 Industrial / Markaz, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.5 },
+      { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.6 },
+      { label: 'Sector I-14 / NUST Link, Islamabad', lat: 33.6212, lng: 72.9765, maxKm: 3.8 },
+      { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.5 },
+      { label: 'Sohan / Islamabad Expressway, Islamabad', lat: 33.6435, lng: 73.0955, maxKm: 2.8 },
+      { label: 'Khanna Dak / Lehtrar Road, Islamabad', lat: 33.6352, lng: 73.1280, maxKm: 3.0 },
+      { label: 'Ghauri Town, Islamabad', lat: 33.6195, lng: 73.1335, maxKm: 3.2 },
+      { label: 'Koral Chowk / Airport Link, Islamabad', lat: 33.6062, lng: 73.1242, maxKm: 3.0 },
+      { label: 'Gulberg Greens, Islamabad', lat: 33.6058, lng: 73.1642, maxKm: 4.5 },
+      { label: 'Chak Shahzad / Park Road, Islamabad', lat: 33.6625, lng: 73.1495, maxKm: 4.2 },
+      { label: 'Bani Gala, Islamabad', lat: 33.7132, lng: 73.1538, maxKm: 4.2 },
+      { label: 'Tramri Chowk / Park Road, Islamabad', lat: 33.6502, lng: 73.1755, maxKm: 4.2 },
+      { label: 'PWD Housing Society, Islamabad', lat: 33.5683, lng: 73.1449, maxKm: 3.0 },
+      { label: 'Korang Town / Pakistan Town, Islamabad', lat: 33.5635, lng: 73.1325, maxKm: 2.8 },
+      { label: 'Soan Garden, Islamabad', lat: 33.5502, lng: 73.1525, maxKm: 3.2 },
+      { label: 'DHA Phase 2, Islamabad', lat: 33.5284, lng: 73.1582, maxKm: 4.5 },
+      { label: 'Islamabad International Airport', lat: 33.5602, lng: 72.8526, maxKm: 6.5 },
+      // Rawalpindi Areas & Societies
+      { label: 'Satellite Town / Commercial Market, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.8 },
+      { label: 'Shamsabad / Murree Road, Rawalpindi', lat: 33.6485, lng: 73.0762, maxKm: 2.4 },
+      { label: 'Committee Chowk / Liaquat Bagh, Rawalpindi', lat: 33.6075, lng: 73.0588, maxKm: 2.6 },
+      { label: 'Saddar Bazar, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.8 },
+      { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.5 },
+      { label: 'Peshawar Road / Westridge, Rawalpindi', lat: 33.6115, lng: 73.0165, maxKm: 3.5 },
+      { label: 'Gulzar-e-Quaid / Airport Road, Rawalpindi', lat: 33.5892, lng: 73.1055, maxKm: 3.0 },
+      { label: 'Morgah / Askari 14, Rawalpindi', lat: 33.5515, lng: 73.0682, maxKm: 3.5 },
+      { label: 'Bahria Town Phase 1-4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.2 },
+      { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.8 },
+      { label: 'Bahria Town Phase 8, Rawalpindi', lat: 33.4892, lng: 73.0885, maxKm: 5.5 },
+      { label: 'Rawat T-Chowk, Rawalpindi', lat: 33.5035, lng: 73.1925, maxKm: 5.0 },
+      // Lahore, Karachi, Peshawar, Multan, Faisalabad
+      { label: 'Gulberg III / MM Alam Road, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 6.0 },
+      { label: 'DHA / Cantt Area, Lahore', lat: 31.4712, lng: 74.3825, maxKm: 7.5 },
+      { label: 'Johar Town / Model Town, Lahore', lat: 31.4697, lng: 74.2728, maxKm: 8.0 },
+      { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298, maxKm: 12.0 },
+      { label: 'Gulshan-e-Iqbal / Johar, Karachi', lat: 24.9180, lng: 67.0971, maxKm: 12.0 },
+      { label: 'University Road / Saddar, Peshawar', lat: 34.0083, lng: 71.5055, maxKm: 10.0 },
+      { label: 'Cantt / Bosan Road, Multan', lat: 30.1978, lng: 71.4697, maxKm: 10.0 },
+      { label: 'D Ground / Peoples Colony, Faisalabad', lat: 31.4108, lng: 73.1072, maxKm: 10.0 },
+    ];
+
+    let best: { label: string; distKm: number } | null = null;
+    for (const area of KNOWN_AREAS) {
+      const dLat = (lat - area.lat) * 111.32;
+      const dLng = (lng - area.lng) * 111.32 * Math.cos((lat * Math.PI) / 180);
+      const distKm = Math.hypot(dLat, dLng);
+      if (distKm <= area.maxKm && (!best || distKm < best.distKm)) {
+        best = { label: area.label, distKm };
       }
-      if (lat >= 33.68 && lat <= 33.74 && lng >= 73.02 && lng <= 73.10) {
-        return 'Jinnah Avenue, Blue Area Commercial, Islamabad';
-      }
-      if (lat >= 33.68 && lat <= 33.72 && lng >= 73.05 && lng <= 73.08) {
-        return 'Hanna Road, Near PIMS Hospital, Sector G-8/3, Islamabad';
-      }
-      if (lat >= 33.63 && lat <= 33.67 && lng >= 73.04 && lng <= 73.08) {
-        return 'Murree Road, Faizabad Interchange, Islamabad/Rawalpindi';
-      }
-      if (lat >= 33.50 && lat <= 33.64 && lng >= 73.00 && lng <= 73.10) {
-        return 'Bank Road, Saddar Bazar / Murree Road, Rawalpindi';
-      }
-      if (lat >= 33.58 && lat <= 33.64 && lng >= 73.06 && lng <= 73.10) {
-        return 'Commercial Market, Satellite Town, Rawalpindi';
-      }
-      if (lat >= 33.50 && lat <= 33.62 && lng >= 73.08 && lng <= 73.20) {
-        return 'Sector C, Bahria Town Phase 4, Rawalpindi';
-      }
-      if (lat >= 33.58 && lat <= 33.65 && lng >= 72.95 && lng <= 73.04) {
-        return 'Main Peshawar Road, Chaklala Scheme 3, Rawalpindi';
-      }
-      if (lat >= 33.60 && lat <= 33.72 && lng >= 72.98 && lng <= 73.05) {
-        return 'Service Road East, Sector G-9/4 Commercial, Islamabad';
-      }
-      return 'Main Street, Sector Area, Islamabad';
     }
-    if (lat >= 31.40 && lat <= 31.65 && lng >= 74.20 && lng <= 74.50) {
-      if (lat >= 31.50 && lat <= 31.55 && lng >= 74.32 && lng <= 74.37) {
-        return 'Gulberg III / MM Alam Road, Lahore';
-      }
-      return 'Lahore Metropolitan Area';
+    if (best) {
+      return best.distKm <= 0.8 ? best.label : `Near ${best.label}`;
     }
-    if (lat >= 24.80 && lat <= 25.10 && lng >= 66.95 && lng <= 67.20) {
-      return 'Clifton / Shahrah-e-Faisal, Karachi';
-    }
-    return 'Main Road Location, Pakistan';
+    return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
   }
 
-    let googleGeocodeDeniedUntil = 0;
+  let googleGeocodeDeniedUntil = 0;
 
-    app.get('/api/map/reverse', async (req: Request, res: Response) => {
+  app.get('/api/map/reverse', async (req: Request, res: Response) => {
     const lat = Number(req.query.lat);
     const lng = Number(req.query.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
@@ -1394,26 +1433,28 @@ export function registerAppRoutes(app: Express) {
           apiKey
         )}`;
         const upstream = await fetch(url, {
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(4500),
         });
         if (upstream.ok) {
           const data = (await upstream.json()) as {
             status?: string;
             results?: Array<{ formatted_address?: string }>;
           };
-          if (data.status === 'REQUEST_DENIED') {
+          if (data.status === 'REQUEST_DENIED' || data.status === 'OVER_DAILY_LIMIT') {
             googleGeocodeDeniedUntil = Date.now() + 5 * 60_000;
           }
           const firstAddress = data.results?.[0]?.formatted_address;
           if (data.status === 'OK' && firstAddress) {
             const conciseLabel = String(firstAddress).split(',').slice(0, 4).join(',').trim();
-            res.json({
-              label: conciseLabel || fallbackPakistanReverseGeocode(lat, lng),
-              lat,
-              lng,
-              provider: 'google',
-            });
-            return;
+            if (conciseLabel) {
+              res.json({
+                label: conciseLabel,
+                lat,
+                lng,
+                provider: 'google',
+              });
+              return;
+            }
           }
         }
       } catch {
@@ -1427,9 +1468,9 @@ export function registerAppRoutes(app: Express) {
       const nomRes = await fetch(nomUrl, {
         headers: {
           Accept: 'application/json',
-          'User-Agent': 'ProRiderAI/1.0 (https://pro-rider-ai.vercel.app)',
+          'User-Agent': 'ProRiderAI-Mobility/2.0 (support@prorider.pk)',
         },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(4500),
       });
       if (nomRes.ok) {
         const nomData = (await nomRes.json()) as {
@@ -1466,7 +1507,92 @@ export function registerAppRoutes(app: Express) {
         }
       }
     } catch {
-      // Fall through to region fallback
+      // Fall through to Photon
+    }
+
+    // 3. Secondary OSM provider: Photon (Komoot) - resilient when Nominatim throttles shared cloud IPs
+    try {
+      const photonRes = await fetch(
+        `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`,
+        {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (photonRes.ok) {
+        const pData = (await photonRes.json()) as {
+          features?: Array<{
+            properties?: {
+              name?: string;
+              street?: string;
+              district?: string;
+              locality?: string;
+              city?: string;
+              county?: string;
+            };
+          }>;
+        };
+        const props = pData?.features?.[0]?.properties;
+        if (props) {
+          const pParts = [
+            props.name && !/^\d+$/.test(props.name) ? props.name : '',
+            props.street || '',
+            props.district || props.locality || '',
+            props.city || props.county || '',
+          ]
+            .map((s) => String(s || '').trim())
+            .filter(Boolean);
+          const uniquePhoton = pParts.filter(
+            (p, idx) => pParts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx
+          );
+          if (uniquePhoton.length > 0) {
+            res.json({
+              label: uniquePhoton.slice(0, 3).join(', '),
+              lat,
+              lng,
+              provider: 'photon',
+            });
+            return;
+          }
+        }
+      }
+    } catch {
+      // Fall through to BigDataCloud
+    }
+
+    // 4. Tertiary free reverse geocoder: BigDataCloud
+    try {
+      const bdcRes = await fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`,
+        {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(3800),
+        }
+      );
+      if (bdcRes.ok) {
+        const bdc = (await bdcRes.json()) as {
+          locality?: string;
+          city?: string;
+          principalSubdivision?: string;
+        };
+        const bParts = [bdc.locality || '', bdc.city || '']
+          .map((s) => String(s || '').trim())
+          .filter(Boolean);
+        const uniqueBdc = bParts.filter(
+          (p, idx) => bParts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx
+        );
+        if (uniqueBdc.length > 0) {
+          res.json({
+            label: uniqueBdc.join(', '),
+            lat,
+            lng,
+            provider: 'bigdatacloud',
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fall through to local nearest-sector fallback
     }
 
     res.json({
@@ -1497,8 +1623,8 @@ export function registerAppRoutes(app: Express) {
     let distanceMeters = 0;
     let durationSec = 0;
 
-    // 1. Try Google Routes API if key exists
-    if (apiKey) {
+    // 1. Try Google Routes API if key exists and billing is not in cooldown
+    if (apiKey && Date.now() > googleGeocodeDeniedUntil) {
       try {
         const upstream = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
           method: 'POST',
@@ -1515,6 +1641,9 @@ export function registerAppRoutes(app: Express) {
           }),
           signal: AbortSignal.timeout(6000),
         });
+        if (upstream.status === 401 || upstream.status === 403 || upstream.status === 429) {
+          googleGeocodeDeniedUntil = Date.now() + 5 * 60_000;
+        }
         if (upstream.ok) {
           const json = (await upstream.json()) as any;
           const route = json.routes?.[0];
@@ -6646,6 +6775,67 @@ If a field is not present in this specific image, return empty string "" for tha
     res.json({ ok: true, pushSentCount, recipientRole });
   });
 
+  app.get('/api/rtc/ice-servers', requireAuth, async (_req: AuthedRequest, res: Response) => {
+    const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+    ];
+
+    const customTurnUrl = String(process.env.TURN_URLS || process.env.TURN_URL || '').trim();
+    const customTurnUser = String(process.env.TURN_USERNAME || '').trim();
+    const customTurnPass = String(process.env.TURN_CREDENTIAL || '').trim();
+
+    if (customTurnUrl) {
+      const urls = customTurnUrl
+        .split(',')
+        .map((u) => u.trim())
+        .filter(Boolean);
+      if (urls.length > 0) {
+        iceServers.push({
+          urls,
+          ...(customTurnUser ? { username: customTurnUser } : {}),
+          ...(customTurnPass ? { credential: customTurnPass } : {}),
+        });
+      }
+    } else {
+      const meteredApp = String(process.env.METERED_APP_NAME || '').trim();
+      const meteredKey = String(process.env.METERED_API_KEY || '').trim();
+      let loadedMetered = false;
+      if (meteredApp && meteredKey) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 3000);
+          const mRes = await fetch(
+            `https://${encodeURIComponent(meteredApp)}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`,
+            { signal: ctrl.signal }
+          );
+          clearTimeout(t);
+          if (mRes.ok) {
+            const list = (await mRes.json()) as any[];
+            if (Array.isArray(list) && list.length > 0) {
+              iceServers.push(...list);
+              loadedMetered = true;
+            }
+          }
+        } catch {
+          // fall through to public openrelay fallback
+        }
+      }
+      if (!loadedMetered) {
+        iceServers.push({
+          urls: [
+            'turn:openrelay.metered.ca:80',
+            'turn:openrelay.metered.ca:443',
+            'turns:openrelay.metered.ca:443?transport=tcp',
+          ],
+          username: 'openrelayproject',
+          credential: 'openrelayproject',
+        });
+      }
+    }
+
+    res.json({ iceServers });
+  });
+
   app.get('/api/bookings/:id/messages', requireAuth, (req: AuthedRequest, res: Response) => {
     const bookingId = String(req.params.id || '').trim();
     const booking = db.prepare('SELECT id, passenger_id, partner_id FROM bookings WHERE id = ?').get(bookingId) as
@@ -6665,10 +6855,90 @@ If a field is not present in this specific image, return empty string "" for tha
       return;
     }
 
+    if (isPassenger || isPartner) {
+      const myRole = isPartner ? 'partner' : 'passenger';
+      const undelivered = db
+        .prepare(
+          `SELECT id FROM ride_messages
+           WHERE booking_id = ? AND sender_role != ? AND delivered_at IS NULL`
+        )
+        .all(bookingId, myRole) as Array<{ id: string }>;
+      if (undelivered.length > 0) {
+        const nowIso = new Date().toISOString();
+        db.prepare(
+          `UPDATE ride_messages
+           SET delivered_at = COALESCE(delivered_at, ?)
+           WHERE booking_id = ? AND sender_role != ? AND delivered_at IS NULL`
+        ).run(nowIso, bookingId, myRole);
+        const peerId = isPassenger ? booking.partner_id : booking.passenger_id;
+        const peerRole: UserRole = isPassenger ? 'partner' : 'passenger';
+        if (peerId) {
+          emitToUser(peerId, peerRole, 'ride:message_status', {
+            bookingId,
+            booking_id: bookingId,
+            deliveredIds: undelivered.map((u) => u.id),
+            deliveredAt: nowIso,
+          });
+        }
+      }
+    }
+
     const rows = db
       .prepare('SELECT * FROM ride_messages WHERE booking_id = ? ORDER BY created_at ASC LIMIT 200')
       .all(bookingId);
     res.json({ messages: rows });
+  });
+
+  app.post('/api/bookings/:id/messages/read', requireAuth, (req: AuthedRequest, res: Response) => {
+    const bookingId = String(req.params.id || '').trim();
+    const booking = db.prepare('SELECT id, passenger_id, partner_id FROM bookings WHERE id = ?').get(bookingId) as
+      | { id: string; passenger_id: string; partner_id: string | null }
+      | undefined;
+
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+
+    const isPassenger = req.auth!.role === 'passenger' && booking.passenger_id === req.auth!.sub;
+    const isPartner = req.auth!.role === 'partner' && booking.partner_id === req.auth!.sub;
+    if (!isPassenger && !isPartner) {
+      res.status(403).json({ error: 'Only assigned ride participants can mark messages as read.' });
+      return;
+    }
+
+    const myRole = isPartner ? 'partner' : 'passenger';
+    const unread = db
+      .prepare(
+        `SELECT id FROM ride_messages
+         WHERE booking_id = ? AND sender_role != ? AND read_at IS NULL`
+      )
+      .all(bookingId, myRole) as Array<{ id: string }>;
+
+    const nowIso = new Date().toISOString();
+    if (unread.length > 0) {
+      db.prepare(
+        `UPDATE ride_messages
+         SET delivered_at = COALESCE(delivered_at, ?),
+             read_at = COALESCE(read_at, ?)
+         WHERE booking_id = ? AND sender_role != ? AND read_at IS NULL`
+      ).run(nowIso, nowIso, bookingId, myRole);
+
+      const peerId = isPassenger ? booking.partner_id : booking.passenger_id;
+      const peerRole: UserRole = isPassenger ? 'partner' : 'passenger';
+      if (peerId) {
+        emitToUser(peerId, peerRole, 'ride:message_status', {
+          bookingId,
+          booking_id: bookingId,
+          deliveredIds: unread.map((u) => u.id),
+          readIds: unread.map((u) => u.id),
+          deliveredAt: nowIso,
+          readAt: nowIso,
+        });
+      }
+    }
+
+    res.json({ ok: true, readCount: unread.length, readIds: unread.map((u) => u.id), readAt: nowIso });
   });
 
   app.post('/api/bookings/:id/messages', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -6709,17 +6979,26 @@ If a field is not present in this specific image, return empty string "" for tha
 
     const id = genId('MSG');
     const senderRole = isPartner ? 'partner' : 'passenger';
+    const nowIso = new Date().toISOString();
     db.prepare(`
-      INSERT INTO ride_messages (id, booking_id, sender_id, sender_role, msg_type, body, audio_data_url, duration_sec)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, bookingId, req.auth!.sub, senderRole, cleanType, cleanBody, cleanAudio, cleanDur);
+      INSERT INTO ride_messages (id, booking_id, sender_id, sender_role, msg_type, body, audio_data_url, duration_sec, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, bookingId, req.auth!.sub, senderRole, cleanType, cleanBody, cleanAudio, cleanDur, nowIso);
 
-    const saved = db.prepare('SELECT * FROM ride_messages WHERE id = ?').get(id) as any;
+    let saved = db.prepare('SELECT * FROM ride_messages WHERE id = ?').get(id) as any;
 
     const peerId = isPassenger ? booking.partner_id : booking.passenger_id;
     const peerRole: UserRole = isPassenger ? 'partner' : 'passenger';
     if (peerId) {
-      emitToUser(peerId, peerRole, 'ride:message', saved);
+      const deliveredCount = emitToUser(peerId, peerRole, 'ride:message', {
+        ...saved,
+        bookingId,
+      });
+      if (deliveredCount > 0) {
+        const delivIso = new Date().toISOString();
+        db.prepare(`UPDATE ride_messages SET delivered_at = COALESCE(delivered_at, ?) WHERE id = ?`).run(delivIso, id);
+        saved = db.prepare('SELECT * FROM ride_messages WHERE id = ?').get(id) as any;
+      }
     }
 
     res.status(201).json({ message: saved });
@@ -7405,7 +7684,7 @@ If a field is not present in this specific image, return empty string "" for tha
 
   async function reverseGeocodeAreaName(lat: number, lng: number): Promise<string | null> {
     const apiKey = resolveServerMapsKey();
-    if (!apiKey) return null;
+    if (!apiKey || Date.now() <= googleGeocodeDeniedUntil) return null;
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 2500);
@@ -7422,6 +7701,9 @@ If a field is not present in this specific image, return empty string "" for tha
           address_components?: Array<{ long_name: string; types: string[] }>;
         }>;
       };
+      if (data?.status === 'REQUEST_DENIED' || data?.status === 'OVER_DAILY_LIMIT') {
+        googleGeocodeDeniedUntil = Date.now() + 5 * 60_000;
+      }
       const first = data?.results?.[0];
       if (data?.status !== 'OK' || !first) return null;
       const comps = first.address_components || [];
@@ -7474,7 +7756,7 @@ If a field is not present in this specific image, return empty string "" for tha
       }> = [];
 
       const apiKey = resolveServerMapsKey();
-      if (apiKey) {
+      if (apiKey && Date.now() > googleGeocodeDeniedUntil) {
         try {
           const originPt = points[0];
           const destPt = points[points.length - 1];
@@ -7497,6 +7779,9 @@ If a field is not present in this specific image, return empty string "" for tha
             }),
             signal: AbortSignal.timeout(8000),
           });
+          if (routesRes.status === 401 || routesRes.status === 403 || routesRes.status === 429) {
+            googleGeocodeDeniedUntil = Date.now() + 5 * 60_000;
+          }
           if (routesRes.ok) {
             const json = await routesRes.json();
             const rt = json?.routes?.[0];

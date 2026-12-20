@@ -190,6 +190,8 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
     hasLocalHomeStyleOverride,
     setPassengerHomeStyle,
     resetPassengerHomeStyleToAdmin,
+    classicNavBarTone,
+    setClassicNavBarTone,
     driverHomeStyle,
     hasLocalDriverHomeStyleOverride,
     setDriverHomeStyle,
@@ -494,6 +496,70 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
                 </button>
               </div>
             </div>
+
+            {role !== 'partner' && passengerHomeStyle === 'classic' && (
+              <div className="px-3 py-2.5 rounded-2xl bg-zinc-100/55 dark:bg-white/4 space-y-2">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <div className="text-[13.5px] font-bold">
+                    {tr(lang, 'Classic Navigation Bar Color', 'کلاسک نیویگیشن بار کلر')}
+                  </div>
+                  <span className="text-[10.5px] font-bold text-zinc-500 dark:text-zinc-400">
+                    {classicNavBarTone === 'blue'
+                      ? tr(lang, 'Blue Glass', 'بلو گلاس')
+                      : classicNavBarTone === 'gold'
+                      ? tr(lang, 'Gold Glass', 'گولڈ گلاس')
+                      : tr(lang, 'Classic Glass', 'کلاسک گلاس')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClassicNavBarTone('glass');
+                      toast.success(tr(lang, 'Classic bar set to Classic Glass', 'کلاسک نیویگیشن بار کلاسک گلاس ہو گئی'));
+                    }}
+                    className={`pr-no-3d pr-no-recolor min-h-[42px] rounded-xl px-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer bg-white/75 dark:bg-white/15 backdrop-blur-md text-[#111318] dark:text-white border ${
+                      classicNavBarTone === 'glass'
+                        ? 'border-[#111318] dark:border-white ring-2 ring-[#D4A017]/55 shadow-sm'
+                        : 'border-zinc-300/80 dark:border-white/25 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-white border border-zinc-400 shadow-inner shrink-0" />
+                    <span className="truncate">{tr(lang, 'Classic Glass', 'کلاسک گلاس')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClassicNavBarTone('blue');
+                      toast.success(tr(lang, 'Classic bar set to Blue Glass', 'کلاسک نیویگیشن بار بلو گلاس ہو گئی'));
+                    }}
+                    className={`pr-no-3d pr-no-recolor min-h-[42px] rounded-xl px-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer bg-[#DBEAFE]/80 dark:bg-[#1D4ED8]/75 backdrop-blur-md text-[#0C1E4A] dark:text-white border ${
+                      classicNavBarTone === 'blue'
+                        ? 'border-[#2563EB] dark:border-[#93C5FD] ring-2 ring-[#3B82F6]/55 shadow-sm'
+                        : 'border-[#93C5FD]/60 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6] border border-white/90 shrink-0" />
+                    <span className="truncate">{tr(lang, 'Blue Glass', 'بلو گلاس')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClassicNavBarTone('gold');
+                      toast.success(tr(lang, 'Classic bar set to Gold Glass', 'کلاسک نیویگیشن بار گولڈ گلاس ہو گئی'));
+                    }}
+                    className={`pr-no-3d pr-no-recolor min-h-[42px] rounded-xl px-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer bg-[#FEF3C7]/85 dark:bg-[#5E4510]/70 backdrop-blur-md text-[#111318] dark:text-white border ${
+                      classicNavBarTone === 'gold'
+                        ? 'border-[#B8860B] ring-2 ring-[#D4AF37]/65 shadow-sm'
+                        : 'border-[#D4A017]/50 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#D4A017] border border-[#FFF7DA] shrink-0" />
+                    <span className="truncate">{tr(lang, 'Gold Glass', 'گولڈ گلاس')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <button type="button" onClick={() => onChangePage('layout')} className={rowBtnClass}>
               <span className="flex items-center gap-3.5 min-w-0">
@@ -899,6 +965,68 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
                   </button>
                 );
               })}
+            </div>
+
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-zinc-50/75 dark:bg-white/[0.04] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-ds-text">
+                  {tr(lang, 'Classic Bottom Bar Color', 'کلاسک نیچے والی بار کا رنگ')}
+                </span>
+                <span className="text-[11px] font-bold text-ds-text-muted">
+                  {classicNavBarTone === 'blue'
+                    ? tr(lang, 'Blue Glass', 'بلو گلاس')
+                    : classicNavBarTone === 'gold'
+                    ? tr(lang, 'Gold Glass', 'گولڈ گلاس')
+                    : tr(lang, 'Classic Glass', 'کلاسک گلاس')}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassicNavBarTone('glass');
+                    toast.success(tr(lang, 'Classic bar: Classic Glass', 'کلاسک بار: کلاسک گلاس'));
+                  }}
+                  className={`pr-no-3d pr-no-recolor min-h-[42px] rounded-xl px-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer bg-white/75 dark:bg-white/15 backdrop-blur-md text-[#111318] dark:text-white border ${
+                    classicNavBarTone === 'glass'
+                      ? 'border-[#111318] dark:border-white ring-2 ring-[#D4A017]/55 shadow-sm'
+                      : 'border-zinc-300/80 dark:border-white/25 opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-white border border-zinc-400 shadow-inner shrink-0" />
+                  <span className="truncate">{tr(lang, 'Classic Glass', 'کلاسک گلاس')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassicNavBarTone('blue');
+                    toast.success(tr(lang, 'Classic bar: Blue Glass', 'کلاسک بار: بلو گلاس'));
+                  }}
+                  className={`pr-no-3d pr-no-recolor min-h-[42px] rounded-xl px-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer bg-[#DBEAFE]/80 dark:bg-[#1D4ED8]/75 backdrop-blur-md text-[#0C1E4A] dark:text-white border ${
+                    classicNavBarTone === 'blue'
+                      ? 'border-[#2563EB] dark:border-[#93C5FD] ring-2 ring-[#3B82F6]/55 shadow-sm'
+                      : 'border-[#93C5FD]/60 opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6] border border-white/90 shrink-0" />
+                  <span className="truncate">{tr(lang, 'Blue Glass', 'بلو گلاس')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassicNavBarTone('gold');
+                    toast.success(tr(lang, 'Classic bar: Gold Glass', 'کلاسک بار: گولڈ گلاس'));
+                  }}
+                  className={`pr-no-3d pr-no-recolor min-h-[42px] rounded-xl px-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold transition-all cursor-pointer bg-[#FEF3C7]/85 dark:bg-[#5E4510]/70 backdrop-blur-md text-[#111318] dark:text-white border ${
+                    classicNavBarTone === 'gold'
+                      ? 'border-[#B8860B] ring-2 ring-[#D4AF37]/65 shadow-sm'
+                      : 'border-[#D4A017]/50 opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#D4A017] border border-[#FFF7DA] shrink-0" />
+                  <span className="truncate">{tr(lang, 'Gold Glass', 'گولڈ گلاس')}</span>
+                </button>
+              </div>
             </div>
 
             {hasLocalHomeStyleOverride && (

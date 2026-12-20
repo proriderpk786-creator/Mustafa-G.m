@@ -210,6 +210,24 @@ export interface AvailableRideCloud {
   myApplication?: RideApplicationCloud | null;
 }
 
+export interface InstantOfferCloud {
+  id: string;
+  rideId: string;
+  passengerId: string;
+  partnerId: string;
+  partnerName: string;
+  partnerPhone?: string;
+  partnerVehicleName?: string;
+  partnerVehicleNumber?: string;
+  senderRole: 'partner' | 'passenger';
+  amountPkr: number;
+  proposedBasePkr?: number;
+  message?: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 export interface WalletBalanceCloud {
   uid: string;
   role: 'passenger' | 'partner';
@@ -608,6 +626,35 @@ interface FirebaseContextValue {
       allowUpdate?: boolean;
     }
   ) => Promise<{ ok: boolean; alreadyApplied?: boolean; reason?: string }>;
+  submitInstantOfferInFirestore: (
+    rideId: string,
+    offerInfo: {
+      partnerName?: string;
+      partnerPhone?: string;
+      partnerVehicleName?: string;
+      partnerVehicleNumber?: string;
+      amountPkr: number;
+      proposedBasePkr?: number;
+      message?: string;
+    }
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  subscribeInstantOffersForRide: (
+    rideId: string,
+    callback: (offers: InstantOfferCloud[]) => void
+  ) => () => void;
+  acceptInstantOfferInFirestore: (
+    rideId: string,
+    offer: {
+      partnerId: string;
+      partnerName?: string;
+      partnerPhone?: string;
+      partnerVehicleName?: string;
+      partnerVehicleNumber?: string;
+      partnerSelfieUrl?: string;
+      amountPkr: number;
+    }
+  ) => Promise<boolean>;
+  rejectInstantOfferInFirestore: (rideId: string, partnerId: string) => Promise<boolean>;
   updateAvailableRideStatusInFirestore: (rideId: string, status: Booking['status']) => Promise<boolean>;
   updateAvailableRidePaymentInFirestore: (
     rideId: string,
@@ -1107,18 +1154,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const placesQuery = query(
       collection(db, 'users', firebaseUser.uid, 'savedPlaces'),
       where('uid', '==', firebaseUser.uid),
-      orderBy('createdAt', 'desc'),
       limit(20)
     );
     const unsubPlaces = onSnapshot(
       placesQuery,
       (snapshot) => {
-        setSavedPlaces(
-          snapshot.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<SavedPlaceItem, 'id'>),
-          }))
-        );
+        const items = snapshot.docs
+          .map((d) => {
+            const raw = d.data() as Omit<SavedPlaceItem, 'id'> & { createdAt?: unknown };
+            return {
+              ts: toIsoTimestamp(raw.createdAt),
+              item: {
+                id: d.id,
+                ...raw,
+              } as SavedPlaceItem,
+            };
+          })
+          .sort((a, b) => b.ts.localeCompare(a.ts))
+          .map((entry) => entry.item);
+        setSavedPlaces(items);
       },
       (err) => {
         if (isFirestoreQuotaOrOfflineError(err)) {
@@ -1136,18 +1190,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const threadsQuery = query(
       collection(db, 'users', firebaseUser.uid, 'aiThreads'),
       where('uid', '==', firebaseUser.uid),
-      orderBy('updatedAt', 'desc'),
       limit(15)
     );
     const unsubThreads = onSnapshot(
       threadsQuery,
       (snapshot) => {
-        setAiThreads(
-          snapshot.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<CloudAiThread, 'id'>),
-          }))
-        );
+        const items = snapshot.docs
+          .map((d) => {
+            const raw = d.data() as Omit<CloudAiThread, 'id'> & { updatedAt?: unknown };
+            return {
+              ts: toIsoTimestamp(raw.updatedAt),
+              item: {
+                id: d.id,
+                ...raw,
+              } as CloudAiThread,
+            };
+          })
+          .sort((a, b) => b.ts.localeCompare(a.ts))
+          .map((entry) => entry.item);
+        setAiThreads(items);
       },
       (err) => {
         if (isFirestoreQuotaOrOfflineError(err)) {
@@ -2837,6 +2898,211 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const submitInstantOfferInFirestore = useCallback(
+    async (
+      rideId: string,
+      offerInfo: {
+        partnerName?: string;
+        partnerPhone?: string;
+        partnerVehicleName?: string;
+        partnerVehicleNumber?: string;
+        amountPkr: number;
+        proposedBasePkr?: number;
+        message?: string;
+      }
+    ): Promise<{ ok: boolean; reason?: string }> => {
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        return { ok: false, reason: 'unauthenticated' };
+      }
+      const cleanRideId = sanitizeId(rideId).slice(0, 64);
+      const cleanPartnerUid = sanitizeId(firebaseUser.uid);
+      const path = `available_rides/${cleanRideId}/offers/${cleanPartnerUid}`;
+      const amount = Math.max(0, Math.min(10_000_000, Math.round(Number(offerInfo.amountPkr) || 0)));
+      if (amount <= 0) return { ok: false, reason: 'invalid_amount' };
+
+      try {
+        const rideSnap = await getDoc(doc(db, 'available_rides', cleanRideId));
+        if (!rideSnap.exists()) return { ok: false, reason: 'not_found' };
+        const rideData = rideSnap.data() as AvailableRideCloud;
+        if (
+          rideData.bookingMode !== 'go_now' ||
+          !['searching', 'negotiating'].includes(String(rideData.status || '')) ||
+          rideData.partnerId
+        ) {
+          return { ok: false, reason: 'unavailable' };
+        }
+
+        const offerRef = doc(db, 'available_rides', cleanRideId, 'offers', cleanPartnerUid);
+        const existingOffer = await getDoc(offerRef).catch(() => null);
+        const cleanMsg = String(offerInfo.message || '').trim().slice(0, 300);
+
+        if (existingOffer && existingOffer.exists()) {
+          await updateDoc(offerRef, {
+            amountPkr: amount,
+            ...(cleanMsg ? { message: cleanMsg } : {}),
+            status: 'pending',
+            updatedAt: serverTimestamp(),
+          });
+          return { ok: true };
+        }
+
+        const cleanPhone = String(offerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
+        const cleanVehName = String(offerInfo.partnerVehicleName || '').trim().slice(0, 120);
+        const cleanVehNum = String(offerInfo.partnerVehicleNumber || '').trim().slice(0, 40);
+        const baseFare = Math.max(
+          0,
+          Math.min(10_000_000, Math.round(Number(offerInfo.proposedBasePkr ?? rideData.proposedFarePkr) || amount))
+        );
+
+        await setDoc(offerRef, {
+          id: cleanPartnerUid,
+          rideId: cleanRideId,
+          passengerId: String(rideData.passengerId),
+          partnerId: cleanPartnerUid,
+          partnerName:
+            String(offerInfo.partnerName || firebaseUser.displayName || 'Pro Partner')
+              .trim()
+              .slice(0, 120) || 'Pro Partner',
+          ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
+          ...(cleanVehName ? { partnerVehicleName: cleanVehName } : {}),
+          ...(cleanVehNum ? { partnerVehicleNumber: cleanVehNum } : {}),
+          senderRole: 'partner',
+          amountPkr: amount,
+          proposedBasePkr: baseFare,
+          ...(cleanMsg ? { message: cleanMsg } : {}),
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return { ok: true };
+      } catch (err: any) {
+        const msg = String(err?.message || err || '').toLowerCase();
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          return { ok: false, reason: 'permission' };
+        }
+        handleFirestoreError(err, OperationType.WRITE, path);
+        return { ok: false, reason: 'error' };
+      }
+    },
+    [firebaseUser]
+  );
+
+  const subscribeInstantOffersForRide = useCallback(
+    (rideId: string, callback: (offers: InstantOfferCloud[]) => void) => {
+      if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified || !rideId) {
+        callback([]);
+        return () => {};
+      }
+      const cleanRideId = sanitizeId(rideId).slice(0, 64);
+      const q = query(
+        collection(db, 'available_rides', cleanRideId, 'offers'),
+        where('passengerId', '==', firebaseUser.uid),
+        limit(25)
+      );
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ ...(d.data() as InstantOfferCloud), id: d.data().id || d.id }))
+            .sort((a, b) => toIsoTimestamp(b.updatedAt || b.createdAt).localeCompare(toIsoTimestamp(a.updatedAt || a.createdAt)));
+          callback(list);
+        },
+        (err) => {
+          if (isFirestoreQuotaOrOfflineError(err)) {
+            markFirestoreOffline('unavailable');
+          }
+          callback([]);
+        }
+      );
+    },
+    [authReady, firestoreOnline, firebaseUser]
+  );
+
+  const acceptInstantOfferInFirestore = useCallback(
+    async (
+      rideId: string,
+      offer: {
+        partnerId: string;
+        partnerName?: string;
+        partnerPhone?: string;
+        partnerVehicleName?: string;
+        partnerVehicleNumber?: string;
+        partnerSelfieUrl?: string;
+        amountPkr: number;
+      }
+    ): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified || !rideId || !offer.partnerId) return false;
+      const cleanRideId = sanitizeId(rideId).slice(0, 64);
+      const cleanPartnerId = sanitizeId(offer.partnerId);
+      const ridePath = `available_rides/${cleanRideId}`;
+      try {
+        const rideRef = doc(db, 'available_rides', cleanRideId);
+        const rideSnap = await getDoc(rideRef);
+        if (!rideSnap.exists()) return false;
+        const current = rideSnap.data() as AvailableRideCloud;
+        if (current.passengerId !== firebaseUser.uid) return false;
+        if (['completed', 'cancelled'].includes(String(current.status || ''))) return false;
+
+        const agreedFare = Math.max(
+          0,
+          Math.min(10_000_000, Math.round(Number(offer.amountPkr || current.proposedFarePkr) || 500))
+        );
+        const cleanPhone = String(offer.partnerPhone || '').trim().slice(0, 32);
+        const cleanVehName = String(offer.partnerVehicleName || '').trim().slice(0, 120);
+        const cleanVehNum = String(offer.partnerVehicleNumber || '').trim().slice(0, 40);
+        const rawSelfie = String(offer.partnerSelfieUrl || '').trim();
+        const cleanSelfie =
+          rawSelfie.length > 0 && rawSelfie.length <= 500 && /^(https?:\/\/|\/assets\/)/i.test(rawSelfie)
+            ? rawSelfie
+            : '';
+
+        const offerRef = doc(db, 'available_rides', cleanRideId, 'offers', cleanPartnerId);
+        await updateDoc(offerRef, {
+          status: 'accepted',
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+
+        await updateDoc(rideRef, {
+          status: 'confirmed',
+          partnerId: cleanPartnerId,
+          partnerName: String(offer.partnerName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
+          ...(cleanVehName ? { partnerVehicleName: cleanVehName } : {}),
+          ...(cleanVehNum ? { partnerVehicleNumber: cleanVehNum } : {}),
+          ...(cleanSelfie ? { partnerSelfieUrl: cleanSelfie } : {}),
+          agreedFarePkr: agreedFare,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, ridePath);
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const rejectInstantOfferInFirestore = useCallback(
+    async (rideId: string, partnerId: string): Promise<boolean> => {
+      if (!firebaseUser || !firebaseUser.emailVerified || !rideId || !partnerId) return false;
+      const cleanRideId = sanitizeId(rideId).slice(0, 64);
+      const cleanPartnerId = sanitizeId(partnerId);
+      const offerPath = `available_rides/${cleanRideId}/offers/${cleanPartnerId}`;
+      try {
+        const offerRef = doc(db, 'available_rides', cleanRideId, 'offers', cleanPartnerId);
+        await updateDoc(offerRef, {
+          status: 'rejected',
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, offerPath);
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
   const updateAvailableRideStatusInFirestore = useCallback(
     async (rideId: string, status: Booking['status']): Promise<boolean> => {
       if (!firebaseUser || !firebaseUser.emailVerified) return false;
@@ -4137,6 +4403,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         subscribeAvailableRides,
         acceptAvailableRideInFirestore,
         applyToMonthlyRideInFirestore,
+        submitInstantOfferInFirestore,
+        subscribeInstantOffersForRide,
+        acceptInstantOfferInFirestore,
+        rejectInstantOfferInFirestore,
         updateAvailableRideStatusInFirestore,
         updateAvailableRidePaymentInFirestore,
         submitAvailableRideRatingInFirestore,

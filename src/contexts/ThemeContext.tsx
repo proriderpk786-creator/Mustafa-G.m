@@ -5,6 +5,7 @@ import type {
   AppThemeId,
   AuthLayoutId,
   CalendarLayoutId,
+  ClassicNavBarToneId,
   DriverHomeStyleId,
   DriverSurfaceStyleId,
   FleetStepLayoutId,
@@ -299,6 +300,8 @@ interface ThemeContextValue {
   passengerHomeStyle: PassengerHomeStyleId;
   enabledPassengerHomeStyles: PassengerHomeStyleId[];
   hasLocalHomeStyleOverride: boolean;
+  classicNavBarTone: ClassicNavBarToneId;
+  hasLocalClassicNavBarToneOverride: boolean;
   driverHomeStyle: DriverHomeStyleId;
   hasLocalDriverHomeStyleOverride: boolean;
   uiControls: UiControlsConfig;
@@ -317,6 +320,8 @@ interface ThemeContextValue {
   setAuthLayout: (id: AuthLayoutId) => void;
   setPassengerHomeStyle: (id: PassengerHomeStyleId) => void;
   resetPassengerHomeStyleToAdmin: () => void;
+  setClassicNavBarTone: (tone: ClassicNavBarToneId) => void;
+  resetClassicNavBarToneToAdmin: () => void;
   setDriverHomeStyle: (id: DriverHomeStyleId) => void;
   resetDriverHomeStyleToAdmin: () => void;
   cycleTheme: () => void;
@@ -332,6 +337,7 @@ const LS_AUTH = 'pr_user_auth_layout';
 const LS_HOME_STYLE = 'pr_user_passenger_home_style';
 const LS_HOME_STYLE_TS = 'pr_user_passenger_home_style_ts';
 const LS_HOME_STYLE_ADMIN_ACK = 'pr_user_passenger_home_style_admin_ack';
+const LS_CLASSIC_NAV_TONE = 'pr_user_classic_nav_tone';
 const LS_DRIVER_HOME_STYLE = 'pr_user_driver_home_style';
 const LS_DRIVER_HOME_STYLE_TS = 'pr_user_driver_home_style_ts';
 const LS_DRIVER_HOME_STYLE_ADMIN_ACK = 'pr_user_driver_home_style_admin_ack';
@@ -373,6 +379,9 @@ const isValidPassengerHomeStyle = (v: unknown): v is PassengerHomeStyleId =>
 
 const isValidDriverHomeStyle = (v: unknown): v is DriverHomeStyleId =>
   v === 'general' || v === 'lite' || v === 'pro_express';
+
+const isValidClassicNavTone = (v: unknown): v is ClassicNavBarToneId =>
+  v === 'glass' || v === 'blue' || v === 'gold';
 
 export const ThemeProvider: React.FC<{
   config: PublicConfig;
@@ -446,6 +455,32 @@ export const ThemeProvider: React.FC<{
   const [hasLocalHomeStyleOverride, setHasLocalHomeStyleOverride] = useState<boolean>(() => {
     return readSavedPassengerStyle() !== null;
   });
+
+  const adminClassicNavTone: ClassicNavBarToneId = isValidClassicNavTone(
+    config.uiControls?.classicNavBarTone
+  )
+    ? config.uiControls!.classicNavBarTone!
+    : 'glass';
+
+  const readSavedClassicNavTone = (): ClassicNavBarToneId | null => {
+    try {
+      const ss = sessionStorage.getItem(LS_CLASSIC_NAV_TONE);
+      if (isValidClassicNavTone(ss)) return ss;
+      const ls = localStorage.getItem(LS_CLASSIC_NAV_TONE);
+      if (isValidClassicNavTone(ls)) return ls;
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const [classicNavBarTone, setClassicNavBarToneState] = useState<ClassicNavBarToneId>(() => {
+    return readSavedClassicNavTone() || adminClassicNavTone;
+  });
+
+  const [hasLocalClassicNavBarToneOverride, setHasLocalClassicNavBarToneOverride] = useState<boolean>(
+    () => readSavedClassicNavTone() !== null
+  );
 
   const adminDriverHomeStyleRaw = config.uiControls?.driverHomeStyle;
   const adminDriverHomeStyle: DriverHomeStyleId = isValidDriverHomeStyle(adminDriverHomeStyleRaw)
@@ -690,6 +725,34 @@ export const ThemeProvider: React.FC<{
     }
   }, [adminHomeStyle]);
 
+  useEffect(() => {
+    if (!hasLocalClassicNavBarToneOverride) {
+      setClassicNavBarToneState(adminClassicNavTone);
+    }
+  }, [adminClassicNavTone, hasLocalClassicNavBarToneOverride]);
+
+  const setClassicNavBarTone = useCallback((tone: ClassicNavBarToneId) => {
+    setClassicNavBarToneState(tone);
+    setHasLocalClassicNavBarToneOverride(true);
+    try {
+      localStorage.setItem(LS_CLASSIC_NAV_TONE, tone);
+      sessionStorage.setItem(LS_CLASSIC_NAV_TONE, tone);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const resetClassicNavBarToneToAdmin = useCallback(() => {
+    setClassicNavBarToneState(adminClassicNavTone);
+    setHasLocalClassicNavBarToneOverride(false);
+    try {
+      localStorage.removeItem(LS_CLASSIC_NAV_TONE);
+      sessionStorage.removeItem(LS_CLASSIC_NAV_TONE);
+    } catch {
+      // ignore
+    }
+  }, [adminClassicNavTone]);
+
   const setDriverHomeStyle = useCallback((id: DriverHomeStyleId) => {
     setDriverHomeStyleState(id);
     setHasLocalDriverHomeStyleOverride(true);
@@ -800,6 +863,7 @@ export const ThemeProvider: React.FC<{
           : 'curved_podium',
       passengerHomeStyle: adminHomeStyle,
       enabledPassengerHomeStyles,
+      classicNavBarTone: adminClassicNavTone,
       driverHomeStyle: isValidDriverHomeStyle(raw.driverHomeStyle)
         ? raw.driverHomeStyle
         : 'general',
@@ -982,6 +1046,8 @@ export const ThemeProvider: React.FC<{
     passengerHomeStyle,
     enabledPassengerHomeStyles,
     hasLocalHomeStyleOverride,
+    classicNavBarTone,
+    hasLocalClassicNavBarToneOverride,
     driverHomeStyle,
     hasLocalDriverHomeStyleOverride,
     uiControls,
@@ -994,6 +1060,8 @@ export const ThemeProvider: React.FC<{
     setAuthLayout,
     setPassengerHomeStyle,
     resetPassengerHomeStyleToAdmin,
+    setClassicNavBarTone,
+    resetClassicNavBarToneToAdmin,
     setDriverHomeStyle,
     resetDriverHomeStyleToAdmin,
     cycleTheme,

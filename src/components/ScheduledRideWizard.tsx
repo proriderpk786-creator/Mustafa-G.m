@@ -108,7 +108,7 @@ function DayBadgeIcon({ days, active }: { days: number; active: boolean }) {
       className={`inline-flex flex-col items-center justify-center w-6 h-6 rounded-md border text-[10px] font-mono font-black leading-none tabular-nums ${
         active
           ? 'border-[#F5D680]/75 bg-[#1B1C22] text-[#F5D680]'
-          : 'border-[#D9D0B8] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-800 text-[#0D0D10] dark:text-zinc-100'
+          : 'border-ds-border dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-800 text-[#0D0D10] dark:text-zinc-100'
       }`}
     >
       <span
@@ -304,14 +304,14 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
   };
 
   return (
-    <div className="w-full min-h-[100dvh] bg-[#F7F5EE] dark:bg-ds-obsidian text-[#0D0D10] dark:text-white">
+    <div className="w-full min-h-[100dvh] bg-[var(--ds-bg)] dark:bg-ds-obsidian text-[#0D0D10] dark:text-white">
       <div
         className={`w-full max-w-xl mx-auto flex flex-col px-3.5 sm:px-5 pb-32 md:pb-28 space-y-3.5 ${
           hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-5'
         }`}
       >
         {/* TOP ROUTE SUMMARY CARD (PRO RIDER AI Brand Frame) */}
-        <div className="rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-[0_3px_12px_rgba(13,13,16,0.045)]">
+        <div className="rounded-2xl border border-ds-border dark:border-zinc-700/90 bg-white dark:bg-[#14151B] px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-[0_3px_12px_rgba(13,13,16,0.045)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="pr-no-recolor w-9 h-9 rounded-xl border border-[#DBA92F]/80 bg-[#0D0D10] flex items-center justify-center shrink-0 shadow-2xs">
               <Clock className="w-4 h-4 text-[#F5D680]" />
@@ -377,7 +377,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                   className={`pr-no-3d px-2 py-2.5 rounded-xl border flex flex-col items-center justify-center text-center gap-1 transition-all cursor-pointer ${
                     active
                       ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] ring-1 ring-[#DBA92F]/40 text-white shadow-[0_6px_14px_rgba(13,13,16,0.16)]'
-                      : 'bg-[#FAF8F2] dark:bg-zinc-900/80 border-[#DDD5C1] dark:border-zinc-700 text-[#0D0D10] dark:text-white hover:border-[#C89B22]'
+                      : 'bg-ds-surface-alt dark:bg-zinc-900/80 border-[#DDD5C1] dark:border-zinc-700 text-[#0D0D10] dark:text-white hover:border-[#C89B22]'
                   }`}
                 >
                   <DayBadgeIcon days={p.days} active={active} />
@@ -393,7 +393,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
           </div>
 
           {/* Digital Select Days Dropdown */}
-          <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/75 overflow-hidden">
+          <div className="rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-900/75 overflow-hidden">
             <button
               type="button"
               onClick={() => setDaysDropdownOpen((o) => !o)}
@@ -438,7 +438,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         className={`pr-no-3d py-1.5 px-2 rounded-lg border text-[11px] font-extrabold text-center transition-all cursor-pointer ${
                           isExact
                             ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680]'
-                            : 'bg-[#FAF8F2] dark:bg-zinc-900 border-[#DDD5C1] dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-[#C89B22]'
+                            : 'bg-ds-surface-alt dark:bg-zinc-900 border-[#DDD5C1] dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-[#C89B22]'
                         }`}
                       >
                         {p.subtitle}
@@ -462,7 +462,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         className={`pr-no-3d min-h-[38px] rounded-lg text-[11px] font-mono font-extrabold border transition-all cursor-pointer flex items-center justify-center ${
                           active
                             ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680] shadow-2xs'
-                            : 'bg-[#FAF8F2] dark:bg-zinc-900 border-[#DDD5C1] dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
+                            : 'bg-ds-surface-alt dark:bg-zinc-900 border-[#DDD5C1] dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
                         }`}
                       >
                         {lang === 'ur' ? trDay(lang, day).slice(0, 3) : day}
@@ -502,7 +502,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
             }`}
           >
             {/* LEFT DIGITAL BOX: PICK-UP TIME (Default 09:00 AM) */}
-            <div className="relative rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/75 p-2.5 space-y-2">
+            <div className="relative rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-900/75 p-2.5 space-y-2">
               {/* Top Row: Label + Corner Digital AM/PM Toggle */}
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11px] font-extrabold text-[#0D0D10] dark:text-zinc-100 truncate">
@@ -588,7 +588,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                         className={`pr-no-3d py-1.5 px-1 rounded-lg border font-mono text-[11px] font-extrabold tabular-nums text-center cursor-pointer transition-colors ${
                           isSelected
                             ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680]'
-                            : 'bg-[#FAF8F2] dark:bg-zinc-900 border-[#EAE3CE] dark:border-zinc-800 text-[#0D0D10] dark:text-zinc-200 hover:bg-[#FFF5D6] dark:hover:bg-zinc-800'
+                            : 'bg-ds-surface-alt dark:bg-zinc-900 border-[#EAE3CE] dark:border-zinc-800 text-[#0D0D10] dark:text-zinc-200 hover:bg-[#FFF5D6] dark:hover:bg-zinc-800'
                         }`}
                       >
                         {slot.label} {pickupParts.ampm}
@@ -629,7 +629,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
 
             {/* RIGHT DIGITAL BOX: RETURN TIME (Default 06:00 PM — Shown for 2-Way) */}
             {returnJourney && (
-              <div className="relative rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-900/75 p-2.5 space-y-2">
+              <div className="relative rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-900/75 p-2.5 space-y-2">
                 {/* Top Row: Label + Corner Digital AM/PM Toggle */}
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-extrabold text-[#0D0D10] dark:text-zinc-100 truncate">
@@ -715,7 +715,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                           className={`pr-no-3d py-1.5 px-1 rounded-lg border font-mono text-[11px] font-extrabold tabular-nums text-center cursor-pointer transition-colors ${
                             isSelected
                               ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680]'
-                              : 'bg-[#FAF8F2] dark:bg-zinc-900 border-[#EAE3CE] dark:border-zinc-800 text-[#0D0D10] dark:text-zinc-200 hover:bg-[#FFF5D6] dark:hover:bg-zinc-800'
+                              : 'bg-ds-surface-alt dark:bg-zinc-900 border-[#EAE3CE] dark:border-zinc-800 text-[#0D0D10] dark:text-zinc-200 hover:bg-[#FFF5D6] dark:hover:bg-zinc-800'
                           }`}
                         >
                           {slot.label} {dropoffParts.ampm}
@@ -793,7 +793,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
           <div className="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
             {/* Digital Seat Stepper (Default 1) */}
             <div className="flex items-center gap-2 shrink-0">
-              <div className="inline-flex items-center rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-950 overflow-hidden">
+              <div className="inline-flex items-center rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-950 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -835,7 +835,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
             </div>
 
             {/* Digital 2-Way / 1-Way Segmented Switch (2-Way Auto-Selected) */}
-            <div className="flex-1 min-w-[168px] grid grid-cols-2 p-1 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-[#FAF8F2] dark:bg-zinc-950">
+            <div className="flex-1 min-w-[168px] grid grid-cols-2 p-1 rounded-xl border border-[#DDD5C1] dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-950">
               <button
                 type="button"
                 onClick={() => {
@@ -902,7 +902,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E5DEC9] dark:border-zinc-800 bg-[#FAF8F2] dark:bg-zinc-900/80 divide-y divide-[#ECE6D6] dark:divide-zinc-800 text-xs">
+            <div className="rounded-2xl border border-[#E5DEC9] dark:border-zinc-800 bg-ds-surface-alt dark:bg-zinc-900/80 divide-y divide-[#ECE6D6] dark:divide-zinc-800 text-xs">
               <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
                 <span className="font-semibold text-zinc-500 dark:text-zinc-400">
                   {tr(lang, 'Package & Days', 'پیکیج اور دن')}
@@ -965,12 +965,12 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
       )}
 
       {/* PINNED SINGLE-TAP BOTTOM ACTION BAR */}
-      <div className="fixed bottom-0 left-0 right-0 md:left-64 z-30 bg-[#FAF8F2]/96 dark:bg-ds-obsidian/96 border-t border-[#DDD5C1] dark:border-zinc-800 px-3.5 pt-2.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">
+      <div className="fixed bottom-0 left-0 right-0 md:left-64 z-30 bg-white/96 dark:bg-ds-obsidian/96 border-t border-ds-border dark:border-zinc-800 px-3.5 pt-2.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">
         <div className="max-w-xl mx-auto flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBackToDropoff}
-            className="pr-no-3d min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D4CBB4] dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-[#FAF8F2] text-[#0D0D10] dark:text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+            className="pr-no-3d min-h-[46px] px-4 py-2.5 rounded-xl border border-ds-border-strong dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-ds-surface-alt text-[#0D0D10] dark:text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
           >
             <ChevronLeft className={`w-4 h-4 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
             <span>{tr(lang, 'Back', 'واپس')}</span>

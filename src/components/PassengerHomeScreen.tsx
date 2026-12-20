@@ -178,6 +178,37 @@ function haversineEstKm(lat1: number, lng1: number, lat2: number, lng2: number):
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+const AiVoiceFaceIcon: React.FC<{ className?: string; color?: string }> = ({
+  className = 'w-[21px] h-[21px]',
+  color = '#F7DC84',
+}) => (
+  <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" className={className}>
+    <path
+      d="M12.5 8.2C14.8 8.2 16.4 9.7 16.7 11.7L17.9 13.7C18.2 14.2 17.9 14.9 17.3 15.1L16.7 15.3V16.9C16.7 18.2 15.7 19.2 14.4 19.2H13.4V20.8C13.4 21.8 14.5 22.6 15.8 23.2L17.2 23.8"
+      stroke={color}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M11.6 10.2C9.5 10.6 8.2 12.6 8.6 14.9C8.9 16.5 9.9 17.8 10.6 19.3C10.9 20.1 10.2 21.8 8.5 23.1"
+      stroke={color}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M20.2 13.2C21 14 21 15.4 20.2 16.2" stroke={color} strokeWidth="1.9" strokeLinecap="round" />
+    <path d="M22.5 11.4C24 13.1 24 16.3 22.5 18" stroke={color} strokeWidth="1.9" strokeLinecap="round" />
+    <path
+      d="M24.8 9.8C26.8 12.4 26.8 17 24.8 19.6"
+      stroke={color}
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeOpacity="0.88"
+    />
+  </svg>
+);
+
 export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   lang,
   config,
@@ -196,7 +227,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   onOpenRouteBrowser,
   onGoToBookings,
 }) => {
-  const { uiControls, isDark, passengerHomeStyle } = useTheme();
+  const { uiControls, isDark, passengerHomeStyle, classicNavBarTone } = useTheme();
   const showInlineAiBtn = uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled;
   const [liveVoiceState, setLiveVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
 
@@ -704,10 +735,21 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   }, [expandedVehicle, vehicleStripOpen, pickup?.label, dropoff?.label]);
 
   const applyLiveGpsFix = useCallback(
-    async (lat: number, lng: number, forceFly: boolean, updateSearchPin = false) => {
+    async (
+      lat: number,
+      lng: number,
+      forceFly: boolean,
+      updateSearchPin = false,
+      allowOverwriteManual = false
+    ) => {
       setLiveGpsCoords({ lat, lng });
+      if (!updateSearchPin && !allowOverwriteManual && userManuallyPickedPickupRef.current) {
+        return;
+      }
       if (forceFly) {
-        userManuallyPickedPickupRef.current = false;
+        if (allowOverwriteManual) {
+          userManuallyPickedPickupRef.current = false;
+        }
         setFocusTarget({ lat, lng, zoom: 16, ts: Date.now() });
       }
       if (updateSearchPin) {
@@ -724,7 +766,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           setSearchDraftPickup(immediatePoint);
         }
         setStepLocationSelected(true);
-      } else if (!userManuallyPickedPickupRef.current || forceFly) {
+      } else if (allowOverwriteManual || !userManuallyPickedPickupRef.current) {
         setPickup(immediatePoint);
       }
 
@@ -744,7 +786,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           setSearchDraftPickup(gpsPoint);
         }
         setStepLocationSelected(true);
-      } else if (!userManuallyPickedPickupRef.current || forceFly) {
+      } else if (allowOverwriteManual || !userManuallyPickedPickupRef.current) {
         setPickup(gpsPoint);
       }
     },
@@ -777,7 +819,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         initialGpsCenteredRef.current = true;
-        await applyLiveGpsFix(lat, lng, forceCenter, forSearchOverlay);
+        await applyLiveGpsFix(lat, lng, forceCenter, forSearchOverlay, userTriggered);
         setLocating(false);
       };
 
@@ -785,7 +827,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         // If parent watchPosition already captured a valid live GPS fix, use it immediately
         if (passengerLiveLocation && Number.isFinite(passengerLiveLocation.lat) && Number.isFinite(passengerLiveLocation.lng)) {
           initialGpsCenteredRef.current = true;
-          void applyLiveGpsFix(passengerLiveLocation.lat, passengerLiveLocation.lng, forceCenter, forSearchOverlay).finally(() =>
+          void applyLiveGpsFix(passengerLiveLocation.lat, passengerLiveLocation.lng, forceCenter, forSearchOverlay, userTriggered).finally(() =>
             setLocating(false)
           );
           return;
@@ -2427,6 +2469,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       {!fullSearchStep && !vehicleStripOpen && (
         <>
         {/* SHARED STEP 2 FOR CLASSIC & PRO LITE: INTERACTIVE MAP + PRE-PINNED PICKUP + VEHICLE STRIP + SEARCH + HISTORY */}
+        <AnimatePresence>
         {(passengerHomeStyle === 'classic' || passengerHomeStyle === 'lite') && liteMapOpen && (() => {
           const activeStepVeh = selectedVehicle || displayedFleet[0];
           const activeStepName = activeStepVeh
@@ -2464,7 +2507,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           })();
 
           return (
-            <div className="fixed inset-0 md:left-64 z-50 flex flex-col bg-white dark:bg-[#0D0F16] overflow-hidden">
+            <motion.div
+              key="classic-lite-map-overlay"
+              initial={{ opacity: 0.92, y: 26 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 26 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed inset-0 md:left-64 z-50 flex flex-col bg-white dark:bg-[#0D0F16] overflow-hidden"
+            >
               {/* Top Interactive Map Area */}
               <div
                 className={`relative w-full shrink-0 transition-[height] duration-300 ease-out ${
@@ -2545,7 +2595,6 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     if (liteMapTarget === 'pickup') {
                       userManuallyPickedPickupRef.current = true;
                       setPickup(picked);
-                      setLiteMapTarget('dropoff');
                     } else {
                       setDropoff(picked);
                     }
@@ -2639,9 +2688,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 </button>
               </div>
 
-              {/* Bottom Sheet: Classic Interactive Slide Handle -> Selected Vehicle Strip / Bento -> Search Bar -> Recent History / Book */}
-              <div className="flex-1 min-h-0 -mt-5 relative z-30 rounded-t-[1.75rem] bg-white dark:bg-[#11131B] border-t border-[#E6D4A1]/65 dark:border-white/12 shadow-[0_-14px_38px_rgba(0,0,0,0.16)] flex flex-col">
-                {/* Large Classic Gold Slide Up/Down Handle Pill */}
+              {/* Bottom Sheet: Dual Up/Down Sheet Arrows -> Selected Vehicle Strip / Bento -> Search Bar -> Recent History / Book */}
+              <motion.div
+                initial={{ y: 46, opacity: 0.96 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                className="flex-1 min-h-0 -mt-5 relative z-30 rounded-t-[1.75rem] bg-white dark:bg-[#11131B] border-t border-zinc-200/80 dark:border-white/12 shadow-[0_-14px_38px_rgba(0,0,0,0.14)] flex flex-col"
+              >
+                {/* Dual Up / Down Sheet Arrow Controls + Touch Drag Bar */}
                 <div
                   onTouchStart={(e) => {
                     liteMapDragStartYRef.current = e.touches[0]?.clientY ?? null;
@@ -2659,36 +2713,45 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       }
                     }
                   }}
-                  className="flex justify-center pt-2 pb-1.5 shrink-0 touch-none"
+                  className="flex items-center justify-center gap-2.5 pt-2 pb-1.5 px-4 shrink-0 touch-none"
                 >
                   <button
                     type="button"
+                    disabled={stepSheetPos === 'collapsed'}
                     onClick={() =>
-                      setStepSheetPos((prev) => (prev === 'collapsed' ? 'half' : 'collapsed'))
+                      setStepSheetPos((prev) => (prev === 'full' ? 'half' : 'collapsed'))
                     }
-                    aria-label={
+                    aria-label={tr(lang, 'Move sheet down to show more map', 'میپ دیکھنے کے لیے شیٹ نیچے کریں')}
+                    className={`pr-no-3d w-8 h-6 rounded-full border flex items-center justify-center transition-all cursor-pointer disabled:opacity-30 disabled:cursor-default ${
                       stepSheetPos === 'collapsed'
-                        ? tr(lang, 'Slide up map sheet', 'شیٹ اوپر کریں')
-                        : tr(lang, 'Slide down map sheet', 'شیٹ نیچے کریں')
-                    }
-                    className={`pr-no-3d pr-no-recolor inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95 ${
-                      passengerHomeStyle === 'classic'
-                        ? 'h-7 px-5 rounded-full bg-gradient-to-b from-white via-[#FFFDF7] to-[#FAF0D1] dark:from-[#222634] dark:to-[#161922] border border-[#D4AF37]/60 shadow-[0_3px_12px_-3px_rgba(180,130,15,0.3)]'
-                        : 'h-5 px-4 rounded-full'
+                        ? 'border-zinc-200 dark:border-white/10 text-zinc-400'
+                        : 'border-zinc-200/90 dark:border-white/15 bg-zinc-50 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-200 hover:border-[#D4A017] active:scale-95'
                     }`}
                   >
-                    {passengerHomeStyle === 'classic' ? (
-                      <>
-                        <span className="w-8 h-1 rounded-full bg-gradient-to-r from-[#C89614] via-[#EAB92E] to-[#C89614]" />
-                        {stepSheetPos === 'collapsed' ? (
-                          <ChevronUp className="w-3.5 h-3.5 text-[#9A6F00] dark:text-[#F5D061] stroke-[2.8]" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-[#9A6F00] dark:text-[#F5D061] stroke-[2.8]" />
-                        )}
-                      </>
-                    ) : (
-                      <span className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/25" />
-                    )}
+                    <ChevronDown className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+
+                  <span
+                    onClick={() =>
+                      setStepSheetPos((prev) => (prev === 'collapsed' ? 'half' : prev === 'half' ? 'full' : 'half'))
+                    }
+                    className="w-9 h-1 rounded-full bg-zinc-300 dark:bg-white/25 cursor-pointer"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={stepSheetPos === 'full'}
+                    onClick={() =>
+                      setStepSheetPos((prev) => (prev === 'collapsed' ? 'half' : 'full'))
+                    }
+                    aria-label={tr(lang, 'Move sheet up for more options', 'مزید آپشنز کے لیے شیٹ اوپر کریں')}
+                    className={`pr-no-3d w-8 h-6 rounded-full border flex items-center justify-center transition-all cursor-pointer disabled:opacity-30 disabled:cursor-default ${
+                      stepSheetPos === 'full'
+                        ? 'border-zinc-200 dark:border-white/10 text-zinc-400'
+                        : 'border-zinc-200/90 dark:border-white/15 bg-zinc-50 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-200 hover:border-[#D4A017] active:scale-95'
+                    }`}
+                  >
+                    <ChevronUp className="w-4 h-4 stroke-[2.5]" />
                   </button>
                 </div>
 
@@ -2698,7 +2761,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setStepSheetPos('half')}
-                      className="pr-no-3d w-full h-11 px-3.5 rounded-2xl border border-[#D4A017]/40 bg-[#FFFDF6] dark:bg-[#181B25] flex items-center justify-between gap-2 text-start shadow-sm cursor-pointer"
+                      className="pr-no-3d w-full h-11 px-3.5 rounded-2xl border border-zinc-200/90 dark:border-white/12 bg-white dark:bg-[#181B25] flex items-center justify-between gap-2 text-start shadow-sm cursor-pointer"
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <Search className="w-4 h-4 text-[#B8860B] dark:text-[#F5D061] shrink-0" />
@@ -2736,14 +2799,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         onClick={() => handleSelectStepVehicle(veh.id)}
                         className={`pr-no-3d shrink-0 snap-start rounded-2xl border-2 flex items-center text-start transition-all duration-200 cursor-pointer ${
                           isSel
-                            ? 'border-[#D4A017] bg-gradient-to-br from-[#FFFDF4] via-[#FFF6D6] to-[#F9E8B2] dark:from-[#26200F] dark:to-[#18150C] px-3 py-2.5 gap-2.5 shadow-[0_8px_20px_-8px_rgba(212,160,23,0.45)]'
+                            ? 'border-[#D4A017] bg-white dark:from-[#26200F] dark:to-[#18150C] dark:bg-gradient-to-br px-3 py-2 gap-2.5 shadow-[0_8px_20px_-8px_rgba(212,160,23,0.38)]'
                             : 'border-zinc-200/85 dark:border-white/10 bg-zinc-50/90 dark:bg-white/[0.04] px-2.5 py-2 gap-2 opacity-90 hover:opacity-100'
                         }`}
                       >
                         <div
                           className={`shrink-0 flex items-center justify-center overflow-hidden rounded-xl transition-all duration-200 ${
                             isSel
-                              ? 'w-[74px] h-[48px] bg-white/95 dark:bg-[#0D0F16] border border-[#D4A017]/35 p-1 shadow-2xs'
+                              ? 'w-16 h-11 bg-white dark:bg-[#0D0F16] border border-[#D4A017]/35 p-1'
                               : 'w-11 h-8'
                           }`}
                         >
@@ -2870,24 +2933,47 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 {(stepSheetPos !== 'collapsed' || liteSearchFocused || liteMapTarget === 'pickup') && (
                 <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2.5">
                   {liteMapTarget === 'pickup' ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        locateCurrentUser(true, false, true);
-                        setLiteMapTarget('dropoff');
-                      }}
-                      className="pr-no-3d w-full rounded-2xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-4 py-3 flex items-center gap-3 text-start cursor-pointer"
-                    >
-                      <Crosshair className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <span className="block text-sm font-extrabold text-ds-text">
-                          {tr(lang, 'Use My Current Live GPS', 'میری موجودہ لائیو لوکیشن استعمال کریں')}
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!pickup) {
+                            setPickup(activeStepPickupPoint);
+                          }
+                          setLiteMapTarget('dropoff');
+                          setLiteSearchFocused(false);
+                        }}
+                        className="pr-no-3d pr-no-recolor pr-pop-btn w-full py-3 rounded-2xl bg-[#0D0D10] dark:bg-gradient-to-r dark:from-[#F4C430] dark:to-[#D4A017] text-[#F5D061] dark:text-[#0D0D10] font-display font-extrabold text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Check className="w-4 h-4 stroke-[3]" />
+                        <span>
+                          {tr(
+                            lang,
+                            'Confirm Pickup → Set Drop-off',
+                            'پک اپ کنفرم کریں ← منزل منتخب کریں'
+                          )}
                         </span>
-                        <span className="block text-xs text-ds-text-muted truncate">
-                          {pickupShort}
-                        </span>
-                      </div>
-                    </button>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          locateCurrentUser(true, false, true);
+                          setLiteMapTarget('dropoff');
+                        }}
+                        className="pr-no-3d w-full rounded-2xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-4 py-3 flex items-center gap-3 text-start cursor-pointer"
+                      >
+                        <Crosshair className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-sm font-extrabold text-ds-text">
+                            {tr(lang, 'Use My Current Live GPS', 'میری موجودہ لائیو لوکیشن استعمال کریں')}
+                          </span>
+                          <span className="block text-xs text-ds-text-muted truncate">
+                            {pickupShort}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
                   ) : !dropoff ? (
                     passengerHomeStyle === 'classic' && classicStepMode === 'bento' ? (
                       <div className="space-y-2.5 pt-0.5">
@@ -3083,15 +3169,16 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                   )}
                 </div>
                 )}
-              </div>
-            </div>
+              </motion.div>
+            </motion.div>
           );
         })()}
+        </AnimatePresence>
 
         {/* MODE #1 — CLASSIC (THEME-REACTIVE LUMINOUS CANVAS -> BORDERLESS FAST GLIDING GOLD CARDS -> COMPACT SERVICES -> RECENT PLACES -> UNCHANGED BOTTOM PILL) */}
         {passengerHomeStyle === 'classic' && !liteMapOpen && (
         <div className="flex-1 w-full touch-pan-y bg-[var(--ds-bg)] text-ds-text">
-          <div className="max-w-xl mx-auto px-4 pt-[4.55rem] pb-28 space-y-5">
+          <div className="max-w-xl mx-auto px-4 pt-[4.65rem] pb-28 space-y-5">
             {/* Active QR or Live Trip Status Banners */}
             {qrLoading && (
               <div className="pr-no-recolor rounded-3xl bg-[#12151C] dark:bg-gradient-to-r dark:from-[#F4C430] dark:via-[#E5B72B] dark:to-[#D4A017] text-[#F5D061] dark:text-[#0D0D10] px-4 py-3.5 flex items-center gap-3 shadow-[0_10px_28px_-10px_rgba(13,13,16,0.28)] border border-[#E5B72B]/45 dark:border-[#FDE68A]/70">
@@ -3122,11 +3209,11 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
               </button>
             )}
 
-            {/* 1. Borderless Fast-Gliding 3 Gold Cards Strip */}
+            {/* 1. Borderless Fast-Gliding 3 Gold Cards Strip (Exact Aspect Framing — Zero Text/Image Cropping) */}
             <section aria-label={tr(lang, 'Quick Ride & Delivery Actions', 'فوری رائیڈ اور ڈلیوری سروسز')} className="-mx-4">
               <div
                 dir="ltr"
-                className="pr-marquee-viewport px-4 py-1"
+                className="pr-marquee-viewport px-4 py-1.5"
                 onTouchStart={() => {
                   if (classicHeroMarqueeResumeRef.current) {
                     window.clearTimeout(classicHeroMarqueeResumeRef.current);
@@ -3155,13 +3242,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         type="button"
                         onClick={() => handleScheduleRideClick()}
                         aria-label={tr(lang, 'Share your rides', 'شیئر یور رائیڈ')}
-                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 w-[14.25rem] sm:w-[15.5rem] h-[7.25rem] sm:h-[7.75rem] rounded-2xl border border-[#D4AF37]/85 bg-[#FAF8F2] p-0 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.14)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
+                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] aspect-[1154/524] rounded-2xl border border-[#D4AF37]/85 bg-white p-0.5 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.12)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
                       >
                         <img
                           src="/assets/aistudio/card_share_rides_bento.webp"
                           alt={tr(lang, 'Share your rides', 'شیئر یور رائیڈ')}
                           decoding="async"
-                          className="w-full h-full object-cover object-center pointer-events-none select-none block"
+                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-[13px]"
                         />
                       </button>
 
@@ -3178,13 +3265,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           setParcelFormOpen(true);
                         }}
                         aria-label={tr(lang, 'Send a parcel', 'پارسل بھیجیں')}
-                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 w-[14.25rem] sm:w-[15.5rem] h-[7.25rem] sm:h-[7.75rem] rounded-2xl border border-[#D4AF37]/85 bg-[#FAF8F2] p-0 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.14)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
+                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] aspect-[1154/526] rounded-2xl border border-[#D4AF37]/85 bg-white p-0.5 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.12)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
                       >
                         <img
                           src="/assets/aistudio/card_send_parcel_bento.webp"
                           alt={tr(lang, 'Send a parcel', 'پارسل بھیجیں')}
                           decoding="async"
-                          className="w-full h-full object-cover object-center pointer-events-none select-none block"
+                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-[13px]"
                         />
                       </button>
 
@@ -3201,13 +3288,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           openSmartRouteSearch(false);
                         }}
                         aria-label={tr(lang, 'Request a car', 'رائیڈ بُک کریں')}
-                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 w-[14.25rem] sm:w-[15.5rem] h-[7.25rem] sm:h-[7.75rem] rounded-2xl border border-[#D4AF37]/85 bg-[#FAF8F2] p-0 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.14)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
+                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] aspect-[590/390] rounded-2xl border border-[#D4AF37]/85 bg-white p-1 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.12)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
                       >
                         <img
                           src="/assets/aistudio/card_request_car_landscape.webp"
                           alt={tr(lang, 'Request a car', 'رائیڈ بُک کریں')}
                           decoding="async"
-                          className="w-full h-full object-cover object-center pointer-events-none select-none block"
+                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-xl"
                         />
                       </button>
                     </div>
@@ -3915,124 +4002,159 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             </section>
           </div>
 
-          {/* Bottom-Docked High-Contrast Emerald & Gold Classic Voice + Search + Menu (+) Capsule */}
-          <div className="fixed inset-x-0 md:left-64 bottom-0 z-40 px-4 pt-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[var(--ds-bg)] via-[var(--ds-bg)]/95 to-transparent pointer-events-none">
-            <div className="max-w-xl mx-auto pointer-events-auto">
-              <div className="pr-no-recolor rounded-full p-[3px] bg-gradient-to-r from-[#EAB92E] via-[#34D399] to-[#EAB92E] shadow-[0_14px_34px_-8px_rgba(4,120,87,0.58),0_4px_14px_-4px_rgba(212,175,55,0.42)]">
-                <div className="rounded-full bg-gradient-to-r from-[#064E3B] via-[#047857] to-[#065F46] px-2 py-1.5 flex items-center gap-1.5 sm:gap-2">
-                  {/* Left: Glowing Emerald Live AI Voice Speaking Orb */}
-                  {showInlineAiBtn && (
-                    <button
-                      type="button"
-                      onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
-                      aria-label={
-                        liveVoiceState === 'live'
-                          ? tr(lang, 'Stop PRO RIDER AI Voice', 'اے آئی وائس بند کریں')
-                          : tr(lang, 'Talk to PRO RIDER AI Voice', 'پرو رائیڈر اے آئی سے بات کریں')
-                      }
-                      className={`pr-no-3d pr-no-recolor pr-pop-btn relative w-[46px] h-[46px] rounded-full shrink-0 flex items-center justify-center transition-all cursor-pointer ${
-                        liveVoiceState === 'live'
-                          ? 'bg-red-600 text-white border border-red-200 ring-2 ring-red-400/50 shadow-[0_0_18px_rgba(239,68,68,0.6)] animate-pulse'
-                          : liveVoiceState === 'connecting'
-                          ? 'bg-amber-400 text-[#111318] border border-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.5)]'
-                          : 'bg-[#032E22] border border-[#F5D061]/90 ring-2 ring-[#34D399]/40 shadow-[0_0_16px_rgba(52,211,153,0.45)] hover:brightness-110'
-                      }`}
-                    >
-                      {liveVoiceState === 'connecting' ? (
-                        <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                      ) : liveVoiceState === 'live' ? (
-                        <PhoneOff className="w-5 h-5 shrink-0" />
-                      ) : (
-                        <svg
-                          viewBox="0 0 32 32"
-                          fill="none"
-                          aria-hidden="true"
-                          className={`w-[26px] h-[26px] ${lang === 'ur' ? '-scale-x-100' : ''}`}
-                        >
-                          <path
-                            d="M12.5 8.2C14.8 8.2 16.4 9.7 16.7 11.7L17.9 13.7C18.2 14.2 17.9 14.9 17.3 15.1L16.7 15.3V16.9C16.7 18.2 15.7 19.2 14.4 19.2H13.4V20.8C13.4 21.8 14.5 22.6 15.8 23.2L17.2 23.8"
-                            stroke="#F7DC84"
-                            strokeWidth="1.9"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                          <path
-                            d="M11.6 10.2C9.5 10.6 8.2 12.6 8.6 14.9C8.9 16.5 9.9 17.8 10.6 19.3C10.9 20.1 10.2 21.8 8.5 23.1"
-                            stroke="#F7DC84"
-                            strokeWidth="1.9"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                          <path d="M20.2 13.2C21 14 21 15.4 20.2 16.2" stroke="#F7DC84" strokeWidth="1.8" strokeLinecap="round" />
-                          <path d="M22.5 11.4C24 13.1 24 16.3 22.5 18" stroke="#F7DC84" strokeWidth="1.8" strokeLinecap="round" />
-                          <path d="M24.8 9.8C26.8 12.4 26.8 17 24.8 19.6" stroke="#F7DC84" strokeWidth="1.7" strokeLinecap="round" strokeOpacity="0.88" />
-                        </svg>
-                      )}
-                    </button>
-                  )}
-
-                  {/* High-Sensitivity Voice Mic: Speaks Place & Pops Open Full Matching Search List */}
-                  <div className="shrink-0">
-                    <VoiceTranscribeButton
-                      lang={lang}
-                      variant="on-emerald"
-                      autoStopOnSilence
-                      title={tr(lang, 'Speak destination (shows matching places)', 'منزل بولیں (تمام لوکیشنز کھلیں گی)')}
-                      onListeningChange={(active) => {
-                        setClassicMicListening(active);
-                        setClassicMicFeedback(
-                          active ? tr(lang, 'Listening… speak place name', 'سن رہا ہے… جگہ کا نام بولیں') : null
-                        );
-                      }}
-                      onInterimTranscript={(interim) => {
-                        setClassicMicFeedback(`"${interim}"`);
-                      }}
-                      onTranscript={(spoken) => {
-                        setClassicMicFeedback(null);
-                        setCourierMode(false);
-                        setClassicStepMode('vehicles');
-                        setStepSheetPos('half');
-                        setLiteMapTarget('dropoff');
-                        setLiteVoiceQuery(spoken);
-                        setLiteSearchFocused(true);
-                        setLiteMapOpen(true);
-                      }}
-                      onError={(msg) => setClassicMicFeedback(msg)}
+          {/* Full-Width Left-to-Right Liquid Crystal Frosted Glass Classic Navigation Bar */}
+          <nav
+            aria-label={tr(lang, 'Classic Navigation Bar', 'کلاسک نیویگیشن بار')}
+            style={{
+              backdropFilter: 'blur(26px) saturate(195%)',
+              WebkitBackdropFilter: 'blur(26px) saturate(195%)',
+            }}
+            className={`pr-no-recolor fixed inset-x-0 md:left-64 bottom-0 z-40 border-t overflow-hidden transition-colors ${
+              classicNavBarTone === 'blue'
+                ? 'bg-[#DBEAFE]/44 dark:bg-[#102868]/46 border-[#93C5FD]/75 dark:border-[#60A5FA]/45 text-[#0C1E4A] dark:text-white shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.85),0_-10px_30px_-12px_rgba(29,78,216,0.22)] dark:shadow-[inset_0_1px_1.5px_rgba(191,219,254,0.28),0_-12px_28px_-10px_rgba(0,0,0,0.68)]'
+                : classicNavBarTone === 'gold'
+                ? 'bg-[#FEF3C7]/42 dark:bg-[#241B07]/48 border-[#E5B83B]/65 dark:border-[#D4A017]/45 text-[#111318] dark:text-white shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.88),0_-10px_30px_-12px_rgba(184,134,11,0.18)] dark:shadow-[inset_0_1px_1.5px_rgba(255,243,196,0.22),0_-12px_28px_-10px_rgba(0,0,0,0.72)]'
+                : 'bg-white/44 dark:bg-[#101420]/46 border-white/80 dark:border-white/24 text-[#0E1118] dark:text-white shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.95),0_-10px_30px_-12px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.24),0_-12px_28px_-10px_rgba(0,0,0,0.72)]'
+            }`}
+          >
+            {/* Optical Glass Glossy Specular Sheen Layer */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 ${
+                classicNavBarTone === 'blue'
+                  ? 'bg-gradient-to-b from-white/65 via-white/15 to-transparent dark:from-[#93C5FD]/18 dark:via-white/[0.04] dark:to-transparent'
+                  : classicNavBarTone === 'gold'
+                  ? 'bg-gradient-to-b from-white/68 via-white/18 to-transparent dark:from-[#FDE68A]/15 dark:via-white/[0.04] dark:to-transparent'
+                  : 'bg-gradient-to-b from-white/70 via-white/20 to-white/[0.04] dark:from-white/20 dark:via-white/[0.05] dark:to-transparent'
+              }`}
+            />
+            {/* Top Luminous Crystal Edge Highlight */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r ${
+                classicNavBarTone === 'blue'
+                  ? 'from-white/20 via-white/95 to-white/20 dark:from-transparent dark:via-[#93C5FD]/70 dark:to-transparent'
+                  : classicNavBarTone === 'gold'
+                  ? 'from-white/20 via-[#FFFBEB] to-white/20 dark:from-transparent dark:via-[#FDE68A]/55 dark:to-transparent'
+                  : 'from-white/25 via-white to-white/25 dark:from-transparent dark:via-white/55 dark:to-transparent'
+              }`}
+            />
+            <div className="relative z-10 max-w-2xl mx-auto px-3 sm:px-5 pt-2 pb-[max(0.55rem,env(safe-area-inset-bottom))] flex items-center gap-2 sm:gap-2.5">
+              {/* Left: Luxury Obsidian & Gold Live AI Voice Speaking Orb (Untouched) */}
+              {showInlineAiBtn && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
+                  aria-label={
+                    liveVoiceState === 'live'
+                      ? tr(lang, 'Stop PRO RIDER AI Voice', 'اے آئی وائس بند کریں')
+                      : tr(lang, 'Talk to PRO RIDER AI Voice', 'پرو رائیڈر اے آئی سے بات کریں')
+                  }
+                  className={`pr-no-3d pr-no-recolor pr-pop-btn relative w-[44px] h-[44px] rounded-full shrink-0 flex items-center justify-center transition-all cursor-pointer ${
+                    liveVoiceState === 'live'
+                      ? 'bg-red-600 text-white border border-red-200 ring-2 ring-red-400/50 shadow-[0_0_18px_rgba(239,68,68,0.6)] animate-pulse'
+                      : liveVoiceState === 'connecting'
+                      ? 'bg-amber-400 text-[#111318] border border-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.5)]'
+                      : 'bg-[#111522]/92 dark:bg-[#0B0F1A]/92 border border-[#F5D061]/85 ring-2 ring-[#D4A017]/25 shadow-[0_4px_14px_rgba(13,13,16,0.28)] hover:brightness-110'
+                  }`}
+                >
+                  {liveVoiceState === 'connecting' ? (
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                  ) : liveVoiceState === 'live' ? (
+                    <PhoneOff className="w-5 h-5 shrink-0" />
+                  ) : (
+                    <AiVoiceFaceIcon
+                      className={`w-[25px] h-[25px] ${lang === 'ur' ? '-scale-x-100' : ''}`}
+                      color="#F7DC84"
                     />
-                  </div>
+                  )}
+                </button>
+              )}
 
-                  {/* Center High-Contrast White Search Navigation Trigger */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCourierMode(false);
-                      openSmartRouteSearch(false);
-                    }}
-                    className="pr-no-3d flex-1 min-w-0 min-h-[44px] px-1.5 flex items-center gap-2 text-start cursor-pointer"
-                  >
-                    <Search className="w-4.5 h-4.5 text-[#F7DC84] shrink-0 stroke-[2.5]" />
-                    <span className="block w-full text-[15px] sm:text-[16px] font-extrabold text-white truncate leading-tight">
-                      {classicMicFeedback ||
-                        tr(lang, 'Where to? · Search ride', 'کہاں جانا ہے؟ · سرچ کریں')}
-                    </span>
-                  </button>
-
-                  {/* Right: Metallic Gold (+) Button Opening Full Navigation Menu Drawer */}
-                  <button
-                    type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('pr:open-passenger-drawer'))}
-                    aria-label={tr(lang, 'Open Menu', 'مینو کھولیں')}
-                    className="pr-no-3d pr-no-recolor pr-pop-btn relative w-[44px] h-[44px] rounded-full shrink-0 bg-[radial-gradient(circle_at_30%_28%,#FCE28B_0%,#DFB339_52%,#B68514_100%)] border border-[#FFF3C4]/85 text-[#0D0D10] flex items-center justify-center shadow-[0_6px_16px_-4px_rgba(184,134,11,0.58),inset_0_1px_2px_rgba(255,255,255,0.75)] hover:brightness-105 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Plus className="w-5 h-5 stroke-[2.8]" />
-                    {activeTripsCount > 0 && (
-                      <span className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-[#064E3B]" />
-                    )}
-                  </button>
-                </div>
+              {/* High-Sensitivity Voice Mic: Speaks Place & Pops Open Full Matching Search List */}
+              <div className="shrink-0">
+                <VoiceTranscribeButton
+                  lang={lang}
+                  variant={
+                    classicNavBarTone === 'blue'
+                      ? isDark
+                        ? 'on-blue'
+                        : 'on-glass'
+                      : isDark
+                      ? 'on-dark'
+                      : 'on-glass'
+                  }
+                  autoStopOnSilence
+                  title={tr(lang, 'Speak destination (shows matching places)', 'منزل بولیں (تمام لوکیشنز کھلیں گی)')}
+                  onListeningChange={(active) => {
+                    setClassicMicListening(active);
+                    setClassicMicFeedback(
+                      active ? tr(lang, 'Listening… speak place name', 'سن رہا ہے… جگہ کا نام بولیں') : null
+                    );
+                  }}
+                  onInterimTranscript={(interim) => {
+                    setClassicMicFeedback(`"${interim}"`);
+                  }}
+                  onTranscript={(spoken) => {
+                    setClassicMicFeedback(null);
+                    setCourierMode(false);
+                    setClassicStepMode('vehicles');
+                    setStepSheetPos('half');
+                    setLiteMapTarget('dropoff');
+                    setLiteVoiceQuery(spoken);
+                    setLiteSearchFocused(true);
+                    setLiteMapOpen(true);
+                  }}
+                  onError={(msg) => setClassicMicFeedback(msg)}
+                />
               </div>
+
+              {/* Center High-Contrast Glass Search Navigation Trigger */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCourierMode(false);
+                  openSmartRouteSearch(false);
+                }}
+                className="pr-no-3d flex-1 min-w-0 min-h-[42px] px-1.5 flex items-center gap-2 text-start cursor-pointer"
+              >
+                <Search
+                  className={`w-4.5 h-4.5 shrink-0 stroke-[2.5] ${
+                    classicNavBarTone === 'blue'
+                      ? 'text-[#1D4ED8] dark:text-[#FDE68A]'
+                      : 'text-[#8A6100] dark:text-[#F7DC84]'
+                  }`}
+                />
+                <span
+                  className={`block w-full text-[15px] sm:text-[16px] font-extrabold truncate leading-tight ${
+                    classicNavBarTone === 'blue'
+                      ? 'text-[#0C1E4A] dark:text-white'
+                      : 'text-[#0E1118] dark:text-white'
+                  }`}
+                >
+                  {classicMicFeedback ||
+                    tr(lang, 'Where to? · Search ride', 'کہاں جانا ہے؟ · سرچ کریں')}
+                </span>
+              </button>
+
+              {/* Right: Clean Calm Rounded-Square (+) Menu Trigger (Non-bulging) */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('pr:open-passenger-drawer'))}
+                aria-label={tr(lang, 'Open Menu', 'مینو کھولیں')}
+                className={`pr-no-3d pr-no-recolor relative w-[42px] h-[42px] rounded-[13px] shrink-0 flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                  classicNavBarTone === 'blue'
+                    ? 'bg-[#122B6B] dark:bg-gradient-to-b dark:from-[#FBE082] dark:to-[#D9A726] border border-[#93C5FD]/60 dark:border-[#FFF4C8]/85 text-[#F7DC84] dark:text-[#0D0D10] shadow-[0_2px_8px_rgba(12,30,74,0.22)] hover:brightness-110'
+                    : 'bg-[#121622] dark:bg-gradient-to-b dark:from-[#FBE082] dark:to-[#D9A726] border border-[#E5B83B]/75 text-[#F7DC84] dark:text-[#0D0D10] shadow-[0_2px_8px_rgba(13,13,16,0.22)] hover:brightness-110'
+                }`}
+              >
+                <Plus className="w-5 h-5 stroke-[2.6]" />
+                {activeTripsCount > 0 && (
+                  <span className="absolute top-1 end-1 w-2 h-2 rounded-full bg-red-500 ring-1 ring-white/90" />
+                )}
+              </button>
             </div>
-          </div>
+          </nav>
         </div>
         )}
 
@@ -4250,7 +4372,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
           // STEP 1 FOR PRO LITE: CLEAN TOP HOME SCREEN (NO MAP -> TOP VEHICLES GRID -> WIDE SEARCH BAR -> STRAIGHT ACTION BUTTONS -> HISTORY & ROUTES)
           return (
-            <div className="pr-home-canvas flex-1 w-full touch-pan-y bg-[#FAF8F4] dark:bg-[#090B11] text-ds-text">
+            <div className="pr-home-canvas flex-1 w-full touch-pan-y bg-white dark:bg-[#090B11] text-ds-text">
               <div className="max-w-xl mx-auto px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28 space-y-4">
                 {/* Clean Top Bar: PR Emblem + Live Pickup Pill + Reset + Bell */}
                 <div className="flex items-center justify-between gap-2">
@@ -4391,8 +4513,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           }}
                           className={`pr-no-3d pr-pop-btn rounded-2xl border p-2 flex flex-col justify-between text-start transition-all cursor-pointer relative overflow-hidden ${
                             isSelected
-                              ? 'border-[#D4A017] bg-[#FFFDF5] dark:bg-[#1E1A10] ring-1 ring-[#D4A017]/45 shadow-sm'
-                              : 'border-black/8 dark:border-white/10 bg-white dark:bg-[#141722] hover:border-[#D4A017]/55'
+                              ? 'border-[#D4A017] bg-white dark:bg-[#1E1A10] ring-1 ring-[#D4A017]/50 shadow-sm'
+                              : 'border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#141722] hover:border-[#D4A017]/55'
                           }`}
                         >
                           {isSelected && (
@@ -4445,45 +4567,71 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                   </div>
                 </section>
 
-                {/* 2. HIGH-CONTRAST ILLUMINATED EMERALD SEARCH BAR (INSTANT VOICE PLACE LIST + AI) */}
+                {/* 2. ADAPTIVE BLACK / WHITE & LUMINOUS GOLD SEARCH BAR (INSTANT VOICE PLACE LIST + AI) */}
                 <section className="space-y-2.5">
                   <div
                     role="button"
                     tabIndex={0}
                     onClick={() => {
                       setCourierMode(false);
-                      setLiteMapTarget('dropoff');
+                      setLiteMapTarget('pickup');
                       setLiteMapOpen(true);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         setCourierMode(false);
-                        setLiteMapTarget('dropoff');
+                        setLiteMapTarget('pickup');
                         setLiteMapOpen(true);
                       }
                     }}
-                    className="pr-no-3d pr-no-recolor w-full min-h-[58px] rounded-2xl border-2 border-[#34D399]/80 bg-gradient-to-r from-[#065F46] via-[#059669] to-[#047857] px-3.5 py-2.5 flex items-center gap-2.5 shadow-[0_12px_28px_-8px_rgba(5,150,105,0.55),inset_0_1px_0_rgba(255,255,255,0.22)] hover:brightness-105 transition-all cursor-pointer"
+                    className={`pr-no-3d pr-no-recolor w-full min-h-[58px] rounded-2xl border-2 px-3.5 py-2.5 flex items-center gap-2.5 transition-all cursor-pointer ${
+                      isDark
+                        ? 'border-[#E5B83E] bg-gradient-to-r from-[#FFFFFF] via-[#FDFBF5] to-[#F7F1DF] shadow-[0_12px_28px_-8px_rgba(229,184,62,0.42),inset_0_1px_0_rgba(255,255,255,0.9)]'
+                        : 'border-[#E5B83E]/85 bg-gradient-to-r from-[#14161D] via-[#0D0D10] to-[#181A22] shadow-[0_12px_28px_-8px_rgba(13,13,16,0.42),0_0_16px_-6px_rgba(229,184,62,0.28),inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    } hover:brightness-105`}
                   >
-                    <span className="w-9 h-9 rounded-xl bg-white/18 border border-white/30 flex items-center justify-center shrink-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                        isDark
+                          ? 'bg-[#0D0D10] border-[#D4A017]/50'
+                          : 'bg-white/10 border-[#E5B83E]/35'
+                      }`}
+                    >
                       <Search className="w-4.5 h-4.5 text-[#F7DC84] stroke-[2.6]" />
                     </span>
                     <div className="min-w-0 flex-1 text-start">
                       {dropoff ? (
                         <>
-                          <span className="block text-[10px] font-bold text-[#A7F3D0] leading-none">
+                          <span
+                            className={`block text-[10px] font-bold leading-none ${
+                              isDark ? 'text-[#8F6400]' : 'text-[#F5D061]'
+                            }`}
+                          >
                             {tr(lang, 'Drop-off Address', 'منزل کا پتہ')}
                           </span>
-                          <span className="block font-display text-[14.5px] font-extrabold text-white truncate leading-tight mt-0.5">
+                          <span
+                            className={`block font-display text-[14.5px] font-extrabold truncate leading-tight mt-0.5 ${
+                              isDark ? 'text-[#0D0D10]' : 'text-white'
+                            }`}
+                          >
                             {dropoff.label}
                           </span>
                         </>
                       ) : (
                         <>
-                          <span className="block font-display text-[15.5px] font-black text-white truncate leading-tight">
+                          <span
+                            className={`block font-display text-[15.5px] font-black truncate leading-tight ${
+                              isDark ? 'text-[#0D0D10]' : 'text-white'
+                            }`}
+                          >
                             {tr(lang, 'Where to? · Tap to Search', 'کہاں جانا ہے؟ · یہاں سرچ کریں')}
                           </span>
-                          <span className="block text-[11px] font-semibold text-[#D1FAE5] truncate mt-0.5">
+                          <span
+                            className={`block text-[11px] font-semibold truncate mt-0.5 ${
+                              isDark ? 'text-[#52525B]' : 'text-zinc-300'
+                            }`}
+                          >
                             {tr(lang, 'Type or speak any sector, road or landmark', 'کوئی بھی سیکٹر، سڑک یا جگہ لکھیں یا بولیں')}
                           </span>
                         </>
@@ -4500,7 +4648,11 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           setCustomOfferFare(null);
                         }}
                         aria-label={tr(lang, 'Clear drop-off', 'منزل صاف کریں')}
-                        className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center shrink-0 hover:bg-white/30 cursor-pointer"
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                          isDark
+                            ? 'bg-black/10 text-[#0D0D10] hover:bg-black/15'
+                            : 'bg-white/15 text-white hover:bg-white/25'
+                        }`}
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -4524,7 +4676,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                             ? 'bg-red-600 text-white border border-red-200 ring-2 ring-red-400/50 shadow-[0_0_14px_rgba(239,68,68,0.55)] animate-pulse'
                             : liveVoiceState === 'connecting'
                             ? 'bg-amber-400 text-[#111318] border border-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.45)]'
-                            : 'bg-[#032E22] border border-[#F5D061]/90 ring-1 ring-[#34D399]/50 shadow-[0_0_12px_rgba(52,211,153,0.42)] hover:brightness-110'
+                            : isDark
+                            ? 'bg-[#0D0D10] border border-[#D4A017] ring-1 ring-[#D4A017]/40 shadow-[0_0_12px_rgba(212,160,23,0.35)] hover:brightness-110'
+                            : 'bg-[#1D202B] border border-[#F5D061]/90 ring-1 ring-[#E5B83E]/45 shadow-[0_0_12px_rgba(245,208,97,0.35)] hover:brightness-110'
                         }`}
                       >
                         {liveVoiceState === 'connecting' ? (
@@ -4532,7 +4686,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         ) : liveVoiceState === 'live' ? (
                           <PhoneOff className="w-4 h-4 shrink-0" />
                         ) : (
-                          <Sparkles className="w-4 h-4 text-[#F7DC84] shrink-0" />
+                          <AiVoiceFaceIcon
+                            className={`w-[21px] h-[21px] shrink-0 ${lang === 'ur' ? '-scale-x-100' : ''}`}
+                            color="#F7DC84"
+                          />
                         )}
                       </button>
                     )}
@@ -4540,7 +4697,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     <div onClick={(e) => e.stopPropagation()} className="shrink-0">
                       <VoiceTranscribeButton
                         lang={lang}
-                        variant="on-emerald"
+                        variant={isDark ? 'on-light' : 'on-dark'}
                         autoStopOnSilence
                         title={tr(lang, 'Speak destination (opens full place list)', 'منزل بولیں (تمام لوکیشنز کی لسٹ کھلے گی)')}
                         onTranscript={(text) => {

@@ -103,23 +103,23 @@ html[data-theme="classic-ivory"] {
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-urdu: 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Plus Jakarta Sans', sans-serif;
 
-  /* Core Global Design Tokens (PRO RIDER AI Unified Warm Ivory & Obsidian Gold) */
-  --ds-bg: #f7f5ee;
+  /* Core Global Design Tokens (PRO RIDER AI Pure Luminous Snow White & Obsidian Gold) */
+  --ds-bg: #ffffff;
   --ds-surface: #ffffff;
-  --ds-surface-alt: #faf8f2;
+  --ds-surface-alt: #f8fafc;
   --ds-surface-elevated: #ffffff;
-  --ds-surface-warm: #f3efe4;
-  --ds-surface-gold: #fff9e6;
-  --ds-canvas-soft: #f7f5ee;
+  --ds-surface-warm: #f3f5f8;
+  --ds-surface-gold: #fffbeb;
+  --ds-canvas-soft: #ffffff;
 
   --ds-text: #0d0d10;
   --ds-text-muted: #52525b;
   --ds-ink: #0d0d10;
   --ds-on-accent: #0d0d10;
 
-  --ds-border: #ddd5c1;
-  --ds-border-strong: #c9bfaa;
-  --ds-border-warm: #ddd5c1;
+  --ds-border: #e5e7eb;
+  --ds-border-strong: #d1d5db;
+  --ds-border-warm: #e5e7eb;
 
   --ds-gold: #dba92f;
   --ds-gold-bright: #f4c430;
@@ -1683,12 +1683,12 @@ nav.fixed.bottom-0 button:not(.pr-no-3d):active {
 
 @keyframes pr-map-cinema-enter {
   from {
-    opacity: 0.88;
-    transform: perspective(1200px) rotateX(9deg) scale(1.05);
+    opacity: 0.92;
+    transform: translate3d(0, 12px, 0) scale(1.028);
   }
   to {
     opacity: 1;
-    transform: perspective(1200px) rotateX(0deg) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -2215,6 +2215,52 @@ html.dark .pr-sleek-glass-emerald {
   animation: pr-arrow-in-right 1.35s ease-in-out infinite;
 }
 
+/* Slim Luminous Locator Pin Bulb & Ground Contact Ripple (shared across React & Leaflet) */
+@keyframes pr-pin-bulb-pulse {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes pr-pin-ground-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.65);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+}
+
+.pr-pin-bulb-core {
+  animation: pr-pin-bulb-pulse 1.9s ease-in-out infinite;
+}
+
+.pr-pin-ground-ripple {
+  animation: pr-pin-ground-ripple 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.pr-pin-head-pickup {
+  background: radial-gradient(circle at 38% 35%, #6ee7b7 0%, #10b981 48%, #047857 100%);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.72), 0 4px 10px rgba(13, 13, 16, 0.32);
+}
+
+.pr-pin-head-dropoff {
+  background: radial-gradient(circle at 38% 35%, #fda4af 0%, #f43f5e 48%, #be123c 100%);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.72), 0 4px 10px rgba(13, 13, 16, 0.32);
+}
+
+.pr-pin-head-gold {
+  background: radial-gradient(circle at 38% 35%, #fef08a 0%, #f4c430 50%, #b45309 100%);
+  box-shadow: 0 0 12px rgba(244, 196, 48, 0.78), 0 4px 10px rgba(13, 13, 16, 0.35);
+}
+
 html.pr-app-hidden *,
 html.pr-app-hidden *::before,
 html.pr-app-hidden *::after {
@@ -2231,7 +2277,9 @@ html.pr-app-hidden *::after {
   .pr-ribbon-animated,
   .pr-ai-beacon,
   .pr-arrow-in-left,
-  .pr-arrow-in-right {
+  .pr-arrow-in-right,
+  .pr-pin-bulb-core,
+  .pr-pin-ground-ripple {
     animation: none !important;
   }
 }

@@ -769,13 +769,16 @@ export function attachWebSocketServer(httpServer: HttpServer) {
   return wss;
 }
 
-export function emitToUser(userId: string, role: UserRole, event: string, data: unknown) {
+export function emitToUser(userId: string, role: UserRole, event: string, data: unknown): number {
   const payload = JSON.stringify({ event, data });
+  let sentCount = 0;
   for (const c of clients) {
     if (c.userId === userId && c.role === role && c.ws.readyState === WebSocket.OPEN) {
       c.ws.send(payload);
+      sentCount += 1;
     }
   }
+  return sentCount;
 }
 
 export function emitToRole(role: UserRole, event: string, data: unknown) {

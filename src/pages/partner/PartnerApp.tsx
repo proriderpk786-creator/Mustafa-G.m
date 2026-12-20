@@ -98,7 +98,12 @@ import {
   unlockRideBellAudio,
   type RideBellSoundId,
 } from '../../utils/rideBell';
-import { isInstantBookingExpired, isRidePurged, isScheduledPendingExpired } from '../../utils/bookingExpiry';
+import {
+  isInstantBookingExpired,
+  isRidePurged,
+  isScheduledPendingExpired,
+  parseBookingCreatedMs,
+} from '../../utils/bookingExpiry';
 import { isMonthlyPickAndDropRide, isRideEligibleForPartner } from '../../utils/fleetCategory';
 import { enableInAppNotifications, requestAppPermission } from '../../utils/permissions';
 import { subscribeBrowserWebPush, syncWebPushDeviceState } from '../../utils/webPushClient';
@@ -503,6 +508,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   profileRef.current = profile;
   const tripsRef = useRef(trips);
   tripsRef.current = trips;
+  const availableRidesRef = useRef(availableRides);
+  availableRidesRef.current = availableRides;
+  const myPartnerTripsRef = useRef(myPartnerTrips);
+  myPartnerTripsRef.current = myPartnerTrips;
   const adminCallAlertEnabled =
     config?.driverCallAlertEnabled !== false && config?.uiControls?.driverCallAlertEnabled !== false;
   const rawAdminRingSec = Number(
@@ -1682,6 +1691,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
     const cloudOpenIds = new Set(cloudOpenBookings.map((cb) => cb.id));
 
+    if (ridesSyncReady) {
+      requestsHydratedRef.current = true;
+    }
+
     setRequests((prev) => {
       if (token.startsWith('pr_fb_') && ridesSyncReady) {
         return cloudOpenBookings.sort((a, b) =>
@@ -1978,6 +1991,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
 
     try {
+      if (isLocalOnlySessionToken(token)) {
+        throw new Error('local_only_session_fallback');
+      }
       const [profRes, reqRes, tripRes, earnRes, ntRes, tkRes] = await Promise.all([
         apiRequest<{ user: User; partnerProfile: PartnerProfile; documents: PartnerDocument[] }>('/api/partner/profile', {
           role: 'partner',
@@ -2068,7 +2084,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           partnerAcceptLowerCategories: resolvedPartnerProf?.accept_lower_categories !== 0,
         });
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
-      const cloudBookings = availableRides
+      const cloudBookings = availableRidesRef.current
         .map(mapAvailableRideToBooking)
         .filter(
           (cb) =>
@@ -2107,7 +2123,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       });
 
       const apiTripsList = Array.isArray(tripRes?.trips) ? tripRes.trips : [];
-      const cloudTrips = myPartnerTrips.map(mapAvailableRideToBooking);
+      const cloudTrips = myPartnerTripsRef.current.map(mapAvailableRideToBooking);
       const mergedTripsMap = new Map<string, Booking>();
       for (const tItem of apiTripsList) {
         if (tItem?.id && !isRidePurged(tItem)) mergedTripsMap.set(tItem.id, tItem);
@@ -2287,7 +2303,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
         // Strictly populate from global Firestore cloud listeners filtered by exact partner vehicle category
         setRequests(
-          availableRides
+          availableRidesRef.current
             .map(mapAvailableRideToBooking)
             .filter(
               (b) =>
@@ -2307,7 +2323,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             )
         );
         requestsHydratedRef.current = true;
-        setTrips(myPartnerTrips.map(mapAvailableRideToBooking).filter((tItem) => !isRidePurged(tItem)));
+        setTrips(myPartnerTripsRef.current.map(mapAvailableRideToBooking).filter((tItem) => !isRidePurged(tItem)));
         setEarnings((prev) => ({
           ...prev,
           availableBalancePkr:
@@ -2369,8 +2385,6 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   }, [
     token,
     firebaseUser,
-    availableRides,
-    myPartnerTrips,
     myWalletCloud,
     myTopupRequestsCloud,
     loadDemand,
@@ -2419,14 +2433,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     return () => clearInterval(pruneTimer);
   }, [token]);
 
-  // Trigger audible Ride Bell + browser notification when new passenger requests arrive (never on initial startup load)
+  // Trigger audible Ride Bell + browser notification when new passenger requests arrive (never on stale historical loads)
   useEffect(() => {
     if (!token) {
       seenRequestIdsRef.current = null;
       requestsHydratedRef.current = false;
       return;
     }
-    if (!requestsHydratedRef.current) {
+    if (!requestsHydratedRef.current && !ridesSyncReady) {
       return;
     }
     if (seenRequestIdsRef.current === null) {
@@ -2436,8 +2450,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         const parsed = raw ? JSON.parse(raw) : [];
         if (Array.isArray(parsed)) persistedSeen = parsed.map(String);
       } catch {}
-      seenRequestIdsRef.current = new Set([...persistedSeen, ...requests.map((r) => r.id)]);
-      return;
+      const nowMs = Date.now();
+      // Only treat rides older than 25s as historical on startup so a brand-new incoming ride booked right now still rings
+      const historicalIds = requests
+        .filter((r) => {
+          const createdMs = parseBookingCreatedMs(r.created_at);
+          return !Number.isFinite(createdMs) || nowMs - createdMs > 25000;
+        })
+        .map((r) => r.id);
+      seenRequestIdsRef.current = new Set([...persistedSeen, ...historicalIds]);
+      const freshOnHydration = requests.some((r) => !seenRequestIdsRef.current!.has(r.id));
+      if (!freshOnHydration) {
+        return;
+      }
     }
     const newlyArrived = requests.filter(
       (r) =>
@@ -2478,6 +2503,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           setIncomingRideNotice(latest);
           setTab('requests');
+          if (bellSoundRef.current !== 'muted') {
+            playRideBell(bellSoundRef.current, adminRingMsRef.current);
+          }
         }
         sendRideBrowserNotification(
           `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
@@ -2500,7 +2528,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
     }
-  }, [requests, token]);
+  }, [requests, token, ridesSyncReady]);
 
   const wsRef = useRoleWebSocket('partner', token, (event, data) => {
     const hasActiveTripNow = (tripsRef.current || []).some((tItem) =>
@@ -2753,8 +2781,34 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
     }
 
+    // Apply optimistic online state BEFORE pushing GPS/Firestore presence so profileRef.current.is_online is immediately accurate
+    const updatedProfile = { ...profile, is_online: nextOnline ? 1 : 0 };
+    const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id);
+    profileRef.current = updatedProfile;
+    setProfile(updatedProfile);
+    writeStoredPartnerProfile(storageUid, updatedProfile);
+
     // Feature Activation Point: Going Online requires Live Location & Notifications
     if (nextOnline) {
+      // Immediately publish online presence to Firestore using last known or city center coords so passenger map sees captain right away
+      const fallbackLat = Number.isFinite(Number(profile.current_lat)) && Math.abs(Number(profile.current_lat)) > 0.01
+        ? Number(profile.current_lat)
+        : 33.6844;
+      const fallbackLng = Number.isFinite(Number(profile.current_lng)) && Math.abs(Number(profile.current_lng)) > 0.01
+        ? Number(profile.current_lng)
+        : 73.0479;
+      void updateOnlinePartnerLocationInFirestore({
+        displayName: user?.full_name || firebaseUser?.displayName || 'Pro Partner',
+        vehicleName: updatedProfile.vehicle_name || '',
+        vehicleCategoryId: updatedProfile.vehicle_category_id || '',
+        city: updatedProfile.operating_city || user?.city || 'Islamabad',
+        lat: fallbackLat,
+        lng: fallbackLng,
+        isOnline: true,
+        instantEnabled: updatedProfile.instant_booking_enabled !== 0,
+        isBusy: false,
+      });
+
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
@@ -2812,11 +2866,6 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         isLoggedIn: true,
       });
     }
-
-    const updatedProfile = { ...profile, is_online: nextOnline ? 1 : 0 };
-    const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id);
-    setProfile(updatedProfile);
-    writeStoredPartnerProfile(storageUid, updatedProfile);
 
     try {
       await apiRequest('/api/partner/availability', {

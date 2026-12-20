@@ -17,7 +17,6 @@ import {
   LogOut,
   MapPin,
   Menu,
-  Mic,
   Package,
   PhoneCall,
   Route as RouteIcon,
@@ -86,6 +85,7 @@ import {
   isNotFoundOrOfflineError,
   isSessionRejectedError,
   purgeNonMatchingRoleStorage,
+  refreshSessionTokenFromFirebase,
   resolveStorageUid,
   setExplicitLogout,
   setLastActivePortal,
@@ -1409,6 +1409,41 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   const loadAll = useCallback(async () => {
     if (!token) return;
+    if (isLocalOnlySessionToken(token)) {
+      if (!authReady) return;
+      let upgradedToken: string | null = null;
+      if (firebaseUser) {
+        upgradedToken = await refreshSessionTokenFromFirebase('passenger');
+      }
+      if (!upgradedToken || isLocalOnlySessionToken(upgradedToken)) {
+        const activeUserId = user?.id || getStoredRoleUser<User>('passenger')?.id;
+        const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, activeUserId);
+        const cloudMapped = Array.isArray(myPassengerRides) ? myPassengerRides.map(mapAvailableRideToBooking) : [];
+        const local = readLocalPassengerBookings(storageUid, [activeUserId]);
+        const mergedMap = new Map<string, Booking>();
+        for (const b of local) {
+          if (b?.id) mergedMap.set(b.id, b);
+        }
+        for (const cb of cloudMapped) {
+          if (cb?.id) mergedMap.set(cb.id, mergeBookingPreservingProgression(mergedMap.get(cb.id), cb));
+        }
+        setBookings(
+          Array.from(mergedMap.values())
+            .filter((b) => !isPassengerRideRetentionExpired(b))
+            .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+        );
+        setUser((prev) => prev || getStoredRoleUser<User>('passenger', storageUid));
+        if (myWalletCloud || myTopupRequestsCloud.length > 0) {
+          setWallet((prev) => ({
+            ...prev,
+            balancePkr: myWalletCloud?.role === 'passenger' ? Number(myWalletCloud.balancePkr || 0) : prev.balancePkr,
+            transactions: mergePassengerWalletTransactions(prev.transactions, myTopupRequestsCloud),
+          }));
+        }
+        void loadDemand();
+        return;
+      }
+    }
     const [meRes, bkRes, wlRes, ntRes, tkRes] = await Promise.allSettled([
       apiRequest<{ user: User }>('/api/auth/me', { role: 'passenger' }),
       apiRequest<{ bookings: Booking[] }>('/api/passenger/bookings', { role: 'passenger' }),
@@ -1564,11 +1599,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     void loadDemand();
   }, [
     token,
+    authReady,
     loadDemand,
     lang,
     user?.id,
     user?.firebase_uid,
-    firebaseUser?.uid,
+    firebaseUser,
     myPassengerRides,
     myWalletCloud,
     myTopupRequestsCloud,
@@ -1576,11 +1612,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   useEffect(() => {
     if (token) {
+      if (isLocalOnlySessionToken(token) && !authReady) return;
       loadAll();
     } else {
       void loadDemand();
     }
-  }, [token, loadAll, loadDemand]);
+  }, [token, authReady, loadAll, loadDemand]);
 
   // Real-time cloud sync when partner accepts or progresses a ride in Firestore
   useEffect(() => {
@@ -2190,8 +2227,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             ? `pr-no-3d fixed top-0 left-0 right-0 md:left-64 z-30 px-4 sm:px-6 h-15 flex items-center justify-between gap-2 border-b backdrop-blur-2xl transition-colors ${
                 isClassicHome
                   ? isDark
-                    ? 'bg-[#0B0D14]/92 border-white/[0.08] text-white'
-                    : 'bg-white/95 border-black/[0.06] text-[#111318] shadow-[0_2px_14px_-6px_rgba(17,19,24,0.06)]'
+                    ? 'bg-[#0B0D14]/72 border-white/[0.08] text-white'
+                    : 'bg-white/72 border-black/[0.06] text-[#111318] shadow-[0_2px_14px_-6px_rgba(17,19,24,0.06)]'
                   : isDark
                   ? 'bg-[#090A0E]/55 border-white/[0.08] text-white'
                   : 'bg-[#FFFDF9]/55 border-black/[0.06] text-[#0D0D10]'
@@ -2337,7 +2374,30 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس')}
                 className="md:hidden pr-no-3d pr-no-recolor pr-pop-btn h-9 px-3 rounded-full border-2 border-emerald-200 bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600 text-white text-ds-2xs sm:text-xs font-extrabold inline-flex items-center gap-1 shrink-0 shadow-[0_8px_22px_rgba(16,185,129,0.52)] ring-2 ring-emerald-400/35"
               >
-                <Mic className="w-3.5 h-3.5 shrink-0" />
+                <svg
+                  viewBox="0 0 32 32"
+                  fill="none"
+                  aria-hidden="true"
+                  className={`w-[18px] h-[18px] shrink-0 ${lang === 'ur' ? '-scale-x-100' : ''}`}
+                >
+                  <path
+                    d="M12.5 8.2C14.8 8.2 16.4 9.7 16.7 11.7L17.9 13.7C18.2 14.2 17.9 14.9 17.3 15.1L16.7 15.3V16.9C16.7 18.2 15.7 19.2 14.4 19.2H13.4V20.8C13.4 21.8 14.5 22.6 15.8 23.2L17.2 23.8"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M11.6 10.2C9.5 10.6 8.2 12.6 8.6 14.9C8.9 16.5 9.9 17.8 10.6 19.3C10.9 20.1 10.2 21.8 8.5 23.1"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M20.2 13.2C21 14 21 15.4 20.2 16.2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  <path d="M22.5 11.4C24 13.1 24 16.3 22.5 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  <path d="M24.8 9.8C26.8 12.4 26.8 17 24.8 19.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.9" />
+                </svg>
                 <span>{tr(lang, 'AI', 'اے آئی')}</span>
               </button>
             )}

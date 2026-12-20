@@ -254,6 +254,8 @@ export type TripTypeLayoutId = 'dark_gold_glow' | 'classic';
 
 export type DriverSurfaceStyleId = 'default' | 'obsidian_gold' | 'studio_clean';
 
+export type ClassicNavBarToneId = 'glass' | 'blue' | 'gold';
+
 export interface UiControlsConfig {
   aiAssistantEnabled: boolean;
   aiPassengerEnabled: boolean;
@@ -284,6 +286,7 @@ export interface UiControlsConfig {
   passengerHomeModeLayout?: PassengerHomeModeLayoutId;
   passengerHomeStyle?: PassengerHomeStyleId;
   enabledPassengerHomeStyles?: PassengerHomeStyleId[];
+  classicNavBarTone?: ClassicNavBarToneId;
   driverHomeStyle?: DriverHomeStyleId;
   fleetStepLayout?: FleetStepLayoutId;
   timePickerLayout?: TimePickerLayoutId;

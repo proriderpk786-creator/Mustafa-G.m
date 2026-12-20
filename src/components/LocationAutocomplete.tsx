@@ -3,7 +3,12 @@ import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import { Clock, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import type { Language, MapPoint } from '../types';
 import { apiRequest } from '../utils/api';
-import { isGoogleMapsEnabled } from '../utils/mapsConfig';
+import {
+  isGoogleClientMapsBlocked,
+  isGoogleMapsEnabled,
+  isLikelyGoogleBillingOrAuthError,
+  markGoogleClientMapsBlocked,
+} from '../utils/mapsConfig';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
 export interface RecentPlaceOption {
@@ -48,8 +53,68 @@ interface SearchOption {
   suggestion?: google.maps.places.AutocompleteSuggestion;
 }
 
-export async function reverseGeocodePakistan(lat: number, lng: number): Promise<string> {
-  // 1. Backend /api/map/reverse proxy (uses Google Geocoding REST API when enabled, with Nominatim fallback; avoids browser Geocoder errors)
+const reverseGeocodeInFlight = new Map<string, Promise<string>>();
+const reverseGeocodeCache = new Map<string, { label: string; ts: number }>();
+
+const PAKISTAN_LOCAL_AREAS: Array<{ label: string; lat: number; lng: number; maxKm: number }> = [
+  { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485, maxKm: 3.2 },
+  { label: 'Sector F-6 Markaz, Islamabad', lat: 33.7294, lng: 73.0751, maxKm: 2.5 },
+  { label: 'Sector F-7 Markaz, Islamabad', lat: 33.7215, lng: 73.0566, maxKm: 2.4 },
+  { label: 'Sector F-8 Markaz, Islamabad', lat: 33.7115, lng: 73.0414, maxKm: 2.5 },
+  { label: 'Sector F-10 Markaz, Islamabad', lat: 33.6968, lng: 73.0125, maxKm: 2.6 },
+  { label: 'Sector F-11 Markaz, Islamabad', lat: 33.6838, lng: 72.9892, maxKm: 2.8 },
+  { label: 'Sector E-11, Islamabad', lat: 33.7014, lng: 72.9766, maxKm: 3.2 },
+  { label: 'Sector D-12 Markaz, Islamabad', lat: 33.7031, lng: 72.9482, maxKm: 3.8 },
+  { label: 'Sector G-6 / Aabpara, Islamabad', lat: 33.7165, lng: 73.0894, maxKm: 2.5 },
+  { label: 'Sector G-7, Islamabad', lat: 33.7019, lng: 73.0652, maxKm: 2.4 },
+  { label: 'Sector G-8 / PIMS, Islamabad', lat: 33.7056, lng: 73.0558, maxKm: 2.4 },
+  { label: 'Sector G-9 Markaz, Islamabad', lat: 33.6892, lng: 73.0355, maxKm: 2.5 },
+  { label: 'Sector G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0155, maxKm: 2.5 },
+  { label: 'Sector G-11 Markaz, Islamabad', lat: 33.6682, lng: 72.9968, maxKm: 2.6 },
+  { label: 'Sector G-13, Islamabad', lat: 33.6531, lng: 72.9612, maxKm: 3.2 },
+  { label: 'Sector H-8 / Zero Point, Islamabad', lat: 33.6876, lng: 73.0659, maxKm: 2.5 },
+  { label: 'Sector I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.5 },
+  { label: 'Sector I-9, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.5 },
+  { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.6 },
+  { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.5 },
+  { label: 'Khanna Dak / Lehtrar Road, Islamabad', lat: 33.6352, lng: 73.1280, maxKm: 3.0 },
+  { label: 'Ghauri Town, Islamabad', lat: 33.6195, lng: 73.1335, maxKm: 3.2 },
+  { label: 'Koral Chowk, Islamabad', lat: 33.6062, lng: 73.1242, maxKm: 3.0 },
+  { label: 'Gulberg Greens, Islamabad', lat: 33.6058, lng: 73.1642, maxKm: 4.5 },
+  { label: 'Chak Shahzad, Islamabad', lat: 33.6625, lng: 73.1495, maxKm: 4.2 },
+  { label: 'Bani Gala, Islamabad', lat: 33.7132, lng: 73.1538, maxKm: 4.2 },
+  { label: 'PWD Housing Society, Islamabad', lat: 33.5683, lng: 73.1449, maxKm: 3.0 },
+  { label: 'Korang Town, Islamabad', lat: 33.5635, lng: 73.1325, maxKm: 2.8 },
+  { label: 'Soan Garden, Islamabad', lat: 33.5502, lng: 73.1525, maxKm: 3.2 },
+  { label: 'DHA Phase 2, Islamabad', lat: 33.5284, lng: 73.1582, maxKm: 4.5 },
+  { label: 'Islamabad International Airport', lat: 33.5602, lng: 72.8526, maxKm: 6.5 },
+  { label: 'Satellite Town, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.8 },
+  { label: 'Saddar / Murree Road, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.8 },
+  { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.5 },
+  { label: 'Bahria Town Phase 4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.2 },
+  { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.8 },
+  { label: 'Bahria Town Phase 8, Rawalpindi', lat: 33.4892, lng: 73.0885, maxKm: 5.5 },
+  { label: 'Gulberg III, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 6.0 },
+  { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298, maxKm: 12.0 },
+];
+
+function nearestPakistanAreaLabel(lat: number, lng: number): string {
+  let best: { label: string; distKm: number } | null = null;
+  for (const area of PAKISTAN_LOCAL_AREAS) {
+    const dLat = (lat - area.lat) * 111.32;
+    const dLng = (lng - area.lng) * 111.32 * Math.cos((lat * Math.PI) / 180);
+    const distKm = Math.hypot(dLat, dLng);
+    if (distKm <= area.maxKm && (!best || distKm < best.distKm)) {
+      best = { label: area.label, distKm };
+    }
+  }
+  if (best) return best.distKm <= 0.8 ? best.label : `Near ${best.label}`;
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+}
+
+async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<string> {
+  // 1. Backend /api/map/reverse proxy (Google -> Nominatim -> Photon -> BigDataCloud -> nearest area)
+  let serverFallbackLabel = '';
   try {
     const rev = await apiRequest<{ label: string; provider?: string }>(
       `/api/map/reverse?lat=${lat}&lng=${lng}`,
@@ -57,20 +122,23 @@ export async function reverseGeocodePakistan(lat: number, lng: number): Promise<
     );
     if (
       rev?.label &&
-      rev.provider !== 'fallback' &&
       !rev.label.includes('Main Street, Sector Area') &&
+      !rev.label.includes('Main Road Location') &&
       !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())
     ) {
-      return rev.label;
+      if (rev.provider && rev.provider !== 'fallback') {
+        return rev.label;
+      }
+      serverFallbackLabel = rev.label;
     }
   } catch {
-    // Fallback to direct Nominatim below
+    // Fallback to browser providers below
   }
 
-  // 3. Direct OpenStreetMap Nominatim reverse geocoding (real road/colony/sector name)
+  // 2. Direct OpenStreetMap Nominatim reverse geocoding (real road/colony/sector name)
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? window.setTimeout(() => controller.abort(), 5000) : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 4500) : null;
     const nomRes = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`,
       {
@@ -103,17 +171,102 @@ export async function reverseGeocodePakistan(lat: number, lng: number): Promise<
       }
     }
   } catch {
-    // Region fallback below
+    // Fall through to Photon
   }
 
-  if (lat >= 33.50 && lat <= 33.80 && lng >= 72.95 && lng <= 73.20) {
-    if (lat >= 33.68 && lat <= 33.74 && lng >= 73.02 && lng <= 73.10) return 'Blue Area / Jinnah Avenue, Islamabad';
-    if (lat >= 33.68 && lat <= 33.72 && lng >= 73.05 && lng <= 73.08) return 'Hanna Road, Near PIMS Hospital, Islamabad';
-    if (lat >= 33.63 && lat <= 33.67 && lng >= 73.04 && lng <= 73.08) return 'Faizabad Interchange, Islamabad';
-    if (lat >= 33.55 && lat <= 33.64 && lng >= 73.02 && lng <= 73.07) return 'Saddar / Murree Road, Rawalpindi';
-    return 'Islamabad Capital Territory';
+  // 3. Photon (Komoot) direct reverse geocoder
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 4000) : null;
+    const pRes = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`, {
+      headers: { Accept: 'application/json' },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (timer !== null) window.clearTimeout(timer);
+    if (pRes.ok) {
+      const pData = (await pRes.json()) as {
+        features?: Array<{
+          properties?: { name?: string; street?: string; district?: string; locality?: string; city?: string };
+        }>;
+      };
+      const props = pData?.features?.[0]?.properties;
+      if (props) {
+        const pParts = [
+          props.name && !/^\d+$/.test(props.name) ? props.name : '',
+          props.street || '',
+          props.district || props.locality || '',
+          props.city || '',
+        ]
+          .map((s) => String(s || '').trim())
+          .filter(Boolean);
+        const uniquePhoton = pParts.filter((p, idx) => pParts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx);
+        if (uniquePhoton.length > 0) {
+          return uniquePhoton.slice(0, 3).join(', ');
+        }
+      }
+    }
+  } catch {
+    // Fall through to BigDataCloud
   }
-  return 'Main Road Location, Pakistan';
+
+  // 4. BigDataCloud free reverse geocoder
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
+    const bRes = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`,
+      {
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : {}),
+      }
+    );
+    if (timer !== null) window.clearTimeout(timer);
+    if (bRes.ok) {
+      const bdc = (await bRes.json()) as { locality?: string; city?: string };
+      const bParts = [bdc.locality || '', bdc.city || '']
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      const uniqueBdc = bParts.filter((p, idx) => pPartsClean(bParts, p, idx));
+      if (uniqueBdc.length > 0) {
+        return uniqueBdc.join(', ');
+      }
+    }
+  } catch {
+    // Fall through
+  }
+
+  return serverFallbackLabel || nearestPakistanAreaLabel(lat, lng);
+}
+
+function pPartsClean(arr: string[], p: string, idx: number): boolean {
+  return arr.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx;
+}
+
+export async function reverseGeocodePakistan(lat: number, lng: number): Promise<string> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return '';
+  }
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cached = reverseGeocodeCache.get(key);
+  if (cached && Date.now() - cached.ts < 45_000) {
+    return cached.label;
+  }
+  const existing = reverseGeocodeInFlight.get(key);
+  if (existing) {
+    return existing;
+  }
+  const pending = resolveReverseGeocodeLabel(lat, lng)
+    .then((label) => {
+      if (label) {
+        reverseGeocodeCache.set(key, { label, ts: Date.now() });
+      }
+      return label;
+    })
+    .finally(() => {
+      reverseGeocodeInFlight.delete(key);
+    });
+  reverseGeocodeInFlight.set(key, pending);
+  return pending;
 }
 
 const RAW_COORDS_RE = /^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/;
@@ -244,7 +397,12 @@ const LocationAutocompleteInner: React.FC<
 
       // 1. Primary: Official Google Maps Places API (New) AutocompleteSuggestion
       try {
-        if (hasGoogleKey && placesLib?.AutocompleteSuggestion && placesLib?.AutocompleteSessionToken) {
+        if (
+          hasGoogleKey &&
+          !isGoogleClientMapsBlocked() &&
+          placesLib?.AutocompleteSuggestion &&
+          placesLib?.AutocompleteSessionToken
+        ) {
           if (!sessionTokenRef.current) {
             sessionTokenRef.current = new placesLib.AutocompleteSessionToken();
           }
@@ -270,8 +428,11 @@ const LocationAutocompleteInner: React.FC<
             return;
           }
         }
-      } catch {
-        // Fall through to backend Google Places Text Search proxy
+      } catch (placesErr) {
+        if (isLikelyGoogleBillingOrAuthError(placesErr)) {
+          markGoogleClientMapsBlocked('places_autocomplete');
+        }
+        // Fall through to backend Google Places / Nominatim search proxy
       }
 
       // 2. Secondary: Backend proxy backed by Google Places API (New) places:searchText
@@ -324,7 +485,10 @@ const LocationAutocompleteInner: React.FC<
           setLoading(false);
           return;
         }
-      } catch {
+      } catch (placeDetailsErr) {
+        if (isLikelyGoogleBillingOrAuthError(placeDetailsErr)) {
+          markGoogleClientMapsBlocked('places_details');
+        }
         setErrorMsg('Unable to resolve place details right now.');
       } finally {
         setLoading(false);

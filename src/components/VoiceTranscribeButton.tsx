@@ -15,7 +15,7 @@ interface VoiceTranscribeButtonProps {
   onListeningChange?: (listening: boolean) => void;
   onError?: (message: string) => void;
   title?: string;
-  variant?: 'default' | 'on-emerald';
+  variant?: 'default' | 'on-emerald' | 'on-dark' | 'on-light' | 'on-blue' | 'on-glass';
 }
 
 // High-sensitivity thresholds so even soft mobile speech is picked up cleanly
@@ -446,8 +446,14 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
           ? 'bg-red-600 text-white ring-2 ring-red-400/60 shadow-[0_0_14px_rgba(239,68,68,0.55)] animate-pulse'
           : transcribing
           ? 'bg-amber-200 text-[#111318]'
-          : variant === 'on-emerald'
-          ? 'bg-white/18 hover:bg-white/28 text-white border border-white/35'
+          : variant === 'on-emerald' || variant === 'on-blue'
+          ? 'bg-white/20 hover:bg-white/30 text-white border border-white/40'
+          : variant === 'on-glass'
+          ? 'bg-white/55 hover:bg-white/75 text-[#0E1118] border border-black/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
+          : variant === 'on-dark'
+          ? 'bg-[#1D202B]/80 hover:bg-[#272B38] text-[#F7DC84] border border-[#E5B83E]/50'
+          : variant === 'on-light'
+          ? 'bg-[#111318] hover:bg-[#1E222D] text-[#F7DC84] border border-[#D4A017]/55'
           : isDark
           ? 'text-zinc-200 hover:text-ds-gold-bright hover:bg-zinc-800 border border-zinc-700'
           : 'text-zinc-700 hover:text-ds-text hover:bg-zinc-100 border border-zinc-200'

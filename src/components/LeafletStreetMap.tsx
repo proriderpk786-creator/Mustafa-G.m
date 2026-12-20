@@ -3,6 +3,12 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapPoint, DemandHotspot } from '../types';
 import { normalizeFleetCategoryId } from '../utils/fleetCategory';
+import {
+  formatShortCaptainName,
+  getTopDownVehicleSvgMarkup,
+  resolveMapVehicleKind,
+  resolveMarkerHeadingDeg,
+} from '../utils/mapVehicleSvg';
 import { fetchRoadRoute } from '../utils/roadRoute';
 
 interface LeafletStreetMapProps {
@@ -123,9 +129,12 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     lng: Number.isFinite(center[1]) ? center[1] : 73.0479,
   });
   const programmaticUntilRef = useRef<number>(0);
+  const isDraggingRef = useRef<boolean>(false);
+  const centerPinModeRef = useRef<boolean>(centerPinMode);
   const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
   const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
 
+  centerPinModeRef.current = centerPinMode;
   onPartnerSelectRef.current = onPartnerSelect;
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
@@ -146,7 +155,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         : Number.isFinite(center[1])
         ? center[1]
         : 73.0479;
-    const startZoom = cinematicIntro && !searchingRadarPickup ? Math.max(14, zoom - 1.2) : zoom;
+    const startZoom = cinematicIntro && !searchingRadarPickup ? Math.max(12.2, zoom - 2.8) : zoom;
     const startLat = initialLat;
     const startLng = initialLng;
 
@@ -168,16 +177,30 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     radarLayerRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
+      if (centerPinModeRef.current && onCenterChangeRef.current) {
+        programmaticUntilRef.current = 0;
+        syncedCenterRef.current = { lat: e.latlng.lat, lng: e.latlng.lng };
+        map.panTo([e.latlng.lat, e.latlng.lng], { animate: true, duration: 0.25 });
+        onCenterChangeRef.current(e.latlng.lat, e.latlng.lng);
+        return;
+      }
       onMapPickRef.current?.(e.latlng.lat, e.latlng.lng);
     });
 
     map.on('dragstart', () => {
+      isDraggingRef.current = true;
+      programmaticUntilRef.current = 0;
+      try {
+        map.stop();
+      } catch {
+        // ignore stop errors
+      }
       onMoveStateChangeRef.current?.(true);
     });
 
     map.on('dragend', () => {
+      isDraggingRef.current = false;
       onMoveStateChangeRef.current?.(false);
-      if (Date.now() < programmaticUntilRef.current) return;
       const c = map.getCenter();
       syncedCenterRef.current = { lat: c.lat, lng: c.lng };
       onCenterChangeRef.current?.(c.lat, c.lng);
@@ -190,21 +213,25 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       try {
         map.invalidateSize({ pan: false });
         if (cinematicIntro && !searchingRadarPickup) {
-          setGlidePinPhase('gliding');
+          if (!centerPinMode) setGlidePinPhase('gliding');
           introTimer = window.setTimeout(() => {
             if (!mapInstanceRef.current) return;
-            programmaticUntilRef.current = Date.now() + 950;
+            programmaticUntilRef.current = Date.now() + 980;
             syncedCenterRef.current = { lat: initialLat, lng: initialLng };
             map.flyTo([initialLat, initialLng], zoom, {
               animate: true,
-              duration: 0.85,
-              easeLinearity: 0.14,
+              duration: 0.78,
+              easeLinearity: 0.16,
             });
             glideTimerRef.current = window.setTimeout(() => {
-              setGlidePinPhase('landed');
-              glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 440);
-            }, 850);
-          }, 60);
+              if (!centerPinMode) {
+                setGlidePinPhase('landed');
+                glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 320);
+              } else {
+                setGlidePinPhase('idle');
+              }
+            }, 780);
+          }, 50);
         }
       } catch {
         // ignore
@@ -334,30 +361,39 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     try {
       programmaticUntilRef.current = Date.now() + 920;
       syncedCenterRef.current = { lat: targetLat, lng: targetLng };
-      setGlidePinPhase('gliding');
+      if (!centerPinMode) setGlidePinPhase('gliding');
       map.flyTo([targetLat, targetLng], targetZoom, {
         animate: true,
         duration: 0.65,
         easeLinearity: 0.16,
       });
       glideTimerRef.current = window.setTimeout(() => {
-        setGlidePinPhase('landed');
-        glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 440);
+        if (!centerPinMode) {
+          setGlidePinPhase('landed');
+          glideTimerRef.current = window.setTimeout(() => setGlidePinPhase('idle'), 320);
+        } else {
+          setGlidePinPhase('idle');
+        }
       }, 660);
     } catch {
       map.setView([targetLat, targetLng], targetZoom);
       setGlidePinPhase('idle');
     }
-  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom, searchingRadarPickup]);
+  }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom, searchingRadarPickup, centerPinMode]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !centerPinMode || searchingRadarPickup) return;
+    if (!map || !centerPinMode || searchingRadarPickup || isDraggingRef.current) return;
     const targetLat = Number(center[0]);
     const targetLng = Number(center[1]);
     if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng)) return;
     const prev = syncedCenterRef.current;
-    if (Math.abs(prev.lat - targetLat) < 0.00012 && Math.abs(prev.lng - targetLng) < 0.00012) return;
+    const cur = map.getCenter();
+    const matchesSynced =
+      Math.abs(prev.lat - targetLat) < 0.00018 && Math.abs(prev.lng - targetLng) < 0.00018;
+    const matchesMap =
+      Math.abs(cur.lat - targetLat) < 0.00018 && Math.abs(cur.lng - targetLng) < 0.00018;
+    if (matchesSynced || matchesMap) return;
     programmaticUntilRef.current = Date.now() + 600;
     syncedCenterRef.current = { lat: targetLat, lng: targetLng };
     map.flyTo([targetLat, targetLng], Math.max(15, map.getZoom() || zoom || 15), {
@@ -381,58 +417,120 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       const pLat = Number(pickup.lat);
       const pLng = Number(pickup.lng);
       latLngs.push([pLat, pLng]);
-      const greenIcon = L.divIcon({
-        className: 'custom-div-icon',
-        html: `<div style="background-color:#16a34a;width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 4px 10px rgba(0,0,0,0.38);"></div>`,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-      });
-      L.marker([pLat, pLng], { icon: greenIcon })
-        .addTo(layerGroup)
-        .bindPopup(`<b>Pickup:</b> ${escapeHtml(pickup.label || 'Pickup Location')}`);
+      if (glidePinPhase === 'idle' && !centerPinMode) {
+        const greenIcon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="position:relative;width:28px;height:44px;pointer-events:auto;">
+            <div style="position:absolute;left:14px;top:40px;width:0;height:0;">
+              <span class="pr-pin-ground-ripple" style="position:absolute;left:0;top:0;width:16px;height:16px;border-radius:9999px;border:1px solid rgba(52,211,153,0.85);background:rgba(52,211,153,0.2);"></span>
+              <span style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:7px;height:7px;border-radius:9999px;background:#10b981;border:1.5px solid #ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.35);"></span>
+              <div style="position:absolute;left:0;bottom:0;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;">
+                <div class="pr-pin-head-pickup" style="width:22px;height:22px;border-radius:9999px;border:1.75px solid #ffffff;display:flex;align-items:center;justify-content:center;">
+                  <span class="pr-pin-bulb-core" style="width:8px;height:8px;border-radius:9999px;background:#ffffff;box-shadow:0 0 8px 2px rgba(255,255,255,0.95);"></span>
+                </div>
+                <div style="width:2px;height:18px;background:linear-gradient(to bottom,#10b981,#047857,#18181b);border-radius:0 0 9999px 9999px;margin-top:-1px;"></div>
+              </div>
+            </div>
+          </div>`,
+          iconSize: [28, 44],
+          iconAnchor: [14, 40],
+        });
+        L.marker([pLat, pLng], { icon: greenIcon, zIndexOffset: 650 })
+          .addTo(layerGroup)
+          .bindPopup(`<b>Pickup:</b> ${escapeHtml(pickup.label || 'Pickup Location')}`);
+      }
     }
 
     if (dropoff && Number.isFinite(dropoff.lat) && Number.isFinite(dropoff.lng)) {
       const dLat = Number(dropoff.lat);
       const dLng = Number(dropoff.lng);
       latLngs.push([dLat, dLng]);
-      const redIcon = L.divIcon({
-        className: 'custom-div-icon',
-        html: `<div style="background-color:#dc2626;width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 4px 10px rgba(0,0,0,0.38);"></div>`,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-      });
-      L.marker([dLat, dLng], { icon: redIcon })
-        .addTo(layerGroup)
-        .bindPopup(`<b>Drop-off:</b> ${escapeHtml(dropoff.label || 'Drop-off Location')}`);
+      if (!centerPinMode) {
+        const redIcon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="position:relative;width:28px;height:44px;pointer-events:auto;">
+            <div style="position:absolute;left:14px;top:40px;width:0;height:0;">
+              <span style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:7px;height:7px;border-radius:9999px;background:#f43f5e;border:1.5px solid #ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.35);"></span>
+              <div style="position:absolute;left:0;bottom:0;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;">
+                <div class="pr-pin-head-dropoff" style="width:22px;height:22px;border-radius:9999px;border:1.75px solid #ffffff;display:flex;align-items:center;justify-content:center;">
+                  <span class="pr-pin-bulb-core" style="width:8px;height:8px;border-radius:9999px;background:#ffffff;box-shadow:0 0 8px 2px rgba(255,255,255,0.95);"></span>
+                </div>
+                <div style="width:2px;height:18px;background:linear-gradient(to bottom,#f43f5e,#be123c,#18181b);border-radius:0 0 9999px 9999px;margin-top:-1px;"></div>
+              </div>
+            </div>
+          </div>`,
+          iconSize: [28, 44],
+          iconAnchor: [14, 40],
+        });
+        L.marker([dLat, dLng], { icon: redIcon, zIndexOffset: 620 })
+          .addTo(layerGroup)
+          .bindPopup(`<b>Drop-off:</b> ${escapeHtml(dropoff.label || 'Drop-off Location')}`);
+      }
     }
 
     if (livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) {
+      const liveSvg = getTopDownVehicleSvgMarkup(
+        resolveMapVehicleKind((livePartner as any).vehicleCategoryId, livePartner.vehicleName),
+        { accent: 'gold', sizePx: 28 }
+      );
       const carIcon = L.divIcon({
         className: 'custom-div-icon',
-        html: `<div style="background-color:#f4c430;color:#0d0d10;font-weight:bold;padding:4px 8px;border-radius:8px;border:2px solid #0d0d10;box-shadow:0 4px 6px rgba(0,0,0,0.3);font-size:11px;white-space:nowrap;">🚗 ${escapeHtml(livePartner.vehicleName || 'Pro Partner')}</div>`,
-        iconSize: [80, 32],
-        iconAnchor: [40, 16],
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">
+          <div>${liveSvg}</div>
+          <span style="margin-top:1px;background:#0d0d10;color:#f4c430;border:1px solid rgba(244,196,48,0.7);border-radius:9999px;padding:1px 6px;font-size:9.5px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${escapeHtml(livePartner.vehicleName || 'LIVE')}</span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
       });
-      L.marker([livePartner.lat, livePartner.lng], { icon: carIcon }).addTo(layerGroup);
+      L.marker([livePartner.lat, livePartner.lng], { icon: carIcon, zIndexOffset: 650 }).addTo(layerGroup);
       latLngs.push([livePartner.lat, livePartner.lng]);
     }
 
     partnerMarkers.forEach((pm) => {
       if (pm && Number.isFinite(pm.lat) && Number.isFinite(pm.lng)) {
-        const label = escapeHtml(formatLeafletPartnerBadge(pm, partnerDisplayMode));
-        const borderCol = pm.isBusy ? '#f59e0b' : '#f4c430';
         const isAdmin = partnerDisplayMode === 'admin_full';
+        const kind = resolveMapVehicleKind(pm.vehicleCategoryId, pm.vehicle || pm.vehicleName);
+        const headingDeg = resolveMarkerHeadingDeg(String(pm.id || `${pm.lat},${pm.lng}`), pm.heading);
+        const dispatchState = pm.dispatchState as 'calling' | 'viewing' | 'notified' | 'offer' | undefined;
+        const accent =
+          dispatchState === 'calling'
+            ? 'calling'
+            : dispatchState === 'viewing'
+            ? 'viewing'
+            : dispatchState === 'offer'
+            ? 'gold'
+            : 'silver';
+        const vehicleSvg = getTopDownVehicleSvgMarkup(kind, { accent });
+        const shortName = escapeHtml(formatShortCaptainName(pm.name));
+
+        let statusPillHtml = '';
+        if (!isAdmin && dispatchState === 'calling') {
+          statusPillHtml = `<div style="margin-bottom:3px;background:rgba(6,95,70,0.95);color:#ffffff;border:1px solid #34d399;border-radius:9999px;padding:2px 7px;font-size:9.5px;font-weight:800;white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,0.32);display:inline-flex;align-items:center;gap:4px;"><span style="width:6px;height:6px;border-radius:9999px;background:#34d399;display:inline-block;"></span>Calling · ${shortName}</div>`;
+        } else if (!isAdmin && dispatchState === 'viewing') {
+          statusPillHtml = `<div style="margin-bottom:3px;background:rgba(255,255,255,0.96);color:#0d0d10;border:1px solid rgba(217,119,6,0.65);border-radius:9999px;padding:2px 7px;font-size:9.5px;font-weight:800;white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,0.22);display:inline-flex;align-items:center;gap:4px;"><span style="width:6px;height:6px;border-radius:9999px;background:#f59e0b;display:inline-block;"></span>Viewing · ${shortName}</div>`;
+        } else if (!isAdmin && dispatchState === 'offer') {
+          const offerAmt = pm.offerAmountPkr ? `Rs ${Number(pm.offerAmountPkr).toLocaleString()} · ` : '';
+          statusPillHtml = `<div style="margin-bottom:3px;background:#d8f328;color:#0d0d10;border:1px solid #84cc16;border-radius:9999px;padding:2px 7px;font-size:9.5px;font-weight:900;white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,0.25);">${escapeHtml(offerAmt)}${shortName}</div>`;
+        }
+
+        const adminBadgeHtml = isAdmin
+          ? `<span style="margin-top:2px;background:rgba(13,13,16,0.92);color:#f4c430;border:1px solid rgba(244,196,48,0.55);border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${escapeHtml(formatLeafletPartnerBadge(pm, partnerDisplayMode))}</span>`
+          : '';
+
         const pIcon = L.divIcon({
           className: 'custom-div-icon',
           html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:${isAdmin ? 'pointer' : 'default'};">
-            <div style="background:#0d0d10;color:${borderCol};width:28px;height:28px;border-radius:10px;border:2px solid ${borderCol};display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 4px 10px rgba(0,0,0,0.45);">🚗</div>
-            <span style="margin-top:2px;background:rgba(13,13,16,0.92);color:#f4c430;border:1px solid rgba(244,196,48,0.55);border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${label}</span>
+            ${statusPillHtml}
+            <div style="transform:rotate(${headingDeg}deg);transition:transform 0.4s ease;">${vehicleSvg}</div>
+            ${adminBadgeHtml}
           </div>`,
           iconSize: [0, 0],
           iconAnchor: [0, 0],
         });
-        const marker = L.marker([pm.lat, pm.lng], { icon: pIcon }).addTo(layerGroup);
+        const marker = L.marker([pm.lat, pm.lng], {
+          icon: pIcon,
+          zIndexOffset: dispatchState === 'offer' ? 640 : dispatchState === 'calling' || dispatchState === 'viewing' ? 610 : 400,
+        }).addTo(layerGroup);
         if (isAdmin) {
           marker.on('click', () => {
             onPartnerSelectRef.current?.(pm);
@@ -507,27 +605,26 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     partnerDisplayMode,
     searchingRadarPickup,
     centerPinMode,
+    glidePinPhase,
   ]);
 
   return (
     <div className={`relative ${className}`}>
       <div ref={mapContainerRef} className={`w-full h-full z-10 ${cinematicIntro ? 'pr-map-cinema-enter' : ''}`} />
-      {glidePinPhase !== 'idle' && (
+      {!centerPinMode && glidePinPhase !== 'idle' && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full z-30 flex flex-col items-center"
+          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
         >
-          <div className="flex flex-col items-center">
-            <div className="w-8 h-8 rounded-full bg-[#15803D] border-[2.5px] border-white shadow-[0_8px_20px_rgba(0,0,0,0.36)] flex items-center justify-center ring-2 ring-[#F4C430]/75">
-              <span className="w-2.5 h-2.5 rounded-full bg-white shadow-inner" />
+          <div className="relative w-0 h-0">
+            <span className="pr-no-recolor pr-pin-ground-ripple absolute left-0 top-0 w-4 h-4 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+            <span className="pr-no-recolor absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full bg-emerald-500 border-[1.5px] border-white shadow-sm" />
+            <div className="absolute left-0 bottom-0 -translate-x-1/2 flex flex-col items-center">
+              <div className="pr-no-recolor relative w-[22px] h-[22px] rounded-full pr-pin-head-pickup border-[1.75px] border-white flex items-center justify-center">
+                <span className="pr-pin-bulb-core w-2 h-2 rounded-full bg-white shadow-[0_0_8px_2px_rgba(255,255,255,0.95)]" />
+              </div>
+              <div className="pr-no-recolor w-[2px] h-[18px] bg-gradient-to-b from-emerald-500 via-emerald-700 to-zinc-900 rounded-b-full -mt-px shadow-sm" />
             </div>
-            <div className="w-[3px] h-3 bg-gradient-to-b from-[#15803D] to-[#0D0D10] rounded-b-full -mt-0.5 shadow-sm" />
-          </div>
-          <div className="relative flex items-center justify-center -mt-1">
-            <span className="block w-3 h-1.5 rounded-full bg-black/35 blur-[1px] opacity-80" />
-            {glidePinPhase === 'landed' && (
-              <span className="absolute w-10 h-10 rounded-full border-2 border-emerald-500 bg-emerald-400/20 animate-ping" />
-            )}
           </div>
         </div>
       )}

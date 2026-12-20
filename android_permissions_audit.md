@@ -1,5 +1,5 @@
 # PRO RIDER AI — Android Permissions & Security Audit Report
-**Package**: `pk.prorider.app` | **Target SDK**: Android 15 (API 35) | **Min SDK**: Android 7.0 (API 24)  
+**Package**: `com.prorider.app` | **Target SDK**: Android 15 (API 35) | **Min SDK**: Android 7.0 (API 24)  
 **Standard**: Ride-Hailing Industry Benchmark (Uber, Careem, InDrive, Yango, Lyft) & Google Play Developer Policy
 
 ---
