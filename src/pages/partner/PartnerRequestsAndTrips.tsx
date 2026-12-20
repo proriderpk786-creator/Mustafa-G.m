@@ -78,7 +78,13 @@ import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
-import { apiRequest, getRoleToken, isLocalOnlySessionToken, isNotFoundOrOfflineError } from '../../utils/api';
+import {
+  apiRequest,
+  getRoleToken,
+  isExpressBackendKnownOffline,
+  isLocalOnlySessionToken,
+  isNotFoundOrOfflineError,
+} from '../../utils/api';
 import {
   consumePendingPartnerRideDetailsAiCommand,
   subscribePartnerRideDetailsAiCommand,
@@ -819,7 +825,7 @@ export const PartnerRequestsView: React.FC<{
     setBusyId(bookingId);
     try {
       const partnerTk = getRoleToken('partner');
-      if (partnerTk?.startsWith('pr_fb_')) {
+      if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(partnerTk)) {
         const cloudStatus = await tryCloudAcceptOrApply();
         if (cloudStatus === 'confirmed') {
           if (targetRide && targetRide.booking_mode === 'go_now') {
@@ -938,7 +944,11 @@ export const PartnerRequestsView: React.FC<{
       }
       await onRefresh();
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err) || (err?.status === 409 && targetRide)) {
+      if (
+        isNotFoundOrOfflineError(err) ||
+        (err?.status === 409 && targetRide) ||
+        (Boolean(firebaseUser) && err?.status !== 400 && err?.status !== 403)
+      ) {
         const cloudStatus = await tryCloudAcceptOrApply();
         if (cloudStatus === 'confirmed') {
           if (targetRide && targetRide.booking_mode === 'go_now') {
@@ -1034,21 +1044,51 @@ export const PartnerRequestsView: React.FC<{
     setBusyId(bookingId);
     try {
       const partnerTk = getRoleToken('partner');
-      if (!isMonthlyTarget && isLocalOnlySessionToken(partnerTk)) {
-        const cloudOffer = await sendInstantCloudOffer();
-        if (cloudOffer.ok) {
-          toast.success(
-            tr(
-              lang,
-              `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Waiting for passenger acceptance.`,
-              `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کی منظوری کا انتظار ہے۔`
-            )
-          );
-          if (detailsRequest?.id === bookingId) setDetailsRequest(null);
-          if (negotiationRide?.id === bookingId) setNegotiationRide(null);
-          if (incomingRideNotice?.id === bookingId) onDismissIncomingNotice?.();
-          await onRefresh();
-          return;
+      if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(partnerTk)) {
+        if (isMonthlyTarget) {
+          const cloudApply = await applyToMonthlyRideInFirestore(bookingId, {
+            partnerName,
+            partnerPhone: partnerPhone || profile.reference_phone || '',
+            partnerWhatsapp: partnerWhatsapp || partnerPhone || '',
+            partnerEmail: partnerEmail || '',
+            partnerCity: profile.operating_city || 'Islamabad',
+            partnerVehicleName: profile.vehicle_name,
+            partnerVehicleNumber: profile.vehicle_number,
+            partnerSeatingCapacity: profile.seating_capacity || 4,
+            proposedFarePkr: amt,
+            walletBalanceSnapshotPkr: walletBalancePkr,
+            note: `Counter Offer: Rs. ${amt.toLocaleString()}`,
+            allowUpdate: true,
+          }).catch(() => ({ ok: false }));
+          if (cloudApply.ok) {
+            toast.success(
+              tr(
+                lang,
+                `Counter offer Rs. ${amt.toLocaleString()} sent to Passenger & Admin!`,
+                `Rs. ${amt.toLocaleString()} کی آفر مسافر اور ایڈمن کو بھیج دی گئی!`
+              )
+            );
+            if (detailsRequest?.id === bookingId) setDetailsRequest(null);
+            if (incomingRideNotice?.id === bookingId) onDismissIncomingNotice?.();
+            await onRefresh();
+            return;
+          }
+        } else {
+          const cloudOffer = await sendInstantCloudOffer();
+          if (cloudOffer.ok) {
+            toast.success(
+              tr(
+                lang,
+                `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Waiting for passenger acceptance.`,
+                `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کی منظوری کا انتظار ہے۔`
+              )
+            );
+            if (detailsRequest?.id === bookingId) setDetailsRequest(null);
+            if (negotiationRide?.id === bookingId) setNegotiationRide(null);
+            if (incomingRideNotice?.id === bookingId) onDismissIncomingNotice?.();
+            await onRefresh();
+            return;
+          }
         }
       }
       await apiRequest(`/api/partner/requests/${bookingId}/offer`, {
@@ -1092,7 +1132,10 @@ export const PartnerRequestsView: React.FC<{
       if (incomingRideNotice?.id === bookingId) onDismissIncomingNotice?.();
       await onRefresh();
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err) && isMonthlyTarget) {
+      const canCloudOfferFallback =
+        isNotFoundOrOfflineError(err) ||
+        (Boolean(firebaseUser) && err?.status !== 400 && err?.status !== 403);
+      if (canCloudOfferFallback && isMonthlyTarget) {
         const cloudApply = await applyToMonthlyRideInFirestore(bookingId, {
           partnerName,
           partnerPhone: partnerPhone || profile.reference_phone || '',
@@ -1120,7 +1163,7 @@ export const PartnerRequestsView: React.FC<{
           return;
         }
       }
-      if (isNotFoundOrOfflineError(err) && !isMonthlyTarget) {
+      if (canCloudOfferFallback && !isMonthlyTarget) {
         const cloudOffer = await sendInstantCloudOffer().catch(() => ({ ok: false, reason: 'error' }));
         if (cloudOffer.ok) {
           toast.success(
@@ -1161,10 +1204,13 @@ export const PartnerRequestsView: React.FC<{
     if (detailsRequest?.id === bookingId) setDetailsRequest(null);
     if (incomingRideNotice?.id === bookingId) onDismissIncomingNotice?.();
     try {
-      await apiRequest(`/api/partner/requests/${bookingId}/skip`, {
-        method: 'POST',
-        role: 'partner',
-      });
+      const partnerTk = getRoleToken('partner');
+      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(partnerTk)) {
+        await apiRequest(`/api/partner/requests/${bookingId}/skip`, {
+          method: 'POST',
+          role: 'partner',
+        });
+      }
       toast.info(tr(lang, 'Ride request skipped.', 'رائیڈ کی درخواست ہٹا دی گئی۔'));
       await onRefresh();
     } catch {
@@ -3814,16 +3860,19 @@ export const PartnerRequestsView: React.FC<{
                           const rideId = activeInstantAcceptedRide.id;
                           setBusyId(rideId);
                           try {
-                            await apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                              method: 'POST',
-                              role: 'partner',
-                              body: { nextStatus: 'arrived', ...(driverGps ? { lat: driverGps.lat, lng: driverGps.lng } : {}) },
-                            });
+                            const partnerTk = getRoleToken('partner');
+                            if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(partnerTk)) {
+                              await apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                                method: 'POST',
+                                role: 'partner',
+                                body: { nextStatus: 'arrived', ...(driverGps ? { lat: driverGps.lat, lng: driverGps.lng } : {}) },
+                              });
+                            }
                             setInstantRideStage('arrived');
                             await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
                             void onRefresh();
                           } catch (err: any) {
-                            if (isNotFoundOrOfflineError(err)) {
+                            if (isNotFoundOrOfflineError(err) || (Boolean(firebaseUser) && err?.status !== 400)) {
                               setInstantRideStage('arrived');
                               await updateAvailableRideStatusInFirestore(rideId, 'arrived').catch(() => {});
                               void onRefresh();
@@ -3850,19 +3899,22 @@ export const PartnerRequestsView: React.FC<{
                         const rideId = activeInstantAcceptedRide.id;
                         setBusyId(rideId);
                         try {
-                          await apiRequest(`/api/partner/trips/${rideId}/transition`, {
-                            method: 'POST',
-                            role: 'partner',
-                            body: {
-                              nextStatus: 'started',
-                              ...(driverGps ? { lat: driverGps.lat, lng: driverGps.lng } : {}),
-                            },
-                          });
+                          const partnerTk = getRoleToken('partner');
+                          if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(partnerTk)) {
+                            await apiRequest(`/api/partner/trips/${rideId}/transition`, {
+                              method: 'POST',
+                              role: 'partner',
+                              body: {
+                                nextStatus: 'started',
+                                ...(driverGps ? { lat: driverGps.lat, lng: driverGps.lng } : {}),
+                              },
+                            });
+                          }
                           setInstantRideStage('started');
                           await updateAvailableRideStatusInFirestore(rideId, 'started').catch(() => {});
                           void onRefresh();
                         } catch (err: any) {
-                          if (isNotFoundOrOfflineError(err)) {
+                          if (isNotFoundOrOfflineError(err) || (Boolean(firebaseUser) && err?.status !== 400)) {
                             setInstantRideStage('started');
                             await updateAvailableRideStatusInFirestore(rideId, 'started').catch(() => {});
                             void onRefresh();
@@ -4169,7 +4221,7 @@ export const PartnerTripsView: React.FC<{
 }> = ({ lang = 'en', config = null, trips, chainedRide = null, onDeclineChainedRide, initialTab, gpsSharing, onToggleGpsSharing, onRefresh }) => {
   const { isDark } = useTheme();
   const toast = useToast();
-  const { updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore, cancelAvailableRideInFirestore } = useFirebase();
+  const { firebaseUser, updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore, cancelAvailableRideInFirestore } = useFirebase();
   const hasScheduleTrips = trips.some(
     (tItem) =>
       tItem.booking_mode === 'schedule' &&
@@ -4507,15 +4559,18 @@ export const PartnerTripsView: React.FC<{
   const handleRecordCash = async (id: string) => {
     setBusyId(id);
     try {
-      await apiRequest(`/api/partner/trips/${id}/record-cash-payment`, {
-        method: 'POST',
-        role: 'partner',
-      });
+      const partnerTk = getRoleToken('partner');
+      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(partnerTk)) {
+        await apiRequest(`/api/partner/trips/${id}/record-cash-payment`, {
+          method: 'POST',
+          role: 'partner',
+        });
+      }
       await updateAvailableRidePaymentInFirestore(id, 'PAID').catch(() => false);
       toast.success(tr(lang, 'Cash payment recorded cleanly.', 'نقد ادائیگی کامیابی سے درج ہو گئی۔'));
       await onRefresh();
     } catch (e: any) {
-      if (isNotFoundOrOfflineError(e)) {
+      if (isNotFoundOrOfflineError(e) || (Boolean(firebaseUser) && e?.status !== 400)) {
         const paidCloud = await updateAvailableRidePaymentInFirestore(id, 'PAID').catch(() => false);
         if (paidCloud) {
           toast.success(tr(lang, 'Cash payment recorded cleanly.', 'نقد ادائیگی کامیابی سے درج ہو گئی۔'));
@@ -4532,11 +4587,15 @@ export const PartnerTripsView: React.FC<{
   const handleCancelTrip = async (tripId: string, reasonCode?: string, reasonText?: string) => {
     setBusyId(tripId);
     try {
-      const res = await apiRequest(`/api/partner/trips/${tripId}/cancel`, {
-        method: 'POST',
-        role: 'partner',
-        body: { reasonCode, reasonText },
-      });
+      const partnerTk = getRoleToken('partner');
+      let res: any = null;
+      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(partnerTk)) {
+        res = await apiRequest(`/api/partner/trips/${tripId}/cancel`, {
+          method: 'POST',
+          role: 'partner',
+          body: { reasonCode, reasonText },
+        });
+      }
       await cancelAvailableRideInFirestore(tripId).catch(() => false);
       setCancelModalTrip(null);
       const penaltyPkr = Number(res?.penaltyPkr || 0);
@@ -4553,7 +4612,7 @@ export const PartnerTripsView: React.FC<{
       }
       await onRefresh();
     } catch (e: any) {
-      if (isNotFoundOrOfflineError(e)) {
+      if (isNotFoundOrOfflineError(e) || (Boolean(firebaseUser) && e?.status !== 400)) {
         const cancelledCloud = await cancelAvailableRideInFirestore(tripId).catch(() => false);
         if (cancelledCloud) {
           setCancelModalTrip(null);

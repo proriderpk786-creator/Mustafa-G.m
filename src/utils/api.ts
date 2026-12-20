@@ -94,7 +94,10 @@ export function isBackendOfflineError(err: unknown): boolean {
     return (
       err.isBackendUnavailable ||
       err.status === 0 ||
+      err.status === 402 ||
       err.status === 405 ||
+      err.status === 500 ||
+      err.status === 501 ||
       err.status === 502 ||
       err.status === 503 ||
       err.status === 504
@@ -107,7 +110,14 @@ export function isBackendOfflineError(err: unknown): boolean {
     msg.includes('backend api unavailable') ||
     msg.includes('html received') ||
     msg.includes('timed out') ||
+    msg.includes('application not found') ||
+    msg.includes('plan limit') ||
+    msg.includes('trial') ||
+    msg.includes('payment required') ||
+    msg.includes('(402)') ||
     msg.includes('(405)') ||
+    msg.includes('(500)') ||
+    msg.includes('(501)') ||
     msg.includes('(502)') ||
     msg.includes('(503)') ||
     msg.includes('(504)')
@@ -541,13 +551,24 @@ export async function apiRequest<T = any>(
   }
 
   if (!res.ok) {
+    const rawMsg = String(data?.error || data?.message || trimmed || '').toLowerCase();
+    const isRailwayDownMessage =
+      rawMsg.includes('application not found') ||
+      rawMsg.includes('plan limit') ||
+      rawMsg.includes('payment required') ||
+      rawMsg.includes('service unavailable') ||
+      rawMsg.includes('bad gateway') ||
+      rawMsg.includes('railway');
     const missingBackend =
-      !data?.error && [404, 405, 501, 502, 503, 504].includes(res.status);
+      res.status === 402 ||
+      res.status >= 500 ||
+      isRailwayDownMessage ||
+      (!data?.error && [404, 405, 501, 502, 503, 504].includes(res.status));
     if (missingBackend && !isAiRoute) {
       expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
     }
     throw new ApiRequestError(
-      data?.error || `Request failed (${res.status})`,
+      data?.error || data?.message || `Request failed (${res.status})`,
       res.status,
       missingBackend
     );

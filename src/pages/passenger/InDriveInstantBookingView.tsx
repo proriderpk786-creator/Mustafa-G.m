@@ -41,6 +41,7 @@ import {
   buildApiUrl,
   getRoleToken,
   isBackendOfflineError,
+  isExpressBackendKnownOffline,
   isLocalOnlySessionToken,
   isNotFoundOrOfflineError,
   isSessionRejectedError,
@@ -629,7 +630,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     let resolvedBooking: Booking = newBooking;
     let apiSucceeded = false;
     const passengerTk = getRoleToken('passenger');
-    if (!isLocalOnlySessionToken(passengerTk)) {
+    if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
       try {
         const apiRes = await apiRequest<{ booking?: Booking }>('/api/passenger/bookings', {
           method: 'POST',
@@ -677,14 +678,14 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       }
     }
 
-    let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
+    let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
     try {
       cloudPublish = await publishAvailableRide(resolvedBooking);
     } catch {
       cloudPublish = { ok: false };
     }
 
-    if (!apiSucceeded) {
+    if (!apiSucceeded && !isExpressBackendKnownOffline()) {
       void fetch(buildApiUrl('/api/push/dispatch-ride'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -705,6 +706,14 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
           lang,
           'Ride saved locally. Sign in with Google or verify your email so nearby drivers receive the call live.',
           'رائیڈ محفوظ ہو گئی، لیکن دوسرے موبائل پر ڈرائیور کو کال بھیجنے کے لیے Google لاگ اِن یا ای میل تصدیق ضروری ہے۔'
+        )
+      );
+    } else if (cloudPublish.reason === 'firestore_error') {
+      toast.warning(
+        tr(
+          lang,
+          `Ride saved locally, but cloud broadcast returned an error (${cloudPublish.errorMessage || 'sync error'}). Please check internet & retry.`,
+          `رائیڈ محفوظ ہو گئی، مگر کلاؤڈ پر بھیجنے میں مسئلہ آیا (${cloudPublish.errorMessage || 'sync error'})۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔`
         )
       );
     } else {

@@ -596,7 +596,7 @@ interface FirebaseContextValue {
   myPassengerRides: AvailableRideCloud[];
   adminAvailableRides: AvailableRideCloud[];
   ridesSyncReady: boolean;
-  publishAvailableRide: (booking: any) => Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' }>;
+  publishAvailableRide: (booking: any) => Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string }>;
   subscribeAvailableRides: (callback: (rides: AvailableRideCloud[]) => void) => () => void;
   acceptAvailableRideInFirestore: (
     rideId: string,
@@ -2646,7 +2646,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const publishAvailableRide = useCallback(
     async (
       booking: any
-    ): Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' }> => {
+    ): Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string }> => {
       if (!firebaseUser) return { ok: false, reason: 'unauthenticated' };
       if (!firebaseUser.emailVerified) return { ok: false, reason: 'unverified_email' };
       const cleanId = sanitizeId(String(booking?.id || `BK-${Date.now()}`)).slice(0, 64);
@@ -2734,8 +2734,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           updatedAt: serverTimestamp(),
         });
         return { ok: true };
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, path);
+      } catch (err: any) {
+        console.warn('[PRO RIDER AI] publishAvailableRide failed:', path, err?.code || err?.message || err);
+        return {
+          ok: false,
+          reason: 'firestore_error',
+          errorMessage: String(err?.code || err?.message || 'Firestore write failed'),
+        };
       } finally {
         publishingRideIdsRef.current.delete(cleanId);
       }

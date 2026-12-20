@@ -1347,7 +1347,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const priorityCaptainId = selectedRouteSeatContext?.partnerId || qrDriverBio?.id;
     try {
       const passengerTkForBooking = getRoleToken('passenger');
-      if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(passengerTkForBooking)) {
+      if (
+        isExpressBackendKnownOffline() ||
+        isLocalOnlySessionToken(passengerTkForBooking) ||
+        (!passengerTkForBooking && Boolean(firebaseUser))
+      ) {
         throw new ApiRequestError('Firebase cloud dispatch active', 503, true);
       }
       const res = await apiRequest<{ booking: Booking }>('/api/passenger/bookings', {
@@ -1443,7 +1447,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         } else {
           setLastWhatsAppUrl(null);
         }
-        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
+        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
         try {
           cloudPublish = await publishAvailableRide(createdBooking);
         } catch {
@@ -1498,7 +1502,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         await onRefreshBookings();
       }
     } catch (err: any) {
-      if (isBackendOfflineError(err)) {
+      const canFallbackToFirebaseCloud =
+        isBackendOfflineError(err) ||
+        isNotFoundOrOfflineError(err) ||
+        (Boolean(firebaseUser) && err?.status !== 400);
+      if (canFallbackToFirebaseCloud) {
         const nowIso = new Date().toISOString();
         const codeSuffix = `${String(Date.now()).slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
         const storageUid = firebaseUser?.uid || passengerId;
@@ -1558,21 +1566,23 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             // ignore storage quota errors
           }
         }
-        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
+        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
         try {
           cloudPublish = await publishAvailableRide(localBooking);
         } catch {
           cloudPublish = { ok: false };
         }
         onBookingCreated?.(localBooking);
-        void fetch(buildApiUrl('/api/push/dispatch-ride'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...localBooking,
-            ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
-          }),
-        }).catch(() => {});
+        if (!isExpressBackendKnownOffline()) {
+          void fetch(buildApiUrl('/api/push/dispatch-ride'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...localBooking,
+              ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
+            }),
+          }).catch(() => {});
+        }
         if (firebaseUser?.emailVerified) {
           void syncBookingSummary({
             bookingCode: localBooking.id,
@@ -1645,11 +1655,19 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               `بُکنگ ${localBooking.id} صرف اس فون پر محفوظ ہوئی ہے۔ دوسرے موبائل پر بھیجنے کے لیے ای میل تصدیق یا Google لاگ اِن کریں۔`
             )
           );
+        } else if (cloudPublish.reason === 'firestore_error') {
+          toast.warning(
+            tr(
+              lang,
+              `Booking ${localBooking.id} saved on this phone, but cloud dispatch returned an error (${cloudPublish.errorMessage || 'sync error'}). Please check internet & retry.`,
+              `بُکنگ ${localBooking.id} محفوظ ہو گئی، مگر کلاؤڈ پر بھیجنے میں مسئلہ آیا (${cloudPublish.errorMessage || 'sync error'})۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔`
+            )
+          );
         } else {
           toast.warning(
             tr(
               lang,
-              `Booking ${localBooking.id} saved on this phone, but cloud dispatch failed. Sign in with Google or verified Email and retry.`,
+              `Booking ${localBooking.id} saved on this phone, but cloud dispatch did not receive it. Sign in with Google or verified Email and retry.`,
               `بُکنگ ${localBooking.id} اس فون پر محفوظ ہو گئی، مگر کلاؤڈ پر نہیں جا سکی۔ Google یا تصدیق شدہ ای میل سے لاگ اِن کریں۔`
             )
           );
@@ -1902,6 +1920,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       return newFare;
     };
 
+    const passengerTkForBoost = getRoleToken('passenger');
+    if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(passengerTkForBoost)) {
+      const currentAmount = Number(
+        targetBooking.agreed_fare_pkr || targetBooking.proposed_fare_pkr || offeredFare || 500
+      );
+      return await applyBoostLocallyAndCloud(currentAmount + additionalPkr);
+    }
+
     try {
       const res = await apiRequest<{ ok: boolean; newFare: number; booking: Booking }>(
         `/api/passenger/bookings/${targetBooking.id}/boost-fare`,
@@ -1915,7 +1941,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         return await applyBoostLocallyAndCloud(res.newFare);
       }
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err)) {
+      if (isNotFoundOrOfflineError(err) || (Boolean(firebaseUser) && err?.status !== 400)) {
         const currentAmount = Number(
           targetBooking.agreed_fare_pkr || targetBooking.proposed_fare_pkr || offeredFare || 500
         );

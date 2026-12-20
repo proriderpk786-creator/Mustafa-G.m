@@ -687,7 +687,14 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
 
   return (
     <div className={`relative ${className}`}>
-      <div ref={mapContainerRef} className={`w-full h-full z-10 ${cinematicIntro ? 'pr-map-cinema-enter' : ''}`} />
+      <div
+        ref={mapContainerRef}
+        className={`w-full h-full z-10 ${cinematicIntro ? 'pr-map-cinema-enter' : ''} ${
+          mapStyleMode !== 'satellite'
+            ? '[&_.leaflet-tile-pane]:brightness-[1.04] [&_.leaflet-tile-pane]:saturate-[0.55] [&_.leaflet-tile-pane]:contrast-[0.94]'
+            : ''
+        }`}
+      />
       {!centerPinMode && glidePinPhase !== 'idle' && (
         <div
           aria-hidden="true"
