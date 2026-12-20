@@ -1308,22 +1308,16 @@ const MapController: React.FC<{
                 'travelAdvisory.speedReadingIntervals',
               ],
             });
-          } catch (routeErr) {
-            if (isLikelyGoogleBillingOrAuthError(routeErr)) {
-              markGoogleClientMapsBlocked('routes_nav');
-            } else {
-              try {
-                res = await (routesLib as any).Route.computeRoutes({
-                  origin,
-                  destination,
-                  travelMode: 'DRIVING',
-                  fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-                });
-              } catch (retryErr) {
-                if (isLikelyGoogleBillingOrAuthError(retryErr)) {
-                  markGoogleClientMapsBlocked('routes_nav_retry');
-                }
-              }
+          } catch {
+            try {
+              res = await (routesLib as any).Route.computeRoutes({
+                origin,
+                destination,
+                travelMode: 'DRIVING',
+                fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+              });
+            } catch {
+              // Routes API unavailable on this key; fall back silently to OSRM while keeping Google Map active
             }
           }
           if (cancelled) return;
