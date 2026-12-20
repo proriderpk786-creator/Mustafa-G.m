@@ -94,10 +94,12 @@ import type {
   ServiceType,
 } from '../../types';
 import {
+  ApiRequestError,
   apiRequest,
   buildApiUrl,
   getRoleToken,
   isBackendOfflineError,
+  isExpressBackendKnownOffline,
   isLocalOnlySessionToken,
   isNotFoundOrOfflineError,
   isSessionRejectedError,
@@ -1344,9 +1346,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       : trimmedNotes;
     const priorityCaptainId = selectedRouteSeatContext?.partnerId || qrDriverBio?.id;
     try {
+      const passengerTkForBooking = getRoleToken('passenger');
+      if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(passengerTkForBooking)) {
+        throw new ApiRequestError('Firebase cloud dispatch active', 503, true);
+      }
       const res = await apiRequest<{ booking: Booking }>('/api/passenger/bookings', {
         method: 'POST',
         role: 'passenger',
+        timeoutMs: 3500,
         body: {
           passengerName,
           bookingMode: effectiveBookingMode,
@@ -1788,15 +1795,55 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const bookingToCancel = explicitBooking || cancelModalBooking || confirmedBooking || activeBooking;
     if (!bookingToCancel) return;
     setCancellingTrackingId(bookingToCancel.id);
-    const finalizeCancellation = async (penaltyPkr = 0) => {
-      await cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
-      updateLocalBookingEntry(bookingToCancel.id, {
-        status: 'cancelled',
-        cancelled_by_role: 'passenger',
-        cancellation_reason: reasonText || reasonCode || '',
-        cancellation_penalty_pkr: penaltyPkr,
-      });
+
+    // 1. Immediately update local state + close Searching screen in <50ms so ride NEVER gets stuck
+    updateLocalBookingEntry(bookingToCancel.id, {
+      status: 'cancelled',
+      cancelled_by_role: 'passenger',
+      cancellation_reason: reasonText || reasonCode || '',
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('pr:booking-cancelled-locally', {
+          detail: {
+            bookingId: bookingToCancel.id,
+            reasonCode: reasonCode || '',
+            reasonText: reasonText || '',
+          },
+        })
+      );
+    }
+    setCancelModalBooking(null);
+    setTrackedBookingId(null);
+    setConfirmedBooking(null);
+    setViewActiveTripTab(false);
+    resetWizardInputs(bookingMode);
+    setCurrentStep(0);
+
+    try {
+      // 2. Sync cancellation to Firestore in parallel with Railway backend (if online)
+      const cloudCancelPromise = cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
+      let penaltyPkr = 0;
+      const passengerTk = getRoleToken('passenger');
+      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
+        try {
+          const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+            `/api/passenger/bookings/${bookingToCancel.id}/cancel`,
+            {
+              method: 'POST',
+              role: 'passenger',
+              body: { reasonCode, reasonText },
+              timeoutMs: 2500,
+            }
+          );
+          penaltyPkr = Number(res?.penaltyPkr || 0);
+        } catch {
+          // Railway backend offline — Firestore cancellation already handles multi-device sync
+        }
+      }
+      await cloudCancelPromise;
       if (penaltyPkr > 0) {
+        updateLocalBookingEntry(bookingToCancel.id, { cancellation_penalty_pkr: penaltyPkr });
         toast.warning(
           tr(
             lang,
@@ -1807,33 +1854,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       } else {
         toast.info(tr(lang, 'Ride request cancelled.', 'رائیڈ کی درخواست منسوخ کر دی گئی۔'));
       }
-      setCancelModalBooking(null);
-      setTrackedBookingId(null);
-      setConfirmedBooking(null);
-      setViewActiveTripTab(false);
-      resetWizardInputs(bookingMode);
-      setCurrentStep(0);
-      await onRefreshBookings();
-    };
-    try {
-      const passengerTk = getRoleToken('passenger');
-      if (isLocalOnlySessionToken(passengerTk)) {
-        await finalizeCancellation(0);
-        return;
-      }
-      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
-        `/api/passenger/bookings/${bookingToCancel.id}/cancel`,
-        {
-          method: 'POST',
-          role: 'passenger',
-          body: { reasonCode, reasonText },
-          timeoutMs: 4000,
-        }
-      );
-      await finalizeCancellation(Number(res?.penaltyPkr || 0));
-    } catch {
-      // Never leave passenger trapped on a stuck cancellation modal when Express backend is unreachable
-      await finalizeCancellation(0);
+      void onRefreshBookings();
     } finally {
       setCancellingTrackingId(null);
     }

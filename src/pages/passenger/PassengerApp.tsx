@@ -1619,6 +1619,28 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     }
   }, [token, authReady, loadAll, loadDemand]);
 
+  useEffect(() => {
+    const onLocalCancel = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ bookingId?: string; reasonCode?: string; reasonText?: string }>)?.detail;
+      const cancelId = detail?.bookingId;
+      if (!cancelId) return;
+      setBookings((prev) =>
+        (Array.isArray(prev) ? prev : []).map((b) =>
+          b.id === cancelId
+            ? {
+                ...b,
+                status: 'cancelled',
+                cancelled_by_role: 'passenger',
+                cancellation_reason: detail?.reasonText || detail?.reasonCode || b.cancellation_reason || '',
+              }
+            : b
+        )
+      );
+    };
+    window.addEventListener('pr:booking-cancelled-locally', onLocalCancel);
+    return () => window.removeEventListener('pr:booking-cancelled-locally', onLocalCancel);
+  }, []);
+
   // Real-time cloud sync when partner accepts/progresses OR admin clears/deletes a ride in Firestore
   useEffect(() => {
     if (!token || !ridesSyncReady) return;

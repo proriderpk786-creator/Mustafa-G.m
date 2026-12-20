@@ -4,7 +4,7 @@
  * preventing any blank/white map screen caused by Google Maps API key restrictions or billing errors.
  * Flip back to false only after a Google Maps JavaScript API key is verified with Websites restriction.
  */
-export const FORCE_STREET_MAP_PRIMARY = true;
+export const FORCE_STREET_MAP_PRIMARY = false;
 
 let runtimeGoogleMapsKey = '';
 const listeners = new Set<() => void>();

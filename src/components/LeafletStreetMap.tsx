@@ -181,12 +181,12 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       zoomSnap: 0.25,
     });
 
-    // 100% free, zero-API-key OpenStreetMap street tiles (never shows API key watermark or white screen)
+    // Clean white/light CARTO Voyager street tiles (crisp Google-like clarity when fallback map is active)
     tileLayerRef.current = L.tileLayer(
       mapStyleMode === 'satellite'
         ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 19, keepBuffer: 4 }
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      { maxZoom: 19, keepBuffer: 4, subdomains: 'abcd' }
     ).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
@@ -194,11 +194,8 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     radarLayerRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
-      if (centerPinModeRef.current && onCenterChangeRef.current) {
-        programmaticUntilRef.current = Date.now() + 350;
-        syncedCenterRef.current = { lat: e.latlng.lat, lng: e.latlng.lng };
-        map.panTo([e.latlng.lat, e.latlng.lng], { animate: true, duration: 0.25 });
-        onCenterChangeRef.current(e.latlng.lat, e.latlng.lng);
+      if (centerPinModeRef.current) {
+        // Keep map dragging 100% finger-controlled in centerPinMode without accidental click jumps
         return;
       }
       onMapPickRef.current?.(e.latlng.lat, e.latlng.lng);
@@ -332,14 +329,14 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     };
   }, []);
 
-  // Switch between OpenStreetMap Street tiles and free Satellite imagery smoothly
+  // Switch between clean CARTO Voyager Street tiles and Satellite imagery smoothly
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const nextUrl =
       mapStyleMode === 'satellite'
         ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
     if (tileLayerRef.current) {
       try {
         map.removeLayer(tileLayerRef.current);
@@ -347,7 +344,11 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         // ignore
       }
     }
-    tileLayerRef.current = L.tileLayer(nextUrl, { maxZoom: 19, keepBuffer: 4 }).addTo(map);
+    tileLayerRef.current = L.tileLayer(nextUrl, {
+      maxZoom: 19,
+      keepBuffer: 4,
+      ...(mapStyleMode === 'satellite' ? {} : { subdomains: 'abcd' }),
+    }).addTo(map);
   }, [mapStyleMode]);
 
   // Automatically upgrade any 2-point straight fallback route into a real curved road route via OSRM
@@ -471,27 +472,13 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     }
   }, [focusTarget?.ts, focusTarget?.lat, focusTarget?.lng, focusTarget?.zoom, zoom, searchingRadarPickup, centerPinMode]);
 
+  // In centerPinMode, the user owns 100% of map dragging — intentional camera jumps use focusTarget only.
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !centerPinMode || searchingRadarPickup || isDraggingRef.current) return;
-    if (Date.now() - lastUserDragEndRef.current < 1800) return;
-    const targetLat = Number(center[0]);
-    const targetLng = Number(center[1]);
-    if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng)) return;
-    const prev = syncedCenterRef.current;
     const cur = map.getCenter();
-    const matchesSynced =
-      Math.abs(prev.lat - targetLat) < 0.00035 && Math.abs(prev.lng - targetLng) < 0.00035;
-    const matchesMap =
-      Math.abs(cur.lat - targetLat) < 0.00035 && Math.abs(cur.lng - targetLng) < 0.00035;
-    if (matchesSynced || matchesMap) return;
-    programmaticUntilRef.current = Date.now() + 450;
-    syncedCenterRef.current = { lat: targetLat, lng: targetLng };
-    map.panTo([targetLat, targetLng], {
-      animate: true,
-      duration: 0.3,
-    });
-  }, [center[0], center[1], centerPinMode, searchingRadarPickup]);
+    syncedCenterRef.current = { lat: cur.lat, lng: cur.lng };
+  }, [centerPinMode, searchingRadarPickup]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;

@@ -1414,7 +1414,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
 
-  // Re-test Firestore connection only when browser transitions back online (respects cooldowns)
+  // Re-test Firestore connection when browser transitions online AND auto-recover after transient network drops
   useEffect(() => {
     const handleRefreshSync = () => {
       if (typeof window !== 'undefined' && navigator.onLine) {
@@ -1437,6 +1437,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (firestoreOnline) return;
+    const timer = window.setInterval(() => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      testFirestoreConnection(true)
+        .then((ok) => {
+          if (ok) setFirestoreOnline(true);
+        })
+        .catch(() => {});
+    }, 12_000);
+    return () => window.clearInterval(timer);
+  }, [firestoreOnline]);
 
   // Hydrate Partner's own Monthly application status + Passenger's Monthly applicant counts (quota-safe, event-driven)
   const scheduleOpenKey = availableRidesRaw

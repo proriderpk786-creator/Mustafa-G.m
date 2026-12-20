@@ -879,26 +879,16 @@ const MapController: React.FC<{
     };
   }, [map, centerPinMode]);
 
-  // Keep map centered when centerPinMode center prop updates externally (skip drag-originated updates)
+  // In centerPinMode, the user owns 100% of map dragging — intentional camera jumps use focusTarget only.
+  // Keeping syncedCenterRef aligned prevents any snap-back or lag after dragging.
   useEffect(() => {
     if (!map || !centerPinMode || isDraggingRef.current) return;
-    const targetLat = center[0];
-    const targetLng = center[1];
-    const prev = syncedCenterRef.current;
+    if (Date.now() < programmaticMoveUntilRef.current) return;
     const current = map.getCenter();
-    const matchesSynced =
-      Math.abs(prev.lat - targetLat) < 0.00018 && Math.abs(prev.lng - targetLng) < 0.00018;
-    const matchesMap =
-      current &&
-      Math.abs(current.lat() - targetLat) < 0.00018 &&
-      Math.abs(current.lng() - targetLng) < 0.00018;
-    if (matchesSynced || matchesMap) return;
-    userGestureActiveRef.current = false;
-    runCinematicFlyTo(targetLat, targetLng, Math.max(15, map.getZoom() ?? 15), {
-      aerialStart: false,
-      durationMs: 360,
-    });
-  }, [map, center[0], center[1], centerPinMode, runCinematicFlyTo]);
+    if (current) {
+      syncedCenterRef.current = { lat: current.lat(), lng: current.lng() };
+    }
+  }, [map, centerPinMode]);
 
   // Map toolbar actions (zoom in/out, locate GPS)
   useEffect(() => {
@@ -1965,8 +1955,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             disableDefaultUI
             style={{ width: '100%', height: '100%' }}
             onClick={(ev) => {
-              if (centerPinMode && onCenterChange && ev.detail.latLng) {
-                onCenterChange(ev.detail.latLng.lat, ev.detail.latLng.lng);
+              if (centerPinMode) {
+                // Keep map dragging 100% finger-controlled in centerPinMode without accidental click jumps
+                return;
               } else if (pickMode && onMapPick && ev.detail.latLng) {
                 onMapPick(ev.detail.latLng.lat, ev.detail.latLng.lng);
               } else {

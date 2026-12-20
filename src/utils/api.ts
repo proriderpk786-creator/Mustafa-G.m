@@ -342,9 +342,19 @@ export function buildApiUrl(path: string): string {
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
+const EXPRESS_OFFLINE_TTL_MS = 180_000;
+let expressBackendOfflineUntil = 0;
+
+export function isExpressBackendKnownOffline(): boolean {
+  return Date.now() < expressBackendOfflineUntil;
+}
+
 const inFlightSessionRefresh: Partial<Record<UserRole, Promise<string | null>>> = {};
 
 export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<string | null> {
+  if (Date.now() < expressBackendOfflineUntil) {
+    return null;
+  }
   if (inFlightSessionRefresh[role]) {
     return inFlightSessionRefresh[role]!;
   }
@@ -352,7 +362,7 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
     try {
       const fbUser = auth.currentUser;
       if (!fbUser) return null;
-      const idToken = await fbUser.getIdToken(true);
+      const idToken = await fbUser.getIdToken(false);
       if (!idToken) return null;
       const storedUser = getStoredRoleUser<any>(role, fbUser.uid);
       const res = await fetch(buildApiUrl('/api/auth/google/firebase'), {
@@ -366,9 +376,14 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
         }),
         signal:
           typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-            ? AbortSignal.timeout(9000)
+            ? AbortSignal.timeout(3000)
             : undefined,
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json') || res.status === 404 || res.status >= 500) {
+        expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+        return null;
+      }
       if (!res.ok) return null;
       const data = (await res.json().catch(() => null)) as {
         token?: string;
@@ -398,6 +413,7 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
       }
       return data.token;
     } catch {
+      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
       return null;
     } finally {
       delete inFlightSessionRefresh[role];
@@ -406,9 +422,6 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
   inFlightSessionRefresh[role] = run;
   return run;
 }
-
-const EXPRESS_OFFLINE_TTL_MS = 60_000;
-let expressBackendOfflineUntil = 0;
 
 function isServerlessAiPath(path: string): boolean {
   return path.startsWith('/api/ai/') || path.includes('/api/ai/');
@@ -454,7 +467,7 @@ export async function apiRequest<T = any>(
     if (activeToken) {
       headers.Authorization = `Bearer ${activeToken}`;
     }
-    const timeoutMs = Math.max(2000, Number(options.timeoutMs || (isAiRoute ? 25000 : 8000)));
+    const timeoutMs = Math.max(1500, Number(options.timeoutMs || (isAiRoute ? 25000 : 4000)));
     const signal =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
         ? AbortSignal.timeout(timeoutMs)
