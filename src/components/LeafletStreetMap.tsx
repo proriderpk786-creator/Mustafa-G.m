@@ -142,6 +142,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   });
   const programmaticUntilRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
+  const lastUserDragEndRef = useRef<number>(0);
   const centerPinModeRef = useRef<boolean>(centerPinMode);
   const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
   const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
@@ -185,7 +186,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       mapStyleMode === 'satellite'
         ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
         : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 19 }
+      { maxZoom: 19, keepBuffer: 4 }
     ).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
@@ -194,7 +195,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (centerPinModeRef.current && onCenterChangeRef.current) {
-        programmaticUntilRef.current = 0;
+        programmaticUntilRef.current = Date.now() + 350;
         syncedCenterRef.current = { lat: e.latlng.lat, lng: e.latlng.lng };
         map.panTo([e.latlng.lat, e.latlng.lng], { animate: true, duration: 0.25 });
         onCenterChangeRef.current(e.latlng.lat, e.latlng.lng);
@@ -206,20 +207,29 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     map.on('dragstart', () => {
       isDraggingRef.current = true;
       programmaticUntilRef.current = 0;
-      try {
-        map.stop();
-      } catch {
-        // ignore stop errors
-      }
       onMoveStateChangeRef.current?.(true);
     });
 
     map.on('dragend', () => {
       isDraggingRef.current = false;
+      lastUserDragEndRef.current = Date.now();
       onMoveStateChangeRef.current?.(false);
       const c = map.getCenter();
       syncedCenterRef.current = { lat: c.lat, lng: c.lng };
       onCenterChangeRef.current?.(c.lat, c.lng);
+    });
+
+    map.on('moveend', () => {
+      if (!centerPinModeRef.current) return;
+      if (isDraggingRef.current) return;
+      if (Date.now() < programmaticUntilRef.current) return;
+      const c = map.getCenter();
+      const prev = syncedCenterRef.current;
+      if (Math.abs(c.lat - prev.lat) > 0.00008 || Math.abs(c.lng - prev.lng) > 0.00008) {
+        lastUserDragEndRef.current = Date.now();
+        syncedCenterRef.current = { lat: c.lat, lng: c.lng };
+        onCenterChangeRef.current?.(c.lat, c.lng);
+      }
     });
 
     mapInstanceRef.current = map;
@@ -337,7 +347,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         // ignore
       }
     }
-    tileLayerRef.current = L.tileLayer(nextUrl, { maxZoom: 19 }).addTo(map);
+    tileLayerRef.current = L.tileLayer(nextUrl, { maxZoom: 19, keepBuffer: 4 }).addTo(map);
   }, [mapStyleMode]);
 
   // Automatically upgrade any 2-point straight fallback route into a real curved road route via OSRM
@@ -464,23 +474,24 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !centerPinMode || searchingRadarPickup || isDraggingRef.current) return;
+    if (Date.now() - lastUserDragEndRef.current < 1800) return;
     const targetLat = Number(center[0]);
     const targetLng = Number(center[1]);
     if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng)) return;
     const prev = syncedCenterRef.current;
     const cur = map.getCenter();
     const matchesSynced =
-      Math.abs(prev.lat - targetLat) < 0.00018 && Math.abs(prev.lng - targetLng) < 0.00018;
+      Math.abs(prev.lat - targetLat) < 0.00035 && Math.abs(prev.lng - targetLng) < 0.00035;
     const matchesMap =
-      Math.abs(cur.lat - targetLat) < 0.00018 && Math.abs(cur.lng - targetLng) < 0.00018;
+      Math.abs(cur.lat - targetLat) < 0.00035 && Math.abs(cur.lng - targetLng) < 0.00035;
     if (matchesSynced || matchesMap) return;
-    programmaticUntilRef.current = Date.now() + 600;
+    programmaticUntilRef.current = Date.now() + 450;
     syncedCenterRef.current = { lat: targetLat, lng: targetLng };
-    map.flyTo([targetLat, targetLng], Math.max(15, map.getZoom() || zoom || 15), {
+    map.panTo([targetLat, targetLng], {
       animate: true,
-      duration: 0.4,
+      duration: 0.3,
     });
-  }, [center[0], center[1], centerPinMode, searchingRadarPickup, zoom]);
+  }, [center[0], center[1], centerPinMode, searchingRadarPickup]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;

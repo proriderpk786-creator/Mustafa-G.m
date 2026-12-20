@@ -40,6 +40,7 @@ interface LocationAutocompleteProps {
   lang?: Language;
   voiceSearchQuery?: string | null;
   dropdownDirection?: 'down' | 'up';
+  hideVoiceButton?: boolean;
 }
 
 interface SearchOption {
@@ -296,6 +297,7 @@ const LocationAutocompleteInner: React.FC<
   lang = 'en',
   voiceSearchQuery = null,
   dropdownDirection = 'down',
+  hideVoiceButton = false,
   hasGoogleKey,
   placesLib,
 }) => {
@@ -582,25 +584,27 @@ const LocationAutocompleteInner: React.FC<
           />
           <div className={`absolute ${searchBarLg ? 'end-2.5' : 'right-2'} flex items-center gap-1`}>
             {(loading || gpsLoading) && <Loader2 className="w-4 h-4 text-ds-gold animate-spin" />}
-            <VoiceTranscribeButton
-              lang={lang}
-              disabled={disabled}
-              title={lang === 'ur' ? 'جگہ کا نام بولیں' : 'Speak location name'}
-              onInterimTranscript={(interim) => {
-                setQuery(interim);
-                setOpen(true);
-                onFocusChange?.(true);
-                setErrorMsg(null);
-              }}
-              onTranscript={(text) => {
-                setQuery(text);
-                setOpen(true);
-                onFocusChange?.(true);
-                setErrorMsg(null);
-                window.requestAnimationFrame(() => compactInputRef.current?.focus());
-              }}
-              onError={(msg) => setErrorMsg(msg)}
-            />
+            {!hideVoiceButton && (
+              <VoiceTranscribeButton
+                lang={lang}
+                disabled={disabled}
+                title={lang === 'ur' ? 'جگہ کا نام بولیں' : 'Speak location name'}
+                onInterimTranscript={(interim) => {
+                  setQuery(interim);
+                  setOpen(true);
+                  onFocusChange?.(true);
+                  setErrorMsg(null);
+                }}
+                onTranscript={(text) => {
+                  setQuery(text);
+                  setOpen(true);
+                  onFocusChange?.(true);
+                  setErrorMsg(null);
+                  window.requestAnimationFrame(() => compactInputRef.current?.focus());
+                }}
+                onError={(msg) => setErrorMsg(msg)}
+              />
+            )}
             {query && !disabled && (
               <button
                 type="button"

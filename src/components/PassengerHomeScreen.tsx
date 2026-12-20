@@ -337,6 +337,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   const [expressVehiclePicked, setExpressVehiclePicked] = useState<boolean>(true);
   const [liteMapOpen, setLiteMapOpen] = useState<boolean>(false);
   const [liteMapTarget, setLiteMapTarget] = useState<'dropoff' | 'pickup'>('dropoff');
+  const [proLiteStep, setProLiteStep] = useState<'pickup' | 'dropoff' | 'confirm'>('pickup');
+  const [proLiteDropoffDraft, setProLiteDropoffDraft] = useState<MapPoint | null>(null);
   const [liteSearchFocused, setLiteSearchFocused] = useState<boolean>(false);
   const [liteVoiceQuery, setLiteVoiceQuery] = useState<string | null>(null);
   const [classicStepMode, setClassicStepMode] = useState<'vehicles' | 'bento'>('vehicles');
@@ -2468,9 +2470,450 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       {/* =================================================================== */}
       {!fullSearchStep && !vehicleStripOpen && (
         <>
-        {/* SHARED STEP 2 FOR CLASSIC & PRO LITE: INTERACTIVE MAP + PRE-PINNED PICKUP + VEHICLE STRIP + SEARCH + HISTORY */}
+        {/* DEDICATED PRO LITE FULL-SCREEN 3-STEP MAP FLOW (ONLY: TYPE, SPEAK, OR DRAG MAP PIN -> PICKUP -> DROP-OFF -> CONFIRM) */}
         <AnimatePresence>
-        {(passengerHomeStyle === 'classic' || passengerHomeStyle === 'lite') && liteMapOpen && (() => {
+        {passengerHomeStyle === 'lite' && liteMapOpen && (() => {
+          const activeStepVeh = selectedVehicle || displayedFleet[0];
+          const activeStepName = activeStepVeh
+            ? (lang === 'ur' ? activeStepVeh.name : activeStepVeh.name.split('·')[0].trim())
+            : tr(lang, 'Economy', 'اکانومی');
+          const activeStepPickupPoint: MapPoint = pickup || {
+            label: liveGpsCoords ? tr(lang, 'Current Location', 'موجودہ لوکیشن') : 'Islamabad / Rawalpindi',
+            lat: liveGpsCoords?.lat ?? DEFAULT_PAKISTAN_CENTER[0],
+            lng: liveGpsCoords?.lng ?? DEFAULT_PAKISTAN_CENTER[1],
+          };
+          const activeDropoffCandidate = proLiteStep === 'confirm' ? dropoff : (proLiteDropoffDraft || dropoff);
+          const isPinStep = proLiteStep === 'pickup' || proLiteStep === 'dropoff';
+
+          const moveProLiteToDropoff = (confirmedPickup: MapPoint) => {
+            setPickup(confirmedPickup);
+            setLiteSearchFocused(false);
+            setLiteVoiceQuery(null);
+            setProLiteDropoffDraft(dropoff);
+            setProLiteStep('dropoff');
+            setFocusTarget({
+              lat: dropoff ? dropoff.lat : confirmedPickup.lat,
+              lng: dropoff ? dropoff.lng : confirmedPickup.lng,
+              zoom: 15,
+              ts: Date.now(),
+            });
+          };
+
+          const moveProLiteToConfirm = (confirmedDropoff: MapPoint) => {
+            setDropoff(confirmedDropoff);
+            setProLiteDropoffDraft(confirmedDropoff);
+            setLiteSearchFocused(false);
+            setLiteVoiceQuery(null);
+            setProLiteStep('confirm');
+          };
+
+          const handleProLiteBack = () => {
+            setLiteSearchFocused(false);
+            if (proLiteStep === 'confirm') {
+              setProLiteStep('dropoff');
+              if (dropoff) {
+                setFocusTarget({ lat: dropoff.lat, lng: dropoff.lng, zoom: 15, ts: Date.now() });
+              }
+              return;
+            }
+            if (proLiteStep === 'dropoff') {
+              setProLiteStep('pickup');
+              setFocusTarget({
+                lat: activeStepPickupPoint.lat,
+                lng: activeStepPickupPoint.lng,
+                zoom: 16,
+                ts: Date.now(),
+              });
+              return;
+            }
+            setLiteMapOpen(false);
+          };
+
+          return (
+            <motion.div
+              key="pro-lite-fullscreen-map-flow"
+              initial={{ opacity: 0.94, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed inset-0 md:left-64 z-50 w-full md:w-[calc(100%-16rem)] h-[100dvh] bg-ds-surface-alt overflow-hidden select-none"
+            >
+              {/* FULL-SCREEN INTERACTIVE MAP (100% VIEWPORT — CONTINUOUS SMOOTH DRAGGING) */}
+              <div className="absolute inset-0 w-full h-full">
+                <StreetMap
+                  center={
+                    proLiteStep === 'pickup'
+                      ? [activeStepPickupPoint.lat, activeStepPickupPoint.lng]
+                      : activeDropoffCandidate
+                      ? [activeDropoffCandidate.lat, activeDropoffCandidate.lng]
+                      : [activeStepPickupPoint.lat, activeStepPickupPoint.lng]
+                  }
+                  zoom={proLiteStep === 'pickup' ? 16 : 15}
+                  cinematicIntro={false}
+                  centerPinMode={isPinStep}
+                  hideMarkers={isPinStep}
+                  pickup={activeStepPickupPoint}
+                  dropoff={proLiteStep === 'confirm' ? dropoff : null}
+                  route={proLiteStep === 'confirm' ? routeResult : null}
+                  onRouteComputed={setRouteResult}
+                  fitPadding={
+                    proLiteStep === 'confirm' && dropoff
+                      ? { top: 48, bottom: 250, left: 32, right: 32 }
+                      : null
+                  }
+                  passengerLive={
+                    liveGpsCoords
+                      ? {
+                          lat: liveGpsCoords.lat,
+                          lng: liveGpsCoords.lng,
+                          label: tr(lang, 'YOU', 'آپ'),
+                        }
+                      : null
+                  }
+                  partnerMarkers={partnerMarkers}
+                  partnerDisplayMode="public_minimal"
+                  focusTarget={focusTarget}
+                  fullBleed
+                  heightClass="h-full w-full"
+                  hideMapControls
+                  onCenterChange={
+                    isPinStep
+                      ? async (lat, lng) => {
+                          const seq = ++liteGeocodeSeqRef.current;
+                          const fallbackLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+                          if (proLiteStep === 'pickup') {
+                            userManuallyPickedPickupRef.current = true;
+                            setPickup({ label: fallbackLabel, lat, lng });
+                            try {
+                              const resolved = await reverseGeocodePakistan(lat, lng);
+                              if (seq === liteGeocodeSeqRef.current && resolved) {
+                                setPickup({ label: resolved, lat, lng });
+                              }
+                            } catch {
+                              // keep coordinate fallback
+                            }
+                          } else {
+                            setProLiteDropoffDraft({ label: fallbackLabel, lat, lng });
+                            try {
+                              const resolved = await reverseGeocodePakistan(lat, lng);
+                              if (seq === liteGeocodeSeqRef.current && resolved) {
+                                setProLiteDropoffDraft({ label: resolved, lat, lng });
+                              }
+                            } catch {
+                              // keep coordinate fallback
+                            }
+                          }
+                        }
+                      : undefined
+                  }
+                />
+
+                {/* CENTER STATIONARY PIN (CONVERTS SEAMLESSLY FROM PICKUP A TO DROP-OFF B) */}
+                {proLiteStep === 'pickup' && (
+                  <StationaryMapPin
+                    variant="pickup"
+                    glyph="A"
+                    label={tr(lang, 'Pickup', 'پک اپ')}
+                  />
+                )}
+                {proLiteStep === 'dropoff' && (
+                  <StationaryMapPin
+                    variant="dropoff"
+                    glyph="B"
+                    label={tr(lang, 'Drop-off', 'منزل')}
+                  />
+                )}
+              </div>
+
+              {/* TOP FLOATING CONTROLS: CLEAN SEARCH BAR (TYPE) + SEPARATE STANDALONE MIC BUTTON (SPEAK) */}
+              {isPinStep && (
+                <div className="absolute inset-x-0 top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))] px-3 pointer-events-none">
+                  <div className="max-w-xl mx-auto flex items-start gap-2">
+                    <div className="pointer-events-auto flex-1 min-w-0 rounded-2xl bg-white/98 dark:bg-[#141722]/98 border border-black/10 dark:border-white/15 shadow-xl">
+                      {proLiteStep === 'pickup' ? (
+                        <LocationAutocomplete
+                          key="pro-lite-step-pickup-input"
+                          lang={lang}
+                          compactBar
+                          searchBarLg
+                          clearResetsValue
+                          hideInlineMapPick
+                          hideVoiceButton
+                          pinColor="green"
+                          voiceSearchQuery={liteVoiceQuery}
+                          placeholder={tr(lang, 'Type pickup address...', 'پک اپ کا پتہ لکھیں...')}
+                          value={pickup}
+                          recentPlaces={recentPlacesForStep}
+                          recentHeaderLabel={tr(lang, 'Recent Locations', 'حالیہ مقامات')}
+                          onFocusChange={setLiteSearchFocused}
+                          dropdownMaxHeightPx={260}
+                          onSelect={(pt) => {
+                            if (pt) {
+                              userManuallyPickedPickupRef.current = true;
+                              setPickup(pt);
+                              setLiteVoiceQuery(null);
+                              setFocusTarget({ lat: pt.lat, lng: pt.lng, zoom: 16, ts: Date.now() });
+                              moveProLiteToDropoff(pt);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <LocationAutocomplete
+                          key="pro-lite-step-dropoff-input"
+                          lang={lang}
+                          compactBar
+                          searchBarLg
+                          clearResetsValue
+                          hideInlineMapPick
+                          hideVoiceButton
+                          pinColor="red"
+                          voiceSearchQuery={liteVoiceQuery}
+                          placeholder={tr(lang, 'Type drop-off address...', 'منزل کا پتہ لکھیں...')}
+                          value={proLiteDropoffDraft}
+                          recentPlaces={recentPlacesForStep}
+                          recentHeaderLabel={tr(lang, 'Recent & Popular Places', 'حالیہ اور مشہور مقامات')}
+                          onFocusChange={setLiteSearchFocused}
+                          dropdownMaxHeightPx={260}
+                          onSelect={(pt) => {
+                            if (pt) {
+                              moveProLiteToConfirm(pt);
+                            } else {
+                              setProLiteDropoffDraft(null);
+                              setDropoff(null);
+                              setRouteResult(null);
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
+
+                    {/* SEPARATE STANDALONE VOICE MIC BUTTON OUTSIDE SEARCH BAR */}
+                    <div className="pointer-events-auto h-[48px] w-[48px] rounded-2xl bg-ds-obsidian dark:bg-gradient-to-br dark:from-[#F4C430] dark:to-[#D4A017] border border-ds-gold/60 shadow-xl flex items-center justify-center shrink-0">
+                      <VoiceTranscribeButton
+                        lang={lang}
+                        variant={isDark ? 'on-light' : 'on-dark'}
+                        title={
+                          proLiteStep === 'pickup'
+                            ? tr(lang, 'Speak pickup location', 'پک اپ لوکیشن بولیں')
+                            : tr(lang, 'Speak drop-off location', 'منزل بولیں')
+                        }
+                        onInterimTranscript={(interim) => {
+                          if (interim.trim()) {
+                            setLiteVoiceQuery(interim.trim());
+                            setLiteSearchFocused(true);
+                          }
+                        }}
+                        onTranscript={(text) => {
+                          const clean = text.trim();
+                          if (clean) {
+                            setLiteVoiceQuery(clean);
+                            setLiteSearchFocused(true);
+                          }
+                        }}
+                        onError={(msg) => toast.warning(msg)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* BOTTOM FLOATING ACTION CARD (COMPACT — BACK ARROW ON LEFT BESIDE CONFIRM BUTTON) */}
+              {!liteSearchFocused && (
+                <div className="absolute inset-x-0 bottom-0 z-30 px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] pointer-events-none">
+                  <div className="max-w-xl mx-auto space-y-2.5">
+                    {/* Floating GPS Recenter Button on Pickup & Drop-off steps */}
+                    {isPinStep && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => locateCurrentUser(true, false, true)}
+                          aria-label={tr(lang, 'My GPS Location', 'میری لوکیشن')}
+                          className="pr-no-3d pr-pop-btn pointer-events-auto w-11 h-11 rounded-full bg-white/95 dark:bg-[#141722]/95 border border-black/10 dark:border-white/15 shadow-lg text-blue-600 dark:text-sky-400 flex items-center justify-center cursor-pointer"
+                        >
+                          {locating ? (
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                          ) : (
+                            <Crosshair className="w-5 h-5" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Clean Compact Card */}
+                    <div className="pointer-events-auto rounded-3xl bg-white/98 dark:bg-[#11131B]/98 backdrop-blur-md border border-black/10 dark:border-white/12 shadow-[0_14px_40px_rgba(0,0,0,0.22)] p-4 space-y-3">
+                      {proLiteStep === 'pickup' && (
+                        <>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              <span>{tr(lang, 'Pickup Location', 'پک اپ لوکیشن')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-ds-text-muted">{activeStepName}</span>
+                            </div>
+                            <p className="font-display text-[15px] font-extrabold text-ds-text truncate">
+                              {activeStepPickupPoint.label}
+                            </p>
+                            <p className="text-xs text-ds-text-muted">
+                              {tr(lang, 'Drag map freely, type above, or tap mic to speak', 'میپ گھسیٹیں، اوپر لکھیں یا مائیک دبا کر بولیں')}
+                            </p>
+                          </div>
+
+                          <div dir="ltr" className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleProLiteBack}
+                              aria-label={tr(lang, 'Back', 'واپس')}
+                              className="pr-no-3d pr-pop-btn w-12 h-[50px] rounded-2xl bg-zinc-100 dark:bg-white/10 border border-black/10 dark:border-white/15 text-ds-text flex items-center justify-center shrink-0 active:scale-95 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveProLiteToDropoff(activeStepPickupPoint)}
+                              className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[50px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[15px] flex items-center justify-center gap-2 shadow-md active:scale-[0.98] cursor-pointer"
+                            >
+                              <span>{tr(lang, 'Confirm Pickup', 'پک اپ کنفرم کریں')}</span>
+                              <ArrowRight className={`w-4.5 h-4.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {proLiteStep === 'dropoff' && (
+                        <>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                              <span>{tr(lang, 'Drop-off Location', 'منزل (ڈراپ آف)')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-ds-text-muted truncate">{pickupShort}</span>
+                            </div>
+                            <p className="font-display text-[15px] font-extrabold text-ds-text truncate">
+                              {proLiteDropoffDraft
+                                ? proLiteDropoffDraft.label
+                                : tr(lang, 'Drag map freely, type above, or tap mic to speak', 'میپ گھسیٹیں، اوپر لکھیں یا مائیک دبا کر منزل بولیں')}
+                            </p>
+                          </div>
+
+                          <div dir="ltr" className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleProLiteBack}
+                              aria-label={tr(lang, 'Back to Pickup', 'پک اپ پر واپس')}
+                              className="pr-no-3d pr-pop-btn w-12 h-[50px] rounded-2xl bg-zinc-100 dark:bg-white/10 border border-black/10 dark:border-white/15 text-ds-text flex items-center justify-center shrink-0 active:scale-95 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!proLiteDropoffDraft}
+                              onClick={() => {
+                                if (proLiteDropoffDraft) {
+                                  moveProLiteToConfirm(proLiteDropoffDraft);
+                                }
+                              }}
+                              className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[50px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[15px] flex items-center justify-center gap-2 shadow-md active:scale-[0.98] disabled:opacity-45 cursor-pointer"
+                            >
+                              <span>{tr(lang, 'Confirm Drop-off', 'منزل کنفرم کریں')}</span>
+                              <ArrowRight className={`w-4.5 h-4.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {proLiteStep === 'confirm' && dropoff && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-ds-text-muted tabular-nums">
+                                <span className="font-extrabold text-ds-text">{activeStepName}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{estimatedDistanceKm} km</span>
+                                <span aria-hidden="true">·</span>
+                                <span>~{routeResult?.durationMin || Math.max(5, Math.round(estimatedDistanceKm * 1.8))} {tr(lang, 'min', 'منٹ')}</span>
+                              </div>
+                              <p className="text-[13px] font-bold text-ds-text truncate mt-0.5">
+                                {pickupShort} → {dropoffShort}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setProLiteStep('dropoff')}
+                              className="pr-no-3d px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-white/10 text-xs font-bold text-ds-text shrink-0 cursor-pointer"
+                            >
+                              {tr(lang, 'Edit', 'بدلیں')}
+                            </button>
+                          </div>
+
+                          <div className="rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] px-3 py-2 flex items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              disabled={activeOfferFare <= minAllowedFare || submittingInstant}
+                              onClick={() => setCustomOfferFare(Math.max(minAllowedFare, activeOfferFare - 50))}
+                              aria-label={tr(lang, 'Decrease fare', 'کرایہ کم کریں')}
+                              className="pr-no-3d w-10 h-10 rounded-full bg-white dark:bg-[#232734] border border-black/8 dark:border-white/12 text-ds-text flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                            >
+                              <Minus className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                            <div className="text-center">
+                              <span className="block font-display text-[20px] font-black text-ds-text tabular-nums leading-tight">
+                                PKR {activeOfferFare.toLocaleString()}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={activeOfferFare >= maxAllowedFare || submittingInstant}
+                              onClick={() => setCustomOfferFare(Math.min(maxAllowedFare, activeOfferFare + 50))}
+                              aria-label={tr(lang, 'Increase fare', 'کرایہ بڑھائیں')}
+                              className="pr-no-3d w-10 h-10 rounded-full bg-white dark:bg-[#232734] border border-black/8 dark:border-white/12 text-ds-text flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                          </div>
+
+                          <div dir="ltr" className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleProLiteBack}
+                              aria-label={tr(lang, 'Back to Drop-off', 'منزل پر واپس')}
+                              className="pr-no-3d pr-pop-btn w-12 h-[52px] rounded-2xl bg-zinc-100 dark:bg-white/10 border border-black/10 dark:border-white/15 text-ds-text flex items-center justify-center shrink-0 active:scale-95 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingInstant}
+                              onClick={() => {
+                                setLiteMapOpen(false);
+                                handleLaunchInstantSearchNow();
+                              }}
+                              className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[52px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[15.5px] flex items-center justify-center gap-2 shadow-[0_10px_24px_-10px_rgba(212,160,23,0.65)] active:scale-[0.98] disabled:opacity-55 cursor-pointer"
+                            >
+                              {submittingInstant ? (
+                                <>
+                                  <Loader2 className="w-4.5 h-4.5 animate-spin shrink-0" />
+                                  <span>{tr(lang, 'Sending Ride...', 'رائیڈ بھیجی جا رہی ہے...')}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-5 h-5 stroke-[3] shrink-0" />
+                                  <span>{tr(lang, 'Confirm Ride', 'رائیڈ کنفرم کریں')}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          );
+        })()}
+        </AnimatePresence>
+
+        {/* CLASSIC MODE STEP 2: INTERACTIVE MAP + PRE-PINNED PICKUP + VEHICLE STRIP + SEARCH + HISTORY */}
+        <AnimatePresence>
+        {passengerHomeStyle === 'classic' && liteMapOpen && (() => {
           const activeStepVeh = selectedVehicle || displayedFleet[0];
           const activeStepName = activeStepVeh
             ? (lang === 'ur' ? activeStepVeh.name : activeStepVeh.name.split('·')[0].trim())
@@ -4505,10 +4948,20 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           onClick={() => {
                             setSelectedVehicleId(veh.id);
                             setCourierMode(false);
-                            if (!pickup) {
-                              setPickup(activePickupPoint);
-                            }
-                            setLiteMapTarget('dropoff');
+                            setPickup(activePickupPoint);
+                            setDropoff(null);
+                            setProLiteDropoffDraft(null);
+                            setRouteResult(null);
+                            setCustomOfferFare(null);
+                            setLiteSearchFocused(false);
+                            setProLiteStep('pickup');
+                            setLiteMapTarget('pickup');
+                            setFocusTarget({
+                              lat: activePickupPoint.lat,
+                              lng: activePickupPoint.lng,
+                              zoom: 16,
+                              ts: Date.now(),
+                            });
                             setLiteMapOpen(true);
                           }}
                           className={`pr-no-3d pr-pop-btn rounded-2xl border p-2 flex flex-col justify-between text-start transition-all cursor-pointer relative overflow-hidden ${
@@ -4574,14 +5027,22 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     tabIndex={0}
                     onClick={() => {
                       setCourierMode(false);
+                      setPickup(activePickupPoint);
+                      setProLiteDropoffDraft(dropoff);
+                      setProLiteStep(dropoff ? 'confirm' : 'pickup');
                       setLiteMapTarget('pickup');
+                      setLiteSearchFocused(false);
                       setLiteMapOpen(true);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         setCourierMode(false);
+                        setPickup(activePickupPoint);
+                        setProLiteDropoffDraft(dropoff);
+                        setProLiteStep(dropoff ? 'confirm' : 'pickup');
                         setLiteMapTarget('pickup');
+                        setLiteSearchFocused(false);
                         setLiteMapOpen(true);
                       }
                     }}
