@@ -71,6 +71,15 @@ export default defineConfig(({mode}) => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'App Permissions & Settings',
+              short_name: 'Permissions',
+              description: 'Manage Location, Mic, Camera, and Ride Bell permissions',
+              url: '/passenger?permissions=1',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         injectManifest: {
           globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/fleet/*.webp', 'assets/avatars/*.webp', 'assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png'],

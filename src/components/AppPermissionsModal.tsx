@@ -273,6 +273,25 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     window.addEventListener('open-prorider-permissions', onOpenModal);
     window.addEventListener('pr:bell-updated', onBellUpdated);
 
+    // If launched via Android "Additional settings in the app" or ?permissions=1 shortcut, open immediately
+    try {
+      const w = window as unknown as { __PR_OPEN_PERMISSIONS__?: boolean };
+      const params = new URLSearchParams(window.location.search);
+      const wantsPermissions =
+        Boolean(w.__PR_OPEN_PERMISSIONS__) ||
+        params.get('permissions') === '1' ||
+        params.get('openPermissions') === '1' ||
+        window.location.hash === '#permissions';
+      if (wantsPermissions) {
+        w.__PR_OPEN_PERMISSIONS__ = false;
+        void refresh();
+        setNotice(null);
+        setOpen(true);
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+
     let autoTimer = 0;
     const isRidePortal =
       activeRoute.startsWith('/passenger') || activeRoute.startsWith('/partner');

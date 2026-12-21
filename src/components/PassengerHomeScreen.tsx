@@ -55,6 +55,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { QuickThemeSwitcher } from './QuickThemeSwitcher';
+import { getThemeVisualPalette } from '../utils/themePalette';
 import { tr } from '../i18n/translations';
 import type {
   Booking,
@@ -271,7 +273,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   onOpenRouteBrowser,
   onGoToBookings,
 }) => {
-  const { uiControls, isDark, passengerHomeStyle, classicNavBarTone } = useTheme();
+  const { themeId, uiControls, isDark, passengerHomeStyle, classicNavBarTone } = useTheme();
+  const themePalette = useMemo(() => getThemeVisualPalette(themeId, isDark), [themeId, isDark]);
   const showInlineAiBtn = uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled;
   const [liveVoiceState, setLiveVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
 
@@ -4100,20 +4103,16 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         })()}
         </AnimatePresence>
 
-        {/* MODE #1 — CLASSIC (WARM GLASSY CHAMPAGNE-GOLD LIGHT CANVAS -> FAST GLIDING GOLD CARDS -> AUTO-SLIDING DRIVER ROUTES -> GLASSY GOLD DOCK) */}
+        {/* MODE #1 — CLASSIC (CLEAN THEME-MATCHED CANVAS -> FAST GLIDING CARDS -> AUTO-SLIDING DRIVER ROUTES -> FLOATING DOCK) */}
         {passengerHomeStyle === 'classic' && !liteMapOpen && (
         <div
-          className={`flex-1 w-full touch-pan-y text-ds-text ${
-            isDark
-              ? 'bg-[var(--ds-bg)]'
-              : 'bg-[radial-gradient(ellipse_at_top,_rgba(240,198,92,0.58)_0%,_rgba(253,247,232,0.96)_42%,_rgba(238,203,118,0.74)_100%)]'
-          }`}
+          className={`flex-1 w-full touch-pan-y text-ds-text transition-colors ${themePalette.classicCanvasBg}`}
         >
           <div className="max-w-xl mx-auto px-4 pt-[4.65rem] pb-32 space-y-5">
             {/* Active QR or Live Trip Status Banners */}
             {qrLoading && (
-              <div className="pr-no-recolor rounded-3xl bg-[#12151C] dark:bg-gradient-to-r dark:from-[#F4C430] dark:via-[#E5B72B] dark:to-[#D4A017] text-[#F5D061] dark:text-[#0D0D10] px-4 py-3.5 flex items-center gap-3 shadow-[0_10px_28px_-10px_rgba(13,13,16,0.28)] border border-[#E5B72B]/45 dark:border-[#FDE68A]/70">
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <div className={`${themePalette.activeRideBanner} cursor-default`}>
+                <Loader2 className={`w-4 h-4 animate-spin shrink-0 ${themePalette.activeRideIcon}`} />
                 <span className="text-xs font-extrabold">
                   {tr(lang, 'Loading Captain QR Profile...', 'کیپٹن کی QR تصدیق لوڈ ہو رہی ہے...')}
                 </span>
@@ -4124,10 +4123,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
               <button
                 type="button"
                 onClick={onGoToBookings}
-                className="pr-no-3d pr-no-recolor pr-pop-btn w-full rounded-3xl bg-[#12151C] dark:bg-gradient-to-r dark:from-[#F4C430] dark:via-[#E5B72B] dark:to-[#D4A017] text-[#F5D061] dark:text-[#0D0D10] border border-[#E5B72B]/50 dark:border-[#FDE68A]/75 px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_12px_30px_-10px_rgba(13,13,16,0.34)] dark:shadow-[0_12px_28px_-10px_rgba(244,196,48,0.42)] hover:brightness-105 cursor-pointer"
+                className={themePalette.activeRideBanner}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <CarFront className="w-4 h-4 text-[#F5D061] dark:text-[#0D0D10] shrink-0" />
+                  <CarFront className={`w-4 h-4 shrink-0 ${themePalette.activeRideIcon}`} />
                   <span className="text-xs sm:text-sm font-black truncate">
                     {tr(
                       lang,
@@ -4136,7 +4135,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     )}
                   </span>
                 </div>
-                <ArrowRight className={`w-4 h-4 text-[#F5D061] dark:text-[#0D0D10] shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                <ArrowRight className={`w-4 h-4 shrink-0 ${themePalette.activeRideIcon} ${lang === 'ur' ? 'rotate-180' : ''}`} />
               </button>
             )}
 
@@ -4173,13 +4172,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         type="button"
                         onClick={() => handleScheduleRideClick()}
                         aria-label={tr(lang, 'Share your rides', 'شیئر یور رائیڈ')}
-                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] aspect-[1154/524] rounded-2xl border border-[#D4AF37]/85 bg-white p-0.5 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.12)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
+                        className={`pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] w-[16.5rem] sm:w-[18.25rem] rounded-2xl border p-1 overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block ${themePalette.heroCardBorder}`}
                       >
                         <img
                           src="/assets/aistudio/card_share_rides_bento.webp"
                           alt={tr(lang, 'Share your rides', 'شیئر یور رائیڈ')}
                           decoding="async"
-                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-[13px]"
+                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-xl"
                         />
                       </button>
 
@@ -4196,13 +4195,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           setParcelFormOpen(true);
                         }}
                         aria-label={tr(lang, 'Send a parcel', 'پارسل بھیجیں')}
-                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] aspect-[1154/526] rounded-2xl border border-[#D4AF37]/85 bg-white p-0.5 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.12)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
+                        className={`pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] w-[16.5rem] sm:w-[18.25rem] rounded-2xl border p-1 overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block ${themePalette.heroCardBorder}`}
                       >
                         <img
                           src="/assets/aistudio/card_send_parcel_bento.webp"
                           alt={tr(lang, 'Send a parcel', 'پارسل بھیجیں')}
                           decoding="async"
-                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-[13px]"
+                          className="w-full h-full object-contain object-center pointer-events-none select-none block rounded-xl"
                         />
                       </button>
 
@@ -4219,7 +4218,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           openSmartRouteSearch(false);
                         }}
                         aria-label={tr(lang, 'Request a car', 'رائیڈ بُک کریں')}
-                        className="pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] aspect-[590/390] rounded-2xl border border-[#D4AF37]/85 bg-white p-1 shadow-[0_6px_16px_-6px_rgba(13,13,16,0.12)] overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block"
+                        className={`pr-no-3d pr-no-recolor pr-pop-btn shrink-0 h-[7.75rem] sm:h-[8.5rem] w-[16.5rem] sm:w-[18.25rem] rounded-2xl border p-1 overflow-hidden active:scale-[0.98] transition-transform cursor-pointer block ${themePalette.heroCardBorder}`}
                       >
                         <img
                           src="/assets/aistudio/card_request_car_landscape.webp"
@@ -4331,10 +4330,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       type="button"
                       onClick={scrollNextClassicService}
                       aria-label={tr(lang, 'Next service', 'اگلی سروس')}
-                      className="pr-no-3d inline-flex items-center gap-1 min-h-[34px] px-2 rounded-lg text-[13px] font-bold text-[#B38616] dark:text-[#F5D061] hover:bg-[#FAF2DE]/60 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                      className={`pr-no-3d pr-no-recolor inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full text-[12.5px] font-bold transition-colors cursor-pointer ${themePalette.serviceNextBtn}`}
                     >
                       <span>{tr(lang, 'Next', 'اگلا')}</span>
-                      <ChevronRight className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      <ChevronRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
                     </button>
                   </div>
 
@@ -4349,15 +4348,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         onClick={svc.onTap}
                         className="pr-no-3d pr-pop-btn snap-start shrink-0 w-[6.5rem] sm:w-[7.2rem] text-start group cursor-pointer"
                       >
-                        <div className="pr-no-recolor relative w-full aspect-[10/9] rounded-[1.1rem] overflow-hidden bg-white border border-[#E8D8AE]/90 shadow-[0_8px_20px_-10px_rgba(180,130,15,0.28),0_2px_6px_-3px_rgba(15,23,42,0.08),inset_0_1px_0_#FFFFFF]">
-                          {/* Luminous Pure-White Pearl & Gold Top Shine */}
+                        <div className={`pr-no-recolor relative w-full aspect-[10/9] rounded-[1.1rem] overflow-hidden ${themePalette.serviceTileCard}`}>
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_15%,rgba(255,255,255,0.98)_0%,rgba(255,251,238,0.35)_55%,rgba(255,255,255,0)_100%)]"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-x-2.5 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#E6BF4A]/85 to-transparent z-20"
+                            className={`pointer-events-none absolute inset-x-2.5 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${themePalette.serviceTileShine} to-transparent z-20`}
                           />
                           <img
                             src={svc.img}
@@ -4386,13 +4380,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             {/* 4. Elevated Recent Places + Saved Places */}
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-[19px] sm:text-[20px] font-extrabold tracking-tight text-[#111318] dark:text-white">
+                <h2 className="font-display text-[19px] sm:text-[20px] font-extrabold tracking-tight text-ds-text">
                   {tr(lang, 'Recent places', 'حالیہ مقامات')}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setSavedPlacesOpen(true)}
-                  className="pr-no-3d inline-flex items-center gap-1.5 min-h-[36px] px-1.5 rounded-lg text-[13.5px] font-bold text-[#B38616] dark:text-[#F5D061] hover:underline cursor-pointer"
+                  className={`pr-no-3d pr-no-recolor inline-flex items-center gap-1.5 min-h-[36px] px-1.5 rounded-lg text-[13.5px] font-bold hover:underline cursor-pointer ${themePalette.savedPlacesLink}`}
                 >
                   <Bookmark className="w-4 h-4 stroke-[2.2]" />
                   <span>{tr(lang, 'Saved Places', 'محفوظ مقامات')}</span>
@@ -4419,22 +4413,22 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       key={place.id}
                       type="button"
                       onClick={() => launchDestinationDirectly(place.point)}
-                      className="pr-no-3d pr-pop-btn w-full rounded-[1.25rem] bg-white dark:bg-[#141722] border border-black/[0.06] dark:border-white/[0.08] shadow-[0_6px_18px_-8px_rgba(17,19,24,0.09)] dark:shadow-[0_10px_24px_-8px_rgba(0,0,0,0.6)] px-3.5 py-3 flex items-center justify-between gap-3 hover:border-[#D4AF37]/55 transition-all text-start cursor-pointer"
+                      className={`pr-no-3d pr-no-recolor pr-pop-btn w-full rounded-[1.25rem] px-3.5 py-3 flex items-center justify-between gap-3 transition-all text-start cursor-pointer ${themePalette.recentCard}`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-11 h-11 rounded-2xl bg-[#FAF2DE] dark:bg-[#2A2312] text-[#B88918] dark:text-[#F5D061] flex items-center justify-center shrink-0">
+                        <span className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${themePalette.recentClockWrap}`}>
                           <Clock className="w-5 h-5 stroke-[2.1]" />
                         </span>
                         <div className="min-w-0">
-                          <span className="block font-display text-[15.5px] font-extrabold text-[#111318] dark:text-white truncate leading-snug">
+                          <span className="block font-display text-[15.5px] font-extrabold text-ds-text truncate leading-snug">
                             {place.short}
                           </span>
-                          <span className="block text-[12px] font-medium text-[#706E69] dark:text-zinc-400 truncate mt-0.5">
+                          <span className="block text-[12px] font-medium text-ds-text-muted truncate mt-0.5">
                             {cityHint} · {tr(lang, 'Recent destination', 'حالیہ منزل')}
                           </span>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 text-[14px] font-extrabold text-[#B88918] dark:text-[#F5D061] tabular-nums shrink-0">
+                      <span className={`inline-flex items-center gap-1.5 text-[14px] font-extrabold tabular-nums shrink-0 ${themePalette.recentEtaText}`}>
                         <CarFront className="w-4 h-4 shrink-0" />
                         <span>
                           {place.mins} {tr(lang, 'min', 'منٹ')}
@@ -4464,7 +4458,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 <button
                   type="button"
                   onClick={onOpenRouteBrowser}
-                  className="pr-no-3d pr-pop-btn shrink-0 min-h-[38px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-extrabold text-ds-gold-deep dark:text-ds-gold-bright hover:bg-ds-surface-gold/40 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  className={`pr-no-3d pr-no-recolor pr-pop-btn shrink-0 min-h-[38px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-extrabold transition-colors cursor-pointer ${themePalette.viewAllBtn}`}
                 >
                   <span>{tr(lang, 'View All', 'تمام دیکھیں')}</span>
                   <ChevronRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -4917,7 +4911,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                                 aria-expanded={isOpen}
                                 className="pr-no-3d w-full px-4 py-3.5 flex items-center gap-3 text-start hover:bg-black/[0.025] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
                               >
-                                <span className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 border bg-[#E5B72B]/14 border-[#E5B72B]/32 text-[#9A6E08] dark:text-[#F5D061]">
+                                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 border ${themePalette.guideIconWrap}`}>
                                   <Icon className="w-4 h-4 stroke-[2.2]" />
                                 </span>
                                 <div className="min-w-0 flex-1">
@@ -4930,7 +4924,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                                 </div>
                                 <ChevronDown
                                   className={`w-4 h-4 text-ds-text-muted shrink-0 transition-transform duration-250 ${
-                                    isOpen ? 'rotate-180 text-[#9A6E08] dark:text-[#F5D061]' : ''
+                                    isOpen ? `rotate-180 ${themePalette.guideOpenChevron}` : ''
                                   }`}
                                 />
                               </button>
@@ -4963,9 +4957,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                             onClick={() =>
                               window.dispatchEvent(new CustomEvent('pr:navigate-app', { detail: '/website' }))
                             }
-                            className="pr-no-3d pr-pop-btn px-3.5 py-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border border-[#D4A017]/32 hover:border-[#E5B72B]/60 text-ds-text flex items-center justify-center gap-2 text-[12px] font-extrabold transition-all cursor-pointer"
+                            className={`pr-no-3d pr-pop-btn px-3.5 py-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border text-ds-text flex items-center justify-center gap-2 text-[12px] font-extrabold transition-all cursor-pointer ${themePalette.guideSecondaryBtn}`}
                           >
-                            <Globe className="w-4 h-4 shrink-0 text-[#9A6E08] dark:text-[#F5D061]" />
+                            <Globe className={`w-4 h-4 shrink-0 ${themePalette.guideOpenChevron}`} />
                             <span className="truncate">{tr(lang, 'Visit Website', 'ویب سائٹ وزٹ کریں')}</span>
                           </button>
 
@@ -4974,7 +4968,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                             onClick={() =>
                               window.dispatchEvent(new CustomEvent('pr:navigate-app', { detail: '/partner' }))
                             }
-                            className="pr-no-3d pr-pop-btn px-3.5 py-2.5 rounded-2xl bg-gradient-to-br from-[#E5B72B]/20 via-[#E5B72B]/10 to-transparent border border-[#E5B72B]/40 hover:border-[#E5B72B]/65 text-[#875F04] dark:text-[#F5D061] flex items-center justify-center gap-2 text-[12px] font-extrabold transition-all cursor-pointer"
+                            className={`pr-no-3d pr-no-recolor pr-pop-btn px-3.5 py-2.5 rounded-2xl border flex items-center justify-center gap-2 text-[12px] font-extrabold transition-all cursor-pointer ${themePalette.guidePrimaryBtn}`}
                           >
                             <CarFront className="w-4 h-4 shrink-0" />
                             <span className="truncate">{tr(lang, 'Driver Mode', 'ڈرائیور موڈ')}</span>
@@ -4992,15 +4986,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             </section>
           </div>
 
-          {/* Frosted Glassy Gold Floating Classic Navigation Dock (Always Visible Above Phone System Bar) */}
+          {/* Clean Theme-Matched Floating Classic Navigation Dock (Always Visible Above Phone System Bar) */}
           <nav
             aria-label={tr(lang, 'Classic Navigation Bar', 'کلاسک نیویگیشن بار')}
             className={`pr-no-recolor fixed inset-x-3 md:left-[calc(16rem+0.75rem)] md:right-3 bottom-[max(0.85rem,env(safe-area-inset-bottom))] z-40 rounded-[1.45rem] border-2 backdrop-blur-2xl overflow-hidden transition-colors ${
-              classicNavBarTone === 'blue'
-                ? 'bg-[#EFF6FF]/92 dark:bg-[#0D1E4A] border-[#60A5FA]/70 dark:border-[#60A5FA]/50 text-[#0C1E4A] dark:text-white shadow-[0_14px_34px_rgba(12,30,74,0.24)]'
-                : classicNavBarTone === 'gold'
-                ? 'bg-gradient-to-b from-[#FFFDF7]/94 via-[#FBF0D2]/90 to-[#F3DEA9]/88 dark:bg-[#1B1508] border-[#D4A017]/75 dark:border-[#E5B83E]/55 text-[#111318] dark:text-white shadow-[0_14px_34px_rgba(154,110,8,0.28),inset_0_1px_0_rgba(255,255,255,0.92)]'
-                : 'bg-gradient-to-b from-[#FFFDF7]/92 via-[#FAF0D6]/88 to-[#F3E1B4]/84 dark:bg-[#11141F]/95 border-[#D4A017]/60 dark:border-[#E5B83E]/40 text-[#0E1118] dark:text-white shadow-[0_14px_34px_rgba(154,110,8,0.24),inset_0_1px_0_rgba(255,255,255,0.9)]'
+              themePalette.key === 'light-clean' && classicNavBarTone === 'blue'
+                ? 'bg-[#EFF6FF]/92 border-[#60A5FA]/70 text-[#0C1E4A] shadow-[0_14px_34px_rgba(12,30,74,0.20)]'
+                : themePalette.dockContainer
             }`}
           >
             <div className="relative z-10 max-w-2xl mx-auto px-2.5 sm:px-4 py-2 flex items-center gap-2 sm:gap-2.5">
@@ -5019,7 +5011,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       ? 'bg-red-600 text-white border border-red-200 ring-2 ring-red-400/50 shadow-[0_0_18px_rgba(239,68,68,0.6)] animate-pulse'
                       : liveVoiceState === 'connecting'
                       ? 'bg-amber-400 text-[#111318] border border-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.5)]'
-                      : 'bg-gradient-to-br from-[#0E1B3D] via-[#10182E] to-[#090D18] border-[1.5px] border-[#F5D061]/90 ring-2 ring-[#60A5FA]/35 shadow-[0_6px_18px_rgba(14,27,61,0.34)] hover:brightness-110'
+                      : themePalette.dockAiBtn
                   }`}
                 >
                   {liveVoiceState === 'connecting' ? (
@@ -5029,7 +5021,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                   ) : (
                     <AiVoiceFaceIcon
                       className={`w-[27px] h-[27px] shrink-0 ${lang === 'ur' ? '-scale-x-100' : ''}`}
-                      color="#F7DC84"
+                      color={themePalette.dockAiIconColor}
                     />
                   )}
                   <span
@@ -5038,7 +5030,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         ? 'text-white'
                         : liveVoiceState === 'connecting'
                         ? 'text-[#111318]'
-                        : 'text-[#F7DC84]'
+                        : themePalette.dockAiLabelClass
                     }`}
                   >
                     AI
@@ -5051,10 +5043,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 <VoiceTranscribeButton
                   lang={lang}
                   variant={
-                    classicNavBarTone === 'blue'
-                      ? isDark
-                        ? 'on-blue'
-                        : 'on-glass'
+                    themePalette.key === 'blue-dark'
+                      ? 'on-blue'
                       : isDark
                       ? 'on-dark'
                       : 'on-glass'
@@ -5091,22 +5081,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                   setCourierMode(false);
                   openSmartRouteSearch(false);
                 }}
-                className="pr-no-3d flex-1 min-w-0 min-h-[42px] px-2.5 rounded-xl bg-zinc-100/90 dark:bg-white/[0.08] flex items-center gap-2 text-start cursor-pointer"
+                className={`pr-no-3d pr-no-recolor flex-1 min-w-0 min-h-[42px] px-2.5 rounded-xl flex items-center gap-2 text-start cursor-pointer ${themePalette.dockSearchBg}`}
               >
-                <Search
-                  className={`w-4.5 h-4.5 shrink-0 stroke-[2.5] ${
-                    classicNavBarTone === 'blue'
-                      ? 'text-[#1D4ED8] dark:text-[#FDE68A]'
-                      : 'text-[#8A6100] dark:text-[#F7DC84]'
-                  }`}
-                />
-                <span
-                  className={`block w-full text-[14.5px] sm:text-[15.5px] font-extrabold truncate leading-tight ${
-                    classicNavBarTone === 'blue'
-                      ? 'text-[#0C1E4A] dark:text-white'
-                      : 'text-[#0E1118] dark:text-white'
-                  }`}
-                >
+                <Search className={`w-4.5 h-4.5 shrink-0 stroke-[2.5] ${themePalette.dockSearchIcon}`} />
+                <span className={`block w-full text-[14.5px] sm:text-[15.5px] font-extrabold truncate leading-tight ${themePalette.dockSearchText}`}>
                   {classicMicFeedback ||
                     tr(lang, 'Where to? · Search', 'کہاں جانا ہے؟ · سرچ')}
                 </span>
@@ -5117,11 +5095,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('pr:open-passenger-drawer'))}
                 aria-label={tr(lang, 'Open Menu', 'مینو کھولیں')}
-                className={`pr-no-3d pr-no-recolor relative h-[42px] px-3 rounded-[13px] shrink-0 flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer ${
-                  classicNavBarTone === 'blue'
-                    ? 'bg-[#122B6B] dark:bg-gradient-to-b dark:from-[#FBE082] dark:to-[#D9A726] border border-[#93C5FD]/60 dark:border-[#FFF4C8]/85 text-[#F7DC84] dark:text-[#0D0D10] shadow-sm hover:brightness-110'
-                    : 'bg-[#121622] dark:bg-gradient-to-b dark:from-[#FBE082] dark:to-[#D9A726] border border-[#E5B83B]/75 text-[#F7DC84] dark:text-[#0D0D10] shadow-sm hover:brightness-110'
-                }`}
+                className={`pr-no-3d pr-no-recolor relative h-[42px] px-3 rounded-[13px] shrink-0 flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer ${themePalette.dockMenuBtn}`}
               >
                 <Menu className="w-4.5 h-4.5 stroke-[2.5]" />
                 <span className="text-[11.5px] font-black leading-none">{tr(lang, 'Menu', 'مینو')}</span>
@@ -5618,30 +5592,33 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     type="button"
                     onClick={() => window.dispatchEvent(new CustomEvent('pr:open-passenger-drawer'))}
                     aria-label={tr(lang, 'Open Menu', 'مینو کھولیں')}
-                    className="pr-no-3d pr-no-recolor pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full bg-gradient-to-br from-[#1A1E29] via-[#0F1219] to-[#080A0F] border-2 border-[#E2B94B] shadow-[0_6px_18px_rgba(0,0,0,0.28)] flex items-center justify-center shrink-0 cursor-pointer"
+                    className={`pr-no-3d pr-no-recolor pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full shadow-[0_6px_18px_rgba(0,0,0,0.28)] flex items-center justify-center shrink-0 cursor-pointer ${themePalette.proLitePrBadge}`}
                   >
-                    <span className="font-display font-black text-[13.5px] tracking-tight bg-gradient-to-b from-[#FCE28B] via-[#E5B83E] to-[#B8860B] bg-clip-text text-transparent">
+                    <span className={`font-display font-black text-[13.5px] tracking-tight ${themePalette.proLitePrText}`}>
                       PR
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.dispatchEvent(
-                        new CustomEvent('pr:switch-passenger-tab', { detail: 'notifications' })
-                      )
-                    }
-                    aria-label={tr(lang, 'Notifications', 'نوٹیفکیشنز')}
-                    className="pr-no-3d pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/14 shadow-[0_6px_18px_rgba(0,0,0,0.16)] text-[#0D0D10] dark:text-white flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <Bell className="w-5 h-5 stroke-[2.1]" />
-                    {activeTripsCount > 0 && (
-                      <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-[#141722]">
-                        {activeTripsCount > 9 ? '9+' : activeTripsCount}
-                      </span>
-                    )}
-                  </button>
+                  <div className="pointer-events-auto flex items-center gap-2">
+                    <QuickThemeSwitcher lang={lang} floating />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.dispatchEvent(
+                          new CustomEvent('pr:switch-passenger-tab', { detail: 'notifications' })
+                        )
+                      }
+                      aria-label={tr(lang, 'Notifications', 'نوٹیفکیشنز')}
+                      className="pr-no-3d pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/14 shadow-[0_6px_18px_rgba(0,0,0,0.16)] text-[#0D0D10] dark:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <Bell className="w-5 h-5 stroke-[2.1]" />
+                      {activeTripsCount > 0 && (
+                        <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-[#141722]">
+                          {activeTripsCount > 9 ? '9+' : activeTripsCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Single Clean Left GPS Locate Button Right Above Map/Sat Rail */}
@@ -5683,75 +5660,226 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     isSheetExpanded ? 'max-h-[76dvh]' : isSheetPeek ? 'max-h-[116px]' : 'max-h-[52dvh]'
                   }`}
                 >
-                  {/* Gold Double-Up / Double-Down Interactive Drag Handle Bar */}
+                  {/* Top 3-Zone Sheet Header: Left AI Pill | Center Drag Handle & Cue | Right Vertical Auto-Flip Toggle */}
                   <div
                     onTouchStart={handleSheetTouchStart}
                     onTouchEnd={handleSheetTouchEnd}
-                    className="shrink-0 pt-2 pb-1 px-4 select-none"
+                    className="shrink-0 pt-2.5 pb-2 px-3.5 select-none"
                   >
-                    <button
-                      type="button"
-                      onClick={handleToggleSheetHandle}
-                      aria-label={
-                        isSheetExpanded
-                          ? tr(lang, 'Slide down panel', 'پینل نیچے کریں')
-                          : tr(lang, 'Slide up for schedule & live driver routes', 'شیڈول رائیڈ اور ڈرائیور روٹس کے لیے اوپر کریں')
-                      }
-                      className="pr-no-3d w-full flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer group"
-                    >
-                      <div className="flex items-center justify-center gap-3">
-                        {isSheetExpanded ? (
-                          <ChevronsDown className="w-4 h-4 text-[#C89614] dark:text-[#F5D061]" />
-                        ) : (
-                          <ChevronsUp className="w-4 h-4 text-[#C89614] dark:text-[#F5D061] pr-chevron-nudge-up" />
-                        )}
-                        <span className="w-11 h-1.5 rounded-full bg-zinc-300 dark:bg-zinc-600 group-hover:bg-[#D4A017] transition-colors" />
-                        {isSheetExpanded ? (
-                          <ChevronsDown className="w-4 h-4 text-[#C89614] dark:text-[#F5D061]" />
-                        ) : (
-                          <ChevronsUp className="w-4 h-4 text-[#C89614] dark:text-[#F5D061] pr-chevron-nudge-up" />
-                        )}
-                      </div>
-
-                      {/* Gentle Auto-Peek Cue Strip: Illuminates Softly Every Few Seconds to Reveal Schedule Ride & Routes */}
-                      {!isSheetExpanded && !isSheetPeek && (
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold transition-all duration-300 ${
-                            proLitePeekHintActive
-                              ? 'bg-[#FFF3CC] dark:bg-[#F5D061]/22 text-[#8F6400] dark:text-[#FCE28B] border border-[#D4A017]/55 shadow-xs scale-[1.03]'
-                              : 'bg-transparent text-[#9A6F00]/80 dark:text-[#F5D061]/75 border border-transparent'
+                    <div className="flex items-center justify-between gap-2">
+                      {/* Left Corner: Sculpted Talking AI Voice Pill (Always Reachable Even When Minimized) */}
+                      {showInlineAiBtn ? (
+                        <button
+                          type="button"
+                          onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
+                          aria-label={
+                            liveVoiceState === 'live'
+                              ? tr(lang, 'Stop PRO RIDER AI Voice', 'اے آئی وائس بند کریں')
+                              : tr(lang, 'Talk to PRO RIDER AI Assistant', 'پرو رائیڈر اے آئی سے بات کریں')
+                          }
+                          className={`pr-no-3d pr-no-recolor pr-pop-btn h-10 px-2.5 rounded-2xl shrink-0 inline-flex items-center justify-center gap-1.5 font-display text-[12px] font-black transition-all cursor-pointer ${
+                            liveVoiceState === 'live'
+                              ? 'bg-red-600 text-white border border-red-200 ring-2 ring-red-400/50 shadow-[0_0_16px_rgba(239,68,68,0.55)] animate-pulse'
+                              : liveVoiceState === 'connecting'
+                              ? 'bg-amber-400 text-[#0D0D10] border border-amber-200'
+                              : themePalette.proLiteAiBtn
                           }`}
                         >
-                          <Calendar className="w-2.5 h-2.5 shrink-0" />
-                          <span>
-                            {tr(
-                              lang,
-                              'Slide up for Schedule Ride & Live Routes',
-                              'شیڈول رائیڈ اور ڈرائیور روٹس کے لیے اوپر سلائیڈ کریں'
-                            )}
-                          </span>
-                        </span>
+                          {liveVoiceState === 'connecting' ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : liveVoiceState === 'live' ? (
+                            <PhoneOff className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <AiVoiceFaceIcon
+                              className={`w-[24px] h-[24px] shrink-0 ${lang === 'ur' ? '-scale-x-100' : ''}`}
+                              color={themePalette.proLiteAiIconColor}
+                            />
+                          )}
+                          <span>{liveVoiceState === 'live' ? tr(lang, 'Stop', 'بند') : 'AI'}</span>
+                        </button>
+                      ) : (
+                        <span className="w-9 shrink-0" aria-hidden="true" />
                       )}
-                    </button>
 
-                    {/* Sheet Header Row: Select Ride | Drivers (N) | Collapse/Expand Circle Chevron */}
-                    <div className="flex items-center justify-between gap-2 pt-0.5 pb-1.5">
-                      <div className="min-w-0">
-                        <h2 className="font-display text-[17.5px] font-black text-ds-text tracking-tight leading-tight">
-                          {tr(lang, 'Select Ride', 'رائیڈ منتخب کریں')}
-                        </h2>
-                        {isSheetPeek && (
-                          <span className="block text-[10.5px] font-semibold text-[#9A6F00] dark:text-[#F5D061] leading-tight">
-                            {tr(lang, 'Tap or slide up for cars & live routes', 'گاڑیوں اور روٹس کے لیے اوپر سلائیڈ کریں')}
+                      {/* Center: Interactive Drag Handle + Gentle Auto-Peek Cue */}
+                      <button
+                        type="button"
+                        onClick={handleToggleSheetHandle}
+                        aria-label={
+                          isSheetExpanded
+                            ? tr(lang, 'Slide down panel', 'پینل نیچے کریں')
+                            : tr(lang, 'Slide up for schedule & live driver routes', 'شیڈول رائیڈ اور ڈرائیور روٹس کے لیے اوپر کریں')
+                        }
+                        className="pr-no-3d flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-center gap-2.5">
+                          {isSheetExpanded ? (
+                            <ChevronsDown className={`w-3.5 h-3.5 ${themePalette.proLiteSearchIcon}`} />
+                          ) : (
+                            <ChevronsUp className={`w-3.5 h-3.5 ${themePalette.proLiteSearchIcon} pr-chevron-nudge-up`} />
+                          )}
+                          <span className="w-10 h-1.5 rounded-full bg-zinc-300 dark:bg-zinc-600 group-hover:bg-ds-gold transition-colors" />
+                          {isSheetExpanded ? (
+                            <ChevronsDown className={`w-3.5 h-3.5 ${themePalette.proLiteSearchIcon}`} />
+                          ) : (
+                            <ChevronsUp className={`w-3.5 h-3.5 ${themePalette.proLiteSearchIcon} pr-chevron-nudge-up`} />
+                          )}
+                        </div>
+
+                        {isSheetPeek ? (
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-ds-text truncate max-w-full">
+                            {tr(lang, 'Tap to open rides & routes', 'رائیڈز اور روٹس کھولیں')}
                           </span>
+                        ) : !isSheetExpanded ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold transition-all duration-300 max-w-full truncate ${
+                              proLitePeekHintActive
+                                ? 'bg-ds-surface-gold text-ds-text border border-ds-border-strong shadow-xs scale-[1.02]'
+                                : 'bg-transparent text-ds-text-muted border border-transparent'
+                            }`}
+                          >
+                            <Calendar className="w-2.5 h-2.5 shrink-0" />
+                            <span className="truncate">
+                              {tr(
+                                lang,
+                                'Slide up · Schedule & Routes',
+                                'شیڈول اور روٹس کے لیے اوپر کریں'
+                              )}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-ds-text-muted">
+                            {tr(lang, 'Slide down to return', 'واپس نیچے کریں')}
+                          </span>
+                        )}
+                      </button>
+
+                      {/* Right Corner: Sleek Elongated Auto-Flipping Up/Down Collapse Pill */}
+                      <button
+                        type="button"
+                        onClick={handleCycleCollapseChevron}
+                        aria-label={
+                          isSheetPeek
+                            ? tr(lang, 'Expand ride panel', 'پینل اوپر کھولیں')
+                            : tr(lang, 'Minimize to view map', 'میپ دیکھنے کے لیے نیچے کریں')
+                        }
+                        className={`pr-no-3d pr-no-recolor pr-pop-btn w-9 h-10 rounded-full shrink-0 border flex flex-col items-center justify-center transition-all cursor-pointer ${
+                          themePalette.key === 'blue-dark'
+                            ? 'bg-[#0E2454] border-[#38BDF8]/45 text-[#7DD3FC] shadow-[0_4px_12px_rgba(37,99,235,0.3)] hover:border-[#38BDF8]'
+                            : themePalette.key === 'light-blue'
+                            ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D5CE5] shadow-xs hover:bg-[#DBEAFE]'
+                            : themePalette.key === 'green-fresh'
+                            ? 'bg-[#ECFDF3] border-[#86EFAC] text-[#15803D] shadow-xs hover:bg-[#DCFCE7]'
+                            : isDark
+                            ? 'bg-[#181B26] border-[#E5BC46]/45 text-[#F5D061] shadow-xs hover:border-[#F5D061]'
+                            : 'bg-zinc-100/95 border-black/10 text-[#111318] shadow-xs hover:border-[#D4A017]/60'
+                        }`}
+                      >
+                        <ChevronDown
+                          className={`w-4.5 h-4.5 stroke-[2.5] transition-transform duration-300 ease-out ${
+                            isSheetPeek ? 'rotate-180' : 'rotate-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Sheet Body (Hidden cleanly when minimized to 'peek' so passenger sees full map) */}
+                  {!isSheetPeek && (
+                    <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-4 space-y-2.5">
+                      {/* A. SPACIOUS FULL-WIDTH NAVIGATION BAR (VOICE MIC + WIDE "WHERE TO?" CTA) */}
+                      <div className={`pr-no-recolor rounded-[1.35rem] border-2 p-1.5 flex items-center gap-2 ${themePalette.proLiteCmdWrap}`}>
+                        {/* Left: Crisp High-Sensitivity Voice Destination Mic */}
+                        {!dropoff && (
+                          <div className="shrink-0">
+                            <VoiceTranscribeButton
+                              lang={lang}
+                              variant={themePalette.key === 'blue-dark' ? 'on-blue' : isDark ? 'on-dark' : 'on-glass'}
+                              autoStopOnSilence
+                              title={tr(lang, 'Speak destination', 'منزل بولیں')}
+                              onTranscript={(spoken) => {
+                                const cleaned = spoken.trim();
+                                if (!cleaned) return;
+                                openProLiteMapFlow('dropoff');
+                                setLiteVoiceQuery(cleaned);
+                              }}
+                            />
+                          </div>
+                        )}
+
+                        {/* Full-Width Bold Elevated "Where to?" Primary Search / Confirm CTA */}
+                        <button
+                          type="button"
+                          disabled={submittingInstant}
+                          onClick={() => {
+                            if (dropoff) {
+                              handleLaunchInstantSearchNow();
+                            } else {
+                              openProLiteMapFlow('pickup');
+                            }
+                          }}
+                          className={`pr-no-3d pr-no-recolor pr-pop-btn flex-1 min-w-0 min-h-[48px] px-4 rounded-2xl font-display font-black text-[15.5px] flex items-center justify-between gap-2.5 transition-all cursor-pointer ${
+                            dropoff ? themePalette.proLiteConfirmBtn : themePalette.proLiteWhereBtn
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5 min-w-0 truncate">
+                            {!dropoff && (
+                              <Search className={`w-4.5 h-4.5 stroke-[2.6] shrink-0 ${themePalette.proLiteSearchIcon}`} />
+                            )}
+                            <span className="truncate">
+                              {dropoff
+                                ? tr(
+                                    lang,
+                                    `Book ${activeLiteName} · Rs ${activeOfferFare.toLocaleString()}`,
+                                    `${activeLiteName} بُک کریں · Rs ${activeOfferFare.toLocaleString()}`
+                                  )
+                                : tr(lang, 'Where to?', 'کہاں جانا ہے؟')}
+                            </span>
+                          </span>
+                          <span
+                            className={`w-7.5 h-7.5 rounded-xl flex items-center justify-center shrink-0 ${
+                              dropoff
+                                ? 'bg-black/15 text-current'
+                                : themePalette.key === 'light-blue'
+                                ? 'bg-[#1D5CE5] text-white'
+                                : themePalette.key === 'green-fresh'
+                                ? 'bg-[#15803D] text-white'
+                                : themePalette.key === 'blue-dark'
+                                ? 'bg-[#38BDF8] text-[#040B1B]'
+                                : 'bg-[#0D0D10] dark:bg-[#F5D061] text-[#F5D061] dark:text-[#0D0D10]'
+                            }`}
+                          >
+                            <ArrowRight className={`w-3.5 h-3.5 stroke-[2.7] ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                          </span>
+                        </button>
+
+                        {dropoff && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDropoff(null);
+                              setProLiteDropoffDraft(null);
+                              setRouteResult(null);
+                              setCustomOfferFare(null);
+                            }}
+                            aria-label={tr(lang, 'Clear destination', 'منزل صاف کریں')}
+                            className="pr-no-3d w-10 h-[48px] rounded-2xl bg-zinc-100 dark:bg-white/[0.08] border border-black/10 dark:border-white/14 text-ds-text flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <X className="w-4.5 h-4.5" />
+                          </button>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      {/* B. CLEAN ROW BELOW "WHERE TO?": SELECT RIDE (LEFT) + DRIVERS (N) (FLUSH RIGHT) */}
+                      <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+                        <h2 className="font-display text-[16.5px] font-black text-ds-text tracking-tight leading-tight">
+                          {tr(lang, 'Select Ride', 'رائیڈ منتخب کریں')}
+                        </h2>
+
                         <button
                           type="button"
                           onClick={openExpandedRoutes}
-                          className="pr-no-3d pr-pop-btn h-8 px-3 rounded-full bg-[#FFF7DF] dark:bg-[#F5D061]/15 border border-[#D4A017]/50 text-[#9A6F00] dark:text-[#F5D061] text-[12px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          className={`pr-no-3d pr-no-recolor pr-pop-btn h-8 px-3 rounded-full border text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${themePalette.serviceNextBtn}`}
                         >
                           <span>{tr(lang, 'Drivers', 'ڈرائیورز')}</span>
                           <span className="font-mono text-[11px]">({homeDriverRoutes.length})</span>
@@ -5761,31 +5889,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                             }`}
                           />
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={handleCycleCollapseChevron}
-                          aria-label={
-                            isSheetPeek
-                              ? tr(lang, 'Expand ride panel', 'پینل کھولیں')
-                              : tr(lang, 'Minimize to view map', 'میپ دیکھنے کے لیے نیچے کریں')
-                          }
-                          className="pr-no-3d pr-pop-btn w-8 h-8 rounded-full bg-zinc-100 dark:bg-white/[0.08] border border-black/8 dark:border-white/12 text-ds-text flex items-center justify-center cursor-pointer"
-                        >
-                          {isSheetPeek ? (
-                            <ChevronUp className="w-4 h-4 stroke-[2.3]" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 stroke-[2.3]" />
-                          )}
-                        </button>
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Sheet Body (Hidden cleanly when minimized to 'peek' so passenger sees full map) */}
-                  {!isSheetPeek && (
-                    <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-4 space-y-3">
-                      {/* A. HORIZONTAL LEFT-TO-RIGHT SCROLLABLE VEHICLES STRIP (ALL VEHICLES RIGHT HERE) */}
+                      {/* B. HORIZONTAL LEFT-TO-RIGHT SCROLLABLE VEHICLES STRIP (CLEANLY BELOW "WHERE TO?") */}
                       <div
                         dir="ltr"
                         className="flex gap-2.5 overflow-x-auto pr-hide-scrollbar pb-1 snap-x snap-mandatory"
@@ -5857,78 +5963,6 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                             </button>
                           );
                         })}
-                      </div>
-
-                      {/* B. PRIME CTA ROW: "Where to?" GOLD BUTTON + SEPARATE OBSIDIAN AI VOICE BUTTON */}
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={submittingInstant}
-                          onClick={() => {
-                            if (dropoff) {
-                              handleLaunchInstantSearchNow();
-                            } else {
-                              openProLiteMapFlow('pickup');
-                            }
-                          }}
-                          className="pr-no-3d pr-no-recolor pr-pop-btn flex-1 min-h-[50px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[14.5px] flex items-center justify-center gap-2 shadow-[0_10px_22px_-8px_rgba(212,160,23,0.58)] cursor-pointer"
-                        >
-                          {!dropoff && <Search className="w-4.5 h-4.5 stroke-[2.6] shrink-0" />}
-                          <span className="truncate">
-                            {dropoff
-                              ? tr(
-                                  lang,
-                                  `Book ${activeLiteName} · Rs ${activeOfferFare.toLocaleString()}`,
-                                  `${activeLiteName} بُک کریں · Rs ${activeOfferFare.toLocaleString()}`
-                                )
-                              : tr(lang, 'Where to?', 'کہاں جانا ہے؟')}
-                          </span>
-                          <ArrowRight className={`w-4 h-4 stroke-[2.5] shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                        </button>
-
-                        {dropoff && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDropoff(null);
-                              setProLiteDropoffDraft(null);
-                              setRouteResult(null);
-                              setCustomOfferFare(null);
-                            }}
-                            aria-label={tr(lang, 'Clear destination', 'منزل صاف کریں')}
-                            className="pr-no-3d w-11 h-[50px] rounded-2xl bg-zinc-100 dark:bg-white/[0.08] border border-black/10 dark:border-white/14 text-ds-text flex items-center justify-center shrink-0 cursor-pointer"
-                          >
-                            <X className="w-4.5 h-4.5" />
-                          </button>
-                        )}
-
-                        {showInlineAiBtn && (
-                          <button
-                            type="button"
-                            onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
-                            aria-label={
-                              liveVoiceState === 'live'
-                                ? tr(lang, 'Stop PRO RIDER AI Voice', 'اے آئی وائس بند کریں')
-                                : tr(lang, 'Talk to PRO RIDER AI Assistant', 'پرو رائیڈر اے آئی سے بات کریں')
-                            }
-                            className={`pr-no-3d pr-no-recolor pr-pop-btn h-[50px] px-3.5 rounded-2xl shrink-0 inline-flex items-center justify-center gap-1.5 font-display text-[13px] font-black transition-all cursor-pointer ${
-                              liveVoiceState === 'live'
-                                ? 'bg-red-600 text-white border border-red-200 ring-2 ring-red-400/50 animate-pulse'
-                                : liveVoiceState === 'connecting'
-                                ? 'bg-amber-400 text-[#0D0D10] border border-amber-200'
-                                : 'bg-[#11131A] text-[#F5D061] border border-[#E5B83E]/55 shadow-md hover:brightness-110'
-                            }`}
-                          >
-                            {liveVoiceState === 'connecting' ? (
-                              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                            ) : liveVoiceState === 'live' ? (
-                              <PhoneOff className="w-4 h-4 shrink-0" />
-                            ) : (
-                              <Mic className="w-4 h-4 shrink-0" />
-                            )}
-                            <span>{liveVoiceState === 'live' ? tr(lang, 'Stop', 'بند') : 'AI'}</span>
-                          </button>
-                        )}
                       </div>
 
                       {/* C. EXPANDED DRAWER CONTENT (Revealed smoothly when user slides/taps gold ^^ arrows up) */}
@@ -6093,7 +6127,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     onClick={() => window.dispatchEvent(new CustomEvent('pr:open-qr-scanner'))}
                     className="pr-no-3d pr-no-recolor pr-pop-btn -mt-4 flex flex-col items-center justify-center gap-1 cursor-pointer"
                   >
-                    <span className="w-12 h-12 rounded-full bg-gradient-to-br from-[#1C202C] via-[#10131B] to-[#080A0F] border-2 border-[#E5B83E] text-[#F5D061] shadow-[0_8px_20px_rgba(212,160,23,0.38)] flex items-center justify-center">
+                    <span className={`w-12 h-12 rounded-full flex items-center justify-center ${themePalette.proLiteScannerBadge}`}>
                       <ScanQrCode className="w-5 h-5 stroke-[2.2]" />
                     </span>
                     <span className="text-[10px] font-extrabold text-ds-text leading-none">

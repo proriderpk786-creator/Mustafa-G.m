@@ -213,7 +213,9 @@ export type AppThemeId =
   | 'frosted-glass'
   | 'royal-navy'
   | 'pearl-marble'
-  | 'sovereign-noir';
+  | 'sovereign-noir'
+  | 'light-blue'
+  | 'green-fresh';
 
 export type HomeLayoutId = 'onboarding' | 'classic' | 'sovereign' | 'editorial' | 'executive';
 

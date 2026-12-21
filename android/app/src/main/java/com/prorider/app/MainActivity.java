@@ -2,14 +2,18 @@ package com.prorider.app;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.Intent;
 import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.Window;
+import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -27,6 +31,46 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         applySystemBarProtection();
         createNotificationChannels();
+        handleAdditionalSettingsIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAdditionalSettingsIntent(intent);
+    }
+
+    /**
+     * Triggered when user taps "Additional settings in the app" in Android App Info.
+     * Immediately opens the in-app Permissions & Settings hub (Location, Mic, Camera, Notifications, Battery).
+     */
+    private void handleAdditionalSettingsIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        boolean isPrefsIntent =
+            Intent.ACTION_APPLICATION_PREFERENCES.equals(action) ||
+            "android.intent.action.APPLICATION_PREFERENCES".equals(action);
+        if (!isPrefsIntent) {
+            return;
+        }
+        final String js =
+            "try{window.__PR_OPEN_PERMISSIONS__=true;window.dispatchEvent(new CustomEvent('open-prorider-permissions'));}catch(e){}";
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+        // Fire immediately (warm app) and after page mount (cold start) so the modal always opens reliably
+        int[] delaysMs = new int[] { 250, 900, 1800 };
+        for (int delay : delaysMs) {
+            mainHandler.postDelayed(() -> {
+                if (getBridge() != null) {
+                    WebView wv = getBridge().getWebView();
+                    if (wv != null) {
+                        wv.evaluateJavascript(js, null);
+                    }
+                }
+            }, delay);
+        }
     }
 
     private void applySystemBarProtection() {

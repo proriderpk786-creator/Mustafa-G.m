@@ -53,7 +53,8 @@ import {
   PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
 } from '../../utils/scheduledFarePricing';
 import { resolveInstantVehicleCommissionPct } from '../../utils/fleetCategory';
-import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
+import { QuickThemeSwitcher } from '../../components/QuickThemeSwitcher';
+import { getThemeVisualPalette } from '../../utils/themePalette';
 import { useInAppBackHandler } from '../../utils/inAppHistory';
 import {
   mapAvailableRideToBooking,
@@ -306,7 +307,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   onChangeLang,
   onNavigate,
 }) => {
-  const { isDark, uiControls, passengerHomeStyle } = useTheme();
+  const { themeId, isDark, uiControls, passengerHomeStyle } = useTheme();
+  const themePalette = useMemo(() => getThemeVisualPalette(themeId, isDark), [themeId, isDark]);
   const isExpressDrawer = passengerHomeStyle === 'map_express';
   const expressDrawerSwipeYRef = useRef<number | null>(null);
   const toast = useToast();
@@ -2285,10 +2287,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     <div
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
       className={`min-h-screen flex flex-col md:flex-row transition-colors ${
-        isDark
+        isClassicHome
+          ? themePalette.rootBg
+          : isDark
           ? 'bg-ds-obsidian-deep text-ds-canvas-soft'
-          : isClassicHome
-          ? 'bg-[#F6E9CE] text-ds-text'
           : 'bg-ds-surface-warm text-ds-text'
       }`}
     >
@@ -2388,22 +2390,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         {!hideChrome && !isLiteHome && (
         <header className={
           tab === 'home'
-            ? `pr-no-3d fixed top-0 left-0 right-0 md:left-64 z-30 px-4 sm:px-6 h-15 flex items-center justify-between gap-2 border-b backdrop-blur-2xl transition-colors ${
+            ? `pr-no-3d pr-no-recolor fixed top-0 left-0 right-0 md:left-64 z-30 px-4 sm:px-6 h-15 flex items-center justify-between gap-2 border-b backdrop-blur-2xl transition-colors ${
                 isClassicHome
-                  ? isDark
-                    ? 'bg-[#0B0D14]/72 border-white/[0.08] text-white'
-                    : 'bg-gradient-to-b from-[#FFF9EA]/90 via-[#F8E7BF]/82 to-[#F2DCA6]/76 border-[#D4A017]/40 text-[#1A1407] shadow-[0_6px_22px_-6px_rgba(180,130,15,0.24),inset_0_1px_0_rgba(255,255,255,0.88)]'
-                  : isDark
-                  ? 'bg-[#090A0E]/55 border-white/[0.08] text-white'
-                  : 'bg-[#FFFDF9]/55 border-black/[0.06] text-[#0D0D10]'
+                  ? themePalette.headerClassicBg
+                  : themePalette.headerDefaultBg
               }`
             : isExpressDrawer
             ? 'pr-no-recolor sticky top-0 z-30 px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 border-b border-[#D4A017]/35 bg-[#0B0D14]/96 text-white backdrop-blur-2xl transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.35)]'
-            : `sticky top-0 z-20 px-3.5 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2 border-b backdrop-blur-xl transition-colors ${
-                isDark
-                  ? 'bg-[#090A0E]/75 border-white/[0.08] text-white'
-                  : 'bg-[#FFFDF9]/75 border-black/[0.06] text-ds-text'
-              }`
+            : `pr-no-recolor sticky top-0 z-20 px-3.5 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2 border-b backdrop-blur-xl transition-colors ${themePalette.headerDefaultBg}`
         }>
           <div className="flex items-center gap-2.5 min-w-0 shrink">
             {/* Clean Executive Mobile Header Left (Crisp Metallic PRO RIDER on Classic Home, <- Back + Title on Drawer Pages) */}
@@ -2416,7 +2410,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   aria-label="PRO RIDER"
                 >
                   <span className={`font-display font-black tracking-[-0.025em] leading-none inline-flex items-center gap-1.5 ${isClassicHome ? 'text-[20px] sm:text-[21px]' : 'text-[17.5px] sm:text-[19px]'}`}>
-                    <span className="bg-gradient-to-b from-[#DFB645] via-[#C5951D] to-[#986F0A] bg-clip-text text-transparent drop-shadow-[0_1px_1px_rgba(0,0,0,0.12)]">
+                    <span className={`${themePalette.brandProGradient} drop-shadow-[0_1px_1px_rgba(0,0,0,0.12)]`}>
                       PRO
                     </span>
                     <span className={isDark ? 'text-white' : 'text-[#111318]'}>
@@ -2473,7 +2467,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
             {tab === 'home' ? (
               <span className="hidden sm:inline-flex items-center gap-1.5 font-display font-black text-[19px] tracking-[-0.025em] leading-none select-none">
-                <span className="bg-gradient-to-b from-[#DFB645] via-[#C5951D] to-[#986F0A] bg-clip-text text-transparent">
+                <span className={themePalette.brandProGradient}>
                   PRO
                 </span>
                 <span className={isDark ? 'text-white' : 'text-[#111318]'}>
@@ -2494,28 +2488,22 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Desktop-only theme and language controls */}
+            {/* Desktop-only language control */}
             <div className="hidden sm:flex items-center gap-1.5">
-              <ProfileThemeRowButton lang={lang} dark={isDark} headerCompact />
               <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
             </div>
+
+            {/* 1-Tap 4-Theme Quick Switcher right beside Scan QR (visible on mobile & desktop) */}
+            <QuickThemeSwitcher lang={lang} />
 
             {/* Always-accessible Clean QR Scanner Quick Action */}
             <button
               type="button"
               onClick={() => setQrScannerOpen(true)}
               aria-label={tr(lang, 'QR Scanner', 'کیو آر سکینر')}
-              className={
-                isClassicHome
-                  ? 'pr-no-3d pr-no-recolor pr-pop-btn inline-flex items-center gap-2 h-10 px-4 rounded-full bg-gradient-to-b from-[#E5C158] via-[#CFA027] to-[#B08314] border border-[#F6DF8F]/85 text-white text-[13.5px] font-extrabold whitespace-nowrap shrink-0 shadow-[0_7px_18px_-4px_rgba(196,148,28,0.55),inset_0_1px_1px_rgba(255,255,255,0.45)] hover:brightness-105 cursor-pointer'
-                  : `pr-no-3d pr-pop-btn inline-flex items-center gap-1.5 h-9 px-3 rounded-full border text-xs font-extrabold whitespace-nowrap shrink-0 backdrop-blur-md ${
-                      isDark
-                        ? 'bg-ds-obsidian-soft/90 border-ds-gold/45 text-ds-gold-bright hover:border-ds-gold shadow-sm'
-                        : 'bg-white/90 border-ds-gold/45 text-ds-text shadow-xs hover:border-ds-gold'
-                    }`
-              }
+              className={isClassicHome ? themePalette.scanQrClassicBtn : themePalette.scanQrCompactBtn}
             >
-              <ScanQrCode className={isClassicHome ? 'w-4 h-4 text-white shrink-0 stroke-[2.2]' : 'w-4 h-4 text-ds-gold shrink-0'} />
+              <ScanQrCode className={isClassicHome ? 'w-4 h-4 text-current shrink-0 stroke-[2.2]' : themePalette.scanQrCompactIcon} />
               <span>{tr(lang, 'Scan QR', 'کیو آر سکین')}</span>
             </button>
 
