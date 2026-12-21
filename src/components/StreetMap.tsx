@@ -172,6 +172,7 @@ interface StreetMapProps {
   centerPinMode?: boolean;
   hideMarkers?: boolean;
   hideMapControls?: boolean;
+  showMapTypeSwitcher?: boolean;
   hideDistanceOverlay?: boolean;
   controlsLayout?: 'default' | 'compact-picker' | 'side-rail' | 'review-zoom';
   sideRailClass?: string;
@@ -1162,6 +1163,17 @@ const MapController: React.FC<{
     return () => window.clearTimeout(t);
   }, [map, fitPadding?.top, fitPadding?.bottom, pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, searchingRadarPickup, centerPinMode]);
 
+  // Continuously keep driver and active pickup/dropoff in view during live ride tracking (Google Maps mode)
+  useEffect(() => {
+    if (!map || searchingRadarPickup || centerPinMode || userGestureActiveRef.current) return;
+    if (!(fitFocusMode === 'passenger_driver' || liveRouteTarget)) return;
+    if (!livePartner || !isValidGpsCoord(livePartner.lat, livePartner.lng)) return;
+    const t = window.setTimeout(() => {
+      fitMapBounds(routeRef.current?.coordinates);
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [map, livePartnerKey, passengerLiveKey, fitFocusMode, liveRouteTarget, searchingRadarPickup, centerPinMode]);
+
   // Effect A: Live Partner-to-Pickup / Partner-to-Dropoff Navigation Route
   useEffect(() => {
     if (!map || centerPinMode) {
@@ -1619,6 +1631,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   centerPinMode = false,
   hideMarkers = false,
   hideMapControls = false,
+  showMapTypeSwitcher = true,
   hideDistanceOverlay = false,
   controlsLayout = 'default',
   sideRailClass = 'left-3 top-1/2 -translate-y-1/2',
@@ -1971,6 +1984,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             onMoveStateChange={onMoveStateChange}
             onLocateUser={onLocateUser}
             mapStyleMode={mapStyleMode}
+            fitFocusMode={fitFocusMode}
+            liveRouteTarget={liveRouteTarget}
+            fitPadding={fitPadding}
             actionsRef={mapActionsRef}
           />
         ) : (
@@ -2556,23 +2572,96 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
+        {/* Dual Map Switcher (Street Map vs Satellite View) — always directly reachable on interactive maps */}
+        {showMapTypeSwitcher && controlsLayout !== 'review-zoom' && hideMapControls && (
+          <div
+            role="group"
+            aria-label="Map layer type"
+            className={`pr-no-recolor absolute right-3 ${
+              Array.isArray(routeSeatsOverlay) && routeSeatsOverlay.length > 0
+                ? 'top-14'
+                : 'top-1/2 -translate-y-1/2'
+            } z-30 flex flex-col rounded-xl bg-white/95 dark:bg-[#141722]/95 backdrop-blur-md border border-black/10 dark:border-white/15 shadow-lg overflow-hidden`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (mapStyleMode !== 'street') toggleMapStyle();
+              }}
+              aria-pressed={mapStyleMode === 'street'}
+              title="Street Map"
+              className={`px-2 py-1.5 inline-flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold transition-colors cursor-pointer ${
+                mapStyleMode === 'street'
+                  ? 'bg-ds-obsidian text-ds-gold-bright'
+                  : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10'
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Street</span>
+            </button>
+            <div className="h-px bg-black/10 dark:bg-white/10" />
+            <button
+              type="button"
+              onClick={() => {
+                if (mapStyleMode !== 'satellite') toggleMapStyle();
+              }}
+              aria-pressed={mapStyleMode === 'satellite'}
+              title="Satellite Map"
+              className={`px-2 py-1.5 inline-flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold transition-colors cursor-pointer ${
+                mapStyleMode === 'satellite'
+                  ? 'bg-ds-obsidian text-ds-gold-bright'
+                  : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10'
+              }`}
+            >
+              <Satellite className="w-3.5 h-3.5" />
+              <span>Sat</span>
+            </button>
+          </div>
+        )}
+
         {/* Map Controls */}
         {!hideMapControls &&
           (controlsLayout === 'side-rail' ? (
             <div className={`absolute ${sideRailClass} z-20 flex flex-col gap-1.5`}>
-              <button
-                type="button"
-                onClick={toggleMapStyle}
-                aria-label="Switch map type"
-                title={mapStyleMode === 'satellite' ? 'Switch to Street Map' : 'Switch to Satellite View'}
-                className="w-9 h-9 rounded-full bg-white/95 backdrop-blur border border-zinc-200 shadow-lg flex items-center justify-center text-ds-text hover:bg-white active:scale-95 transition-transform"
+              <div
+                role="group"
+                aria-label="Map layer type"
+                className="pr-no-recolor flex flex-col rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-lg overflow-hidden"
               >
-                {mapStyleMode === 'satellite' ? (
-                  <MapIcon className="w-4 h-4" />
-                ) : (
-                  <Satellite className="w-4 h-4" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mapStyleMode !== 'street') toggleMapStyle();
+                  }}
+                  aria-pressed={mapStyleMode === 'street'}
+                  title="Street Map"
+                  className={`w-9 py-1.5 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors ${
+                    mapStyleMode === 'street'
+                      ? 'bg-ds-obsidian text-ds-gold-bright'
+                      : 'text-ds-text hover:bg-zinc-100'
+                  }`}
+                >
+                  <MapIcon className="w-3.5 h-3.5" />
+                  <span>Map</span>
+                </button>
+                <div className="h-px bg-zinc-200" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mapStyleMode !== 'satellite') toggleMapStyle();
+                  }}
+                  aria-pressed={mapStyleMode === 'satellite'}
+                  title="Satellite View"
+                  className={`w-9 py-1.5 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors ${
+                    mapStyleMode === 'satellite'
+                      ? 'bg-ds-obsidian text-ds-gold-bright'
+                      : 'text-ds-text hover:bg-zinc-100'
+                  }`}
+                >
+                  <Satellite className="w-3.5 h-3.5" />
+                  <span>Sat</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => mapActionsRef.current?.zoomIn()}
@@ -2627,19 +2716,45 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   centerPinMode ? 'right-3 bottom-3' : 'left-3 top-3'
                 } z-20 flex flex-col gap-1.5`}
               >
-                <button
-                  type="button"
-                  onClick={toggleMapStyle}
-                  aria-label="Switch map type"
-                  title={mapStyleMode === 'satellite' ? 'Switch to Street Map' : 'Switch to Satellite View'}
-                  className="w-10 h-10 rounded-xl bg-white border border-zinc-200 shadow-md flex items-center justify-center text-ds-text hover:bg-zinc-50"
+                <div
+                  role="group"
+                  aria-label="Map layer type"
+                  className="pr-no-recolor flex flex-col rounded-xl bg-white border border-zinc-200 shadow-md overflow-hidden"
                 >
-                  {mapStyleMode === 'satellite' ? (
-                    <MapIcon className="w-4 h-4" />
-                  ) : (
-                    <Satellite className="w-4 h-4" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (mapStyleMode !== 'street') toggleMapStyle();
+                    }}
+                    aria-pressed={mapStyleMode === 'street'}
+                    title="Street Map"
+                    className={`w-10 py-1.5 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors ${
+                      mapStyleMode === 'street'
+                        ? 'bg-ds-obsidian text-ds-gold-bright'
+                        : 'text-ds-text hover:bg-zinc-50'
+                    }`}
+                  >
+                    <MapIcon className="w-3.5 h-3.5" />
+                    <span>Map</span>
+                  </button>
+                  <div className="h-px bg-zinc-200" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (mapStyleMode !== 'satellite') toggleMapStyle();
+                    }}
+                    aria-pressed={mapStyleMode === 'satellite'}
+                    title="Satellite View"
+                    className={`w-10 py-1.5 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors ${
+                      mapStyleMode === 'satellite'
+                        ? 'bg-ds-obsidian text-ds-gold-bright'
+                        : 'text-ds-text hover:bg-zinc-50'
+                    }`}
+                  >
+                    <Satellite className="w-3.5 h-3.5" />
+                    <span>Sat</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => mapActionsRef.current?.zoomIn()}
@@ -2679,19 +2794,45 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   <Flame className="w-4 h-4" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={toggleMapStyle}
-                aria-label="Toggle Satellite / Street view"
-                title={mapStyleMode === 'satellite' ? 'Street Map' : 'Satellite View'}
-                className="w-10 h-10 rounded-xl bg-white border border-zinc-200 shadow-sm flex items-center justify-center text-ds-text hover:bg-zinc-50"
+              <div
+                role="group"
+                aria-label="Map layer type"
+                className="pr-no-recolor flex flex-col rounded-xl bg-white border border-zinc-200 shadow-sm overflow-hidden"
               >
-                {mapStyleMode === 'satellite' ? (
-                  <MapIcon className="w-4 h-4" />
-                ) : (
-                  <Satellite className="w-4 h-4" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mapStyleMode !== 'street') toggleMapStyle();
+                  }}
+                  aria-pressed={mapStyleMode === 'street'}
+                  title="Street Map"
+                  className={`w-10 py-1.5 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors ${
+                    mapStyleMode === 'street'
+                      ? 'bg-ds-obsidian text-ds-gold-bright'
+                      : 'text-ds-text hover:bg-zinc-50'
+                  }`}
+                >
+                  <MapIcon className="w-3.5 h-3.5" />
+                  <span>Map</span>
+                </button>
+                <div className="h-px bg-zinc-200" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mapStyleMode !== 'satellite') toggleMapStyle();
+                  }}
+                  aria-pressed={mapStyleMode === 'satellite'}
+                  title="Satellite View"
+                  className={`w-10 py-1.5 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors ${
+                    mapStyleMode === 'satellite'
+                      ? 'bg-ds-obsidian text-ds-gold-bright'
+                      : 'text-ds-text hover:bg-zinc-50'
+                  }`}
+                >
+                  <Satellite className="w-3.5 h-3.5" />
+                  <span>Sat</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => mapActionsRef.current?.zoomIn()}

@@ -363,7 +363,7 @@ export function purgeAllLocalRidesCache(): void {
 }
 
 export const MOBILE_CACHE_REFRESH_KEY = 'pr_client_cache_version';
-export const MOBILE_CACHE_REFRESH_VERSION = '20261218_v4';
+export const MOBILE_CACHE_REFRESH_VERSION = '20261221_v5';
 
 export function runOneTimeCleanSlatePurge(): boolean {
   if (typeof window === 'undefined') return false;
@@ -520,8 +520,8 @@ function formatAreaShortcut(rawArea: string, lang: Language): string {
   if (/\bbahria\s*enclave\b|بحریہ\s*انکلیو/i.test(text)) {
     return lang === 'ur' ? 'بی انکلیو' : 'B. Enclave';
   }
-  if (/\bgh?[ao]u?ri\s*town\b|غوری\s*ٹاؤن|گوری\s*ٹاؤن/i.test(text)) {
-    return lang === 'ur' ? `جی ٹاؤن${phaseSuffixUr}` : `G. Town${phaseSuffixEn}`;
+  if (/\bgh?[ao]u?ri\s*town\b|(?:غوری|گوری|گھوڑی|گھوری)\s*ٹا[ؤو]ن/i.test(text)) {
+    return lang === 'ur' ? `غوری ٹاؤن${phaseSuffixUr}` : `Ghauri Town${phaseSuffixEn}`;
   }
   if (/\bgulberg\s*greens?\b|گلبرگ\s*گرینز/i.test(text)) {
     return lang === 'ur' ? 'جی گرینز' : 'G. Greens';
@@ -931,9 +931,19 @@ export function buildBookingWhatsAppUrl(
 
 export function triggerExternalUrl(url: string): void {
   if (typeof document === 'undefined' || !url) return;
+  const trimmed = String(url).trim();
+  if (!trimmed) return;
+  if (/^(tel:|mailto:)/i.test(trimmed)) {
+    try {
+      window.location.href = trimmed;
+    } catch {
+      // ignore
+    }
+    return;
+  }
   try {
     const a = document.createElement('a');
-    a.href = url;
+    a.href = trimmed;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.style.display = 'none';
@@ -942,9 +952,9 @@ export function triggerExternalUrl(url: string): void {
     document.body.removeChild(a);
   } catch {
     try {
-      window.location.assign(url);
+      window.open(trimmed, '_blank', 'noopener,noreferrer');
     } catch {
-      // ignore
+      // ignore safely without replacing current SPA window
     }
   }
 }

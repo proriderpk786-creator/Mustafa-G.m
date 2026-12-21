@@ -158,6 +158,7 @@ export interface FleetCategory {
   waiting_charge_per_min: number;
   extra_stop_pkr: number;
   commission_pct: number;
+  commission_enabled?: number;
   services_eligible: ServiceType[];
   is_active: number;
   sort_order?: number;
@@ -298,17 +299,22 @@ export interface UiControlsConfig {
   driverRingDurationSec?: number;
   disabledFleetIdsCsv?: string;
   monthlyPickDropMinLocks?: Record<string, number>;
+  instantCommissionEnabled?: boolean;
+  instantCommissionPct?: number;
+  instantCommissionFleetMap?: Record<string, number>;
 }
 
 export interface PublicConfig {
   brand: string;
   tagline: string;
+  appBuildVersion?: string;
   googleMapsApiKey?: string;
   supportWhatsapp: string;
   supportEmail: string;
   goNowMinOfferPct: number;
   goNowMaxOfferPct: number;
   minPartnerWalletPkr?: number;
+  instantCommissionEnabled?: boolean;
   instantCommissionPct?: number;
   useGlobalInstantCommission?: boolean;
   commissionDeductionRule?: string;

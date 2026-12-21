@@ -388,14 +388,24 @@ function getPartnerWalletBalance(partnerId: string): number {
   return Math.max(0, confirmedCredits - confirmedDebits - pendingWithdrawals);
 }
 
-function resolveCommissionRate(fleetCommissionPct: number): number {
+function resolveCommissionRate(
+  fleetCommissionPct: number,
+  fleetCommissionEnabled?: number | boolean | null
+): number {
+  const masterEnabled = getSetting('instant_commission_enabled', '0') === '1';
+  if (!masterEnabled) return 0;
   const useGlobal = getSetting('use_global_instant_commission', '0') === '1';
-  const globalPct = Number(getSetting('instant_commission_pct', '15'));
-  if (useGlobal && Number.isFinite(globalPct) && globalPct >= 0) {
+  const globalPct = Math.max(0, Math.min(50, Number(getSetting('instant_commission_pct', '0')) || 0));
+  if (useGlobal) {
     return globalPct;
   }
+  const vehicleEnabled =
+    fleetCommissionEnabled === undefined || fleetCommissionEnabled === null
+      ? true
+      : Number(fleetCommissionEnabled) === 1 || fleetCommissionEnabled === true;
+  if (!vehicleEnabled) return 0;
   const fleetPct = Number(fleetCommissionPct);
-  return Number.isFinite(fleetPct) && fleetPct >= 0 ? fleetPct : (Number.isFinite(globalPct) ? globalPct : 15);
+  return Number.isFinite(fleetPct) && fleetPct >= 0 ? Math.min(50, fleetPct) : globalPct;
 }
 
 export function resolveMonthlyCommissionRate(): number {
@@ -704,6 +714,16 @@ export function registerAppRoutes(app: Express) {
       ''
     ).trim();
 
+  const SERVER_BUILD_VERSION =
+    (
+      process.env.RAILWAY_GIT_COMMIT_SHA ||
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.GITHUB_SHA ||
+      ''
+    )
+      .trim()
+      .slice(0, 12) || String(Math.floor(Date.now() / 1000));
+
   // ===========================================================================
   // PUBLIC CONFIGURATION & MARKETING DATA
   // ===========================================================================
@@ -723,13 +743,18 @@ export function registerAppRoutes(app: Express) {
     res.json({
       brand: 'PRO RIDER AI',
       tagline: 'Travel with Trust',
+      appBuildVersion: SERVER_BUILD_VERSION,
       ...(serverMapsKey ? { googleMapsApiKey: serverMapsKey } : {}),
       supportWhatsapp: getSetting('support_whatsapp', '03125007782'),
       supportEmail: getSetting('support_email', 'ProRider.pk786@gmail.com'),
       goNowMinOfferPct: Number(getSetting('go_now_min_offer_pct', '80')),
       goNowMaxOfferPct: Number(getSetting('go_now_max_offer_pct', '135')),
       minPartnerWalletPkr: 0,
-      instantCommissionPct: Number(getSetting('instant_commission_pct', '15')),
+      instantCommissionEnabled: getSetting('instant_commission_enabled', '0') === '1',
+      instantCommissionPct:
+        getSetting('instant_commission_enabled', '0') === '1'
+          ? Number(getSetting('instant_commission_pct', '0')) || 0
+          : 0,
       useGlobalInstantCommission: getSetting('use_global_instant_commission', '0') === '1',
       commissionDeductionRule: getSetting('commission_deduction_mode', 'on_accept'),
       minMonthlyPartnerWalletPkr: Number(getSetting('min_monthly_partner_wallet_pkr', '0')),
@@ -847,6 +872,17 @@ export function registerAppRoutes(app: Express) {
             .filter((item: any) => Number(item.is_active) === 0)
             .map((item: any) => item.id)
             .join(','),
+          instantCommissionEnabled: getSetting('instant_commission_enabled', '0') === '1',
+          instantCommissionPct:
+            getSetting('instant_commission_enabled', '0') === '1'
+              ? Number(getSetting('instant_commission_pct', '0')) || 0
+              : 0,
+          instantCommissionFleetMap: Object.fromEntries(
+            fleet.map((item: any) => [
+              item.id,
+              Number(item.commission_enabled) === 1 ? Number(item.commission_pct || 0) : 0,
+            ])
+          ),
         };
       })(),
       fleet,
@@ -1197,14 +1233,55 @@ export function registerAppRoutes(app: Express) {
     let biasLng =
       Number.isFinite(rawLng) && rawLng >= 60.8 && rawLng <= 77.6 ? rawLng : NaN;
 
-    // If query names a specific city far from GPS bias, shift bias toward the named city
+    // If query names a specific city anywhere in Pakistan, shift bias toward the named city
     const CITY_BIAS_CENTERS: Array<{ re: RegExp; lat: number; lng: number }> = [
-      { re: /\b(islamabad|rawalpindi|pindi|isb|rwp)\b/i, lat: 33.63, lng: 73.06 },
-      { re: /\b(lahore|lhr)\b/i, lat: 31.52, lng: 74.35 },
-      { re: /\b(karachi|khi)\b/i, lat: 24.86, lng: 67.01 },
-      { re: /\b(peshawar)\b/i, lat: 34.01, lng: 71.52 },
-      { re: /\b(multan)\b/i, lat: 30.16, lng: 71.52 },
-      { re: /\b(faisalabad)\b/i, lat: 31.45, lng: 73.13 },
+      { re: /\b(islamabad|isb)\b/i, lat: 33.6844, lng: 73.0479 },
+      { re: /\b(rawalpindi|pindi|rwp)\b/i, lat: 33.5973, lng: 73.0479 },
+      { re: /\b(lahore|lhr)\b/i, lat: 31.5204, lng: 74.3587 },
+      { re: /\b(karachi|khi)\b/i, lat: 24.8607, lng: 67.0011 },
+      { re: /\b(peshawar)\b/i, lat: 34.0151, lng: 71.5249 },
+      { re: /\b(multan)\b/i, lat: 30.1575, lng: 71.5249 },
+      { re: /\b(faisalabad|lyallpur)\b/i, lat: 31.4504, lng: 73.135 },
+      { re: /\b(quetta)\b/i, lat: 30.1798, lng: 66.975 },
+      { re: /\b(gujranwala)\b/i, lat: 32.1877, lng: 74.1945 },
+      { re: /\b(sialkot)\b/i, lat: 32.4945, lng: 74.5229 },
+      { re: /\b(hyderabad)\b/i, lat: 25.396, lng: 68.3578 },
+      { re: /\b(abbottabad)\b/i, lat: 34.1688, lng: 73.2215 },
+      { re: /\b(bahawalpur)\b/i, lat: 29.3956, lng: 71.6836 },
+      { re: /\b(sargodha)\b/i, lat: 32.074, lng: 72.6861 },
+      { re: /\b(sukkur)\b/i, lat: 27.7052, lng: 68.8574 },
+      { re: /\b(mardan)\b/i, lat: 34.1986, lng: 72.0404 },
+      { re: /\b(swat|mingora)\b/i, lat: 34.7717, lng: 72.36 },
+      { re: /\b(wah\s*cantt|wah|taxila)\b/i, lat: 33.766, lng: 72.7511 },
+      { re: /\b(chakwal)\b/i, lat: 32.9328, lng: 72.863 },
+      { re: /\b(jhelum)\b/i, lat: 32.9425, lng: 73.7257 },
+      { re: /\b(gujrat)\b/i, lat: 32.5731, lng: 74.1005 },
+      { re: /\b(sahiwal)\b/i, lat: 30.6682, lng: 73.1114 },
+      { re: /\b(okara)\b/i, lat: 30.809, lng: 73.4508 },
+      { re: /\b(kasur)\b/i, lat: 31.1179, lng: 74.4408 },
+      { re: /\b(sheikhupura)\b/i, lat: 31.7167, lng: 73.985 },
+      { re: /\b(dera\s*ghazi\s*khan|dg\s*khan)\b/i, lat: 30.0489, lng: 70.6455 },
+      { re: /\b(rahim\s*yar\s*khan|ryk)\b/i, lat: 28.4212, lng: 70.2989 },
+      { re: /\b(nawabshah|shaheed\s*benazirabad)\b/i, lat: 26.2483, lng: 68.4096 },
+      { re: /\b(larkana)\b/i, lat: 27.557, lng: 68.2028 },
+      { re: /\b(mirpur)\b/i, lat: 33.148, lng: 73.7537 },
+      { re: /\b(muzaffarabad)\b/i, lat: 34.3553, lng: 73.4769 },
+      { re: /\b(gilgit)\b/i, lat: 35.9208, lng: 74.3089 },
+      { re: /\b(skardu)\b/i, lat: 35.2979, lng: 75.6337 },
+      { re: /\b(bannu)\b/i, lat: 32.9861, lng: 70.6042 },
+      { re: /\b(kohat)\b/i, lat: 33.5889, lng: 71.4429 },
+      { re: /\b(dera\s*ismail\s*khan|di\s*khan)\b/i, lat: 31.8626, lng: 70.9019 },
+      { re: /\b(nowshera)\b/i, lat: 34.0158, lng: 71.9747 },
+      { re: /\b(swabi)\b/i, lat: 34.1202, lng: 72.4698 },
+      { re: /\b(attock|kamra)\b/i, lat: 33.768, lng: 72.3607 },
+      { re: /\b(murree)\b/i, lat: 33.907, lng: 73.3943 },
+      { re: /\b(haripur)\b/i, lat: 33.9946, lng: 72.9106 },
+      { re: /\b(mansehra)\b/i, lat: 34.3313, lng: 73.198 },
+      { re: /\b(gwadar)\b/i, lat: 25.1264, lng: 62.3225 },
+      { re: /\b(turbat)\b/i, lat: 26.0081, lng: 63.0383 },
+      { re: /\b(charsadda)\b/i, lat: 34.1495, lng: 71.7428 },
+      { re: /\b(vehari)\b/i, lat: 30.0445, lng: 72.3556 },
+      { re: /\b(khanewal)\b/i, lat: 30.3017, lng: 71.9321 },
     ];
     for (const city of CITY_BIAS_CENTERS) {
       if (city.re.test(q)) {
@@ -1312,12 +1389,28 @@ export function registerAppRoutes(app: Express) {
         { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485 },
         { label: 'PIMS Hospital, Sector G-8/3, Islamabad', lat: 33.7056, lng: 73.0645 },
         { label: 'Centaurus Mall, Jinnah Avenue, Islamabad', lat: 33.7083, lng: 73.0531 },
+        { label: 'Burma Town, Islamabad', lat: 33.6347, lng: 73.1335 },
+        { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6205, lng: 73.1215 },
+        { label: 'Ghauri Town, Islamabad', lat: 33.6185, lng: 73.1330 },
+        { label: 'Khanna Dak, Islamabad', lat: 33.6355, lng: 73.1205 },
+        { label: 'Tarlai Kalan, Islamabad', lat: 33.6421, lng: 73.1388 },
         { label: 'Saddar, Murree Road, Rawalpindi', lat: 33.5973, lng: 73.0479 },
         { label: 'Faizabad Interchange, Islamabad/Rawalpindi', lat: 33.6601, lng: 73.0782 },
         { label: 'Allama Iqbal International Airport, Lahore', lat: 31.5216, lng: 74.4036 },
         { label: 'Gulberg III / MM Alam Road, Lahore', lat: 31.5098, lng: 74.3491 },
+        { label: 'Johar Town / Model Town, Lahore', lat: 31.4697, lng: 74.2728 },
+        { label: 'DHA / Cantt, Lahore', lat: 31.4712, lng: 74.3825 },
         { label: 'Jinnah International Airport, Karachi', lat: 24.9065, lng: 67.1607 },
         { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298 },
+        { label: 'Gulshan-e-Iqbal / Johar, Karachi', lat: 24.918, lng: 67.0971 },
+        { label: 'University Road / Hayatabad, Peshawar', lat: 34.0083, lng: 71.5055 },
+        { label: 'Cantt / Bosan Road, Multan', lat: 30.1978, lng: 71.4697 },
+        { label: 'D Ground / Peoples Colony, Faisalabad', lat: 31.4108, lng: 73.1072 },
+        { label: 'Jinnah Road / Cantt, Quetta', lat: 30.1841, lng: 67.0014 },
+        { label: 'Satellite Town / GT Road, Gujranwala', lat: 32.1617, lng: 74.1883 },
+        { label: 'Cantt / Paris Road, Sialkot', lat: 32.4972, lng: 74.5361 },
+        { label: 'Latifabad / Qasimabad, Hyderabad', lat: 25.3792, lng: 68.3683 },
+        { label: 'Mansehra Road / Supply, Abbottabad', lat: 34.1688, lng: 73.2215 },
         { label: 'Sector F-7/2 Markaz, Islamabad', lat: 33.7215, lng: 73.0531 },
         { label: 'Sector G-9 Markaz, Islamabad', lat: 33.6792, lng: 73.0381 },
       ];
@@ -1337,72 +1430,113 @@ export function registerAppRoutes(app: Express) {
     res.json({ results });
   });
 
-  function fallbackPakistanReverseGeocode(lat: number, lng: number): string {
-    const KNOWN_AREAS: Array<{ label: string; lat: number; lng: number; maxKm: number }> = [
-      // Islamabad Sectors & Commercial Hubs
-      { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485, maxKm: 3.2 },
-      { label: 'Sector F-6 Markaz (Super Market), Islamabad', lat: 33.7294, lng: 73.0751, maxKm: 2.5 },
-      { label: 'Sector F-7 Markaz (Jinnah Super), Islamabad', lat: 33.7215, lng: 73.0566, maxKm: 2.4 },
-      { label: 'Sector F-8 Markaz, Islamabad', lat: 33.7115, lng: 73.0414, maxKm: 2.5 },
-      { label: 'Sector F-10 Markaz, Islamabad', lat: 33.6968, lng: 73.0125, maxKm: 2.6 },
-      { label: 'Sector F-11 Markaz, Islamabad', lat: 33.6838, lng: 72.9892, maxKm: 2.8 },
-      { label: 'Sector E-11 / Golra Sharif Road, Islamabad', lat: 33.7014, lng: 72.9766, maxKm: 3.2 },
-      { label: 'Sector D-12 Markaz, Islamabad', lat: 33.7031, lng: 72.9482, maxKm: 3.8 },
-      { label: 'Sector B-17 Multi Gardens, Islamabad', lat: 33.6868, lng: 72.8335, maxKm: 5.5 },
-      { label: 'Sector G-6 / Aabpara Market, Islamabad', lat: 33.7165, lng: 73.0894, maxKm: 2.5 },
-      { label: 'Sector G-7 Sitara Market, Islamabad', lat: 33.7019, lng: 73.0652, maxKm: 2.4 },
-      { label: 'PIMS Hospital / Sector G-8 Markaz, Islamabad', lat: 33.7056, lng: 73.0558, maxKm: 2.4 },
-      { label: 'Sector G-9 Markaz (Karachi Company), Islamabad', lat: 33.6892, lng: 73.0355, maxKm: 2.5 },
-      { label: 'Sector G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0155, maxKm: 2.5 },
-      { label: 'Sector G-11 Markaz, Islamabad', lat: 33.6682, lng: 72.9968, maxKm: 2.6 },
-      { label: 'Sector G-13 / Kashmir Highway, Islamabad', lat: 33.6531, lng: 72.9612, maxKm: 3.2 },
-      { label: 'Sector G-15 / Tarnol Link, Islamabad', lat: 33.6435, lng: 72.9188, maxKm: 4.0 },
-      { label: 'Sector H-8 / Zero Point, Islamabad', lat: 33.6876, lng: 73.0659, maxKm: 2.5 },
-      { label: 'Sector H-9 / H-10 Universities, Islamabad', lat: 33.6665, lng: 73.0338, maxKm: 2.8 },
-      { label: 'Sector I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.5 },
-      { label: 'Sector I-9 Industrial / Markaz, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.5 },
-      { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.6 },
-      { label: 'Sector I-14 / NUST Link, Islamabad', lat: 33.6212, lng: 72.9765, maxKm: 3.8 },
-      { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.5 },
-      { label: 'Sohan / Islamabad Expressway, Islamabad', lat: 33.6435, lng: 73.0955, maxKm: 2.8 },
-      { label: 'Khanna Dak / Lehtrar Road, Islamabad', lat: 33.6352, lng: 73.1280, maxKm: 3.0 },
-      { label: 'Ghauri Town, Islamabad', lat: 33.6195, lng: 73.1335, maxKm: 3.2 },
-      { label: 'Koral Chowk / Airport Link, Islamabad', lat: 33.6062, lng: 73.1242, maxKm: 3.0 },
-      { label: 'Gulberg Greens, Islamabad', lat: 33.6058, lng: 73.1642, maxKm: 4.5 },
-      { label: 'Chak Shahzad / Park Road, Islamabad', lat: 33.6625, lng: 73.1495, maxKm: 4.2 },
-      { label: 'Bani Gala, Islamabad', lat: 33.7132, lng: 73.1538, maxKm: 4.2 },
-      { label: 'Tramri Chowk / Park Road, Islamabad', lat: 33.6502, lng: 73.1755, maxKm: 4.2 },
-      { label: 'PWD Housing Society, Islamabad', lat: 33.5683, lng: 73.1449, maxKm: 3.0 },
-      { label: 'Korang Town / Pakistan Town, Islamabad', lat: 33.5635, lng: 73.1325, maxKm: 2.8 },
-      { label: 'Soan Garden, Islamabad', lat: 33.5502, lng: 73.1525, maxKm: 3.2 },
-      { label: 'DHA Phase 2, Islamabad', lat: 33.5284, lng: 73.1582, maxKm: 4.5 },
-      { label: 'Islamabad International Airport', lat: 33.5602, lng: 72.8526, maxKm: 6.5 },
-      // Rawalpindi Areas & Societies
-      { label: 'Satellite Town / Commercial Market, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.8 },
-      { label: 'Shamsabad / Murree Road, Rawalpindi', lat: 33.6485, lng: 73.0762, maxKm: 2.4 },
-      { label: 'Committee Chowk / Liaquat Bagh, Rawalpindi', lat: 33.6075, lng: 73.0588, maxKm: 2.6 },
-      { label: 'Saddar Bazar, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.8 },
-      { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.5 },
-      { label: 'Peshawar Road / Westridge, Rawalpindi', lat: 33.6115, lng: 73.0165, maxKm: 3.5 },
-      { label: 'Gulzar-e-Quaid / Airport Road, Rawalpindi', lat: 33.5892, lng: 73.1055, maxKm: 3.0 },
-      { label: 'Morgah / Askari 14, Rawalpindi', lat: 33.5515, lng: 73.0682, maxKm: 3.5 },
-      { label: 'Bahria Town Phase 1-4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.2 },
-      { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.8 },
-      { label: 'Bahria Town Phase 8, Rawalpindi', lat: 33.4892, lng: 73.0885, maxKm: 5.5 },
-      { label: 'Rawat T-Chowk, Rawalpindi', lat: 33.5035, lng: 73.1925, maxKm: 5.0 },
-      // Lahore, Karachi, Peshawar, Multan, Faisalabad
-      { label: 'Gulberg III / MM Alam Road, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 6.0 },
-      { label: 'DHA / Cantt Area, Lahore', lat: 31.4712, lng: 74.3825, maxKm: 7.5 },
-      { label: 'Johar Town / Model Town, Lahore', lat: 31.4697, lng: 74.2728, maxKm: 8.0 },
-      { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298, maxKm: 12.0 },
-      { label: 'Gulshan-e-Iqbal / Johar, Karachi', lat: 24.9180, lng: 67.0971, maxKm: 12.0 },
-      { label: 'University Road / Saddar, Peshawar', lat: 34.0083, lng: 71.5055, maxKm: 10.0 },
-      { label: 'Cantt / Bosan Road, Multan', lat: 30.1978, lng: 71.4697, maxKm: 10.0 },
-      { label: 'D Ground / Peoples Colony, Faisalabad', lat: 31.4108, lng: 73.1072, maxKm: 10.0 },
-    ];
+  const KNOWN_PK_ZONES: Array<{ label: string; lat: number; lng: number; maxKm: number }> = [
+    // Islamabad Sectors & Commercial Hubs
+    { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485, maxKm: 3.0 },
+    { label: 'Sector F-6 Markaz (Super Market), Islamabad', lat: 33.7294, lng: 73.0751, maxKm: 2.4 },
+    { label: 'Sector F-7 Markaz (Jinnah Super), Islamabad', lat: 33.7215, lng: 73.0566, maxKm: 2.3 },
+    { label: 'Sector F-8 Markaz, Islamabad', lat: 33.7115, lng: 73.0414, maxKm: 2.4 },
+    { label: 'Sector F-10 Markaz, Islamabad', lat: 33.6968, lng: 73.0125, maxKm: 2.5 },
+    { label: 'Sector F-11 Markaz, Islamabad', lat: 33.6838, lng: 72.9892, maxKm: 2.6 },
+    { label: 'Sector E-11 / Golra Sharif Road, Islamabad', lat: 33.7014, lng: 72.9766, maxKm: 3.0 },
+    { label: 'Sector D-12 Markaz, Islamabad', lat: 33.7031, lng: 72.9482, maxKm: 3.6 },
+    { label: 'Sector B-17 Multi Gardens, Islamabad', lat: 33.6868, lng: 72.8335, maxKm: 5.5 },
+    { label: 'Sector G-6 / Aabpara Market, Islamabad', lat: 33.7165, lng: 73.0894, maxKm: 2.4 },
+    { label: 'Sector G-7 Sitara Market, Islamabad', lat: 33.7019, lng: 73.0652, maxKm: 2.3 },
+    { label: 'PIMS Hospital / Sector G-8 Markaz, Islamabad', lat: 33.7056, lng: 73.0558, maxKm: 2.3 },
+    { label: 'Sector G-9 Markaz (Karachi Company), Islamabad', lat: 33.6892, lng: 73.0355, maxKm: 2.4 },
+    { label: 'Sector G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0155, maxKm: 2.4 },
+    { label: 'Sector G-11 Markaz, Islamabad', lat: 33.6682, lng: 72.9968, maxKm: 2.5 },
+    { label: 'Sector G-13 / Kashmir Highway, Islamabad', lat: 33.6531, lng: 72.9612, maxKm: 3.0 },
+    { label: 'Sector G-15 / Tarnol Link, Islamabad', lat: 33.6435, lng: 72.9188, maxKm: 3.8 },
+    { label: 'Sector H-8 / Zero Point, Islamabad', lat: 33.6876, lng: 73.0659, maxKm: 2.4 },
+    { label: 'Sector H-9 / H-10 Universities, Islamabad', lat: 33.6665, lng: 73.0338, maxKm: 2.6 },
+    { label: 'Sector I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.4 },
+    { label: 'Sector I-9 Industrial / Markaz, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.4 },
+    { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.5 },
+    { label: 'Sector I-14 / NUST Link, Islamabad', lat: 33.6212, lng: 72.9765, maxKm: 3.6 },
+    { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.4 },
+    { label: 'Sohan / Islamabad Expressway, Islamabad', lat: 33.6435, lng: 73.0955, maxKm: 2.2 },
+    // High-precision Zone 4 / Lehtrar Road / Expressway Corridor (prevent Burma Town vs Ghauri Town overlap)
+    { label: 'Burma Town, Islamabad', lat: 33.6347, lng: 73.1335, maxKm: 1.35 },
+    { label: 'Tarlai Kalan, Islamabad', lat: 33.6421, lng: 73.1388, maxKm: 1.35 },
+    { label: 'Ali Pur Farash, Islamabad', lat: 33.6438, lng: 73.1535, maxKm: 1.6 },
+    { label: 'Khanna Dak, Islamabad', lat: 33.6355, lng: 73.1205, maxKm: 1.15 },
+    { label: 'Zia Masjid, Islamabad', lat: 33.6305, lng: 73.1275, maxKm: 0.95 },
+    { label: 'Shakrial, Islamabad / Rawalpindi', lat: 33.6275, lng: 73.1112, maxKm: 1.2 },
+    { label: 'Gangal, Islamabad', lat: 33.6192, lng: 73.1125, maxKm: 1.1 },
+    { label: 'Fazaiya Colony, Islamabad', lat: 33.6145, lng: 73.1180, maxKm: 1.15 },
+    { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6205, lng: 73.1215, maxKm: 1.05 },
+    { label: 'Ghauri Town, Islamabad', lat: 33.6185, lng: 73.1330, maxKm: 1.15 },
+    { label: 'Ghauri Town Phase 4 & 5, Islamabad', lat: 33.6118, lng: 73.1275, maxKm: 1.45 },
+    { label: 'Khanna Pul, Islamabad', lat: 33.6338, lng: 73.1045, maxKm: 1.5 },
+    { label: 'Koral Chowk / Airport Link, Islamabad', lat: 33.6062, lng: 73.1242, maxKm: 2.2 },
+    { label: 'Gulberg Greens, Islamabad', lat: 33.6058, lng: 73.1642, maxKm: 4.2 },
+    { label: 'Chak Shahzad / Park Road, Islamabad', lat: 33.6625, lng: 73.1495, maxKm: 3.8 },
+    { label: 'Bani Gala, Islamabad', lat: 33.7132, lng: 73.1538, maxKm: 4.0 },
+    { label: 'Tramri Chowk / Park Road, Islamabad', lat: 33.6502, lng: 73.1755, maxKm: 3.6 },
+    { label: 'PWD Housing Society, Islamabad', lat: 33.5683, lng: 73.1449, maxKm: 2.6 },
+    { label: 'Korang Town / Pakistan Town, Islamabad', lat: 33.5635, lng: 73.1325, maxKm: 2.5 },
+    { label: 'Soan Garden, Islamabad', lat: 33.5502, lng: 73.1525, maxKm: 3.0 },
+    { label: 'DHA Phase 2, Islamabad', lat: 33.5284, lng: 73.1582, maxKm: 4.2 },
+    { label: 'Islamabad International Airport', lat: 33.5602, lng: 72.8526, maxKm: 6.5 },
+    // Rawalpindi Areas & Societies
+    { label: 'Satellite Town / Commercial Market, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.6 },
+    { label: 'Shamsabad / Murree Road, Rawalpindi', lat: 33.6485, lng: 73.0762, maxKm: 2.3 },
+    { label: 'Committee Chowk / Liaquat Bagh, Rawalpindi', lat: 33.6075, lng: 73.0588, maxKm: 2.5 },
+    { label: 'Saddar Bazar, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.6 },
+    { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.2 },
+    { label: 'Peshawar Road / Westridge, Rawalpindi', lat: 33.6115, lng: 73.0165, maxKm: 3.2 },
+    { label: 'Gulzar-e-Quaid / Airport Road, Rawalpindi', lat: 33.5892, lng: 73.1055, maxKm: 2.6 },
+    { label: 'Morgah / Askari 14, Rawalpindi', lat: 33.5515, lng: 73.0682, maxKm: 3.2 },
+    { label: 'Bahria Town Phase 1-4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.0 },
+    { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.5 },
+    { label: 'Bahria Town Phase 8, Rawalpindi', lat: 33.4892, lng: 73.0885, maxKm: 5.5 },
+    { label: 'Rawat T-Chowk, Rawalpindi', lat: 33.5035, lng: 73.1925, maxKm: 4.8 },
+    // Lahore
+    { label: 'Gulberg III / MM Alam Road, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 4.8 },
+    { label: 'DHA Phase 5 / Cantt, Lahore', lat: 31.4712, lng: 74.3825, maxKm: 6.5 },
+    { label: 'Johar Town, Lahore', lat: 31.4697, lng: 74.2728, maxKm: 5.0 },
+    { label: 'Model Town, Lahore', lat: 31.4805, lng: 74.3239, maxKm: 4.5 },
+    { label: 'Wapda Town, Lahore', lat: 31.4309, lng: 74.2654, maxKm: 4.5 },
+    { label: 'Bahria Town, Lahore', lat: 31.3679, lng: 74.1815, maxKm: 6.0 },
+    { label: 'Allama Iqbal Town, Lahore', lat: 31.5125, lng: 74.2858, maxKm: 4.8 },
+    { label: 'Mall Road / Anarkali, Lahore', lat: 31.5656, lng: 74.3141, maxKm: 5.5 },
+    { label: 'Allama Iqbal International Airport, Lahore', lat: 31.5216, lng: 74.4036, maxKm: 5.5 },
+    // Karachi
+    { label: 'Clifton / Defence, Karachi', lat: 24.8138, lng: 67.0299, maxKm: 6.5 },
+    { label: 'Shahrah-e-Faisal / PECHS, Karachi', lat: 24.8668, lng: 67.0725, maxKm: 6.5 },
+    { label: 'Saddar / I.I. Chundrigar Road, Karachi', lat: 24.8538, lng: 67.0185, maxKm: 5.5 },
+    { label: 'Gulshan-e-Iqbal, Karachi', lat: 24.918, lng: 67.0971, maxKm: 6.0 },
+    { label: 'Gulistan-e-Johar, Karachi', lat: 24.9204, lng: 67.1344, maxKm: 6.5 },
+    { label: 'North Nazimabad, Karachi', lat: 24.9372, lng: 67.0422, maxKm: 6.5 },
+    { label: 'Korangi / Landhi, Karachi', lat: 24.8352, lng: 67.1525, maxKm: 8.5 },
+    { label: 'Jinnah International Airport / Malir, Karachi', lat: 24.9065, lng: 67.1607, maxKm: 7.5 },
+    // Peshawar, Multan, Faisalabad, Quetta & Major Cities across Pakistan
+    { label: 'Hayatabad, Peshawar', lat: 33.9912, lng: 71.4488, maxKm: 6.0 },
+    { label: 'University Road / Saddar, Peshawar', lat: 34.0083, lng: 71.5055, maxKm: 7.5 },
+    { label: 'Cantt / Bosan Road, Multan', lat: 30.1978, lng: 71.4697, maxKm: 10.0 },
+    { label: 'D Ground / Peoples Colony, Faisalabad', lat: 31.4108, lng: 73.1072, maxKm: 10.0 },
+    { label: 'Jinnah Road / Cantt, Quetta', lat: 30.1841, lng: 67.0014, maxKm: 12.0 },
+    { label: 'Satellite Town / GT Road, Gujranwala', lat: 32.1617, lng: 74.1883, maxKm: 10.0 },
+    { label: 'Cantt / Paris Road, Sialkot', lat: 32.4972, lng: 74.5361, maxKm: 10.0 },
+    { label: 'Latifabad / Qasimabad, Hyderabad', lat: 25.3792, lng: 68.3683, maxKm: 11.0 },
+    { label: 'Mansehra Road / Supply, Abbottabad', lat: 34.1688, lng: 73.2215, maxKm: 9.0 },
+    { label: 'Model Town / University Chowk, Bahawalpur', lat: 29.3956, lng: 71.6836, maxKm: 10.0 },
+    { label: 'University Road / Satellite Town, Sargodha', lat: 32.074, lng: 72.6861, maxKm: 10.0 },
+    { label: 'Barrage Road / Military Road, Sukkur', lat: 27.7052, lng: 68.8574, maxKm: 10.0 },
+    { label: 'Wah Cantt / The Mall, Taxila', lat: 33.766, lng: 72.7511, maxKm: 8.5 },
+    { label: 'Bank Road / Bagh Shaheedan, Mardan', lat: 34.1986, lng: 72.0404, maxKm: 9.0 },
+    { label: 'Mingora / Fizagat, Swat', lat: 34.7717, lng: 72.36, maxKm: 10.0 },
+    { label: 'Sector F-1 / Allama Iqbal Road, Mirpur AJK', lat: 33.148, lng: 73.7537, maxKm: 9.0 },
+    { label: 'Bank Square / Chehla, Muzaffarabad', lat: 34.3553, lng: 73.4769, maxKm: 9.0 },
+    { label: 'Jutial / NLI Market, Gilgit', lat: 35.9208, lng: 74.3089, maxKm: 10.0 },
+    { label: 'Marine Drive / Jinnah Avenue, Gwadar', lat: 25.1264, lng: 62.3225, maxKm: 10.0 },
+  ];
 
+  function findNearestKnownZone(lat: number, lng: number): { label: string; distKm: number } | null {
     let best: { label: string; distKm: number } | null = null;
-    for (const area of KNOWN_AREAS) {
+    for (const area of KNOWN_PK_ZONES) {
       const dLat = (lat - area.lat) * 111.32;
       const dLng = (lng - area.lng) * 111.32 * Math.cos((lat * Math.PI) / 180);
       const distKm = Math.hypot(dLat, dLng);
@@ -1410,8 +1544,37 @@ export function registerAppRoutes(app: Express) {
         best = { label: area.label, distKm };
       }
     }
+    return best;
+  }
+
+  function refineSpecificPakistanZoneLabel(lat: number, lng: number, rawLabel: string): string {
+    const trimmed = String(rawLabel || '').trim();
+    if (!trimmed) return fallbackPakistanReverseGeocode(lat, lng);
+    const nearest = findNearestKnownZone(lat, lng);
+    if (!nearest) return trimmed;
+    const lower = trimmed.toLowerCase();
+    // Fix neighboring Zone 4 misattributions (e.g. GPS is in Burma Town but Google/OSM returns Ghauri Town Phase 1)
+    if (
+      nearest.distKm <= 1.1 &&
+      /ghauri\s*town|ghouri\s*town/i.test(lower) &&
+      !/ghauri\s*town/i.test(nearest.label)
+    ) {
+      return nearest.label;
+    }
+    if (
+      nearest.distKm <= 1.05 &&
+      /burma\s*town/i.test(nearest.label) &&
+      !/burma\s*town/i.test(lower)
+    ) {
+      return `${nearest.label}`;
+    }
+    return trimmed;
+  }
+
+  function fallbackPakistanReverseGeocode(lat: number, lng: number): string {
+    const best = findNearestKnownZone(lat, lng);
     if (best) {
-      return best.distKm <= 0.8 ? best.label : `Near ${best.label}`;
+      return best.distKm <= 0.85 ? best.label : `Near ${best.label}`;
     }
     return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
   }
@@ -1448,7 +1611,7 @@ export function registerAppRoutes(app: Express) {
             const conciseLabel = String(firstAddress).split(',').slice(0, 4).join(',').trim();
             if (conciseLabel) {
               res.json({
-                label: conciseLabel,
+                label: refineSpecificPakistanZoneLabel(lat, lng, conciseLabel),
                 lat,
                 lng,
                 provider: 'google',
@@ -1479,10 +1642,11 @@ export function registerAppRoutes(app: Express) {
           address?: Record<string, string>;
         };
         const addr = nomData?.address || {};
+        // Prioritize granular hamlet/quarter/neighbourhood/village before broad suburb so small towns (e.g. Burma Town) are not masked by Ghauri Town
         const parts = [
           nomData?.name && !/^\d+$/.test(nomData.name) ? nomData.name : '',
           addr.road || addr.residential || addr.pedestrian || '',
-          addr.neighbourhood || addr.suburb || addr.quarter || addr.village || addr.city_district || '',
+          addr.hamlet || addr.quarter || addr.neighbourhood || addr.village || addr.suburb || addr.city_district || '',
           addr.city || addr.town || addr.county || '',
         ]
           .map((s) => String(s || '').trim())
@@ -1498,7 +1662,7 @@ export function registerAppRoutes(app: Express) {
             : '';
         if (nomLabel) {
           res.json({
-            label: nomLabel,
+            label: refineSpecificPakistanZoneLabel(lat, lng, nomLabel),
             lat,
             lng,
             provider: 'nominatim',
@@ -1537,7 +1701,7 @@ export function registerAppRoutes(app: Express) {
           const pParts = [
             props.name && !/^\d+$/.test(props.name) ? props.name : '',
             props.street || '',
-            props.district || props.locality || '',
+            props.locality || props.district || '',
             props.city || props.county || '',
           ]
             .map((s) => String(s || '').trim())
@@ -1547,7 +1711,7 @@ export function registerAppRoutes(app: Express) {
           );
           if (uniquePhoton.length > 0) {
             res.json({
-              label: uniquePhoton.slice(0, 3).join(', '),
+              label: refineSpecificPakistanZoneLabel(lat, lng, uniquePhoton.slice(0, 3).join(', ')),
               lat,
               lng,
               provider: 'photon',
@@ -1583,7 +1747,7 @@ export function registerAppRoutes(app: Express) {
         );
         if (uniqueBdc.length > 0) {
           res.json({
-            label: uniqueBdc.join(', '),
+            label: refineSpecificPakistanZoneLabel(lat, lng, uniqueBdc.join(', ')),
             lat,
             lng,
             provider: 'bigdatacloud',
@@ -1602,6 +1766,65 @@ export function registerAppRoutes(app: Express) {
       provider: 'fallback',
     });
   });
+
+  const ARTERIAL_ROAD_NAME_RE =
+    /\b(expressway|motorway|highway|boulevard|avenue|shahrah|shahra|jinnah|srinagar|kashmir|margalla|murree\s*road|gt\s*road|grand\s*trunk|ring\s*road|mall\s*road|canal|ijp|lehtrar|park\s*road|islamabad\s*hwy|faisal\s*avenue|constitution|club\s*road|khayaban|korangi\s*road|mai\s*kolachi|jail\s*road|ferozepur|multan\s*road|university\s*road|jamrud|chiltan|sariab|main\s*road)\b|\b[MN]-\d+\b/i;
+
+  function selectMainRoadOsrmRoute(routes: any[]): any | null {
+    if (!Array.isArray(routes) || routes.length === 0) return null;
+    if (routes.length === 1) return routes[0];
+    const valid = routes.filter(
+      (r) => Array.isArray(r?.geometry?.coordinates) && r.geometry.coordinates.length >= 2
+    );
+    if (valid.length === 0) return null;
+    if (valid.length === 1) return valid[0];
+
+    const fastestDur = Math.min(...valid.map((r) => Number(r.duration || Infinity)));
+    const shortestDist = Math.min(...valid.map((r) => Number(r.distance || Infinity)));
+    let bestRoute = valid[0];
+    let bestScore = -Infinity;
+
+    for (const r of valid) {
+      const dist = Math.max(100, Number(r.distance || 0));
+      const dur = Math.max(10, Number(r.duration || 0));
+      if (Number.isFinite(fastestDur) && dur > fastestDur * 1.18) continue;
+      if (Number.isFinite(shortestDist) && dist > shortestDist * 1.18) continue;
+
+      const steps: any[] = Array.isArray(r.legs)
+        ? r.legs.flatMap((leg: any) => (Array.isArray(leg?.steps) ? leg.steps : []))
+        : [];
+      let arterialDist = 0;
+      let smallStreetTurns = 0;
+      for (const st of steps) {
+        const stDist = Number(st?.distance || 0);
+        const nameStr = `${st?.name || ''} ${st?.ref || ''}`.trim();
+        if (ARTERIAL_ROAD_NAME_RE.test(nameStr)) {
+          arterialDist += stDist;
+        } else if (stDist < 220 && st?.maneuver?.type && st.maneuver.type !== 'depart' && st.maneuver.type !== 'arrive') {
+          smallStreetTurns += 1;
+        }
+        if (st?.maneuver?.modifier === 'uturn') {
+          smallStreetTurns += 2;
+        }
+      }
+      const arterialRatio = arterialDist / dist;
+      const avgSpeedKmh = (dist / 1000) / (dur / 3600);
+      const turnsPerKm = smallStreetTurns / Math.max(0.5, dist / 1000);
+      const durationPenalty = Number.isFinite(fastestDur) && fastestDur > 0 ? (dur / fastestDur - 1) * 42 : 0;
+      const distancePenalty = Number.isFinite(shortestDist) && shortestDist > 0 ? (dist / shortestDist - 1) * 45 : 0;
+      const score =
+        arterialRatio * 48 +
+        Math.min(70, avgSpeedKmh) * 0.35 -
+        turnsPerKm * 3.5 -
+        durationPenalty -
+        distancePenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestRoute = r;
+      }
+    }
+    return bestRoute;
+  }
 
   app.get('/api/map/route', async (req: Request, res: Response) => {
     const fromLat = Number(req.query.fromLat);
@@ -1631,13 +1854,15 @@ export function registerAppRoutes(app: Express) {
           headers: {
             'Content-Type': 'application/json',
             'X-Goog-Api-Key': apiKey,
-            'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline',
+            'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.routeLabels',
           },
           body: JSON.stringify({
             origin: { location: { latLng: { latitude: fromLat, longitude: fromLng } } },
             destination: { location: { latLng: { latitude: toLat, longitude: toLng } } },
             travelMode: 'DRIVE',
             routingPreference: 'TRAFFIC_AWARE',
+            computeAlternativeRoutes: true,
+            routeModifiers: { avoidIndoors: true },
           }),
           signal: AbortSignal.timeout(6000),
         });
@@ -1646,7 +1871,11 @@ export function registerAppRoutes(app: Express) {
         }
         if (upstream.ok) {
           const json = (await upstream.json()) as any;
-          const route = json.routes?.[0];
+          const allGoogleRoutes = Array.isArray(json.routes) ? json.routes : [];
+          // Prefer DEFAULT_ROUTE or faster highway/main-road route
+          const route =
+            allGoogleRoutes.find((r: any) => Array.isArray(r.routeLabels) && r.routeLabels.includes('DEFAULT_ROUTE')) ||
+            allGoogleRoutes[0];
           if (route?.polyline?.encodedPolyline) {
             decodedCoords = decodeGooglePolyline(route.polyline.encodedPolyline);
             distanceMeters = Number(route.distanceMeters || 0);
@@ -1658,25 +1887,29 @@ export function registerAppRoutes(app: Express) {
       }
     }
 
-    // 2. Fallback to OSRM Public Road-Snapped Routing API (Free, follows actual street network)
+    // 2. Fallback to OSRM Main-Road Road-Snapped Routing API (strongly favors highways/arterials over dead-end alleys)
     if (decodedCoords.length < 2) {
-      try {
-        const osrmRes = await fetch(
-          `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`,
-          { signal: AbortSignal.timeout(6000) }
-        );
-        if (osrmRes.ok) {
-          const osrmJson = (await osrmRes.json()) as any;
-          const route = osrmJson.routes?.[0];
-          const coords = route?.geometry?.coordinates;
-          if (Array.isArray(coords) && coords.length >= 2) {
-            decodedCoords = coords.map((pt: [number, number]) => [pt[1], pt[0]]);
-            distanceMeters = Math.round(Number(route.distance || 0));
-            durationSec = Math.round(Number(route.duration || 0));
+      const osrmUrls = [
+        `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&alternatives=true&continue_straight=true&steps=true`,
+        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&alternatives=true&continue_straight=true&steps=true`,
+      ];
+      for (const osrmUrl of osrmUrls) {
+        try {
+          const osrmRes = await fetch(osrmUrl, { signal: AbortSignal.timeout(6500) });
+          if (osrmRes.ok) {
+            const osrmJson = (await osrmRes.json()) as any;
+            const route = selectMainRoadOsrmRoute(osrmJson.routes || []) || osrmJson.routes?.[0];
+            const coords = route?.geometry?.coordinates;
+            if (Array.isArray(coords) && coords.length >= 2) {
+              decodedCoords = coords.map((pt: [number, number]) => [pt[1], pt[0]]);
+              distanceMeters = Math.round(Number(route.distance || 0));
+              durationSec = Math.round(Number(route.duration || 0));
+              break;
+            }
           }
+        } catch {
+          // Try next OSRM mirror
         }
-      } catch {
-        // Fall through to road grid waypoint generator
       }
     }
 
@@ -2938,7 +3171,7 @@ export function registerAppRoutes(app: Express) {
     const commissionPct =
       bookingMode === 'schedule'
         ? resolveMonthlyCommissionRate()
-        : resolveCommissionRate(Number(fleet.commission_pct || 15));
+        : resolveCommissionRate(Number(fleet.commission_pct || 0), fleet.commission_enabled);
     const estimatedCommissionPkr = Math.round((proposed * commissionPct) / 100);
     let priorityPartnerId: string | null = null;
     let priorityDistanceKm: number | null = null;
@@ -3292,8 +3525,11 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
-    const fleet = db.prepare('SELECT commission_pct FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
-    const commissionPct = resolveCommissionRate(Number(fleet?.commission_pct || 15));
+    const fleet = db.prepare('SELECT commission_pct, commission_enabled FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
+    const commissionPct =
+      booking.booking_mode === 'schedule'
+        ? resolveMonthlyCommissionRate()
+        : resolveCommissionRate(Number(fleet?.commission_pct || 0), fleet?.commission_enabled);
     const commissionPkr = Math.round((offer.amount_pkr * commissionPct) / 100);
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
@@ -4551,7 +4787,10 @@ export function registerAppRoutes(app: Express) {
     const eligibleServices = profile ? (JSON.parse(profile.service_eligibility || '[]') as string[]) : [];
     const walletBalancePkr = getPartnerWalletBalance(req.auth!.sub);
     const minRequiredWalletPkr = 0;
-    const instantCommissionPct = Number(getSetting('instant_commission_pct', '15'));
+    const instantCommissionEnabled = getSetting('instant_commission_enabled', '0') === '1';
+    const instantCommissionPct = instantCommissionEnabled
+      ? Number(getSetting('instant_commission_pct', '0')) || 0
+      : 0;
     const commissionDeductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
     // Protect passenger private contact info (do NOT select passenger phone/email here!)
@@ -4567,6 +4806,7 @@ export function registerAppRoutes(app: Express) {
                b.return_journey, b.notes, b.proposed_fare_pkr, b.status, b.created_at,
                b.priority_partner_id, b.commission_pct AS booking_commission_pct,
                fc.name AS vehicle_category_name, fc.commission_pct AS fleet_commission_pct,
+               fc.commission_enabled AS fleet_commission_enabled,
                fc.sort_order AS ride_sort_order,
                u.full_name AS passenger_first_label,
                (SELECT COUNT(*) FROM booking_applications ba WHERE ba.booking_id = b.id AND ba.status IN ('pending', 'approved')) AS total_applicants_count
@@ -4673,9 +4913,7 @@ export function registerAppRoutes(app: Express) {
             ? Number(r.booking_commission_pct) > 0
               ? Number(r.booking_commission_pct)
               : resolveMonthlyCommissionRate()
-            : Number(r.booking_commission_pct) > 0
-            ? Number(r.booking_commission_pct)
-            : resolveCommissionRate(Number(r.fleet_commission_pct || instantCommissionPct));
+            : resolveCommissionRate(Number(r.fleet_commission_pct || 0), r.fleet_commission_enabled);
         const commPkr = Math.round((Number(r.proposed_fare_pkr || 0) * commPct) / 100);
         const distKm =
           hasPartnerGps && Number.isFinite(Number(r.pickup_lat)) && Number.isFinite(Number(r.pickup_lng))
@@ -4700,6 +4938,7 @@ export function registerAppRoutes(app: Express) {
       instantBookingEnabled: profile?.instant_booking_enabled !== 0,
       walletBalancePkr,
       minRequiredWalletPkr,
+      instantCommissionEnabled,
       instantCommissionPct,
       commissionDeductionMode,
       isBusy,
@@ -4734,7 +4973,7 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
-    const fleet = db.prepare('SELECT commission_pct, name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
+    const fleet = db.prepare('SELECT commission_pct, commission_enabled, name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
     if (
       !isRideEligibleForPartner({
         bookingMode: booking.booking_mode,
@@ -4755,7 +4994,10 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     const agreed = Number(booking.proposed_fare_pkr);
-    const commissionPct = resolveCommissionRate(Number(fleet?.commission_pct || 15));
+    const commissionPct =
+      booking.booking_mode === 'schedule'
+        ? resolveMonthlyCommissionRate()
+        : resolveCommissionRate(Number(fleet?.commission_pct || 0), fleet?.commission_enabled);
     const commissionPkr = Math.round((agreed * commissionPct) / 100);
     const availableBalancePkr = getPartnerWalletBalance(req.auth!.sub);
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
@@ -5704,7 +5946,7 @@ export function registerAppRoutes(app: Express) {
 
         const chainedCandidate = db
           .prepare(`
-            SELECT b.*, fc.commission_pct AS fleet_commission_pct, fc.name AS vehicle_category_name
+            SELECT b.*, fc.commission_pct AS fleet_commission_pct, fc.commission_enabled AS fleet_commission_enabled, fc.name AS vehicle_category_name
             FROM bookings b
             JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
             WHERE b.chained_partner_id = ?
@@ -5718,7 +5960,10 @@ export function registerAppRoutes(app: Express) {
 
         if (chainedCandidate) {
           const agreed = Number(chainedCandidate.proposed_fare_pkr || 0);
-          const commPct = resolveCommissionRate(Number(chainedCandidate.fleet_commission_pct || 15));
+          const commPct = resolveCommissionRate(
+            Number(chainedCandidate.fleet_commission_pct || 0),
+            chainedCandidate.fleet_commission_enabled
+          );
           const commPkr = Math.round((agreed * commPct) / 100);
           const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
           const walletBal = getPartnerWalletBalance(req.auth!.sub);
@@ -6045,7 +6290,11 @@ export function registerAppRoutes(app: Express) {
       netEarnings,
       availableBalancePkr: Math.max(0, confirmedCredits - confirmedDebits - pendingWithdrawals),
       minRequiredWalletPkr: 0,
-      instantCommissionPct: Number(getSetting('instant_commission_pct', '15')),
+      instantCommissionEnabled: getSetting('instant_commission_enabled', '0') === '1',
+      instantCommissionPct:
+        getSetting('instant_commission_enabled', '0') === '1'
+          ? Number(getSetting('instant_commission_pct', '0')) || 0
+          : 0,
       commissionDeductionMode: getSetting('commission_deduction_mode', 'on_accept'),
       pendingSettlementsPkr: pendingWithdrawals,
       paidWithdrawalsPkr: txs.filter((t) => t.status === 'confirmed' && t.type === 'withdrawal').reduce((s, t) => s + Number(t.amount_pkr), 0),
@@ -7874,6 +8123,52 @@ If a field is not present in this specific image, return empty string "" for tha
           }
         } catch {
           // Fallback below
+        }
+      }
+
+      if (coordinates.length < 2) {
+        // OSRM multi-point main-road fallback (favors major arterial roads even when Google Routes quota is capped)
+        const coordString = points.map((p: any) => `${p.lng},${p.lat}`).join(';');
+        const osrmUrls = [
+          `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson&alternatives=true&continue_straight=true&steps=true`,
+          `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coordString}?overview=full&geometries=geojson&alternatives=true&continue_straight=true&steps=true`,
+        ];
+        for (const osrmUrl of osrmUrls) {
+          try {
+            const osrmRes = await fetch(osrmUrl, { signal: AbortSignal.timeout(7000) });
+            if (osrmRes.ok) {
+              const osrmJson = (await osrmRes.json()) as any;
+              const bestOsrm = selectMainRoadOsrmRoute(osrmJson?.routes || []) || osrmJson?.routes?.[0];
+              const rawCoords = bestOsrm?.geometry?.coordinates;
+              if (Array.isArray(rawCoords) && rawCoords.length >= 2) {
+                coordinates = rawCoords.map((pt: [number, number]) => [Number(pt[1]), Number(pt[0])]);
+                distanceKm = Number(((Number(bestOsrm.distance) || 0) / 1000).toFixed(2));
+                durationMin = Math.max(5, Math.round((Number(bestOsrm.duration) || 0) / 60));
+                if (stopEtas.length === 0) {
+                  let cumKm = 0;
+                  let cumMin = 0;
+                  stopEtas.push({
+                    km_from_start: 0,
+                    eta_time: formatMinutesToClockTime(leaveMins),
+                    return_eta_time: formatMinutesToClockTime(returnStartMins + durationMin),
+                  });
+                  const legs = Array.isArray(bestOsrm.legs) ? bestOsrm.legs : [];
+                  for (const leg of legs) {
+                    cumKm += (Number(leg?.distance) || 0) / 1000;
+                    cumMin += (Number(leg?.duration) || 0) / 60;
+                    stopEtas.push({
+                      km_from_start: Number(cumKm.toFixed(1)),
+                      eta_time: formatMinutesToClockTime(leaveMins + cumMin),
+                      return_eta_time: formatMinutesToClockTime(returnStartMins + Math.max(0, durationMin - cumMin)),
+                    });
+                  }
+                }
+                break;
+              }
+            }
+          } catch {
+            // try next mirror
+          }
         }
       }
 

@@ -6,6 +6,17 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
+  const appBuildVersion = (
+    env.RAILWAY_GIT_COMMIT_SHA ||
+    process.env.RAILWAY_GIT_COMMIT_SHA ||
+    env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    env.GITHUB_SHA ||
+    process.env.GITHUB_SHA ||
+    ''
+  )
+    .trim()
+    .slice(0, 12) || new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
   const resolvedMapsKey = (
     env.VITE_GOOGLE_MAPS_API_KEY ||
     process.env.VITE_GOOGLE_MAPS_API_KEY ||
@@ -19,6 +30,7 @@ export default defineConfig(({mode}) => {
   return {
     define: {
       'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(resolvedMapsKey),
+      'import.meta.env.VITE_APP_BUILD_VERSION': JSON.stringify(appBuildVersion),
     },
     plugins: [
       react(),

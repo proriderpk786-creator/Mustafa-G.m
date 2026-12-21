@@ -106,9 +106,11 @@ import {
   getFleetCategoryShortLabel,
   isRideEligibleForPartner,
   normalizeFleetCategoryId,
+  resolveInstantVehicleCommissionPct,
 } from '../../utils/fleetCategory';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import { requestAppPermission } from '../../utils/permissions';
+import { useInAppBackHandler } from '../../utils/inAppHistory';
 import { playRideBell, RIDE_BELL_OPTIONS, stopRideBell, unlockRideBellAudio, type RideBellSoundId } from '../../utils/rideBell';
 import { sendTestPushToSelf, subscribeBrowserWebPush } from '../../utils/webPushClient';
 import type { Booking, DemandMapData, Language, PartnerProfile, PublicConfig, RouteResult, ServiceZone } from '../../types';
@@ -249,7 +251,6 @@ export const PartnerRequestsView: React.FC<{
   onSwitchToPassenger,
 }) => {
   const effectivelyBusy = Boolean(isBusy || activeInstantTrips.length > 0 || activeMonthlyTrips.length > 0);
-  const autoNavLaunchedIdsRef = useRef<Set<string>>(new Set());
   const [detailsRequest, setDetailsRequest] = useState<Booking | null>(null);
   const [detailsCustomOfferOpen, setDetailsCustomOfferOpen] = useState(false);
   useEffect(() => {
@@ -316,6 +317,7 @@ export const PartnerRequestsView: React.FC<{
     booking: Booking;
     tab: 'call' | 'chat';
     incomingOffer?: IncomingCallPayload | null;
+    autoStartCall?: boolean;
   } | null>(null);
   const [instantSafetyBusy, setInstantSafetyBusy] = useState(false);
   const [pushPermGranted, setPushPermGranted] = useState<boolean>(() => {
@@ -539,6 +541,39 @@ export const PartnerRequestsView: React.FC<{
   const toast = useToast();
   const { uiControls, isDark, driverHomeStyle } = useTheme();
   const proDrawerSwipeYRef = useRef<number | null>(null);
+
+  useInAppBackHandler(menuOpen, () => {
+    if (driverDrawerPage !== 'main') {
+      setDriverDrawerPage(driverDrawerPage === 'bell' ? 'settings' : 'main');
+    } else {
+      setMenuOpen(false);
+    }
+  });
+
+  useInAppBackHandler(heatmapModalOpen, () => {
+    setHeatmapModalOpen(false);
+  });
+
+  useInAppBackHandler(Boolean(detailsRequest), () => {
+    setDetailsRequest(null);
+  });
+
+  useInAppBackHandler(Boolean(activeInstantAcceptedRide), () => {
+    if (activeInstantAcceptedRide) {
+      const tripId = activeInstantAcceptedRide.id;
+      setMinimizedInstantTripIds((prev) => (prev.includes(tripId) ? prev : [...prev, tripId]));
+      setActiveInstantAcceptedRide(null);
+    }
+  });
+
+  useInAppBackHandler(Boolean(negotiationRide), () => {
+    if (negotiationRide) {
+      stopRideBell();
+      ringedRideIdsRef.current.add(negotiationRide.id);
+      setNegotiationRide(null);
+      onDismissIncomingNotice?.();
+    }
+  });
   const {
     firebaseUser,
     acceptAvailableRideInFirestore,
@@ -657,31 +692,6 @@ export const PartnerRequestsView: React.FC<{
       navigator.geolocation.clearWatch(watchId);
     };
   }, [activeInstantAcceptedRide?.id, partnerName, firebaseUser?.displayName, profile.vehicle_name, profile.vehicle_category_id, profile.operating_city, instantOptIn, updateOnlinePartnerLocationInFirestore]);
-
-  // Auto-open official Google Maps directions once when an instant ride enters active on_the_way stage
-  useEffect(() => {
-    if (!activeInstantAcceptedRide || instantRideStage !== 'on_the_way') return;
-    const rideId = activeInstantAcceptedRide.id;
-    if (!rideId || autoNavLaunchedIdsRef.current.has(rideId)) return;
-    autoNavLaunchedIdsRef.current.add(rideId);
-    const navUrl = getGoogleMapsNavigationUrl(
-      activeInstantAcceptedRide.pickup_lat,
-      activeInstantAcceptedRide.pickup_lng,
-      activeInstantAcceptedRide.pickup_address
-    );
-    try {
-      const link = document.createElement('a');
-      link.href = navUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch {
-      // ignore if DOM blocked
-    }
-  }, [activeInstantAcceptedRide?.id, instantRideStage]);
 
   useEffect(() => {
     if (!detailsRequest) {
@@ -926,12 +936,29 @@ export const PartnerRequestsView: React.FC<{
           });
           setInstantRideStage('on_the_way');
         }
+        const matchedFleet = (config?.fleet || []).find(
+          (f) => f.id === targetRide?.vehicle_category_id
+        );
+        const effCommPct =
+          targetRide?.booking_mode === 'go_now'
+            ? Number(
+                targetRide?.commission_pct ??
+                  resolveInstantVehicleCommissionPct(matchedFleet, config)
+              )
+            : Number(targetRide?.commission_pct ?? config?.monthlyCommissionPct ?? 10);
+        const effCommPkr = Math.round((Number(finalFare || 0) * effCommPct) / 100);
         toast.success(
-          tr(
-            lang,
-            `Instant Booking ${bookingId} confirmed! 10% commission Rs. ${(Number(finalFare || 420) * 0.1).toLocaleString()} deducted from wallet. Open Map for navigation.`,
-            `فوری رائیڈ ${bookingId} کنفرم ہو گئی! والیٹ سے 10% کمیشن کٹ گیا۔ نیویگیشن کے لیے میپ کھولیں۔`
-          )
+          effCommPct <= 0
+            ? tr(
+                lang,
+                `Instant Booking ${bookingId} confirmed! Instant rides are FREE (0% commission). Open Map for navigation.`,
+                `فوری رائیڈ ${bookingId} کنفرم ہو گئی! فوری رائیڈ بالکل مفت (0% کمیشن) ہے۔ نیویگیشن کے لیے میپ کھولیں۔`
+              )
+            : tr(
+                lang,
+                `Instant Booking ${bookingId} confirmed! ${effCommPct}% commission (Rs. ${effCommPkr.toLocaleString()}) applied. Open Map for navigation.`,
+                `فوری رائیڈ ${bookingId} کنفرم ہو گئی! ${effCommPct}% کمیشن (Rs. ${effCommPkr.toLocaleString()}) لاگو ہوا۔ نیویگیشن کے لیے میپ کھولیں۔`
+              )
         );
       } else if (res.applied || res.awaitingAdminApproval) {
         toast.success(
@@ -1251,7 +1278,7 @@ export const PartnerRequestsView: React.FC<{
         isProExpress ? (
           <div
             dir="ltr"
-            className="sticky top-2 z-30 mx-0.5 px-2.5 sm:px-3.5 py-2 rounded-[1.85rem] border border-[#D4A017]/50 bg-[#0B0D14]/94 backdrop-blur-2xl shadow-[0_14px_34px_rgba(0,0,0,0.52)] flex items-center justify-between gap-2"
+            className="sticky top-2 z-30 mx-0.5 px-2 sm:px-3.5 py-2 rounded-[1.85rem] border border-[#D4A017]/50 bg-[#0B0D14]/94 backdrop-blur-2xl shadow-[0_14px_34px_rgba(0,0,0,0.52)] flex items-center justify-between gap-1.5 sm:gap-2"
           >
             {/* Left Pill: Go Now */}
             <button
@@ -1259,14 +1286,14 @@ export const PartnerRequestsView: React.FC<{
               onClick={() => void onToggleInstantOptIn?.(!instantOptIn)}
               aria-pressed={instantOptIn}
               aria-label={instantOptIn ? tr(lang, 'Go Now Active', 'گو ناؤ آن') : tr(lang, 'Go Now Paused', 'گو ناؤ آف')}
-              className={`pr-no-3d pr-no-recolor pr-pop-btn h-11 px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 border cursor-pointer transition-all shrink-0 ${
+              className={`pr-no-3d pr-no-recolor pr-pop-btn h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1 sm:gap-1.5 border cursor-pointer transition-all min-w-0 shrink-0 ${
                 instantOptIn
                   ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 border-emerald-300/80 text-white shadow-[0_6px_18px_rgba(16,185,129,0.45)]'
                   : 'bg-white/[0.06] border-[#D4A017]/40 text-zinc-200 hover:border-[#F4C430]'
               }`}
             >
-              <Zap className={`w-4 h-4 shrink-0 ${instantOptIn ? 'fill-white text-white' : 'text-[#F4C430]'}`} />
-              <span className="text-[11px] font-black tracking-tight whitespace-nowrap">
+              <Zap className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${instantOptIn ? 'fill-white text-white' : 'text-[#F4C430]'}`} />
+              <span className="text-[10.5px] sm:text-[11px] font-black tracking-tight whitespace-nowrap">
                 {tr(lang, 'Go Now', 'گو ناؤ')}
               </span>
             </button>
@@ -1277,18 +1304,18 @@ export const PartnerRequestsView: React.FC<{
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
                 aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس اسسٹنٹ')}
-                className="pr-no-3d pr-no-recolor pr-pop-btn relative h-11 px-3.5 rounded-full bg-gradient-to-r from-[#241E0E] via-[#171923] to-[#241E0E] border border-[#F4C430]/70 text-[#F5D266] shadow-[0_6px_20px_rgba(212,160,23,0.22)] inline-flex items-center justify-center gap-1.5 cursor-pointer hover:border-[#F4C430] active:scale-[0.97] transition-all min-w-0"
+                className="pr-no-3d pr-no-recolor pr-pop-btn relative h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-full bg-gradient-to-r from-[#241E0E] via-[#171923] to-[#241E0E] border border-[#F4C430]/70 text-[#F5D266] shadow-[0_6px_20px_rgba(212,160,23,0.22)] inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer hover:border-[#F4C430] active:scale-[0.97] transition-all min-w-0"
               >
                 <span className="w-2 h-2 rounded-full bg-[#F4C430] animate-pulse shrink-0" />
                 <Mic className="w-3.5 h-3.5 text-[#F4C430] shrink-0" />
-                <span className="text-[11px] font-black tracking-wide text-white whitespace-nowrap truncate">
+                <span className="text-[10.5px] sm:text-[11px] font-black tracking-wide text-white whitespace-nowrap truncate">
                   {tr(lang, 'PRO AI', 'پرو اے آئی')}
                 </span>
               </button>
             ) : (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.05] border border-[#D4A017]/35">
-                <span className="w-2 h-2 rounded-full bg-[#F4C430] animate-pulse" />
-                <span className="text-[10px] font-black uppercase tracking-[0.16em] text-[#F5D266]">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] border border-[#D4A017]/35 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[#F4C430] animate-pulse shrink-0" />
+                <span className="text-[10px] font-black uppercase tracking-[0.12em] text-[#F5D266] truncate">
                   {tr(lang, 'PRO COCKPIT', 'پرو کاک پٹ')}
                 </span>
               </div>
@@ -1301,14 +1328,14 @@ export const PartnerRequestsView: React.FC<{
               aria-checked={Boolean(profile.is_online)}
               onClick={() => void onToggleOnline?.(!profile.is_online)}
               aria-label={profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
-              className={`pr-no-3d pr-no-recolor pr-pop-btn h-11 px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 border cursor-pointer transition-all shrink-0 ${
+              className={`pr-no-3d pr-no-recolor pr-pop-btn h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-full inline-flex items-center justify-center gap-1 sm:gap-1.5 border cursor-pointer transition-all min-w-0 shrink-0 ${
                 profile.is_online
                   ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 border-emerald-300/80 text-white shadow-[0_6px_18px_rgba(16,185,129,0.45)]'
                   : 'bg-[#171A24] border-[#D4A017]/55 text-[#F5D266] hover:border-[#F4C430]'
               }`}
             >
-              <Power className="w-4 h-4 shrink-0" />
-              <span className="text-[11px] font-black tracking-tight whitespace-nowrap">
+              <Power className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="text-[10.5px] sm:text-[11px] font-black tracking-tight whitespace-nowrap">
                 {profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
               </span>
             </button>
@@ -1316,7 +1343,7 @@ export const PartnerRequestsView: React.FC<{
         ) : (
         <div
           dir="ltr"
-          className={`sticky top-0 z-30 -mx-2 sm:-mx-4 px-4 sm:px-6 pt-2.5 pb-3 rounded-b-[1.75rem] border-b backdrop-blur-xl transition-colors flex items-center justify-between gap-3 ${
+          className={`sticky top-0 z-30 -mx-2 sm:-mx-4 px-3 sm:px-6 pt-2.5 pb-3 rounded-b-[1.75rem] border-b backdrop-blur-xl transition-colors flex items-center justify-between gap-2 sm:gap-3 ${
             isDark
               ? 'bg-[#0B0C10]/84 border-white/10 shadow-[0_12px_28px_-10px_rgba(0,0,0,0.65)]'
               : 'bg-[#FAF8F4]/86 border-[#E5DEC9]/80 shadow-[0_12px_26px_-14px_rgba(15,23,42,0.14)]'
@@ -1328,7 +1355,7 @@ export const PartnerRequestsView: React.FC<{
             onClick={() => void onToggleInstantOptIn?.(!instantOptIn)}
             aria-pressed={instantOptIn}
             aria-label={instantOptIn ? tr(lang, 'Go Now Active', 'گو ناؤ آن') : tr(lang, 'Go Now Paused', 'گو ناؤ آف')}
-            className={`pr-no-3d pr-no-recolor pr-pop-btn w-[62px] h-[62px] sm:w-16 sm:h-16 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer transition-all ${
+            className={`pr-no-3d pr-no-recolor pr-pop-btn w-[56px] h-[56px] sm:w-16 sm:h-16 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer transition-all shrink-0 ${
               instantOptIn
                 ? 'bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600 border-emerald-200 text-white shadow-[0_10px_24px_rgba(16,185,129,0.48)] ring-2 ring-emerald-400/35'
                 : isDark
@@ -1336,8 +1363,8 @@ export const PartnerRequestsView: React.FC<{
                 : 'bg-white border-zinc-300 text-zinc-800 shadow-[0_8px_18px_rgba(13,27,42,0.12)] hover:border-[#D4A017]'
             }`}
           >
-            <Zap className={`w-4.5 h-4.5 shrink-0 ${instantOptIn ? 'fill-white text-white' : 'text-ds-gold-deep'}`} />
-            <span className="text-[10px] font-black tracking-tight leading-none whitespace-nowrap">
+            <Zap className={`w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0 ${instantOptIn ? 'fill-white text-white' : 'text-ds-gold-deep'}`} />
+            <span className="text-[9.5px] sm:text-[10px] font-black tracking-tight leading-none whitespace-nowrap">
               {tr(lang, 'Go Now', 'گو ناؤ')}
             </span>
           </button>
@@ -1348,7 +1375,7 @@ export const PartnerRequestsView: React.FC<{
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('toggle-prorider-live-voice'))}
               aria-label={tr(lang, 'AI Voice Assistant', 'اے آئی وائس اسسٹنٹ')}
-              className="pr-no-3d pr-no-recolor pr-pop-btn relative px-4 h-[58px] sm:h-[62px] min-w-[116px] sm:min-w-[132px] rounded-2xl bg-gradient-to-b from-[#1D202A] via-[#13151C] to-[#0A0B0F] border-2 border-[#D4A017]/80 text-[#F5D266] shadow-[0_10px_24px_rgba(0,0,0,0.32)] ring-1 ring-[#F4C430]/25 flex flex-col items-center justify-center gap-0.5 cursor-pointer hover:border-[#F4C430] active:scale-[0.97] transition-all"
+              className="pr-no-3d pr-no-recolor pr-pop-btn relative px-3 sm:px-4 h-[54px] sm:h-[62px] min-w-[104px] sm:min-w-[132px] max-w-full rounded-2xl bg-gradient-to-b from-[#1D202A] via-[#13151C] to-[#0A0B0F] border-2 border-[#D4A017]/80 text-[#F5D266] shadow-[0_10px_24px_rgba(0,0,0,0.32)] ring-1 ring-[#F4C430]/25 flex flex-col items-center justify-center gap-0.5 cursor-pointer hover:border-[#F4C430] active:scale-[0.97] transition-all min-w-0"
             >
               <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#F4C430] ring-2 ring-[#111319] flex items-center justify-center">
                 <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
@@ -1357,7 +1384,7 @@ export const PartnerRequestsView: React.FC<{
                 <Mic className="w-4 h-4 text-[#F4C430]" />
                 <Sparkles className="w-3 h-3 text-[#FFE48A]" />
               </span>
-              <span className="text-[10.5px] font-black tracking-tight text-white leading-none whitespace-nowrap">
+              <span className="text-[10px] sm:text-[10.5px] font-black tracking-tight text-white leading-none whitespace-nowrap truncate max-w-full">
                 {tr(lang, 'AI Assistant', 'اے آئی مددگار')}
               </span>
             </button>
@@ -1372,7 +1399,7 @@ export const PartnerRequestsView: React.FC<{
             aria-checked={Boolean(profile.is_online)}
             onClick={() => void onToggleOnline?.(!profile.is_online)}
             aria-label={profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
-            className={`pr-no-3d pr-no-recolor pr-pop-btn w-[62px] h-[62px] sm:w-16 sm:h-16 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer transition-all ${
+            className={`pr-no-3d pr-no-recolor pr-pop-btn w-[56px] h-[56px] sm:w-16 sm:h-16 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer transition-all shrink-0 ${
               profile.is_online
                 ? 'bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600 border-emerald-200 text-white shadow-[0_10px_24px_rgba(16,185,129,0.48)] ring-2 ring-emerald-400/35'
                 : isDark
@@ -1380,8 +1407,8 @@ export const PartnerRequestsView: React.FC<{
                 : 'bg-[#0D0D10] border-[#D4A017]/80 text-[#F5D266] shadow-[0_8px_18px_rgba(13,27,42,0.22)] hover:border-[#F4C430]'
             }`}
           >
-            <Power className="w-4.5 h-4.5 shrink-0" />
-            <span className="text-[10px] font-black tracking-tight leading-none whitespace-nowrap">
+            <Power className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" />
+            <span className="text-[9.5px] sm:text-[10px] font-black tracking-tight leading-none whitespace-nowrap">
               {profile.is_online ? tr(lang, 'Online', 'آن لائن') : tr(lang, 'Offline', 'آف لائن')}
             </span>
           </button>
@@ -2559,7 +2586,7 @@ export const PartnerRequestsView: React.FC<{
                               e.stopPropagation();
                               setDetailsRequest(ride);
                             }}
-                            className="pr-no-recolor pr-no-3d shrink-0 min-h-[40px] px-4 py-2 rounded-full bg-gradient-to-r from-[#F4C430] via-[#F7D358] to-[#D4A017] text-[#0B0D14] text-[12px] font-black inline-flex items-center justify-center gap-1.5 shadow-[0_6px_18px_rgba(244,196,48,0.35)] active:scale-[0.97] transition-all whitespace-nowrap"
+                            className="pr-no-recolor pr-no-3d shrink-0 min-h-[42px] px-4 py-2 rounded-full bg-gradient-to-b from-[#F7D358] via-[#F4C430] to-[#D4A017] text-[#0B0D14] text-[12px] font-black inline-flex items-center justify-center gap-1.5 border border-[#B88912] border-b-[3px] border-b-[#926B09] shadow-[0_6px_18px_rgba(244,196,48,0.38),inset_0_1px_0_rgba(255,255,255,0.5)] active:translate-y-[1px] active:scale-[0.98] transition-all whitespace-nowrap"
                           >
                             <span>{tr(lang, 'Inspect & Bid', 'تفصیل اور بولی')}</span>
                             <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -2613,10 +2640,10 @@ export const PartnerRequestsView: React.FC<{
                           </span>
                         </div>
 
-                        {/* Clean 3-Column Airy Body */}
-                        <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)_minmax(108px,auto)] sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(136px,auto)] items-stretch gap-2.5 sm:gap-3.5">
+                        {/* Clean Responsive Body (2-col on mobile + airy 3-col on sm+) */}
+                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(100px,auto)] sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(136px,auto)] items-stretch gap-2.5 sm:gap-3.5">
                           {/* Col 1: Pickup -> Dotted Line + km -> Drop-off */}
-                          <div className="flex flex-col justify-center space-y-1 min-w-0">
+                          <div className="order-1 flex flex-col justify-center space-y-1 min-w-0">
                             <div className="flex items-start gap-1.5 min-w-0">
                               <span className="mt-1 w-2.5 h-2.5 rounded-full bg-[#0F8A6C] ring-2 ring-[#0F8A6C]/20 shrink-0" />
                               <p dir="auto" className={`text-[12.5px] sm:text-[13.5px] font-bold leading-snug line-clamp-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
@@ -2637,8 +2664,8 @@ export const PartnerRequestsView: React.FC<{
                             </div>
                           </div>
 
-                          {/* Col 2: Clean Time Pill + Days Chip + Expiry */}
-                          <div className="flex flex-col justify-center gap-1.5 min-w-0">
+                          {/* Col 2: Clean Time Pill + Days Chip + Expiry (Wraps gracefully below on narrow phones) */}
+                          <div className="order-3 col-span-2 sm:col-span-1 sm:order-2 sm:row-start-1 sm:col-start-2 flex flex-row flex-wrap sm:flex-col items-center sm:items-stretch sm:justify-center gap-1.5 min-w-0">
                             <div
                               className={`rounded-xl border px-2 py-1.5 flex items-center gap-1.5 min-w-0 ${
                                 isDark
@@ -2652,7 +2679,7 @@ export const PartnerRequestsView: React.FC<{
                               </span>
                             </div>
                             <span
-                              className={`inline-flex items-center gap-1 self-start px-2 py-1 rounded-lg text-[10px] font-extrabold max-w-full ${
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold max-w-full ${
                                 isDark
                                   ? 'bg-white/10 text-zinc-100'
                                   : 'bg-zinc-900 text-white'
@@ -2668,7 +2695,7 @@ export const PartnerRequestsView: React.FC<{
 
                           {/* Col 3: Soft Tinted Fare Tray + Crisp Open CTA */}
                           <div
-                            className={`rounded-2xl border p-2.5 flex flex-col items-center justify-between gap-2 text-center ${
+                            className={`order-2 sm:order-3 sm:row-start-1 sm:col-start-3 rounded-2xl border p-2 sm:p-2.5 flex flex-col items-center justify-between gap-2 text-center ${
                               isDark
                                 ? 'bg-white/[0.04] border-white/10'
                                 : 'bg-[#FAF6EC] border-[#EAE0C8]'
@@ -2678,7 +2705,7 @@ export const PartnerRequestsView: React.FC<{
                               <div className={`text-[9.5px] font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                                 {tr(lang, 'Fare', 'کرایہ')}
                               </div>
-                              <div className={`font-display text-[15px] sm:text-lg font-black tracking-tight tabular-nums leading-none whitespace-nowrap ${isDark ? 'text-[#F5D266]' : 'text-[#0D0D10]'}`}>
+                              <div className={`font-display text-[14px] sm:text-lg font-black tracking-tight tabular-nums leading-none whitespace-nowrap ${isDark ? 'text-[#F5D266]' : 'text-[#0D0D10]'}`}>
                                 Rs. {Number(ride.proposed_fare_pkr).toLocaleString()}
                               </div>
                             </div>
@@ -2815,18 +2842,18 @@ export const PartnerRequestsView: React.FC<{
                         </div>
 
                         {/* Right Obsidian & Royal Gold Fare Panel (Signature General Mode Split) */}
-                        <div className="pr-no-recolor w-[114px] sm:w-[144px] shrink-0 bg-gradient-to-b from-[#1A1C24] via-[#12141B] to-[#0A0B0F] border-s border-[#D4A017]/35 px-2.5 sm:px-3.5 py-3.5 flex flex-col items-center justify-between text-center gap-2.5">
+                        <div className="pr-no-recolor w-[104px] sm:w-[144px] shrink-0 bg-gradient-to-b from-[#1A1C24] via-[#12141B] to-[#0A0B0F] border-s border-[#D4A017]/35 px-2 sm:px-3.5 py-3 sm:py-3.5 flex flex-col items-center justify-between text-center gap-2">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-[#F4C430]/15 border border-[#F4C430]/35 text-[#F5D266] whitespace-nowrap">
                             {alreadyApplied || myPendingOffer
                               ? tr(lang, 'Offer Sent', 'آفر بھیجی')
                               : tr(lang, 'Active', 'ایکٹو')}
                           </span>
 
-                          <div className="space-y-0.5">
+                          <div className="space-y-0.5 max-w-full">
                             <div className="text-[9.5px] font-bold uppercase tracking-wider text-zinc-400">
                               {isMonthly ? tr(lang, 'Monthly', 'ماہانہ') : tr(lang, 'Offer', 'کرایہ')}
                             </div>
-                            <div className="font-display text-[17px] sm:text-[22px] font-black tracking-tight tabular-nums leading-none text-[#F5D266] whitespace-nowrap">
+                            <div className="font-display text-[15px] sm:text-[21px] font-black tracking-tight tabular-nums leading-none text-[#F5D266] whitespace-nowrap">
                               Rs. {Number(ride.proposed_fare_pkr).toLocaleString()}
                             </div>
                           </div>
@@ -2855,7 +2882,7 @@ export const PartnerRequestsView: React.FC<{
         </AnimatePresence>
       </div>
 
-      {/* RIDE REQUEST DETAILS VIEW (Clean inDrive-Style Top Map + Single-Glance Fare & A/B + Yellow Accept + 3-Chip Offer + Close) */}
+      {/* RIDE REQUEST DETAILS VIEW (PRO RIDER Signature Top Map + Clean A/B Card + Emerald Elevated Accept + Tactile Offer Chips) */}
       {detailsRequest && (() => {
         const isMonthlyDetail = detailsRequest.booking_mode === 'schedule';
         const isFemaleDetail = isFemaleBooking(detailsRequest);
@@ -2917,27 +2944,100 @@ export const PartnerRequestsView: React.FC<{
             detailsRequest.duration_min ||
             Math.max(8, Math.round(routeDistKm * 1.8))
         );
-        const pickupDistDisplay = detailsPickupDistance || routeDistKm.toFixed(1);
-        const pickupEtaMin = Math.max(2, Math.round(Number(pickupDistDisplay) * 3.2));
+        const pickupApproachKm = detailsPickupDistance !== null ? Number(detailsPickupDistance) : null;
+        const pickupEtaMin =
+          pickupApproachKm !== null ? Math.max(1, Math.round(pickupApproachKm * 2.2)) : null;
+        const matchedDetailFleet = (config?.fleet || []).find(
+          (f) => f.id === detailsRequest.vehicle_category_id
+        );
+        const detailCommPct = isMonthlyDetail
+          ? Number(detailsRequest.commission_pct ?? config?.monthlyCommissionPct ?? 10)
+          : Number(detailsRequest.commission_pct ?? resolveInstantVehicleCommissionPct(matchedDetailFleet, config));
+        const detailCommSamplePkr = Math.round((baseFare * detailCommPct) / 100);
         const passengerDisplayName =
           detailsRequest.passenger_name?.trim() ||
           tr(lang, 'Passenger', 'مسافر');
 
         return (
           <div
+            data-pr-modal="true"
             onClick={() => setDetailsRequest(null)}
             className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-md sm:max-w-lg rounded-t-[1.75rem] sm:rounded-[2rem] border shadow-2xl overflow-hidden flex flex-col max-h-[95dvh] ${
+              className={`w-full max-w-md sm:max-w-lg rounded-t-[2rem] sm:rounded-[2rem] border shadow-2xl overflow-hidden flex flex-col h-[92dvh] sm:h-auto sm:max-h-[93dvh] ${
                 isDark
                   ? 'bg-[#12141B] border-white/15 text-white'
-                  : 'bg-white border-zinc-200/90 text-[#0D0D10]'
+                  : 'bg-[#FAF9F6] border-zinc-200/90 text-[#0D0D10]'
               }`}
             >
-              {/* 1. CLEAN TOP LIVE ROUTE MAP (inDrive Ride Request Style) */}
-              <div className="relative h-[13.5rem] sm:h-[15.5rem] shrink-0 bg-zinc-100 dark:bg-zinc-900 overflow-hidden">
+              {/* 1. CLEAN TOP NAVIGATION BAR (< Back | Ride Request | Chat & Maps) */}
+              <div
+                className={`px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${
+                  isDark ? 'bg-[#151822] border-white/10' : 'bg-white border-zinc-200/80'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDetailsRequest(null)}
+                  aria-label={tr(lang, 'Back', 'واپس')}
+                  className={`pr-no-3d w-9 h-9 rounded-full border border-b-2 flex items-center justify-center shadow-xs transition-all active:translate-y-px cursor-pointer ${
+                    isDark
+                      ? 'bg-white/8 border-white/15 text-white hover:bg-white/15'
+                      : 'bg-white border-zinc-200 border-b-zinc-300 text-[#0D0D10] hover:bg-zinc-50'
+                  }`}
+                >
+                  <ChevronLeft className={`w-4.5 h-4.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                </button>
+
+                <h3 className="font-display text-[17px] sm:text-[18px] font-black tracking-tight truncate">
+                  {tr(lang, 'Ride Request', 'رائیڈ درخواست')}
+                </h3>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!detailsRequest.partner_id) {
+                        toast.info(
+                          tr(
+                            lang,
+                            'In-app chat & masked call unlock once you accept/get assigned this ride. Review details & tap Accept below.',
+                            'مسافر سے چیٹ اور ان ایپ کال رائیڈ قبول/تفویض ہونے کے بعد کھلتی ہے۔ براہِ کرم نیچے سے قبول یا آفر کریں۔'
+                          )
+                        );
+                        return;
+                      }
+                      setInstantCommTarget({ booking: detailsRequest, tab: 'chat' });
+                    }}
+                    aria-label={tr(lang, 'Message Passenger', 'مسافر کو میسج کریں')}
+                    className={`pr-no-3d w-9 h-9 rounded-full border border-b-2 flex items-center justify-center shadow-xs transition-all active:translate-y-px cursor-pointer ${
+                      isDark
+                        ? 'bg-white/8 border-white/15 text-white hover:bg-white/15'
+                        : 'bg-white border-zinc-200 border-b-zinc-300 text-[#0D0D10] hover:bg-zinc-50'
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </button>
+                  <a
+                    href={fullRouteMapUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={tr(lang, 'Open Google Maps', 'گوگل میپ کھولیں')}
+                    className={`w-9 h-9 rounded-full border border-b-2 flex items-center justify-center shadow-xs transition-all active:translate-y-px ${
+                      isDark
+                        ? 'bg-white/8 border-white/15 text-white hover:bg-white/15'
+                        : 'bg-white border-zinc-200 border-b-zinc-300 text-[#0D0D10] hover:bg-zinc-50'
+                    }`}
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
+
+              {/* 2. TALL CRISP STREET ROUTE MAP WITH CLEAN FLOATING CALLOUT PILLS */}
+              <div className="relative h-[16rem] sm:h-[18rem] shrink-0 bg-zinc-100 dark:bg-zinc-900 overflow-hidden">
                 <StreetMap
                   pickup={{
                     label: detailsRequest.pickup_address,
@@ -2960,145 +3060,190 @@ export const PartnerRequestsView: React.FC<{
                   heightClass="h-full w-full"
                 />
 
-                {/* Top Subtle Gradient + "Ride request" Title + Compact Utility Icons */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-white/85 via-white/45 to-transparent dark:from-[#0B0D14]/85 dark:via-[#0B0D14]/45 flex items-start justify-between px-4 pt-3.5 z-20">
-                  <div className="w-16" />
-                  <h3 className="font-display text-[18px] sm:text-[19px] font-black tracking-tight text-[#0D0D10] dark:text-white drop-shadow-xs">
-                    {tr(lang, 'Ride request', 'رائیڈ درخواست')}
-                  </h3>
-                  <div className="pointer-events-auto flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setInstantCommTarget({ booking: detailsRequest, tab: 'chat' })}
-                      aria-label={tr(lang, 'Message Passenger', 'مسافر کو میسج کریں')}
-                      className="pr-no-3d w-8 h-8 rounded-full bg-white/95 dark:bg-[#181B24]/95 border border-zinc-200 dark:border-white/15 text-[#0D0D10] dark:text-white flex items-center justify-center shadow-sm hover:scale-105 cursor-pointer"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                    </button>
-                    <a
-                      href={fullRouteMapUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={tr(lang, 'Open Google Maps', 'گوگل میپ کھولیں')}
-                      className="w-8 h-8 rounded-full bg-white/95 dark:bg-[#181B24]/95 border border-zinc-200 dark:border-white/15 text-[#0D0D10] dark:text-white flex items-center justify-center shadow-sm hover:scale-105"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                {/* Clean White Floating Route Duration / Distance Callout (Top Left) */}
+                <div className="pointer-events-none absolute top-3 left-3 z-20 max-w-[68%]">
+                  <div className="px-3 py-1.5 rounded-xl bg-white/95 dark:bg-[#141720]/95 backdrop-blur-md border border-zinc-200/90 dark:border-white/15 shadow-lg leading-tight">
+                    <div className="text-[11px] font-black text-[#0D0D10] dark:text-white truncate">
+                      {tr(lang, `Trip → ${detailDropoffArea}`, `سفر ← ${detailDropoffArea}`)}
+                    </div>
+                    <div className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      {routeDurMin} {tr(lang, 'min', 'منٹ')} ({routeDistKm} km)
+                    </div>
                   </div>
                 </div>
 
-                {/* Green Drop-off Trip Pill (Left) */}
-                <div className="pointer-events-none absolute top-14 left-3 z-20">
-                  <div className="pr-no-recolor px-2.5 py-1.5 rounded-xl bg-[#16A34A] text-white shadow-lg leading-tight">
-                    <span className="block text-[11px] font-extrabold tabular-nums">
-                      {routeDurMin} {tr(lang, 'min', 'منٹ')}
-                    </span>
-                    <span className="block text-[11.5px] font-black tabular-nums">
-                      {routeDistKm} km
-                    </span>
-                  </div>
-                </div>
-
-                {/* Blue Pickup Approach Pill (Right) */}
-                <div className="pointer-events-none absolute bottom-3 right-3 z-20">
-                  <div className="pr-no-recolor px-2.5 py-1.5 rounded-xl bg-[#2563EB] text-white shadow-lg leading-tight">
-                    <span className="block text-[11px] font-extrabold tabular-nums">
-                      ~{pickupEtaMin} {tr(lang, 'min', 'منٹ')}
-                    </span>
-                    <span className="block text-[11.5px] font-black tabular-nums">
-                      {pickupDistDisplay} km
-                    </span>
+                {/* Clean White Floating Approach ETA Pill (Bottom Right above sheet curve) */}
+                <div className="pointer-events-none absolute bottom-6 right-3 z-20">
+                  <div className="px-3 py-1.5 rounded-xl bg-white/95 dark:bg-[#141720]/95 backdrop-blur-md border border-zinc-200/90 dark:border-white/15 shadow-lg leading-tight text-right">
+                    <div className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
+                      {tr(lang, 'Pickup Approach', 'پِک اپ تک فاصلہ')}
+                    </div>
+                    <div className="text-[11.5px] font-black text-[#0D0D10] dark:text-white tabular-nums">
+                      {pickupApproachKm !== null && pickupEtaMin !== null
+                        ? tr(
+                            lang,
+                            `~${pickupEtaMin} min · ${pickupApproachKm.toFixed(1)} km away`,
+                            `~${pickupEtaMin} منٹ · ${pickupApproachKm.toFixed(1)} کلومیٹر دور`
+                          )
+                        : tr(lang, 'Pickup GPS Pending', 'لوکیشن آن کریں')}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* 2. CLEAN SINGLE-GLANCE BODY */}
-              <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3.5">
-                {/* Passenger Left + Price & A/B Addresses Right */}
-                <div className="flex items-start gap-3.5">
-                  {/* Left: Passenger Avatar + Name + Rating + Time */}
-                  <div className="w-[74px] shrink-0 flex flex-col items-center text-center pt-0.5">
-                    <img
-                      src={getPassengerAvatar(detailsRequest.passenger_id || detailsRequest.id)}
-                      alt={passengerDisplayName}
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-full object-cover border border-zinc-200 dark:border-white/15 bg-zinc-100"
-                    />
-                    <span className="mt-1.5 block w-full text-[12px] font-bold truncate leading-tight">
-                      {passengerDisplayName}
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-bold tabular-nums">
-                      <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
-                      <span>4.9</span>
-                    </span>
-                    <span className={`text-[10.5px] font-semibold mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      {detailPickupTime}
-                    </span>
-                  </div>
+              {/* 3. OVERLAPPING CRISP BOTTOM SHEET BODY */}
+              <div
+                className={`relative z-20 -mt-4 flex-1 min-h-0 overflow-y-auto rounded-t-[1.75rem] px-4 sm:px-5 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 shadow-[0_-10px_28px_-10px_rgba(0,0,0,0.18)] ${
+                  isDark ? 'bg-[#12141B]' : 'bg-[#FAF9F6]'
+                }`}
+              >
+                {/* Sheet Grab Handle */}
+                <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/25 mx-auto" />
 
-                  {/* Right: Distance + Bold PKR Fare + (A) & (B) + Category Chip */}
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div>
-                      <span className={`block text-[12px] font-semibold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                        ~{pickupDistDisplay} km
+                {/* Clean Framed Fare + Passenger + A->B Card (Mockup 1 Layout) */}
+                <div
+                  className={`rounded-2xl border p-3.5 space-y-2.5 shadow-[0_6px_18px_-6px_rgba(13,13,16,0.10)] ${
+                    isDark ? 'bg-[#181B24] border-white/12' : 'bg-white border-zinc-200/90'
+                  }`}
+                >
+                  {/* Top Row: Fare Left | Compact Passenger Pill Right */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <span className={`block text-[11.5px] font-bold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {tr(lang, `Trip Route: ${routeDistKm} km · ~${routeDurMin} min`, `روٹ: ${routeDistKm} کلومیٹر · ~${routeDurMin} منٹ`)}
                       </span>
-                      <div className="font-display text-[26px] sm:text-[29px] font-black tracking-tight tabular-nums leading-tight">
+                      <div className="font-display text-[25px] sm:text-[28px] font-black tracking-tight tabular-nums leading-tight">
                         PKR {baseFare.toLocaleString()}
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <span className="pr-no-recolor mt-0.5 w-5 h-5 rounded-full bg-[#2563EB] text-white text-[10.5px] font-black flex items-center justify-center shrink-0">
-                          A
+                    <div
+                      className={`shrink-0 max-w-[54%] rounded-xl border px-2.5 py-1.5 flex items-center gap-2 ${
+                        isDark ? 'bg-white/6 border-white/12' : 'bg-[#FAF9F6] border-zinc-200/90'
+                      }`}
+                    >
+                      <img
+                        src={getPassengerAvatar(detailsRequest.passenger_id || detailsRequest.id)}
+                        alt={passengerDisplayName}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover border border-zinc-300 dark:border-white/15 bg-zinc-100 shrink-0"
+                      />
+                      <div className="min-w-0 leading-tight">
+                        <span className="block text-[11px] font-black truncate">
+                          {passengerDisplayName}
                         </span>
-                        <p dir="auto" className="text-[14px] sm:text-[15px] font-bold leading-snug break-words">
-                          {detailPickupArea}
-                        </p>
-                      </div>
-
-                      <div className="flex items-start gap-2 min-w-0">
-                        <span className="pr-no-recolor mt-0.5 w-5 h-5 rounded-full bg-[#16A34A] text-white text-[10.5px] font-black flex items-center justify-center shrink-0">
-                          B
+                        <span className={`inline-flex items-center gap-1 text-[10px] font-bold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                          <span>4.9 · {detailPickupTime}</span>
                         </span>
-                        <p dir="auto" className="text-[14px] sm:text-[15px] font-bold leading-snug break-words">
-                          {detailDropoffArea}
-                        </p>
                       </div>
                     </div>
+                  </div>
 
-                    <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
-                      <span className="pr-no-recolor inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#2563EB] text-white text-[11.5px] font-extrabold">
-                        {detailVehicleLabel}
+                  {/* Crisp Vertical A -> Dotted Line -> B Connector */}
+                  <div className="space-y-1 pt-0.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="pr-no-recolor mt-0.5 w-5 h-5 rounded-full bg-[#2563EB] text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                        A
                       </span>
+                      <p dir="auto" className="text-[13.5px] sm:text-[14.5px] font-extrabold leading-snug break-words">
+                        {detailPickupArea}
+                      </p>
+                    </div>
+                    <div className="ps-[9px]">
+                      <span className={`block w-[1.5px] h-3 border-s-2 border-dashed ${isDark ? 'border-zinc-600' : 'border-zinc-300'}`} />
+                    </div>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="pr-no-recolor mt-0.5 w-5 h-5 rounded-full bg-[#059669] text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                        B
+                      </span>
+                      <p dir="auto" className="text-[13.5px] sm:text-[14.5px] font-extrabold leading-snug break-words">
+                        {detailDropoffArea}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Clean Bordered Meta Chips */}
+                  <div className="flex items-center flex-wrap gap-1.5 pt-1">
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border text-[11px] font-extrabold ${
+                        isDark ? 'bg-white/8 border-white/15 text-zinc-100' : 'bg-[#FAF9F6] border-zinc-200 text-[#0D0D10]'
+                      }`}
+                    >
+                      {detailVehicleLabel}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${
+                        isFemaleDetail
+                          ? 'bg-pink-500/12 border-pink-400/35 text-pink-600 dark:text-pink-300'
+                          : isDark
+                          ? 'bg-white/8 border-white/15 text-zinc-300'
+                          : 'bg-[#FAF9F6] border-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      {isFemaleDetail ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')} · {detailSeats}{' '}
+                      {tr(lang, detailSeats > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+                    </span>
+                    {isMonthlyDetail && (
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold ${
-                          isFemaleDetail
-                            ? 'bg-pink-500/15 text-pink-600 dark:text-pink-300'
-                            : isDark
-                            ? 'bg-white/10 text-zinc-300'
-                            : 'bg-zinc-100 text-zinc-700'
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${
+                          isDark ? 'bg-amber-500/15 border-amber-500/30 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-900'
                         }`}
                       >
-                        {isFemaleDetail ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')} · {detailSeats}{' '}
-                        {tr(lang, detailSeats > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+                        {scheduleDaysLine} · {workingDaysMonth}d
                       </span>
-                      {isMonthlyDetail && (
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold ${isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-50 text-amber-800'}`}>
-                          {scheduleDaysLine} · {workingDaysMonth}d
-                        </span>
-                      )}
-                    </div>
-
-                    {detailsRequest.notes && (
-                      <p className={`text-[11.5px] font-semibold leading-snug ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                        {detailsRequest.notes}
-                      </p>
                     )}
+                  </div>
+
+                  {detailsRequest.notes && (
+                    <p className={`text-[11.5px] font-semibold leading-snug pt-0.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                      {detailsRequest.notes}
+                    </p>
+                  )}
+                </div>
+
+                {/* Driver SOP & Commission Policy Strip */}
+                <div
+                  className={`rounded-2xl border px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] leading-snug ${
+                    isDark
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-100'
+                      : 'bg-amber-50/90 border-amber-200 text-amber-950'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-black">
+                      {isMonthlyDetail
+                        ? tr(
+                            lang,
+                            `Monthly Package · ${detailCommPct}% App Commission (Est. Rs. ${detailCommSamplePkr.toLocaleString()} balance)`,
+                            `ماہانہ پیکج · ${detailCommPct}% ایپ کمیشن (تقریباً Rs. ${detailCommSamplePkr.toLocaleString()} بیلنس)`
+                          )
+                        : detailCommPct <= 0
+                        ? tr(lang, 'Instant Ride: FREE (0% Commission)', 'فوری رائیڈ: بالکل مفت (0% کمیشن)')
+                        : tr(
+                            lang,
+                            `Instant Ride · ${detailCommPct}% Commission (Rs. ${detailCommSamplePkr.toLocaleString()})`,
+                            `فوری رائیڈ · ${detailCommPct}% کمیشن (Rs. ${detailCommSamplePkr.toLocaleString()})`
+                          )}
+                    </div>
+                    <div className={isDark ? 'text-amber-200/90' : 'text-amber-900'}>
+                      {isMonthlyDetail
+                        ? tr(
+                            lang,
+                            'All deals & payments must stay strictly inside PRO RIDER AI (Example: Rs. 20k = 2k; Rs. 30k = 3k balance).',
+                            'تمام ڈیلنگ صرف ایپ کے ذریعے کریں، ڈائریکٹ ڈیل ممنوع ہے (مثال: 20,000 = 2,000 بیلنس؛ 30,000 = 3,000 بیلنس)۔'
+                          )
+                        : tr(
+                            lang,
+                            'Complete pickup, chat & payment strictly inside PRO RIDER AI — direct off-app deals are prohibited.',
+                            'پِک اپ، چیٹ اور ادائیگی صرف PRO RIDER AI ایپ کے ذریعے کریں — براہِ راست ڈیل ممنوع ہے۔'
+                          )}
+                    </div>
                   </div>
                 </div>
 
-                {/* 3. BIG PROMINENT YELLOW ACCEPT BUTTON (Accept for PKR ...) */}
+                {/* 4. RAISED RICH EMERALD GREEN ACCEPT CTA (PRO RIDER Signature — Never Lime Clone) */}
                 <button
                   type="button"
                   disabled={busyId === detailsRequest.id}
@@ -3109,7 +3254,7 @@ export const PartnerRequestsView: React.FC<{
                       void handleCounter(detailsRequest.id, baseFare);
                     }
                   }}
-                  className="pr-no-3d pr-no-recolor w-full min-h-[54px] px-5 rounded-2xl bg-[#D8F328] hover:brightness-95 active:scale-[0.99] text-[#0D0D10] font-display text-[17px] font-black shadow-[0_10px_24px_-8px_rgba(200,228,25,0.65)] flex items-center justify-center gap-2 transition-all disabled:opacity-55 cursor-pointer"
+                  className="pr-no-3d pr-no-recolor w-full min-h-[54px] px-5 rounded-2xl bg-gradient-to-b from-[#10B981] via-[#059669] to-[#047857] hover:brightness-105 active:translate-y-[1px] active:scale-[0.99] text-white font-display text-[17px] font-black border border-[#047857] border-b-[3px] border-b-[#065F46] shadow-[0_8px_18px_-4px_rgba(5,150,105,0.52),inset_0_1px_0_rgba(255,255,255,0.35)] flex items-center justify-center gap-2 transition-all disabled:opacity-55 cursor-pointer"
                 >
                   {busyId === detailsRequest.id ? (
                     <Loader2 className="w-5 h-5 animate-spin shrink-0" />
@@ -3123,9 +3268,9 @@ export const PartnerRequestsView: React.FC<{
                   </span>
                 </button>
 
-                {/* 4. OFFER YOUR FARE (3 SIMPLE QUICK CHIPS + CUSTOM PKR >) */}
+                {/* 5. OFFER YOUR FARE (RAISED TACTILE 3D CHIPS + CUSTOM PKR >) */}
                 <div className="space-y-2">
-                  <p className={`text-center text-[13px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                  <p className={`text-center text-[12.5px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                     {tr(lang, 'Offer your fare', 'اپنا کرایہ آفر کریں')}
                   </p>
 
@@ -3134,10 +3279,10 @@ export const PartnerRequestsView: React.FC<{
                       type="button"
                       disabled={busyId === detailsRequest.id}
                       onClick={() => void handleCounter(detailsRequest.id, quickFare1)}
-                      className={`pr-no-3d min-h-[46px] px-2 rounded-xl font-display text-[15px] font-extrabold tabular-nums transition-all active:scale-[0.98] disabled:opacity-55 cursor-pointer ${
+                      className={`pr-no-3d min-h-[46px] px-2 rounded-xl font-display text-[14px] sm:text-[15px] font-extrabold tabular-nums border border-b-[3px] transition-all active:translate-y-[1px] active:scale-[0.98] disabled:opacity-55 cursor-pointer ${
                         isDark
-                          ? 'bg-white/10 hover:bg-white/15 text-white border border-white/10'
-                          : 'bg-[#F4F3EE] hover:bg-[#EAE8E0] text-[#0D0D10]'
+                          ? 'bg-[#1D212C] hover:bg-[#252A38] text-white border-white/15 border-b-black/60 shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
+                          : 'bg-white hover:bg-zinc-50 text-[#0D0D10] border-zinc-200 border-b-zinc-300 shadow-[0_4px_12px_-2px_rgba(13,13,16,0.10),inset_0_1px_0_#FFFFFF]'
                       }`}
                     >
                       PKR {quickFare1.toLocaleString()}
@@ -3147,10 +3292,10 @@ export const PartnerRequestsView: React.FC<{
                       type="button"
                       disabled={busyId === detailsRequest.id}
                       onClick={() => void handleCounter(detailsRequest.id, quickFare2)}
-                      className={`pr-no-3d min-h-[46px] px-2 rounded-xl font-display text-[15px] font-extrabold tabular-nums transition-all active:scale-[0.98] disabled:opacity-55 cursor-pointer ${
+                      className={`pr-no-3d min-h-[46px] px-2 rounded-xl font-display text-[14px] sm:text-[15px] font-extrabold tabular-nums border border-b-[3px] transition-all active:translate-y-[1px] active:scale-[0.98] disabled:opacity-55 cursor-pointer ${
                         isDark
-                          ? 'bg-white/10 hover:bg-white/15 text-white border border-white/10'
-                          : 'bg-[#F4F3EE] hover:bg-[#EAE8E0] text-[#0D0D10]'
+                          ? 'bg-[#1D212C] hover:bg-[#252A38] text-white border-white/15 border-b-black/60 shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
+                          : 'bg-white hover:bg-zinc-50 text-[#0D0D10] border-zinc-200 border-b-zinc-300 shadow-[0_4px_12px_-2px_rgba(13,13,16,0.10),inset_0_1px_0_#FFFFFF]'
                       }`}
                     >
                       PKR {quickFare2.toLocaleString()}
@@ -3160,23 +3305,23 @@ export const PartnerRequestsView: React.FC<{
                       type="button"
                       disabled={busyId === detailsRequest.id}
                       onClick={() => setDetailsCustomOfferOpen((v) => !v)}
-                      className={`pr-no-3d min-h-[46px] px-2 rounded-xl font-display text-[15px] font-extrabold inline-flex items-center justify-center gap-1 transition-all active:scale-[0.98] disabled:opacity-55 cursor-pointer ${
+                      className={`pr-no-3d min-h-[46px] px-2 rounded-xl font-display text-[14px] sm:text-[15px] font-extrabold inline-flex items-center justify-center gap-1 border border-b-[3px] transition-all active:translate-y-[1px] active:scale-[0.98] disabled:opacity-55 cursor-pointer ${
                         detailsCustomOfferOpen
-                          ? 'bg-[#0D0D10] text-[#D8F328] dark:bg-white dark:text-[#0D0D10]'
+                          ? 'pr-no-recolor bg-[#0D0D10] text-emerald-400 border-[#0D0D10] border-b-black shadow-md'
                           : isDark
-                          ? 'bg-white/10 hover:bg-white/15 text-white border border-white/10'
-                          : 'bg-[#F4F3EE] hover:bg-[#EAE8E0] text-[#0D0D10]'
+                          ? 'bg-[#1D212C] hover:bg-[#252A38] text-white border-white/15 border-b-black/60 shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
+                          : 'bg-white hover:bg-zinc-50 text-[#0D0D10] border-zinc-200 border-b-zinc-300 shadow-[0_4px_12px_-2px_rgba(13,13,16,0.10),inset_0_1px_0_#FFFFFF]'
                       }`}
                     >
-                      <span>PKR</span>
-                      <ChevronRight className={`w-4 h-4 transition-transform ${detailsCustomOfferOpen ? 'rotate-90' : ''}`} />
+                      <span>{tr(lang, 'Custom PKR', 'اپنی قیمت')}</span>
+                      <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${detailsCustomOfferOpen ? 'rotate-90' : ''}`} />
                     </button>
                   </div>
 
                   {detailsCustomOfferOpen && (
                     <div
-                      className={`rounded-2xl border p-2.5 flex items-center gap-2 ${
-                        isDark ? 'bg-white/5 border-white/15' : 'bg-[#FAF9F5] border-zinc-200'
+                      className={`rounded-2xl border p-2.5 flex items-center gap-2 shadow-sm ${
+                        isDark ? 'bg-white/5 border-white/15' : 'bg-white border-zinc-200'
                       }`}
                     >
                       <button
@@ -3189,7 +3334,7 @@ export const PartnerRequestsView: React.FC<{
                           }))
                         }
                         aria-label={tr(lang, 'Decrease fare offer', 'کرایہ کم کریں')}
-                        className="pr-no-3d w-9 h-9 rounded-xl border border-zinc-300 dark:border-white/20 flex items-center justify-center shrink-0 disabled:opacity-35 cursor-pointer"
+                        className="pr-no-3d w-9 h-9 rounded-xl border border-b-2 border-zinc-300 dark:border-white/20 bg-white dark:bg-white/10 flex items-center justify-center shrink-0 disabled:opacity-35 cursor-pointer"
                       >
                         <Minus className="w-4 h-4" />
                       </button>
@@ -3219,7 +3364,7 @@ export const PartnerRequestsView: React.FC<{
                           }))
                         }
                         aria-label={tr(lang, 'Increase fare offer', 'کرایہ بڑھائیں')}
-                        className="pr-no-3d w-9 h-9 rounded-xl border border-zinc-300 dark:border-white/20 flex items-center justify-center shrink-0 disabled:opacity-35 cursor-pointer"
+                        className="pr-no-3d w-9 h-9 rounded-xl border border-b-2 border-zinc-300 dark:border-white/20 bg-white dark:bg-white/10 flex items-center justify-center shrink-0 disabled:opacity-35 cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
                       </button>
@@ -3228,7 +3373,7 @@ export const PartnerRequestsView: React.FC<{
                         type="button"
                         disabled={busyId === detailsRequest.id}
                         onClick={() => void handleCounter(detailsRequest.id, currentFare)}
-                        className="pr-no-3d pr-no-recolor h-9 px-3.5 rounded-xl bg-[#0D0D10] dark:bg-[#D8F328] text-white dark:text-[#0D0D10] text-xs font-black shrink-0 cursor-pointer"
+                        className="pr-no-3d pr-no-recolor h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 border-b-2 border-b-emerald-900 text-xs font-black shrink-0 shadow-sm active:translate-y-px cursor-pointer"
                       >
                         {tr(lang, 'Send', 'بھیجیں')}
                       </button>
@@ -3236,16 +3381,16 @@ export const PartnerRequestsView: React.FC<{
                   )}
                 </div>
 
-                {/* 5. CLEAN BOTTOM CLOSE + SKIP */}
-                <div className="flex items-center gap-2 pt-0.5">
+                {/* 6. RAISED TACTILE SKIP & CLOSE BAR */}
+                <div className="flex items-center gap-2.5 pt-0.5">
                   <button
                     type="button"
                     disabled={busyId === detailsRequest.id}
                     onClick={() => handleCancelDecline(detailsRequest.id)}
-                    className={`pr-no-3d min-h-[46px] px-4 rounded-2xl text-[14px] font-bold transition-colors cursor-pointer ${
+                    className={`pr-no-3d min-h-[46px] px-5 rounded-2xl text-[14px] font-bold border border-b-[3px] transition-all active:translate-y-[1px] cursor-pointer ${
                       isDark
-                        ? 'bg-white/6 hover:bg-white/12 text-zinc-300'
-                        : 'bg-[#F4F3EE] hover:bg-[#EAE8E0] text-zinc-600'
+                        ? 'bg-white/8 hover:bg-white/14 text-zinc-200 border-white/15 border-b-black/60'
+                        : 'bg-white hover:bg-zinc-50 text-zinc-600 border-zinc-200 border-b-zinc-300 shadow-[0_3px_10px_rgba(13,13,16,0.07)]'
                     }`}
                   >
                     {tr(lang, 'Skip', 'چھوڑیں')}
@@ -3253,10 +3398,10 @@ export const PartnerRequestsView: React.FC<{
                   <button
                     type="button"
                     onClick={() => setDetailsRequest(null)}
-                    className={`pr-no-3d flex-1 min-h-[46px] rounded-2xl text-[15px] font-extrabold transition-colors cursor-pointer ${
+                    className={`pr-no-3d flex-1 min-h-[46px] rounded-2xl text-[15px] font-black border border-b-[3px] transition-all active:translate-y-[1px] cursor-pointer ${
                       isDark
-                        ? 'bg-white/12 hover:bg-white/18 text-white'
-                        : 'bg-[#F4F3EE] hover:bg-[#EAE8E0] text-[#0D0D10]'
+                        ? 'bg-white/14 hover:bg-white/20 text-white border-white/20 border-b-black/70'
+                        : 'bg-[#0D0D10] hover:bg-[#1E2028] text-white border-[#0D0D10] border-b-black shadow-[0_6px_14px_rgba(13,13,16,0.22)]'
                     }`}
                   >
                     {tr(lang, 'Close', 'بند کریں')}
@@ -3383,9 +3528,9 @@ export const PartnerRequestsView: React.FC<{
         const tripKm = Number(negotiationRide.distance_km || 5).toFixed(1);
 
         return (
-          <div className="fixed inset-0 z-50 bg-[#0B0C10] flex flex-col overflow-hidden animate-in fade-in duration-200">
+          <div data-pr-modal="true" className="fixed inset-0 z-50 bg-[#0B0C10] flex flex-col overflow-y-auto animate-in fade-in duration-200">
             {/* UPPER LIVE FULL-BLEED MAP CANVAS (Pickup → Dropoff Route Always Visible) */}
-            <div className="relative flex-1 min-h-[42dvh] w-full">
+            <div className="relative flex-1 min-h-[34dvh] sm:min-h-[42dvh] w-full">
               <StreetMap
                 pickup={{
                   label: negotiationRide.pickup_address,
@@ -3406,7 +3551,7 @@ export const PartnerRequestsView: React.FC<{
                 showDemandLayer={false}
                 hideMapControls
                 onNavMetrics={setIncomingNavMetrics}
-                heightClass="h-full min-h-[42dvh]"
+                heightClass="h-full min-h-[34dvh] sm:min-h-[42dvh]"
               />
 
               {/* Subtle Top Scrim for Legible Floating Digital HUD */}
@@ -3480,7 +3625,7 @@ export const PartnerRequestsView: React.FC<{
             </div>
 
             {/* BOTTOM 2-SECOND GLANCEABLE DIGITAL RIDE CARD */}
-            <div className="relative z-30 -mt-3 rounded-t-[26px] bg-[#101219] text-white border-t-2 border-ds-gold/75 shadow-[0_-12px_40px_rgba(0,0,0,0.6)] px-4 pt-4 pb-5 space-y-3.5 max-w-xl w-full mx-auto">
+            <div className="relative z-30 -mt-3 rounded-t-[26px] bg-[#101219] text-white border-t-2 border-ds-gold/75 shadow-[0_-12px_40px_rgba(0,0,0,0.6)] px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 max-w-xl w-full mx-auto shrink-0">
               {/* Row 1: Hero Fare + Passenger + Distance (Readable in <1 Second) */}
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -3624,24 +3769,25 @@ export const PartnerRequestsView: React.FC<{
           instantRideStage === 'on_the_way' && (distToPickupKm === null || distToPickupKm > 0.35);
 
         return (
-          <div className={`fixed inset-0 z-50 flex flex-col overflow-y-auto ${isDark ? 'bg-[#0B0B0F] text-white' : 'bg-ds-surface-warm text-ds-text'}`}>
+          <div data-pr-modal="true" className={`fixed inset-0 z-50 flex flex-col overflow-y-auto ${isDark ? 'bg-[#0B0B0F] text-white' : 'bg-ds-surface-warm text-ds-text'}`}>
             {/* Top Status Header */}
-            <div className={`px-4 py-3 border-b border-ds-gold/40 flex items-center justify-between gap-2 shrink-0 shadow-xs ${isDark ? 'bg-ds-obsidian-soft' : 'bg-white'}`}>
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
+            <div className={`px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-ds-gold/40 flex items-center justify-between gap-2 shrink-0 shadow-xs ${isDark ? 'bg-ds-obsidian-soft' : 'bg-white'}`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
                   ✓
                 </div>
-                <div>
-                  <h3 className={`font-display text-sm font-bold ${isDark ? 'text-white' : 'text-ds-text'}`}>
+                <div className="min-w-0">
+                  <h3 className={`font-display text-sm font-bold truncate ${isDark ? 'text-white' : 'text-ds-text'}`}>
                     {tr(lang, 'Ride Accepted • Instant Booking', 'رائیڈ منظور ہو گئی • انسٹنٹ بکنگ')}
                   </h3>
-                  <p className="text-ds-micro text-ds-gold-deep font-mono font-bold">
+                  <p className="text-ds-micro text-ds-gold-deep font-mono font-bold truncate">
                     {activeInstantAcceptedRide.id} · {tr(lang, 'Live Navigation Active', 'لائیو نیویگیشن فعال')}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                data-pr-close="true"
                 onClick={() => {
                   const tripId = activeInstantAcceptedRide.id;
                   setMinimizedInstantTripIds((prev) => (prev.includes(tripId) ? prev : [...prev, tripId]));
@@ -3689,8 +3835,8 @@ export const PartnerRequestsView: React.FC<{
             </div>
 
             <div className="p-0 sm:px-3 sm:pb-3 max-w-2xl mx-auto w-full flex-1 flex flex-col min-h-0">
-              {/* Embedded Street Map - Edge-to-Edge & Tall */}
-              <div className="relative w-full flex-1 min-h-[23.75rem] sm:min-h-[28.75rem] overflow-hidden sm:rounded-t-2xl border-b-2 border-ds-gold/50">
+              {/* Embedded Street Map - Responsive Viewport Height so Action Dock Always Fits Cleanly */}
+              <div className="relative w-full h-[36dvh] min-h-[14.5rem] sm:h-auto sm:flex-1 sm:min-h-[24rem] overflow-hidden sm:rounded-t-2xl border-b-2 border-ds-gold/50">
                 <StreetMap
                   pickup={{
                     label: activeInstantAcceptedRide.pickup_address,
@@ -3712,12 +3858,12 @@ export const PartnerRequestsView: React.FC<{
                   showDemandLayer={false}
                   fullBleed
                   onNavMetrics={setActiveRideNavMetrics}
-                  heightClass="h-full min-h-[23.75rem] w-full"
+                  heightClass="h-full w-full"
                 />
               </div>
 
               {/* UNIFIED PASSENGER DETAILS & ACTION DOCK */}
-              <div className="bg-white border-t-2 border-x sm:border-b border-ds-gold rounded-t-2xl sm:rounded-b-2xl -mt-3 relative z-30 shadow-[0_-10px_28px_rgba(13,13,16,0.12)] overflow-hidden shrink-0">
+              <div className="bg-white border-t-2 border-x sm:border-b border-ds-gold rounded-t-2xl sm:rounded-b-2xl -mt-3 relative z-30 shadow-[0_-10px_28px_rgba(13,13,16,0.12)] overflow-hidden shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <div className="px-4 pt-3.5 pb-2.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -3749,7 +3895,18 @@ export const PartnerRequestsView: React.FC<{
                         Rs. {Number(activeInstantAcceptedRide.agreed_fare_pkr || activeInstantAcceptedRide.proposed_fare_pkr).toLocaleString()}
                       </div>
                       <div className="text-ds-2xs text-zinc-600">
-                        {tr(lang, '10% Commission Applied', '10% کمیشن لاگو')}
+                        {(() => {
+                          const fObj = (config?.fleet || []).find(
+                            (f) => f.id === activeInstantAcceptedRide.vehicle_category_id
+                          );
+                          const pct =
+                            activeInstantAcceptedRide.booking_mode === 'schedule'
+                              ? Number(activeInstantAcceptedRide.commission_pct ?? config?.monthlyCommissionPct ?? 10)
+                              : Number(activeInstantAcceptedRide.commission_pct ?? resolveInstantVehicleCommissionPct(fObj, config));
+                          return pct <= 0
+                            ? tr(lang, 'Instant Ride · FREE (0% Commission)', 'فوری رائیڈ · بالکل مفت (0%)')
+                            : tr(lang, `${pct}% Commission Applied`, `${pct}% کمیشن لاگو`);
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -3757,7 +3914,9 @@ export const PartnerRequestsView: React.FC<{
                   <div className="grid grid-cols-3 gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setInstantCommTarget({ booking: activeInstantAcceptedRide, tab: 'call' })}
+                      onClick={() =>
+                        setInstantCommTarget({ booking: activeInstantAcceptedRide, tab: 'call', autoStartCall: true })
+                      }
                       className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5"
                     >
                       <Phone className="w-3.5 h-3.5" />
@@ -4152,6 +4311,7 @@ export const PartnerRequestsView: React.FC<{
           maskedNumber={instantCommTarget.booking.passenger_masked_number || instantCommTarget.booking.passenger_phone}
           initialTab={instantCommTarget.tab}
           incomingOffer={instantCommTarget.incomingOffer || null}
+          autoStartCall={Boolean(instantCommTarget.autoStartCall)}
           lang={lang}
           onClose={() => setInstantCommTarget(null)}
         />
@@ -4253,6 +4413,10 @@ export const PartnerTripsView: React.FC<{
   }>>({});
   const [smartRouteBusyId, setSmartRouteBusyId] = useState<string | null>(null);
   const [safetyBusyId, setSafetyBusyId] = useState<string | null>(null);
+
+  useInAppBackHandler(Boolean(invoiceBooking), () => setInvoiceBooking(null));
+  useInAppBackHandler(Boolean(secureCommTarget), () => setSecureCommTarget(null));
+  useInAppBackHandler(Boolean(cancelModalTrip), () => setCancelModalTrip(null));
 
   const hasActiveTrips = trips.some((tItem) =>
     ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
@@ -4653,7 +4817,7 @@ export const PartnerTripsView: React.FC<{
         </div>
 
         <div className={`w-full border-b ${isDark ? 'border-white/15' : 'border-ds-border-warm'}`}>
-          <div className="grid grid-cols-4 gap-1">
+          <div className="flex sm:grid sm:grid-cols-4 gap-1 overflow-x-auto no-scrollbar">
             {(['schedule', 'active', 'completed', 'cancelled'] as const).map((tb) => {
               const count = trips.filter((tItem) => {
                 if (isRidePurged(tItem)) return false;
@@ -4673,7 +4837,7 @@ export const PartnerTripsView: React.FC<{
                   key={tb}
                   type="button"
                   onClick={() => setTab(tb)}
-                  className={`relative pb-3 pt-2 px-1 text-ds-micro sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                  className={`relative shrink-0 pb-3 pt-2 px-2.5 sm:px-1 text-ds-micro sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                     isSelected
                       ? 'text-ds-gold font-bold'
                       : isDark
@@ -4826,60 +4990,84 @@ export const PartnerTripsView: React.FC<{
                       }`}
                     >
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className={`flex flex-wrap items-center gap-2 text-xs font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          <span className={`font-bold ${isDark ? 'text-white' : 'text-ds-text'}`}>{trip.id}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{tr(lang, 'Passenger:', 'مسافر:')} {trip.passenger_name}</span>
-                          {['confirmed', 'on_the_way', 'arrived', 'started'].includes(trip.status) && (
-                            <span className="inline-flex flex-wrap items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 text-emerald-700 font-mono text-ds-2xs font-bold">
-                                <ShieldCheck className="w-2.5 h-2.5" />
-                                {formatMaskedPhone(trip.passenger_masked_number || trip.passenger_phone, trip.id)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setSecureCommTarget({ booking: trip, tab: 'call', autoStartCall: true })}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-ds-2xs font-bold hover:bg-emerald-700"
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className={`font-mono text-xs font-extrabold ${isDark ? 'text-white' : 'text-ds-text'}`}>{trip.id}</span>
+                          <AnimatedStatusBadge status={trip.status} lang={lang} />
+                          <span className={`text-xs font-bold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                            · {trip.passenger_name}
+                          </span>
+                        </div>
+
+                        {['confirmed', 'on_the_way', 'arrived', 'started'].includes(trip.status) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 text-emerald-700 font-mono text-ds-2xs font-bold">
+                              <ShieldCheck className="w-2.5 h-2.5" />
+                              {formatMaskedPhone(trip.passenger_masked_number || trip.passenger_phone, trip.id)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSecureCommTarget({ booking: trip, tab: 'call', autoStartCall: true })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-ds-2xs font-bold border-b-2 border-emerald-800 hover:bg-emerald-700"
+                            >
+                              <Phone className="w-2.5 h-2.5" />
+                              {trip.booking_mode === 'schedule'
+                                ? tr(lang, 'Call in App', 'ایپ کال')
+                                : tr(lang, 'Masked Call', 'محفوظ کال')}
+                            </button>
+                            {trip.booking_mode === 'schedule' && trip.passenger_phone && (
+                              <a
+                                href={`tel:${trip.passenger_phone}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-400 border-b-2 text-emerald-700 text-ds-2xs font-bold hover:bg-emerald-50"
                               >
                                 <Phone className="w-2.5 h-2.5" />
-                                {trip.booking_mode === 'schedule'
-                                  ? tr(lang, 'Call in App', 'ایپ کال')
-                                  : tr(lang, 'Masked Call', 'محفوظ کال')}
-                              </button>
-                              {trip.booking_mode === 'schedule' && trip.passenger_phone && (
-                                <a
-                                  href={`tel:${trip.passenger_phone}`}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-400 text-emerald-700 text-ds-2xs font-bold hover:bg-emerald-50"
-                                >
-                                  <Phone className="w-2.5 h-2.5" />
-                                  {tr(lang, 'Phone Call', 'فون کال')}
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSecureCommTarget({ booking: trip, tab: 'chat' })}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-ds-gold text-ds-text text-ds-2xs font-bold hover:bg-ds-gold-soft"
-                              >
-                                <MessageSquare className="w-2.5 h-2.5" />
-                                {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
-                              </button>
+                                {tr(lang, 'Phone Call', 'فون کال')}
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSecureCommTarget({ booking: trip, tab: 'chat' })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-ds-gold text-ds-text text-ds-2xs font-bold border-b-2 border-[#B3830E] hover:bg-ds-gold-soft"
+                            >
+                              <MessageSquare className="w-2.5 h-2.5" />
+                              {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Clean Vertical A -> B Route Box */}
+                        <div className={`rounded-2xl border p-2.5 space-y-1 ${
+                          isDark ? 'bg-white/[0.04] border-white/10' : 'bg-[#FAF9F6] border-zinc-200/85'
+                        }`}>
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="mt-0.5 w-4.5 h-4.5 rounded-full bg-[#2563EB] text-white text-[9.5px] font-black flex items-center justify-center shrink-0">
+                              A
                             </span>
-                          )}
-                          <span aria-hidden="true">·</span>
-                          <AnimatedStatusBadge status={trip.status} lang={lang} />
+                            <p dir="auto" className={`text-xs sm:text-[13px] font-extrabold leading-snug line-clamp-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                              {extractShortAreaName(trip.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)}
+                            </p>
+                          </div>
+                          <div className="ps-[8px]">
+                            <span className={`block w-[1.5px] h-2.5 border-s-2 border-dashed ${isDark ? 'border-zinc-600' : 'border-zinc-300'}`} />
+                          </div>
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="mt-0.5 w-4.5 h-4.5 rounded-full bg-[#059669] text-white text-[9.5px] font-black flex items-center justify-center shrink-0">
+                              B
+                            </span>
+                            <p dir="auto" className={`text-xs sm:text-[13px] font-extrabold leading-snug line-clamp-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                              {extractShortAreaName(trip.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}
+                            </p>
+                          </div>
                         </div>
-                        <p dir="auto" className={`text-sm font-semibold mt-1 break-words ${isDark ? 'text-white' : 'text-ds-text'}`}>
-                          {trip.pickup_address} → {trip.dropoff_address}
-                        </p>
-                        <div className={`flex flex-wrap items-center gap-2 text-xs mt-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          <span>
+
+                        <div className={`flex flex-wrap items-center gap-2 text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          <span className="font-semibold tabular-nums">
                             {trip.pickup_date} · {trip.pickup_time}
                             {trip.expected_dropoff_time ? ` → ${trip.expected_dropoff_time}` : ''} · {trip.distance_km} km
                           </span>
                           {trip.booking_mode === 'schedule' && Array.isArray(trip.schedule_days) && trip.schedule_days.length > 0 && (
                             <span className="px-2 py-0.5 rounded-md bg-ds-surface-gold text-ds-gold-dark font-bold text-ds-2xs">
-                              {trip.schedule_days.join(', ')}
+                              {formatShortcutDaysRange(trip.schedule_days, lang)}
                             </span>
                           )}
                           <a
@@ -4893,7 +5081,7 @@ export const PartnerTripsView: React.FC<{
                             )}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-bold text-emerald-500 hover:underline"
+                            className="inline-flex items-center gap-1 font-extrabold text-emerald-600 dark:text-emerald-400 hover:underline"
                           >
                             <Navigation className="w-3 h-3" />
                             <span>{tr(lang, 'Route Map', 'روٹ میپ')}</span>
@@ -4920,14 +5108,16 @@ export const PartnerTripsView: React.FC<{
                         </div>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <div className={`font-mono text-lg font-bold tabular-nums ${isDark ? 'text-white' : 'text-ds-text'}`}>
+                      <div className={`text-right shrink-0 rounded-2xl border px-3 py-2 ${
+                        isDark ? 'bg-white/5 border-white/10' : 'bg-[#FAF8F2] border-[#E6DAC0]'
+                      }`}>
+                        <div className={`font-display text-lg font-black tabular-nums ${isDark ? 'text-[#F5D266]' : 'text-ds-text'}`}>
                           Rs. {Number(trip.agreed_fare_pkr || trip.total_bill_pkr).toLocaleString()}
                         </div>
-                        <div className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        <div className={`text-ds-2xs font-mono font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                           {trip.booking_mode === 'schedule'
                             ? `${trip.commission_pct ?? 10}% ${tr(lang, 'App Fee', 'ایپ کمیشن')} · `
-                            : `${tr(lang, 'Commission:', 'کمیشن:')} Rs. ${Number(trip.commission_pkr).toLocaleString()} · `}
+                            : `${tr(lang, 'Fee:', 'فیس:')} Rs. ${Number(trip.commission_pkr).toLocaleString()} · `}
                           {trPaymentStatus(lang, trip.payment_status)}
                         </div>
                       </div>

@@ -19,13 +19,33 @@
     <meta name="apple-mobile-web-app-title" content="PRO RIDER" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png" />
+    <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
+    <link rel="dns-prefetch" href="https://tile.openstreetmap.org" />
+    <link rel="preconnect" href="https://services.arcgisonline.com" crossorigin />
+    <link rel="dns-prefetch" href="https://services.arcgisonline.com" />
+    <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preload" as="image" href="/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png" fetchpriority="high" />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+    </noscript>
   </head>
   <body class="bg-[#F7F5EE] text-[#0D0D10] antialiased selection:bg-[#D4A017]/20 selection:text-[#0D0D10]">
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F7F5EE;color:#0D0D10;font-family:system-ui,-apple-system,sans-serif;">
+        <div style="display:flex;align-items:center;gap:12px;padding:12px 18px;border-radius:16px;background:#0F1117;color:#F8FAFC;box-shadow:0 12px 30px rgba(0,0,0,0.16);border:1px solid rgba(212,160,23,0.35);">
+          <img src="/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png" alt="PRO RIDER AI" width="32" height="32" style="width:32px;height:32px;object-fit:contain;border-radius:8px;" />
+          <span style="font-weight:800;font-size:14px;letter-spacing:0.04em;">PRO RIDER <span style="color:#F4C430;">AI</span></span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

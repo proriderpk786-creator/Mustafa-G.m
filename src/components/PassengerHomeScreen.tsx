@@ -61,6 +61,7 @@ import type {
   MapPoint,
   PublicConfig,
   RouteResult,
+  ServiceType,
 } from '../types';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useToast } from '../contexts/ToastContext';
@@ -129,7 +130,15 @@ export interface PassengerHomeScreenProps {
   onStartInstantBooking: (handoff?: HomeBookingHandoff) => void;
   onStartScheduleRide: (handoff?: HomeBookingHandoff) => void;
   onPublishCustomRide: (searchHint?: string) => void;
-  onSelectDriverRoute: (route: DriverRoute) => void;
+  onSelectDriverRoute: (
+    route: DriverRoute,
+    selection?: {
+      seatNumbers: number[];
+      gender: 'ladies' | 'gents';
+      serviceType?: ServiceType;
+      proposedFarePerRidePkr?: number;
+    }
+  ) => void;
   onOpenRouteBrowser: () => void;
   onGoToBookings: () => void;
 }
@@ -2308,12 +2317,12 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           className="pr-no-3d pr-tap cursor-pointer w-full rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#171A23] hover:border-ds-gold/60 px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="w-15 h-10 rounded-xl bg-zinc-50 dark:bg-black/40 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                            <div className="w-16 h-11 rounded-xl bg-white border border-zinc-200/80 dark:border-[#D4A017]/30 flex items-center justify-center shrink-0 overflow-hidden">
                               <VehicleImage
                                 src={veh.image_url}
                                 alt={veh.name}
                                 categorySlug={veh.slug || veh.id}
-                                className="w-full h-full object-contain !rounded"
+                                className="w-full h-full !rounded-xl"
                               />
                             </div>
                             <div className="min-w-0 flex-1 text-start">
@@ -2352,13 +2361,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           type="button"
                           onClick={() => setExpandedVehicle(veh)}
                           aria-label={tr(lang, `View ${cleanVehicleTitle} details`, `${cleanVehicleTitle} کی تفصیل دیکھیں`)}
-                          className="pr-no-3d w-18 h-12 rounded-xl bg-zinc-50 dark:bg-black/45 flex items-center justify-center shrink-0 p-1 overflow-hidden cursor-pointer"
+                          className="pr-no-3d w-18 h-12 rounded-xl bg-white border border-[#D4A017]/40 flex items-center justify-center shrink-0 overflow-hidden cursor-pointer"
                         >
                           <VehicleImage
                             src={veh.image_url}
                             alt={veh.name}
                             categorySlug={veh.slug || veh.id}
-                            className="w-full h-full object-contain !rounded"
+                            className="w-full h-full !rounded-xl"
                           />
                         </button>
 
@@ -5053,12 +5062,12 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                               <Check className="w-2.5 h-2.5 stroke-[3]" />
                             </span>
                           )}
-                          <div className="w-full h-12 sm:h-14 flex items-center justify-center overflow-hidden">
+                          <div className="w-full h-14 sm:h-16 rounded-xl border border-zinc-200/70 dark:border-[#D4A017]/30 flex items-center justify-center overflow-hidden">
                             <VehicleImage
                               src={veh.image_url}
                               alt={veh.name}
                               categorySlug={veh.slug || veh.id}
-                              className="w-full h-full object-contain !rounded-none"
+                              className="w-full h-full !rounded-xl"
                             />
                           </div>
                           <div className="pt-1 space-y-0.5">
@@ -6355,9 +6364,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         lang={lang}
         mode="passenger"
         fleetCategories={config?.fleet || []}
-        onBookSeats={({ route: selected }) => {
+        onBookSeats={({ route: selected, seatNumbers, gender, serviceType: chosenSvc, proposedFarePerRidePkr }) => {
           setPreviewDriverRoute(null);
-          onSelectDriverRoute(selected);
+          onSelectDriverRoute(selected, {
+            seatNumbers,
+            gender,
+            serviceType: chosenSvc,
+            proposedFarePerRidePkr,
+          });
         }}
       />
     </div>

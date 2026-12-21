@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   CarFront,
   CheckCircle2,
   Clock,
@@ -62,6 +63,7 @@ import {
   getGoNowOfferBounds,
   getGoNowRatePerKm,
 } from '../../utils/instantFarePricing';
+import { resolveInstantVehicleCommissionPct } from '../../utils/fleetCategory';
 import { AnimatedStatusBadge } from '../../components/BookingMotion';
 import {
   matchFleetCategory,
@@ -618,9 +620,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       agreed_fare_pkr: offeredFare,
       total_bill_pkr: offeredFare,
       amount_paid_pkr: 0,
-      commission_pkr: Math.round(offeredFare * 0.15),
-      commission_pct: 15,
-      driver_payout_pkr: Math.round(offeredFare * 0.85),
+      ...(() => {
+        const pct = resolveInstantVehicleCommissionPct(selectedVehicle, config);
+        const commPkr = Math.round((offeredFare * pct) / 100);
+        return {
+          commission_pkr: commPkr,
+          commission_pct: pct,
+          driver_payout_pkr: Math.max(0, offeredFare - commPkr),
+        };
+      })(),
       base_fare_pkr: getGoNowMinFareFloor(selectedVehicle),
       rate_per_km_pkr: getGoNowRatePerKm(selectedVehicle),
       payment_status: 'UNPAID',
@@ -1634,7 +1642,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         <button
                           type="button"
                           onClick={() => setSecureCommTarget({ booking: activeBooking, tab: 'call' })}
-                          className="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
+                          className="py-2.5 px-2.5 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-700 hover:brightness-105 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5 border-b-2 border-emerald-900 shadow-sm active:scale-95 transition-all"
                         >
                           <Phone className="w-3.5 h-3.5" />
                           <span className="truncate">{tr(lang, 'Masked Call', 'محفوظ کال')}</span>
@@ -1642,7 +1650,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         <button
                           type="button"
                           onClick={() => setSecureCommTarget({ booking: activeBooking, tab: 'chat' })}
-                          className="py-2 px-2.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-transform"
+                          className="py-2.5 px-2.5 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text font-extrabold text-ds-micro inline-flex items-center justify-center gap-1.5 border-b-2 border-amber-700/50 shadow-sm active:scale-95 transition-all"
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span className="truncate">{tr(lang, 'Chat / Voice', 'چیٹ / وائس')}</span>
@@ -1651,7 +1659,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                           type="button"
                           disabled={safetyChecking}
                           onClick={() => void handleTriggerSafetyShield()}
-                          className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform disabled:opacity-60"
+                          className="py-2.5 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-ds-micro inline-flex items-center justify-center gap-1 border-b-2 border-rose-900 shadow-sm active:scale-95 transition-all disabled:opacity-60"
                         >
                           {safetyChecking ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1670,16 +1678,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                     )}
                   </div>
 
-                  {/* Pickup & Dropoff Strip */}
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                      <span className="text-emerald-400 font-bold block text-ds-2xs uppercase">Pickup</span>
-                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-ds-text'}`}>{activeBooking.pickup_address}</span>
-                    </div>
-                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                      <span className="text-red-400 font-bold block text-ds-2xs uppercase">Drop-off</span>
-                      <span className={`font-semibold truncate block ${isDark ? 'text-white' : 'text-ds-text'}`}>{activeBooking.dropoff_address}</span>
-                    </div>
+                  {/* Clean Single-Line A -> B Route Strip */}
+                  <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
+                    isDark ? 'bg-ds-obsidian-soft border-zinc-800 text-white' : 'bg-white border-zinc-200 text-ds-text'
+                  }`}>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="truncate flex-1">{activeBooking.pickup_address}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                    <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                    <span className="truncate flex-1 text-end">{activeBooking.dropoff_address}</span>
                   </div>
 
                   {/* Actions: Clean Share WhatsApp & View Active Bookings */}
@@ -1694,15 +1701,15 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                         });
                         triggerExternalUrl(url);
                       }}
-                      className="py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-transform"
+                      className="py-3 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-700 hover:brightness-105 text-white font-extrabold text-xs flex items-center justify-center gap-2 border-b-[3px] border-emerald-900 shadow-sm active:scale-[0.98] transition-all"
                     >
                       <Share2 className="w-4 h-4" />
-                      {tr(lang, 'Share Ride on WhatsApp', 'رائیڈ واٹس ایپ پر شیئر')}
+                      {tr(lang, 'Share on WhatsApp', 'واٹس ایپ شیئر')}
                     </button>
                     <button
                       type="button"
                       onClick={() => onGoToBookings('active')}
-                      className="py-3.5 rounded-xl bg-ds-gold-bright hover:bg-ds-gold-soft text-ds-text font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-transform"
+                      className="py-3 rounded-xl bg-ds-gold-bright hover:bg-ds-gold-soft text-ds-text font-black text-xs flex items-center justify-center gap-2 border-b-[3px] border-amber-700/50 shadow-sm active:scale-[0.98] transition-all"
                     >
                       {tr(lang, 'View My Rides', 'میری رائیڈز دیکھیں')}
                     </button>

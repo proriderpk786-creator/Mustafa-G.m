@@ -21,6 +21,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
 import type { Language } from '../types';
 import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
+import { useInAppBackHandler } from '../utils/inAppHistory';
 import type { LiveToolCallPayload, LiveToolExecutor } from '../utils/voiceAgentActions';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
@@ -122,6 +123,9 @@ const CLIENT_HINDI_URDU_REPLACEMENTS: Array<[RegExp, string]> = [
   [/سمپرک/g, 'رابطہ'],
   [/سویدھائیں|سویدھاؤں/g, 'سہولیات'],
   [/سویدھا/g, 'سہولت'],
+  [/(?:گھوڑی|گھوری|گوری|غوری)\s*(?:ٹاؤن|ٹاون|ٹاؤ?ن)/g, 'غوری ٹاؤن'],
+  [/\bgh[ao]u?ri\s*town\b/gi, 'Ghauri Town'],
+  [/برما\s*(?:ٹاؤن|ٹاون|ٹاؤ?ن)/g, 'برما ٹاؤن'],
 ];
 
 function sanitizeNoDevanagariClient(text: string): string {
@@ -150,7 +154,7 @@ function sanitizeNoDevanagariClient(text: string): string {
 export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   persona,
   lang,
-  currentCoords = { lat: 33.6844, lng: 73.0479 },
+  currentCoords,
   showFloatingOnMobile = false,
   onExecuteLiveTool,
   liveDispatchAlert = null,
@@ -284,6 +288,10 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       setOpen(false);
     }
   }, [isAiEnabledForPersona]);
+
+  useInAppBackHandler(open, () => {
+    setOpen(false);
+  });
 
   const startLiveVoiceRef = useRef<() => Promise<void> | void>(() => {});
 
@@ -721,12 +729,27 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       const replyMode: ChatMessage['mode'] = effectiveTool === 'chat' ? depth : effectiveTool;
 
       if (effectiveTool === 'maps') {
+        let resolvedCoords = currentCoords;
+        if (!resolvedCoords) {
+          try {
+            const rawGps =
+              sessionStorage.getItem('pr_last_gps_coords') || localStorage.getItem('pr_last_gps_coords');
+            if (rawGps) {
+              const parsedGps = JSON.parse(rawGps) as { lat?: number; lng?: number };
+              if (Number.isFinite(parsedGps?.lat) && Number.isFinite(parsedGps?.lng)) {
+                resolvedCoords = { lat: Number(parsedGps.lat), lng: Number(parsedGps.lng) };
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
         const res = await apiRequest<{ text: string; places: GroundedPlace[] }>('/api/ai/maps-grounding', {
           method: 'POST',
           body: {
             query: prompt,
-            lat: currentCoords?.lat,
-            lng: currentCoords?.lng,
+            lat: resolvedCoords?.lat,
+            lng: resolvedCoords?.lng,
             lang,
           },
         });
@@ -772,7 +795,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           Array.isArray(chatRes.toolCalls) &&
           chatRes.toolCalls.length > 0 &&
           onExecuteLiveToolRef.current &&
-          loopRound < 2
+          loopRound < 3
         ) {
           loopRound += 1;
           const toolResponses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
@@ -862,7 +885,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                     originalUserMessage: prompt,
                     previousModelContent: chatRes.previousModelContent,
                     toolResponses,
-                    disableTools: loopRound >= 1,
+                    disableTools: loopRound >= 2,
                   },
                 },
               });
@@ -1065,6 +1088,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       {/* Slide-over Copilot Panel */}
       {open && (
         <div
+          data-pr-modal="true"
           dir={lang === 'ur' ? 'rtl' : 'ltr'}
           className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-[2px]"
         >
@@ -1076,7 +1100,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             }`}
           >
             {/* Header */}
-            <div className="bg-ds-obsidian text-white px-5 py-4 flex items-center justify-between border-b border-ds-gold/30 shrink-0">
+            <div className="bg-ds-obsidian text-white px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between border-b border-ds-gold/30 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-ds-gold text-ds-text flex items-center justify-center shrink-0">
                   <Bot className="w-5 h-5" />
@@ -1105,6 +1129,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 )}
                 <button
                   type="button"
+                  data-pr-close="true"
                   onClick={() => setOpen(false)}
                   aria-label={tr(lang, 'Close or Minimize Copilot', 'اسسٹنٹ بند یا چھوٹا کریں')}
                   className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-200 cursor-pointer"

@@ -1,7 +1,7 @@
 import { clientsClaim } from 'workbox-core';
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
-import { CacheFirst, NetworkOnly } from 'workbox-strategies';
+import { CacheFirst, NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { ExpirationPlugin } from 'workbox-expiration';
 
@@ -61,7 +61,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261218-v3';
+const SW_PURGE_VERSION = 'pr-sw-20261221-v5';
 
 sw.skipWaiting();
 clientsClaim();
@@ -77,13 +77,14 @@ sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>)
           const names = await caches.keys();
           await Promise.all(
             names
-              .filter((name) => name === 'prorider-media-cache' || /api|runtime|old/i.test(name))
+              .filter((name) => /api|runtime|old/i.test(name))
               .map((name) => caches.delete(name))
           );
         }
         const windowClients = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of windowClients) {
           client.postMessage({ type: 'PR_SW_CACHE_CLEARED', version: SW_PURGE_VERSION });
+          client.postMessage({ type: 'PR_APP_UPDATED', version: SW_PURGE_VERSION });
         }
       } catch {
         // ignore cache cleanup failures
@@ -94,6 +95,20 @@ sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>)
 
 registerRoute(({ url }) => url.pathname.startsWith('/api/'), new NetworkOnly());
 registerRoute(({ url }) => url.pathname.startsWith('/.well-known/'), new NetworkOnly());
+
+registerRoute(
+  ({ url }) =>
+    url.hostname === 'tile.openstreetmap.org' ||
+    url.hostname.endsWith('.tile.openstreetmap.org') ||
+    url.hostname.endsWith('.arcgisonline.com'),
+  new StaleWhileRevalidate({
+    cacheName: 'prorider-map-tiles-cache',
+    plugins: [
+      new ExpirationPlugin({ maxEntries: 450, maxAgeSeconds: 60 * 60 * 24 * 7, purgeOnQuotaError: true }),
+      new CacheableResponsePlugin({ statuses: [0, 200] }),
+    ],
+  })
+);
 
 registerRoute(
   ({ url }) => /^\/assets\/.*\.(?:png|jpg|jpeg|webp|svg)$/i.test(url.pathname),

@@ -45,12 +45,55 @@ runOneTimeCleanSlatePurge();
 runMobileCacheRefreshPurge();
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext) {
   try {
+    const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
+    let silentReloadScheduled = false;
+
+    const triggerSilentUpdateReload = (versionTag?: string) => {
+      if (silentReloadScheduled) return;
+      try {
+        const lastReload = Number(sessionStorage.getItem('pr_sw_auto_reload_ts') || '0');
+        if (Date.now() - lastReload < 20000) return;
+        const lastTag = sessionStorage.getItem('pr_sw_reloaded_ver') || '';
+        if (versionTag && lastTag === versionTag) return;
+
+        silentReloadScheduled = true;
+        sessionStorage.setItem('pr_sw_auto_reload_ts', String(Date.now()));
+        if (versionTag) sessionStorage.setItem('pr_sw_reloaded_ver', versionTag);
+        localStorage.setItem('pr_pending_update_bell', '1');
+        localStorage.removeItem('pr_cached_public_config');
+      } catch {
+        // ignore storage errors
+      }
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 250);
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadControllerAtBoot) return;
+      triggerSilentUpdateReload();
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const msg = event?.data;
+      if (msg?.type === 'PR_APP_UPDATED' && hadControllerAtBoot) {
+        triggerSilentUpdateReload(typeof msg.version === 'string' ? msg.version : undefined);
+      }
+    });
+
     registerSW({
       immediate: true,
       onRegisteredSW(_swUrl, registration) {
-        if (registration) {
+        if (!registration) return;
+        const checkUpdate = () => {
           void registration.update().catch(() => {});
-        }
+        };
+        checkUpdate();
+        window.setInterval(checkUpdate, 4 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkUpdate();
+        });
+        window.addEventListener('online', checkUpdate);
       },
       onRegisterError() {
         // Ignore service worker registration errors inside restricted preview contexts
@@ -68,3 +111,18 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>
 );
+
+if (typeof window !== 'undefined') {
+  const warmPortals = () => {
+    void import('./pages/passenger/PassengerApp').catch(() => {});
+    void import('./pages/partner/PartnerApp').catch(() => {});
+  };
+  const winAny = window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof winAny.requestIdleCallback === 'function') {
+    winAny.requestIdleCallback(warmPortals, { timeout: 1800 });
+  } else {
+    window.setTimeout(warmPortals, 900);
+  }
+}

@@ -474,6 +474,19 @@ export const OfflineIndicator: React.FC<{ lang?: Language }> = ({ lang = 'en' })
 };
 
 const BUNDLED_IMAGE_MAP: Record<string, string> = {
+  '/assets/fleet/economy.webp': STUDIO_FLEET_IMAGES.economy,
+  '/assets/fleet/comfort.webp': STUDIO_FLEET_IMAGES.comfort,
+  '/assets/fleet/comfort_plus.webp': STUDIO_FLEET_IMAGES.comfortPlus,
+  '/assets/fleet/sedan.webp': STUDIO_FLEET_IMAGES.sedan,
+  '/assets/fleet/premium.webp': STUDIO_FLEET_IMAGES.premium,
+  '/assets/fleet/luxury.webp': STUDIO_FLEET_IMAGES.luxurySedan,
+  '/assets/fleet/suv.webp': STUDIO_FLEET_IMAGES.suv,
+  '/assets/fleet/van7.webp': STUDIO_FLEET_IMAGES.van7,
+  '/assets/fleet/van12.webp': STUDIO_FLEET_IMAGES.van12,
+  '/assets/fleet/van15.webp': STUDIO_FLEET_IMAGES.van15,
+  '/assets/fleet/coaster.webp': STUDIO_FLEET_IMAGES.coaster,
+  '/assets/fleet/bike.webp': STUDIO_FLEET_IMAGES.bike,
+  '/assets/fleet/rickshaw.webp': STUDIO_FLEET_IMAGES.rickshaw,
   '/src/assets/images/fleet_economy_1794584047757.jpg': STUDIO_FLEET_IMAGES.economy,
   '/src/assets/images/fleet_comfort_1794584048991.jpg': STUDIO_FLEET_IMAGES.comfort,
   '/src/assets/images/fleet_comfort_plus_1797237226107.jpg': STUDIO_FLEET_IMAGES.comfortPlus,
@@ -514,14 +527,19 @@ function upgradeLegacyFleetUrl(src?: string, slug?: string, alt?: string): strin
   if (src.includes('fca14c88.jpg') || src.includes('45238946.jpg')) {
     return getStudioFleetImageBySlug(slug, alt);
   }
-  if (src.includes('fleet_economy')) return STUDIO_FLEET_IMAGES.economy;
-  if (src.includes('fleet_comfort_plus')) return STUDIO_FLEET_IMAGES.comfortPlus;
-  if (src.includes('fleet_comfort')) return STUDIO_FLEET_IMAGES.comfort;
-  if (src.includes('fleet_luxury')) return STUDIO_FLEET_IMAGES.luxurySedan;
-  if (src.includes('fleet_premium')) return STUDIO_FLEET_IMAGES.premium;
-  if (src.includes('fleet_sedan')) return STUDIO_FLEET_IMAGES.sedan;
-  if (src.includes('fleet_suv')) return STUDIO_FLEET_IMAGES.suv;
-  if (src.includes('fleet_bike')) return STUDIO_FLEET_IMAGES.bike;
+  if (src.includes('fleet_economy') || src.includes('/assets/fleet/economy')) return STUDIO_FLEET_IMAGES.economy;
+  if (src.includes('fleet_comfort_plus') || src.includes('/assets/fleet/comfort_plus')) return STUDIO_FLEET_IMAGES.comfortPlus;
+  if (src.includes('fleet_comfort') || src.includes('/assets/fleet/comfort')) return STUDIO_FLEET_IMAGES.comfort;
+  if (src.includes('fleet_luxury') || src.includes('/assets/fleet/luxury')) return STUDIO_FLEET_IMAGES.luxurySedan;
+  if (src.includes('fleet_premium') || src.includes('/assets/fleet/premium')) return STUDIO_FLEET_IMAGES.premium;
+  if (src.includes('fleet_sedan') || src.includes('/assets/fleet/sedan')) return STUDIO_FLEET_IMAGES.sedan;
+  if (src.includes('fleet_suv') || src.includes('/assets/fleet/suv')) return STUDIO_FLEET_IMAGES.suv;
+  if (src.includes('/assets/fleet/van7')) return STUDIO_FLEET_IMAGES.van7;
+  if (src.includes('/assets/fleet/van12')) return STUDIO_FLEET_IMAGES.van12;
+  if (src.includes('/assets/fleet/van15')) return STUDIO_FLEET_IMAGES.van15;
+  if (src.includes('/assets/fleet/coaster')) return STUDIO_FLEET_IMAGES.coaster;
+  if (src.includes('fleet_bike') || src.includes('/assets/fleet/bike')) return STUDIO_FLEET_IMAGES.bike;
+  if (src.includes('/assets/fleet/rickshaw')) return STUDIO_FLEET_IMAGES.rickshaw;
   if (src.startsWith('/src/assets/') || src.startsWith('/assets/fleet_')) {
     return getStudioFleetImageBySlug(slug, alt);
   }
@@ -568,7 +586,7 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
   if (isWhiteStudioCutout) {
     return (
       <div
-        style={{ background: 'linear-gradient(180deg, #FFFFFF 0%, #F1F4FA 65%, #E0E7F3 100%)' }}
+        style={{ background: 'linear-gradient(180deg, #FFFFFF 0%, #F7F9FC 65%, #EAEEF5 100%)' }}
         className={`${className} pr-no-recolor relative overflow-hidden rounded-xl shrink-0 select-none flex items-center justify-center`}
       >
         <img
@@ -580,7 +598,7 @@ export const VehicleImage: React.FC<{ src?: string; alt: string; className?: str
           onError={() => {
             if (!failed) setFailed(true);
           }}
-          className="relative z-10 w-full h-full object-contain object-center mix-blend-multiply scale-[1.06] select-none pointer-events-none"
+          className="relative z-10 w-full h-full object-contain object-center mix-blend-multiply scale-[1.2] -translate-y-[3.5%] select-none pointer-events-none"
         />
       </div>
     );

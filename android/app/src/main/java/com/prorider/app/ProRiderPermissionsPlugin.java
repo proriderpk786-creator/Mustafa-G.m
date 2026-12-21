@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -44,6 +45,14 @@ import com.getcapacitor.annotation.PermissionCallback;
         @Permission(
             alias = "phone_call",
             strings = { Manifest.permission.CALL_PHONE }
+        ),
+        @Permission(
+            alias = "contacts",
+            strings = { Manifest.permission.READ_CONTACTS }
+        ),
+        @Permission(
+            alias = "physical_activity",
+            strings = { Manifest.permission.ACTIVITY_RECOGNITION }
         ),
         @Permission(
             alias = "gallery_modern",
@@ -108,6 +117,43 @@ public class ProRiderPermissionsPlugin extends Plugin {
         return "granted";
     }
 
+    private String getPhysicalActivityState() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return checkSingleState(Manifest.permission.ACTIVITY_RECOGNITION);
+        }
+        return "granted";
+    }
+
+    private String getOverlayState() {
+        Context ctx = getContext();
+        if (ctx == null) return "prompt";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return Settings.canDrawOverlays(ctx) ? "granted" : "prompt";
+        }
+        return "granted";
+    }
+
+    private String getModifySystemState() {
+        Context ctx = getContext();
+        if (ctx == null) return "prompt";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return Settings.System.canWrite(ctx) ? "granted" : "prompt";
+        }
+        return "granted";
+    }
+
+    private String getBatteryUnrestrictedState() {
+        Context ctx = getContext();
+        if (ctx == null) return "prompt";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                return pm.isIgnoringBatteryOptimizations(ctx.getPackageName()) ? "granted" : "prompt";
+            }
+        }
+        return "granted";
+    }
+
     private JSObject buildStatusSnapshot() {
         JSObject ret = new JSObject();
         ret.put("location", getLocationState());
@@ -116,8 +162,13 @@ public class ProRiderPermissionsPlugin extends Plugin {
         ret.put("camera", checkSingleState(Manifest.permission.CAMERA));
         ret.put("microphone", checkSingleState(Manifest.permission.RECORD_AUDIO));
         ret.put("phone_call", checkSingleState(Manifest.permission.CALL_PHONE));
+        ret.put("contacts", checkSingleState(Manifest.permission.READ_CONTACTS));
+        ret.put("physical_activity", getPhysicalActivityState());
         ret.put("gallery", getGalleryState());
         ret.put("nearby_devices", getNearbyDevicesState());
+        ret.put("display_overlay", getOverlayState());
+        ret.put("modify_system", getModifySystemState());
+        ret.put("battery_unrestricted", getBatteryUnrestrictedState());
         return ret;
     }
 
@@ -184,11 +235,38 @@ public class ProRiderPermissionsPlugin extends Plugin {
             return;
         }
 
+        if ("physical_activity".equals(key)) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                JSObject ret = new JSObject();
+                ret.put("state", "granted");
+                call.resolve(ret);
+                return;
+            }
+            requestPermissionForAlias("physical_activity", call, "permissionResultCallback");
+            return;
+        }
+
+        if ("display_overlay".equals(key)) {
+            openDisplayOverlaySettings(call);
+            return;
+        }
+
+        if ("modify_system".equals(key)) {
+            openModifySystemSettings(call);
+            return;
+        }
+
+        if ("battery_unrestricted".equals(key)) {
+            openBatteryOptimizationSettings(call);
+            return;
+        }
+
         if (
             "location".equals(key) ||
             "camera".equals(key) ||
             "microphone".equals(key) ||
-            "phone_call".equals(key)
+            "phone_call".equals(key) ||
+            "contacts".equals(key)
         ) {
             requestPermissionForAlias(key, call, "permissionResultCallback");
             return;
@@ -219,6 +297,11 @@ public class ProRiderPermissionsPlugin extends Plugin {
         } else if ("phone_call".equals(key)) {
             PermissionState st = getPermissionState("phone_call");
             resolvedState = st == PermissionState.GRANTED ? "granted" : (st == PermissionState.DENIED ? "denied" : "prompt");
+        } else if ("contacts".equals(key)) {
+            PermissionState st = getPermissionState("contacts");
+            resolvedState = st == PermissionState.GRANTED ? "granted" : (st == PermissionState.DENIED ? "denied" : "prompt");
+        } else if ("physical_activity".equals(key)) {
+            resolvedState = getPhysicalActivityState();
         } else if ("gallery".equals(key)) {
             resolvedState = getGalleryState();
         } else if ("nearby_devices".equals(key)) {
@@ -262,5 +345,69 @@ public class ProRiderPermissionsPlugin extends Plugin {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getActivity().startActivity(intent);
         call.resolve();
+    }
+
+    @PluginMethod
+    public void openDisplayOverlaySettings(PluginCall call) {
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(intent);
+        }
+        JSObject ret = new JSObject();
+        ret.put("state", getOverlayState());
+        ret.put("statuses", buildStatusSnapshot());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openModifySystemSettings(PluginCall call) {
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(intent);
+        }
+        JSObject ret = new JSObject();
+        ret.put("state", getModifySystemState());
+        ret.put("statuses", buildStatusSnapshot());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getContext().getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                getActivity().startActivity(intent);
+            } catch (Exception ignored) {
+                Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getActivity().startActivity(fallback);
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("state", getBatteryUnrestrictedState());
+        ret.put("statuses", buildStatusSnapshot());
+        call.resolve(ret);
     }
 }

@@ -4,6 +4,7 @@ import { VirtualWindowList } from '../../components/VirtualList';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   Bell,
@@ -747,7 +748,7 @@ export const PassengerBookingsView: React.FC<{
               items={filtered}
               initialCount={14}
               stepCount={14}
-              className="grid grid-cols-1 gap-5 py-1"
+              className="grid grid-cols-1 gap-3 py-1"
               getKey={(b) => b.id}
               loadMoreLabel={tr(lang, 'Load more rides', 'مزید رائیڈز دکھائیں')}
               renderItem={(b) => {
@@ -812,7 +813,7 @@ export const PassengerBookingsView: React.FC<{
                 return (
                   <div
                     style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                    className={`pr-raised-card rounded-3xl border p-4 sm:p-5 space-y-3.5 ${
+                    className={`pr-raised-card rounded-2xl border p-3 sm:p-3.5 space-y-2 ${
                       isDark
                         ? 'bg-ds-obsidian-soft border-white/15 text-zinc-100'
                         : 'bg-white border-zinc-200 text-ds-text'
@@ -822,25 +823,23 @@ export const PassengerBookingsView: React.FC<{
                         : ''
                     }`}
                   >
-                    {/* Top Row: Booking ID + Gender + Unambiguous Status */}
-                    <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-zinc-200 dark:border-white/10">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`font-mono text-xs font-extrabold ${isDark ? 'text-white' : 'text-ds-text'}`}>
-                            {b.id}
-                          </span>
-                          <span className={`text-ds-micro font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                            {isMonthly ? `${trService(lang, b.service_type)} · ${tr(lang, 'Monthly', 'ماہانہ')}` : tr(lang, 'Instant Ride', 'فوری رائیڈ')}
-                          </span>
-                        </div>
+                    {/* Compact Header Row: Booking ID + Type + Window | Gender + Status */}
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/80 dark:border-white/10">
+                      <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                        <span className={`font-mono text-[11.5px] font-extrabold ${isDark ? 'text-white' : 'text-ds-text'}`}>
+                          {b.id}
+                        </span>
+                        <span className={`text-[10.5px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          · {isMonthly ? tr(lang, 'Monthly', 'ماہانہ') : tr(lang, 'Instant', 'فوری')}
+                        </span>
                         {(instantWindowInfo.active || windowInfo.active) && (
-                          <p className="text-ds-micro font-mono text-zinc-500 mt-0.5">
-                            {instantWindowInfo.active ? instantWindowInfo.label : windowInfo.label}
-                          </p>
+                          <span className="text-[10px] font-mono text-zinc-500">
+                            · {instantWindowInfo.active ? instantWindowInfo.label : windowInfo.label}
+                          </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         <span
                           style={{
                             backgroundColor: isFemale
@@ -848,12 +847,12 @@ export const PassengerBookingsView: React.FC<{
                               : 'var(--pr-male-accent, #2563EB)',
                             color: '#FFFFFF',
                           }}
-                          className="pr-no-recolor px-2 py-0.5 rounded-md text-ds-2xs font-black uppercase tracking-wide"
+                          className="pr-no-recolor px-1.5 py-0.5 rounded text-[9.5px] font-black uppercase tracking-wide"
                         >
                           {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')}
                         </span>
                         <span
-                          className={`inline-block text-ds-2xs font-black uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                          className={`inline-block text-[9.5px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded border ${
                             isPending
                               ? driverResponsesCount > 0
                                 ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
@@ -870,177 +869,139 @@ export const PassengerBookingsView: React.FC<{
                       </div>
                     </div>
 
-                    {/* Fare & Vehicle Summary */}
+                    {/* Compact Single-Line Fare & Meta */}
                     <div className="flex items-baseline justify-between gap-2">
-                      <div className={`font-display text-2xl font-black tracking-tight tabular-nums leading-none ${
+                      <div className={`font-display text-lg sm:text-xl font-black tracking-tight tabular-nums leading-none ${
                         isDark ? 'text-white' : 'text-ds-text'
                       }`}>
                         Rs. {Number(b.agreed_fare_pkr || b.total_bill_pkr).toLocaleString()}
                       </div>
-                      <div className={`text-ds-micro font-semibold text-end ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                      <div className={`text-[11px] font-semibold text-end truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                         {vehicleLabel} · {b.distance_km || '10'} {tr(lang, 'km', 'کلومیٹر')} · {trPaymentStatus(lang, b.payment_status)}
                       </div>
                     </div>
 
-                    {/* Raised Pure White Pickup & Drop-off Boxes */}
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div
-                        style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                        className={`pr-raised-box rounded-2xl border p-3 flex flex-col justify-between gap-1.5 min-w-0 ${
-                          isDark ? 'bg-ds-obsidian-elevated border-white/15' : 'bg-white border-zinc-200'
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1 text-ds-2xs font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                            {tr(lang, 'Pickup', 'پِک اپ')}
-                          </span>
-                          <p dir="auto" className="text-xs font-bold leading-snug line-clamp-2">
+                    {/* Ultra-Compact A -> B Route & Schedule Strip */}
+                    <div
+                      style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
+                      className={`pr-raised-box rounded-xl border px-2.5 py-2 space-y-1.5 ${
+                        isDark ? 'bg-ds-obsidian-elevated border-white/15' : 'bg-zinc-50/70 border-zinc-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                          <p dir="auto" className="text-xs font-extrabold leading-tight truncate">
                             {extractShortAreaName(b.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)}
                           </p>
                         </div>
-                        <div className={`pt-1.5 border-t flex items-center gap-1 text-ds-micro font-mono font-bold ${
-                          isDark ? 'border-zinc-800 text-zinc-200' : 'border-zinc-200 text-ds-text'
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                          isDark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-zinc-200 text-ds-text'
                         }`}>
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{pickupTimeText}</span>
-                        </div>
+                          {pickupTimeText}
+                        </span>
                       </div>
 
-                      <div
-                        style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                        className={`pr-raised-box rounded-2xl border p-3 flex flex-col justify-between gap-1.5 min-w-0 ${
-                          isDark ? 'bg-ds-obsidian-elevated border-white/15' : 'bg-white border-zinc-200'
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1 text-ds-2xs font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                            <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                            {tr(lang, 'Drop-off', 'ڈراپ آف')}
-                          </span>
-                          <p dir="auto" className="text-xs font-bold leading-snug line-clamp-2">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                          <p dir="auto" className="text-xs font-extrabold leading-tight truncate">
                             {extractShortAreaName(b.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}
                           </p>
                         </div>
-                        <div className={`pt-1.5 border-t flex items-center gap-1 text-ds-micro font-mono font-bold ${
-                          isDark ? 'border-zinc-800 text-zinc-200' : 'border-zinc-200 text-ds-text'
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                          isDark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-zinc-200 text-ds-text'
                         }`}>
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{dropoffTimeText}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Dedicated Raised Pure White Timings & Schedule Days Box */}
-                    <div
-                      style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                      className={`pr-raised-box rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
-                        isDark ? 'bg-ds-obsidian-soft border-white/15 text-zinc-100' : 'bg-white border-zinc-200 text-ds-text'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <Clock className="w-4 h-4 shrink-0" />
-                        <span className="text-sm font-black tracking-tight">
-                          {simpleTimeSummary}
+                          {dropoffTimeText}
                         </span>
-                        {isMonthly && (
-                          <span className={`text-xs font-bold shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                            · {b.return_journey ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}
-                          </span>
-                        )}
                       </div>
-                      <span
-                        style={
-                          isDark
-                            ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                            : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                        }
-                        className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-ds-micro font-black tracking-wide shrink-0 shadow-xs"
-                      >
-                        <CalendarDays className="w-3 h-3 shrink-0" />
-                        <span>{shortcutDaysBadge}</span>
-                      </span>
+
+                      <div className={`pt-1.5 border-t flex items-center justify-between gap-2 ${
+                        isDark ? 'border-white/10' : 'border-zinc-200/80'
+                      }`}>
+                        <div className="flex items-center gap-1 min-w-0 text-[11px] font-bold">
+                          <Clock className="w-3 h-3 shrink-0 text-emerald-500" />
+                          <span className="truncate">{simpleTimeSummary}</span>
+                          {isMonthly && (
+                            <span className={`shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                              · {b.return_journey ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          style={
+                            isDark
+                              ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
+                              : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
+                          }
+                          className="pr-no-recolor inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-black tracking-wide shrink-0"
+                        >
+                          <CalendarDays className="w-2.5 h-2.5 shrink-0" />
+                          <span>{shortcutDaysBadge}</span>
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Concise Captain / Response Summary Strip */}
+                    {/* Concise 1-Line Captain / Status Strip */}
                     {b.partner_name ? (
-                      <div className={`pr-raised-box rounded-2xl border px-3 py-2.5 space-y-2 text-xs ${
+                      <div className={`rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 text-xs ${
                         isDark ? 'bg-[#171820] border-white/15' : 'bg-white border-zinc-200'
                       }`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-lg bg-ds-obsidian overflow-hidden flex items-center justify-center shrink-0">
-                              {b.partner_selfie_url ? (
-                                <img src={b.partner_selfie_url} alt={b.partner_name} className="w-full h-full object-cover" />
-                              ) : (
-                                <UserIcon className="w-4 h-4 text-white" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-bold truncate">{b.partner_name}</div>
-                              <div className={`text-ds-micro truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                                {b.partner_vehicle_name || vehicleLabel}
-                                {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
-                              </div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-ds-obsidian overflow-hidden flex items-center justify-center shrink-0 border border-emerald-500/40">
+                            {b.partner_selfie_url ? (
+                              <img src={b.partner_selfie_url} alt={b.partner_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <UserIcon className="w-3.5 h-3.5 text-white" />
+                            )}
+                          </div>
+                          <div className="min-w-0 leading-tight">
+                            <div className="font-bold text-xs truncate">{b.partner_name}</div>
+                            <div className={`text-[10.5px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                              {b.partner_vehicle_name || vehicleLabel}
+                              {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
                             </div>
                           </div>
-                          <span className="text-ds-micro font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                            {trBookingStatus(lang, b.status)}
-                          </span>
                         </div>
-                        {isActive && isMonthly && (
-                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-200/70 dark:border-white/10">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isActive && isMonthly && (
                             <button
                               type="button"
                               onClick={() => setSecureCommTarget({ booking: b, tab: 'call', autoStartCall: true })}
-                              className="flex-1 min-w-[6.5rem] py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                              className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 shadow-xs"
                             >
-                              <Phone className="w-3.5 h-3.5" />
-                              <span>{tr(lang, 'Call in App', 'ایپ کال')}</span>
+                              <Phone className="w-3 h-3" />
+                              <span>{tr(lang, 'Call', 'کال')}</span>
                             </button>
-                            {b.partner_phone && (
-                              <a
-                                href={`tel:${b.partner_phone}`}
-                                className={`flex-1 min-w-[6.5rem] py-1.5 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 ${
-                                  isDark
-                                    ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
-                                    : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                                }`}
-                              >
-                                <Phone className="w-3.5 h-3.5" />
-                                <span>{tr(lang, 'Phone Call', 'ذاتی فون کال')}</span>
-                              </a>
-                            )}
-                          </div>
-                        )}
+                          )}
+                          <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+                            {trBookingStatus(lang, b.status)}
+                          </span>
+                        </div>
                       </div>
                     ) : isPending && driverResponsesCount > 0 ? (
-                      <div className="rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-3 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                        <Users className="w-4 h-4 shrink-0" />
-                        <span>
+                      <div className="rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
                           {tr(
                             lang,
-                            `${driverResponsesCount} Captain(s) Accepted / Offered — Open Details to view car, timing & choose`,
-                            `${driverResponsesCount} کیپٹن قبول/آفر کر چکے ہیں — مکمل تفصیل کھول کر گاڑی، ٹائمنگ اور کرایہ دیکھیں`
+                            `${driverResponsesCount} Captain(s) ready — Tap Details to view & choose`,
+                            `${driverResponsesCount} کیپٹن دستیاب ہیں — انتخاب کے لیے تفصیل کھولیں`
                           )}
                         </span>
                       </div>
                     ) : isPending ? (
-                      <div className={`text-ds-micro font-medium px-1 ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                        {isMonthly
-                          ? tr(
-                              lang,
-                              'Open 24h · All captains who accept or send offers will appear inside View Details.',
-                              '24 گھنٹے فعال · قبول کرنے یا آفر بھیجنے والے تمام ڈرائیورز مکمل تفصیل میں نظر آئیں گے۔'
-                            )
-                          : tr(lang, 'Waiting for verified captains to accept or send offers.', 'کیپٹن کی تصدیق یا آفر کا انتظار ہے۔')}
+                      <div className={`text-[11px] font-medium px-0.5 truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {tr(
+                          lang,
+                          'Open 24h · Waiting for captains · Tap Details below',
+                          '24 گھنٹے فعال · ڈرائیورز کا انتظار ہے · نیچے تفصیل دیکھیں'
+                        )}
                       </div>
                     ) : null}
 
-                    {/* Clean Black & White Action Footer */}
-                    <div className={`pt-2.5 border-t flex items-center gap-2.5 ${
-                      isDark ? 'border-white/10' : 'border-zinc-200'
-                    }`}>
+                    {/* Compact Action Footer */}
+                    <div className="flex items-center gap-2 pt-0.5">
                       {isActive && ['on_the_way', 'arrived', 'started'].includes(b.status) && (
                         <button
                           type="button"
@@ -1053,12 +1014,12 @@ export const PassengerBookingsView: React.FC<{
                                 }
                               : undefined
                           }
-                          className={`pr-no-recolor min-h-ds-touch-md px-4 py-2 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all ${
+                          className={`pr-no-recolor px-3 py-2 rounded-xl border-2 text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 transition-all shadow-xs active:scale-[0.98] ${
                             isDark ? 'bg-ds-obsidian-elevated border-white/25 text-white' : 'bg-white border-ds-obsidian text-ds-text'
                           }`}
                         >
-                          <Navigation className="w-3.5 h-3.5" />
-                          <span>{tr(lang, 'Track Live', 'لائیو ٹریک')}</span>
+                          <Navigation className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{tr(lang, 'Track', 'ٹریک')}</span>
                         </button>
                       )}
                       <button
@@ -1075,15 +1036,15 @@ export const PassengerBookingsView: React.FC<{
                                 color: 'var(--pr-btn-primary-text, #FFFFFF)',
                               }
                         }
-                        className="pr-no-recolor w-full min-h-ds-touch-md py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.98]"
+                        className="pr-no-recolor w-full py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
                       >
-                        <FileText className="w-4 h-4 shrink-0" />
-                        <span>
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
                           {isPending && driverResponsesCount > 0
-                            ? tr(lang, `View Details & Captains (${driverResponsesCount})`, `تفصیل اور کیپٹنز دیکھیں (${driverResponsesCount})`)
-                            : tr(lang, 'View Full Details & Options', 'مکمل تفصیل اور آپشنز دیکھیں')}
+                            ? tr(lang, `View Details & Captains (${driverResponsesCount})`, `تفصیل اور کیپٹنز (${driverResponsesCount})`)
+                            : tr(lang, 'View Full Details & Options', 'مکمل تفصیل اور آپشنز')}
                         </span>
-                        <ChevronRight className="w-4 h-4 shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -1769,20 +1730,42 @@ export const PassengerBookingsView: React.FC<{
                   </div>
                 )}
 
-                {/* Monthly Escrow + Calendar + Digital Invoice */}
+                {/* Monthly Escrow + App-Only Payment Notice */}
                 {isMonthly && (
                   <div className={`rounded-2xl border p-3.5 space-y-2.5 ${
                     isDark ? 'bg-[#171611] border-ds-gold/30' : 'bg-amber-50/70 border-ds-gold/35'
                   }`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                      <span className="inline-flex items-center gap-1 font-bold text-ds-gold">
-                        <ShieldCheck className="w-4 h-4" />
-                        {tr(lang, 'App Escrow:', 'ایپ ایسکرو:')} Rs. {Number(dbBooking.escrow_balance_pkr || 0).toLocaleString()}
-                      </span>
-                      <span className="text-emerald-500 font-bold">
-                        {tr(lang, 'Released:', 'ادا شدہ:')} Rs. {Number(dbBooking.escrow_released_pkr || 0).toLocaleString()}
-                      </span>
+                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                      <div className={`rounded-xl border px-2.5 py-2 min-w-0 ${
+                        isDark ? 'bg-black/30 border-ds-gold/25' : 'bg-white border-amber-200/80'
+                      }`}>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-sans font-bold uppercase text-zinc-500 dark:text-zinc-400">
+                          <ShieldCheck className="w-3.5 h-3.5 text-ds-gold shrink-0" />
+                          <span className="truncate">{tr(lang, 'App Escrow', 'ایپ ایسکرو')}</span>
+                        </span>
+                        <div className="font-extrabold text-ds-gold truncate mt-0.5">
+                          Rs. {Number(dbBooking.escrow_balance_pkr || 0).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className={`rounded-xl border px-2.5 py-2 min-w-0 ${
+                        isDark ? 'bg-black/30 border-emerald-500/25' : 'bg-white border-emerald-200/80'
+                      }`}>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-sans font-bold uppercase text-zinc-500 dark:text-zinc-400">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          <span className="truncate">{tr(lang, 'Released', 'ادا شدہ')}</span>
+                        </span>
+                        <div className="font-extrabold text-emerald-600 dark:text-emerald-400 truncate mt-0.5">
+                          Rs. {Number(dbBooking.escrow_released_pkr || 0).toLocaleString()}
+                        </div>
+                      </div>
                     </div>
+                    <p className={`text-[11px] leading-snug ${isDark ? 'text-amber-200/90' : 'text-amber-950/85'}`}>
+                      {tr(
+                        lang,
+                        'Pay strictly via PRO RIDER AI schedule/escrow — direct off-app cash or private deals are not covered.',
+                        'پیمنٹ صرف ایپ شیڈول/ایسکرو کے ذریعے کریں — ڈائریکٹ لین دین کی ذمہ داری کمپنی پر نہیں ہوگی۔'
+                      )}
+                    </p>
                     {isActive && dbBooking.payment_status !== 'PAID' && (
                       <button
                         type="button"
@@ -1801,7 +1784,7 @@ export const PassengerBookingsView: React.FC<{
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => setInvoiceBooking(dbBooking)}
@@ -1816,10 +1799,10 @@ export const PassengerBookingsView: React.FC<{
                             color: 'var(--pr-btn-primary-text, #FFFFFF)',
                           }
                     }
-                    className="pr-no-recolor min-h-ds-touch-md px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                    className="pr-no-recolor min-h-ds-touch-md min-w-0 px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
                   >
                     <FileText className="w-4 h-4 shrink-0" />
-                    <span>{tr(lang, 'Digital Invoice', 'ڈیجیٹل انوائس')}</span>
+                    <span className="truncate">{tr(lang, 'Digital Invoice', 'ڈیجیٹل انوائس')}</span>
                   </button>
 
                   {isMonthly ? (
@@ -1846,7 +1829,7 @@ export const PassengerBookingsView: React.FC<{
                             }
                           : undefined
                       }
-                      className={`pr-no-recolor min-h-ds-touch-md px-3 py-2.5 rounded-xl border-2 text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                      className={`pr-no-recolor min-h-ds-touch-md min-w-0 px-3 py-2.5 rounded-xl border-2 text-xs font-extrabold flex items-center justify-center gap-1.5 ${
                         expandedCalendarId === dbBooking.id
                           ? 'border-ds-obsidian'
                           : isDark
@@ -1855,7 +1838,7 @@ export const PassengerBookingsView: React.FC<{
                       }`}
                     >
                       <CalendarDays className="w-4 h-4 shrink-0" />
-                      <span>{tr(lang, `Calendar (${resolvePackageTotalDays(dbBooking)}d)`, `حاضری (${resolvePackageTotalDays(dbBooking)} دن)`)}</span>
+                      <span className="truncate">{tr(lang, `Calendar (${resolvePackageTotalDays(dbBooking)}d)`, `حاضری (${resolvePackageTotalDays(dbBooking)} دن)`)}</span>
                     </button>
                   ) : (
                     <button
@@ -1869,12 +1852,12 @@ export const PassengerBookingsView: React.FC<{
                             }
                           : undefined
                       }
-                      className={`pr-no-recolor min-h-ds-touch-md px-3 py-2.5 rounded-xl border-2 text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                      className={`pr-no-recolor min-h-ds-touch-md min-w-0 px-3 py-2.5 rounded-xl border-2 text-xs font-extrabold flex items-center justify-center gap-1.5 ${
                         isDark ? 'bg-ds-obsidian-elevated border-white/25 text-white' : 'bg-white border-ds-obsidian text-ds-text'
                       }`}
                     >
                       <Radio className="w-4 h-4 shrink-0" />
-                      <span>{tr(lang, 'Share Live Route', 'لائیو روٹ شیئر')}</span>
+                      <span className="truncate">{tr(lang, 'Share Live Route', 'لائیو روٹ شیئر')}</span>
                     </button>
                   )}
                 </div>
@@ -2169,7 +2152,7 @@ export const PassengerBookingsView: React.FC<{
               </div>
             )}
 
-            <div className="relative flex-1 min-h-[42dvh] w-full">
+            <div className="relative flex-1 min-h-[52dvh] w-full">
               <StreetMap
                 center={
                   liveLoc
@@ -2198,7 +2181,7 @@ export const PassengerBookingsView: React.FC<{
                       }
                     : null
                 }
-                fitFocusMode={liveBooking.status !== 'started' && liveLoc ? 'passenger_driver' : 'route'}
+                fitFocusMode={!isFinished && liveLoc ? 'passenger_driver' : 'route'}
                 liveRouteTarget={!isFinished ? (liveBooking.status === 'started' ? 'dropoff' : 'pickup') : null}
                 livePartner={
                   liveLoc
@@ -2218,10 +2201,15 @@ export const PassengerBookingsView: React.FC<{
               />
             </div>
 
-            <div className={`p-4 space-y-3 border-t shrink-0 max-h-[38dvh] overflow-y-auto ${isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-13 h-13 rounded-2xl bg-zinc-800 border-2 border-ds-gold overflow-hidden flex items-center justify-center shrink-0">
+            <div className={`relative z-10 -mt-4 rounded-t-[1.6rem] px-4 pt-2.5 pb-4 space-y-2.5 border-t shrink-0 max-h-[38dvh] overflow-y-auto shadow-[0_-10px_28px_rgba(0,0,0,0.22)] ${isDark ? 'bg-ds-obsidian-soft border-white/15' : 'bg-white border-zinc-200'}`}>
+                <div className="flex justify-center">
+                  <span className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-zinc-300'}`} />
+                </div>
+
+                {/* Clean Captain Identity Row */}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-11 h-11 rounded-full bg-zinc-800 border-2 border-emerald-500 overflow-hidden flex items-center justify-center shrink-0">
                       {liveBooking.partner_selfie_url ? (
                         <img
                           src={liveBooking.partner_selfie_url}
@@ -2229,19 +2217,19 @@ export const PassengerBookingsView: React.FC<{
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <UserIcon className="w-6 h-6 text-ds-gold-bright" />
+                        <UserIcon className="w-5 h-5 text-emerald-400" />
                       )}
                     </div>
                     <div className="min-w-0 space-y-0.5">
-                      <div className="font-bold text-sm truncate">
+                      <div className="font-extrabold text-sm truncate">
                         {liveBooking.partner_name || tr(lang, 'Assigned Captain', 'مقرر شدہ کیپٹن')}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`text-xs ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                        <span className={`text-[11px] font-semibold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
                           {liveBooking.partner_vehicle_name || formatVehicleLabel(liveBooking.vehicle_category_name, lang)}
                         </span>
                         {liveBooking.partner_vehicle_number && (
-                          <span className="px-2 py-0.5 rounded bg-ds-obsidian text-ds-gold-bright border border-ds-gold/60 font-mono text-ds-2xs font-black tracking-wider">
+                          <span className="px-1.5 py-0.5 rounded bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 font-mono text-[10px] font-black tracking-wider">
                             {liveBooking.partner_vehicle_number}
                           </span>
                         )}
@@ -2249,27 +2237,40 @@ export const PassengerBookingsView: React.FC<{
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-display text-lg font-black text-ds-gold-soft tabular-nums">
+                    <div className={`font-display text-base font-black tabular-nums ${isDark ? 'text-white' : 'text-ds-text'}`}>
                       Rs. {Number(liveBooking.agreed_fare_pkr || liveBooking.total_bill_pkr).toLocaleString()}
                     </div>
-                    <div className={`text-ds-micro ${liveLoc ? 'text-emerald-400 font-semibold' : 'text-amber-400'}`}>
+                    <div className={`text-[10px] font-bold ${liveLoc ? 'text-emerald-500' : 'text-amber-500'}`}>
                       {liveLoc
-                        ? tr(lang, 'Live GPS Signal Active', 'لائیو جی پی ایس سگنل فعال ہے')
-                        : tr(lang, 'Awaiting Captain GPS Update...', 'کیپٹن کے جی پی ایس سگنل کا انتظار...')}
+                        ? tr(lang, 'Live GPS Active', 'لائیو جی پی ایس فعال')
+                        : tr(lang, 'Syncing GPS...', 'جی پی ایس...')}
                     </div>
                   </div>
                 </div>
 
+                {/* Single-line A -> B Route Summary */}
+                <div className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-bold ${
+                  isDark ? 'bg-black/25 border-white/10 text-zinc-200' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
+                }`}>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="truncate flex-1">{extractShortAreaName(liveBooking.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                  <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                  <span className="truncate flex-1 text-end">{extractShortAreaName(liveBooking.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}</span>
+                </div>
+
                 <div className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-ds-micro font-mono text-emerald-500 font-bold">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>{formatMaskedPhone(liveBooking.partner_masked_number || liveBooking.partner_phone, liveBooking.id)}</span>
+                  <div className="flex items-center justify-between gap-2 text-ds-micro font-mono text-emerald-500 font-bold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{formatMaskedPhone(liveBooking.partner_masked_number || liveBooking.partner_phone, liveBooking.id)}</span>
+                    </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'call', autoStartCall: true })}
-                      className="flex-1 min-w-[7.1875rem] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      className="py-2.5 px-3 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-700 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border-b-2 border-emerald-900 shadow-sm active:scale-[0.98]"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       {liveBooking.booking_mode === 'schedule'
@@ -2279,7 +2280,7 @@ export const PassengerBookingsView: React.FC<{
                     {liveBooking.booking_mode === 'schedule' && liveBooking.partner_phone && (
                       <a
                         href={`tel:${liveBooking.partner_phone}`}
-                        className={`flex-1 min-w-[7.1875rem] py-2.5 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                        className={`py-2.5 px-3 rounded-xl border border-b-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] ${
                           isDark
                             ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
                             : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
@@ -2292,7 +2293,7 @@ export const PassengerBookingsView: React.FC<{
                     <button
                       type="button"
                       onClick={() => setSecureCommTarget({ booking: liveBooking, tab: 'chat' })}
-                      className="flex-1 min-w-[7.1875rem] py-2.5 px-3 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                      className="py-2.5 px-3 rounded-xl bg-ds-gold hover:bg-ds-gold-soft text-ds-text text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border-b-2 border-amber-700/50 shadow-sm active:scale-[0.98]"
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
                       {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
@@ -2301,7 +2302,7 @@ export const PassengerBookingsView: React.FC<{
                       type="button"
                       disabled={safetyCheckingId === liveBooking.id}
                       onClick={() => void handleSafetyCheck(liveBooking, liveLoc?.lat, liveLoc?.lng)}
-                      className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                      className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border-b-2 border-rose-900 shadow-sm disabled:opacity-60 active:scale-[0.98]"
                     >
                       <ShieldAlert className="w-3.5 h-3.5" />
                       {tr(lang, 'Safety SOS', 'سیفٹی SOS')}
@@ -2309,21 +2310,21 @@ export const PassengerBookingsView: React.FC<{
                     <button
                       type="button"
                       onClick={() => triggerExternalUrl(buildBookingWhatsAppUrl(liveBooking, { passengerName }))}
-                      className={`flex-1 min-w-[8.125rem] py-2.5 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                      className={`py-2.5 px-3 rounded-xl border border-b-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] ${
                         isDark
                           ? 'bg-zinc-800 border-zinc-700 text-zinc-100 hover:bg-zinc-700'
-                          : 'bg-zinc-100 border-zinc-300 text-zinc-900 hover:bg-zinc-200'
+                          : 'bg-white border-zinc-300 text-zinc-900 hover:bg-zinc-100'
                       }`}
                     >
                       <Share2 className="w-3.5 h-3.5 text-emerald-500" />
-                      {tr(lang, 'Share on WhatsApp', 'واٹس ایپ پر شیئر کریں')}
+                      {tr(lang, 'WhatsApp', 'واٹس ایپ')}
                     </button>
                     {['confirmed', 'on_the_way', 'arrived'].includes(liveBooking.status) && (
                       <button
                         type="button"
                         disabled={actionBusyId === liveBooking.id}
                         onClick={() => setCancelModalBooking(liveBooking)}
-                        className="py-2.5 px-3 rounded-xl border border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        className="py-2.5 px-3 rounded-xl border border-b-2 border-red-500/40 bg-red-500/15 text-red-500 hover:bg-red-500/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98]"
                       >
                         <X className="w-3.5 h-3.5" />
                         {tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}
@@ -2335,8 +2336,8 @@ export const PassengerBookingsView: React.FC<{
                       {safetyResultByBooking[liveBooking.id]}
                     </div>
                   )}
-                  </div>
                 </div>
+            </div>
           </div>
         );
       })()}

@@ -353,7 +353,27 @@ export function buildApiUrl(path: string): string {
 }
 
 const EXPRESS_OFFLINE_TTL_MS = 180_000;
-let expressBackendOfflineUntil = 0;
+const EXPRESS_OFFLINE_STORAGE_KEY = 'pr_express_offline_until';
+let expressBackendOfflineUntil = (() => {
+  try {
+    if (typeof sessionStorage === 'undefined') return 0;
+    const saved = Number(sessionStorage.getItem(EXPRESS_OFFLINE_STORAGE_KEY) || '0');
+    return Number.isFinite(saved) && saved > Date.now() ? saved : 0;
+  } catch {
+    return 0;
+  }
+})();
+
+function markExpressBackendOffline(ttlMs = EXPRESS_OFFLINE_TTL_MS) {
+  expressBackendOfflineUntil = Date.now() + ttlMs;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(EXPRESS_OFFLINE_STORAGE_KEY, String(expressBackendOfflineUntil));
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export function isExpressBackendKnownOffline(): boolean {
   return Date.now() < expressBackendOfflineUntil;
@@ -391,7 +411,7 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
       });
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json') || res.status === 404 || res.status >= 500) {
-        expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+        markExpressBackendOffline();
         return null;
       }
       if (!res.ok) return null;
@@ -423,7 +443,7 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
       }
       return data.token;
     } catch {
-      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+      markExpressBackendOffline();
       return null;
     } finally {
       delete inFlightSessionRefresh[role];
@@ -477,7 +497,7 @@ export async function apiRequest<T = any>(
     if (activeToken) {
       headers.Authorization = `Bearer ${activeToken}`;
     }
-    const timeoutMs = Math.max(1500, Number(options.timeoutMs || (isAiRoute ? 25000 : 4000)));
+    const timeoutMs = Math.max(1500, Number(options.timeoutMs || (isAiRoute ? 25000 : 2500)));
     const signal =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
         ? AbortSignal.timeout(timeoutMs)
@@ -496,7 +516,7 @@ export async function apiRequest<T = any>(
   } catch (networkErr: any) {
     const isTimeout = networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError';
     if (!isAiRoute) {
-      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+      markExpressBackendOffline();
     }
     throw new ApiRequestError(
       isTimeout ? 'Request timed out. Please try again.' : networkErr?.message || 'Backend server unreachable',
@@ -534,7 +554,7 @@ export async function apiRequest<T = any>(
 
   if (isHtml) {
     if (!isAiRoute) {
-      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+      markExpressBackendOffline();
     }
     throw new ApiRequestError('Backend API unavailable (HTML received instead of JSON).', res.status || 502, true);
   }

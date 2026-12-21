@@ -38,6 +38,7 @@ import {
   facebookProvider,
   googleProvider,
   handleFirestoreError,
+  isFirestoreQuotaCooldownActive,
   isFirestoreQuotaOrOfflineError,
   markFirestoreOffline,
   OperationType,
@@ -392,9 +393,18 @@ export function mapAvailableRideToBooking(cr: AvailableRideCloud): Booking {
     agreed_fare_pkr: fare,
     total_bill_pkr: fare,
     amount_paid_pkr: paymentStatus === 'PAID' ? fare : 0,
-    commission_pkr: Math.round(fare * 0.15),
-    commission_pct: 15,
-    driver_payout_pkr: Math.round(fare * 0.85),
+    ...(() => {
+      const pct = Number(
+        (cr as any).commissionPct ?? (cr.bookingMode === 'schedule' ? 10 : 0)
+      );
+      const safePct = Number.isFinite(pct) && pct >= 0 ? pct : 0;
+      const commPkr = Math.round((fare * safePct) / 100);
+      return {
+        commission_pkr: commPkr,
+        commission_pct: safePct,
+        driver_payout_pkr: Math.max(0, fare - commPkr),
+      };
+    })(),
     base_fare_pkr: 0,
     rate_per_km_pkr: 55,
     payment_status: paymentStatus,
@@ -867,7 +877,11 @@ async function shrinkDataUrlForFirestore(dataUrl: string, maxChars = 700_000): P
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [firestoreOnline, setFirestoreOnline] = useState(false);
+  const [firestoreOnline, setFirestoreOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined'
+      ? true
+      : navigator.onLine !== false && !isFirestoreQuotaCooldownActive()
+  );
   const [redirectAuthUser, setRedirectAuthUser] = useState<FirebaseUser | null>(null);
   const [redirectError, setRedirectError] = useState<string | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlaceItem[]>([]);
@@ -968,7 +982,16 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      testFirestoreConnection().then((ok) => setFirestoreOnline(ok));
+      testFirestoreConnection().then((ok) => {
+        if (ok) {
+          setFirestoreOnline(true);
+        } else if (
+          (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          isFirestoreQuotaCooldownActive()
+        ) {
+          setFirestoreOnline(false);
+        }
+      });
     } else {
       setFirestoreOnline(false);
     }

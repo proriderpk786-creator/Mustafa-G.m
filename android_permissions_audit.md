@@ -32,6 +32,13 @@ The production manifest is located at `/android/app/src/main/AndroidManifest.xml
 | `android.permission.FOREGROUND_SERVICE_LOCATION` | API 34+ (Android 14+) | Required foreground service type declaration for location | Attached to `LiveTripTrackingService` in manifest |
 | `android.permission.READ_EXTERNAL_STORAGE` | API 1–32 (`maxSdkVersion="32"`) | Reading local documents on legacy Android 12 and below | Only used on legacy Android versions |
 | `android.permission.READ_MEDIA_IMAGES` | API 33+ (Android 13+) | Granular photo access fallback | Android 13+ devices without Photo Picker support |
+| `android.permission.BLUETOOTH_CONNECT` | API 31+ (Android 12+) | Car Bluetooth & hands-free calling audio (`neverForLocation`) | User enables Nearby Devices or pairs headset |
+| `android.permission.ACTIVITY_RECOGNITION` | API 29+ (Android 10+) | Driving motion detection & lower GPS battery consumption | Partner goes online or user enables Activity permission |
+| `android.permission.READ_CONTACTS` | API 1+ (Runtime API 23+) | Optional quick selection of trusted SOS contact | User taps optional Contacts permission or SOS contact picker |
+| `android.permission.SYSTEM_ALERT_WINDOW` | API 23+ (Special App Access) | Floating ride dispatch card over Maps/WhatsApp | Partner activates "Display Over Other Apps" |
+| `android.permission.WRITE_SETTINGS` | API 23+ (Special App Access) | Screen wake & ringtone clarity for incoming driver dispatches | Partner activates "Modify System Settings" |
+| `android.permission.USE_FULL_SCREEN_INTENT` | API 29+ (Android 10+) | Full-screen incoming ride call ring when phone is locked | Driver receives priority ride call or in-app call |
+| `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | API 23+ | Uninterrupted background GPS & WebSocket/FCM dispatch alerts | Partner disables battery restrictions in App Permissions |
 | `android.permission.CALL_PHONE` | API 1+ (Runtime API 23+) | Direct phone call for emergency SOS & driver-passenger contact | User taps Call Driver / Emergency SOS |
 
 ---

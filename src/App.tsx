@@ -17,6 +17,7 @@ import {
   setRuntimeGoogleMapsApiKey,
   subscribeGoogleMapsKey,
 } from './utils/mapsConfig';
+import { consumeTopInAppBackHandler } from './utils/inAppHistory';
 
 function applyUiControlsOverridesToConfig(cfg: PublicConfig): PublicConfig {
   const ui = cfg.uiControls;
@@ -38,14 +39,38 @@ function applyUiControlsOverridesToConfig(cfg: PublicConfig): PublicConfig {
   const rawDur = Number(ui?.driverRingDurationSec ?? cfg.driverRingDurationSec ?? 10);
   const ringDurationSec = [5, 10, 15, 20].includes(rawDur) ? rawDur : 10;
 
+  const instantCommEnabled =
+    typeof ui?.instantCommissionEnabled === 'boolean'
+      ? ui.instantCommissionEnabled
+      : Boolean(cfg.instantCommissionEnabled);
+  const instantCommPct = instantCommEnabled
+    ? Math.max(0, Math.min(50, Number(ui?.instantCommissionPct ?? cfg.instantCommissionPct ?? 0) || 0))
+    : 0;
+  const fleetCommMap = ui?.instantCommissionFleetMap;
+
   return {
     ...cfg,
+    instantCommissionEnabled: instantCommEnabled,
+    instantCommissionPct: instantCommPct,
     driverCallAlertEnabled: callEnabled,
     driverRingDurationSec: ringDurationSec,
     fleet: Array.isArray(cfg.fleet)
-      ? cfg.fleet.map((item) =>
-          disabledSet ? { ...item, is_active: disabledSet.has(item.id) ? 0 : 1 } : item
-        )
+      ? cfg.fleet.map((item) => {
+          const nextActive = disabledSet ? (disabledSet.has(item.id) ? 0 : 1) : item.is_active;
+          if (!instantCommEnabled) {
+            return { ...item, is_active: nextActive, commission_enabled: 0 };
+          }
+          if (fleetCommMap && Object.prototype.hasOwnProperty.call(fleetCommMap, item.id)) {
+            const pct = Math.max(0, Math.min(50, Number(fleetCommMap[item.id]) || 0));
+            return {
+              ...item,
+              is_active: nextActive,
+              commission_enabled: pct > 0 ? 1 : 0,
+              commission_pct: pct > 0 ? pct : item.commission_pct,
+            };
+          }
+          return { ...item, is_active: nextActive };
+        })
       : cfg.fleet,
   };
 }
@@ -137,7 +162,8 @@ function resolveCurrentRoute(): string {
       const browseWelcome = sessionStorage.getItem('pr_browse_welcome') === '1';
       const explicitLogout = localStorage.getItem('pr_explicit_logout') === '1';
       if (!browseWelcome && !explicitLogout) {
-        const lastPortal = sessionStorage.getItem(SS_LAST_PORTAL_ROUTE);
+        const lastPortal =
+          sessionStorage.getItem(SS_LAST_PORTAL_ROUTE) || localStorage.getItem(SS_LAST_PORTAL_ROUTE);
         if (lastPortal === '/passenger' || lastPortal === '/partner' || lastPortal === '/admin') {
           return lastPortal;
         }
@@ -196,6 +222,7 @@ export default function App() {
   const lastAppliedTsRef = React.useRef<number>(Number(config.themeConfig?.updatedAt || 0));
   const lastConfigSigRef = React.useRef<string>('');
   const lastFocusFetchAtRef = React.useRef<number>(0);
+  const initialServerBuildRef = React.useRef<string>('');
 
   useEffect(() => {
     return subscribeGoogleMapsKey(() => {
@@ -234,9 +261,11 @@ export default function App() {
     try {
       if (clean === '/passenger' || clean === '/partner' || clean === '/admin') {
         sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, clean);
+        localStorage.setItem(SS_LAST_PORTAL_ROUTE, clean);
         sessionStorage.removeItem('pr_browse_welcome');
       } else if (clean === '/') {
         sessionStorage.removeItem(SS_LAST_PORTAL_ROUTE);
+        localStorage.removeItem(SS_LAST_PORTAL_ROUTE);
       }
     } catch {
       // ignore storage errors
@@ -252,6 +281,7 @@ export default function App() {
     try {
       if (path === '/passenger' || path === '/partner' || path === '/admin') {
         sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, path);
+        localStorage.setItem(SS_LAST_PORTAL_ROUTE, path);
       }
     } catch {
       // ignore storage errors
@@ -279,23 +309,31 @@ export default function App() {
     }
 
     const onPop = (e: PopStateEvent) => {
-      // Check if any active modal or subview is open
-      const modalEl = document.querySelector('[data-pr-modal="true"], div.fixed.inset-0.z-50, div.fixed.inset-0[class*="z-["]');
-      if (modalEl) {
-        // Prevent default exit / pop state and close modal first
+      // 1. Let active portal modals, drawers, fullscreen maps, or sub-tabs handle Back cleanly in LIFO order
+      if (consumeTopInAppBackHandler()) {
         e.preventDefault();
-        try {
-          window.history.pushState({ prAppInitialized: true, path }, '');
-        } catch {
-          // ignore
-        }
-        const closeBtn = modalEl.querySelector('button[aria-label*="Close"], button[aria-label*="بند"], button.rounded-full') as HTMLButtonElement | null;
-        if (closeBtn) {
-          closeBtn.click();
-        } else {
-          (modalEl as HTMLElement).style.display = 'none';
-        }
         return;
+      }
+
+      // 2. Fallback check for any generic modal overlay in DOM (using explicit close controls only)
+      const modals = Array.from(
+        document.querySelectorAll('[data-pr-modal="true"], div.fixed.inset-0.z-50, div.fixed.inset-0[class*="z-["]')
+      ) as HTMLElement[];
+      const modalEl = modals.find((el) => el.style.display !== 'none');
+      if (modalEl) {
+        const closeBtn = modalEl.querySelector(
+          'button[data-pr-close="true"], button[aria-label*="Close" i], button[aria-label*="Minimize" i], button[aria-label*="Cancel" i], button[aria-label*="Back" i], button[aria-label*="بند"], button[aria-label*="واپس"]'
+        ) as HTMLButtonElement | null;
+        if (closeBtn) {
+          e.preventDefault();
+          try {
+            window.history.pushState({ prAppInitialized: true, path }, '');
+          } catch {
+            // ignore
+          }
+          closeBtn.click();
+          return;
+        }
       }
 
       setPath(resolveCurrentRoute());
@@ -401,6 +439,39 @@ export default function App() {
         .then((res) => {
           if (res?.googleMapsApiKey) {
             setRuntimeGoogleMapsApiKey(res.googleMapsApiKey);
+          }
+          const incomingServerVer = String(res?.appBuildVersion || '').trim();
+          if (incomingServerVer) {
+            if (!initialServerBuildRef.current) {
+              initialServerBuildRef.current = incomingServerVer;
+            } else if (initialServerBuildRef.current !== incomingServerVer) {
+              initialServerBuildRef.current = incomingServerVer;
+              try {
+                const lastReload = Number(sessionStorage.getItem('pr_sw_auto_reload_ts') || '0');
+                if (Date.now() - lastReload >= 20000) {
+                  sessionStorage.setItem('pr_sw_auto_reload_ts', String(Date.now()));
+                  localStorage.setItem('pr_pending_update_bell', '1');
+                  localStorage.removeItem('pr_cached_public_config');
+                  if ('caches' in window && typeof window.caches?.keys === 'function') {
+                    void window.caches
+                      .keys()
+                      .then((names) => Promise.all(names.filter((n) => !/fonts/i.test(n)).map((n) => window.caches.delete(n))))
+                      .catch(() => {});
+                  }
+                  if ('serviceWorker' in navigator && typeof navigator.serviceWorker?.getRegistrations === 'function') {
+                    void navigator.serviceWorker
+                      .getRegistrations()
+                      .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
+                      .finally(() => window.location.reload());
+                  } else {
+                    window.location.reload();
+                  }
+                  return;
+                }
+              } catch {
+                // ignore auto-refresh failure
+              }
+            }
           }
           if (!res || !Array.isArray(res.fleet) || res.fleet.length === 0) return;
 

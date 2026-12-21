@@ -911,6 +911,19 @@ export const ThemeProvider: React.FC<{
         }
         return base;
       })(),
+      instantCommissionEnabled: Boolean(raw.instantCommissionEnabled),
+      instantCommissionPct: Number.isFinite(Number(raw.instantCommissionPct))
+        ? Math.max(0, Math.min(50, Number(raw.instantCommissionPct)))
+        : 0,
+      instantCommissionFleetMap:
+        raw.instantCommissionFleetMap && typeof raw.instantCommissionFleetMap === 'object'
+          ? Object.fromEntries(
+              Object.entries(raw.instantCommissionFleetMap as Record<string, unknown>).map(([k, v]) => [
+                String(k),
+                Math.max(0, Math.min(50, Number(v) || 0)),
+              ])
+            )
+          : {},
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawUiControlsJson]);

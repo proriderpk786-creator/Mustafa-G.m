@@ -682,10 +682,27 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
     setCustomOfferPerSeat(null);
   }, [route?.id, chosenService]);
 
+  useEffect(() => {
+    setSelectedSeats([]);
+    setAgreementOpen(false);
+    setAgreedTerms(false);
+    setAdminDispatchDialog(null);
+  }, [route?.id]);
+
   const normalizedSeats = useMemo(
     () => (route ? normalizeSeatGrid(route.seats || [], route.total_seats || 4) : []),
     [route]
   );
+
+  useEffect(() => {
+    const openSet = new Set(
+      normalizedSeats.filter((s) => s.status === 'available').map((s) => s.seat_number)
+    );
+    setSelectedSeats((prev) => {
+      const next = prev.filter((n) => openSet.has(n));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [normalizedSeats]);
 
   const stopsManifest = useMemo(
     () => (route ? getRouteStopsManifest(route, lang) : []),
@@ -758,12 +775,14 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
       onDriverToggleSeat?.(route, seat.seat_number);
       return;
     }
-    if (seat.status === 'booked') return;
-    setSelectedSeats((prev) =>
-      prev.includes(seat.seat_number)
-        ? prev.filter((n) => n !== seat.seat_number)
-        : [...prev, seat.seat_number].sort((a, b) => a - b)
-    );
+    if (seat.status !== 'available') return;
+    setSelectedSeats((prev) => {
+      const openSet = new Set(openSeats.map((s) => s.seat_number));
+      const cleanPrev = prev.filter((n) => openSet.has(n));
+      return cleanPrev.includes(seat.seat_number)
+        ? cleanPrev.filter((n) => n !== seat.seat_number)
+        : [...cleanPrev, seat.seat_number].sort((a, b) => a - b);
+    });
   };
 
   const handleShare = async () => {
@@ -825,17 +844,23 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
       toast.info(tr(lang, 'All seats are currently booked on this route.', 'اس روٹ کی تمام سیٹیں بک ہو چکی ہیں۔'));
       return;
     }
-    if (selectedSeats.length === 0) {
+    const openSet = new Set(openSeats.map((s) => s.seat_number));
+    const validSelected = selectedSeats.filter((n) => openSet.has(n));
+    if (validSelected.length === 0) {
       setSelectedSeats([openSeats[0].seat_number]);
+    } else if (validSelected.length !== selectedSeats.length) {
+      setSelectedSeats(validSelected);
     }
     setAgreedTerms(false);
     setAgreementOpen(true);
   };
 
   const handleConfirmAgreementBook = () => {
+    const openSet = new Set(openSeats.map((s) => s.seat_number));
+    const validSelected = selectedSeats.filter((n) => openSet.has(n));
     const seatsToBook =
-      selectedSeats.length > 0
-        ? selectedSeats
+      validSelected.length > 0
+        ? validSelected
         : openSeats.length > 0
         ? [openSeats[0].seat_number]
         : [];
@@ -920,24 +945,10 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
         </header>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-3.5 space-y-3.5">
-          {/* 1. Warm Gold Live Summary Pill */}
+        <div className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-3 space-y-3">
+          {/* 1. Live Map + Driver Identity Card (Full-Bleed Top Map + Overlapping Sheet) */}
           <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] sm:text-xs font-bold tabular-nums max-w-full ${
-              isDark
-                ? 'bg-ds-gold/15 border-ds-gold/40 text-ds-gold-bright'
-                : 'bg-[#FBF2DA] border-[#E2C67E] text-[#3B2E12]'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${isLive ? 'bg-[#D4A017]' : 'bg-zinc-400'}`} />
-            <span className="truncate">
-              {statusText} · {tripDirText} · {stopsManifest.length} {tr(lang, 'Stops', 'اسٹاپس')} · {distanceStr} · {daysArrow}
-            </span>
-          </div>
-
-          {/* 2. Live Map + Driver Identity Card */}
-          <div
-            className={`rounded-[20px] border overflow-hidden shadow-sm ${
+            className={`rounded-[22px] border overflow-hidden shadow-sm ${
               isDark ? 'bg-ds-obsidian-soft border-white/15' : 'bg-white border-[#ECE5D5]'
             }`}
           >
@@ -965,8 +976,22 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                 route={mapRouteResult}
                 numberedSequentialMarkers
                 showDemandLayer={false}
-                heightClass="h-44 sm:h-48"
+                heightClass="h-52 sm:h-56"
               />
+              {/* Floating Top-Left Live Route Summary Pill */}
+              <div
+                className={`pointer-events-none absolute top-2.5 left-2.5 z-[400] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold tabular-nums max-w-[70%] shadow-md backdrop-blur-md ${
+                  isDark
+                    ? 'bg-[#0F1014]/90 border-ds-gold/45 text-ds-gold-bright'
+                    : 'bg-white/95 border-[#E2C67E] text-[#3B2E12]'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full shrink-0 ${isLive ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
+                <span className="truncate">
+                  {statusText} · {tripDirText} · {stopsManifest.length} {tr(lang, 'Stops', 'اسٹاپس')} · {distanceStr} · {daysArrow}
+                </span>
+              </div>
+
               <button
                 type="button"
                 onClick={() =>
@@ -982,7 +1007,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                     )
                   )
                 }
-                className="pr-no-recolor absolute bottom-2.5 right-2.5 z-[400] px-3 py-1.5 rounded-xl bg-white/95 text-[#111216] border border-zinc-200 shadow-md text-[11px] font-black inline-flex items-center gap-1.5 hover:bg-white"
+                className="pr-no-recolor absolute bottom-3 right-2.5 z-[400] px-3 py-1.5 rounded-xl bg-white/95 text-[#111216] border border-zinc-200 border-b-2 shadow-md text-[11px] font-black inline-flex items-center gap-1.5 hover:bg-white active:translate-y-px"
               >
                 <MapIcon className="w-3.5 h-3.5 text-[#C59B38]" />
                 <span>{tr(lang, 'View Map', 'میپ دیکھیں')}</span>
@@ -1479,10 +1504,10 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
               <button
                 type="button"
                 onClick={handleCallDriver}
-                className={`px-4 py-3.5 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors ${
+                className={`px-4 py-3.5 rounded-xl border border-b-[3px] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all active:translate-y-px ${
                   isDark
-                    ? 'border-ds-gold/40 bg-ds-obsidian-elevated text-ds-gold-bright hover:border-ds-gold'
-                    : 'border-amber-300 bg-amber-50 text-amber-950 hover:border-amber-500'
+                    ? 'border-ds-gold/40 border-b-black/60 bg-ds-obsidian-elevated text-ds-gold-bright hover:border-ds-gold'
+                    : 'border-amber-300 border-b-amber-400 bg-amber-50 text-amber-950 hover:border-amber-500 shadow-xs'
                 }`}
               >
                 <Headphones className="w-4 h-4" />
@@ -1492,11 +1517,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                 type="button"
                 disabled={openSeats.length === 0}
                 onClick={handlePrimaryBook}
-                className={`pr-no-recolor flex-1 py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black shadow-md transition-transform active:scale-[0.99] disabled:opacity-45 tabular-nums ${
-                  isDark
-                    ? 'bg-ds-gold text-ds-obsidian hover:bg-ds-gold-bright'
-                    : 'bg-[#141519] text-white hover:bg-[#23252C]'
-                }`}
+                className="pr-no-recolor flex-1 py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black border border-emerald-700 border-b-[3px] border-b-emerald-900 bg-gradient-to-b from-emerald-500 via-emerald-600 to-emerald-700 text-white shadow-[0_6px_16px_rgba(5,150,105,0.38)] transition-all active:translate-y-px disabled:opacity-45 tabular-nums"
               >
                 {openSeats.length === 0
                   ? tr(lang, 'Route Full', 'سیٹیں مکمل ہیں')
@@ -1516,10 +1537,10 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                     onClose();
                     onDriverEditRoute(route);
                   }}
-                  className={`px-4 py-3.5 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                  className={`px-4 py-3.5 rounded-xl border border-b-[3px] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shrink-0 active:translate-y-px ${
                     isDark
-                      ? 'border-white/20 bg-ds-obsidian-elevated text-white'
-                      : 'border-zinc-300 bg-white text-[#111216]'
+                      ? 'border-white/20 border-b-black/60 bg-ds-obsidian-elevated text-white'
+                      : 'border-zinc-300 border-b-zinc-400 bg-white text-[#111216] shadow-xs'
                   }`}
                 >
                   <Pencil className="w-4 h-4" />
@@ -1529,8 +1550,10 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className={`pr-no-recolor flex-1 py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black shadow-md ${
-                  isDark ? 'bg-ds-gold text-ds-obsidian' : 'bg-[#141519] text-white'
+                className={`pr-no-recolor flex-1 py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black border border-b-[3px] shadow-md active:translate-y-px ${
+                  isDark
+                    ? 'bg-ds-gold text-ds-obsidian border-amber-500 border-b-amber-700'
+                    : 'bg-[#141519] text-white border-[#141519] border-b-black'
                 }`}
               >
                 {tr(lang, 'Done', 'مکمل')}
@@ -1837,7 +1860,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                   {tr(lang, `Admin Panel Ticket #${adminDispatchDialog.ticketRef}`, `ایڈمن پینل ٹکٹ #${adminDispatchDialog.ticketRef}`)}
                 </span>
                 <h4 className="font-display text-base font-black mt-1 leading-tight">
-                  {tr(lang, 'Routed to Pro Rider Admin Panel', 'آپ کی کال ایڈمن پینل کو بھیج دی گئی ہے')}
+                  {tr(lang, 'Routed to PRO RIDER Admin Desk', 'کال ایڈمن ڈیسک کو بھیج دی گئی ہے')}
                 </h4>
               </div>
             </div>
@@ -1845,8 +1868,8 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
             <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
               {tr(
                 lang,
-                'Direct driver calling is turned off for passenger safety. Your call request has been received by our Admin Dispatch Panel — our team will connect you shortly.',
-                'مسافروں کی حفاظت کے لیے ڈرائیور کو براہِ راست کال بند ہے۔ آپ کی کال کی درخواست ہمارے ایڈمن پینل کو موصول ہو گئی ہے — ایڈمن ٹیم جلد آپ سے رابطہ کر کے کنیکٹ کر دے گی۔'
+                'Direct driver calls stay disabled before booking so no off-app deals occur. Your ticket is with our Admin Dispatch Panel. Once you book & confirm a seat/ride, full In-App Call, Chat, Voice Notes & official schedule payment protection open inside My Rides.',
+                'مسافروں کی حفاظت اور ایپ سے باہر ڈیل روکنے کے لیے بکنگ سے پہلے براہِ راست کال بند ہے اور آپ کا ٹکٹ ایڈمن پینل کو بھیج دیا گیا ہے۔ بکنگ اور کنفرمیشن کے بعد My Rides میں محفوظ ان ایپ کال، چیٹ، وائس نوٹ اور آفیشل پیمنٹ شیڈول خودکار کھل جائے گا۔'
               )}
             </p>
 

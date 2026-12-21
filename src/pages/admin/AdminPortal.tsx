@@ -844,7 +844,46 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [recRotateKey, setRecRotateKey] = useState(true);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const [tab, setTab] = useState<AdminTab>(() => {
+    try {
+      const saved =
+        sessionStorage.getItem('pr_admin_active_tab') ||
+        localStorage.getItem('pr_admin_active_tab');
+      const validTabs: AdminTab[] = [
+        'dashboard',
+        'ai_assistant',
+        'home_layouts',
+        'layout',
+        'theme',
+        'fleet',
+        'fares',
+        'passengers',
+        'partners',
+        'bookings',
+        'zones',
+        'schedule',
+        'packages',
+        'finance',
+        'sheets',
+        'tickets',
+        'security',
+      ];
+      if (saved && validTabs.includes(saved as AdminTab)) {
+        return saved as AdminTab;
+      }
+    } catch {
+      // ignore
+    }
+    return 'dashboard';
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pr_admin_active_tab', tab);
+      localStorage.setItem('pr_admin_active_tab', tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
   const [overview, setOverview] = useState<any>(null);
   const [partners, setPartners] = useState<any[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -4278,6 +4317,52 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   })
                 );
               }}
+              onSyncInstantCommissionControls={async (payload) => {
+                const nowTs = Date.now();
+                const nextUiControls = {
+                  ...currentUiControls,
+                  instantCommissionEnabled: payload.instantCommissionEnabled,
+                  instantCommissionPct: payload.instantCommissionPct,
+                  instantCommissionFleetMap: payload.instantCommissionFleetMap,
+                };
+                try {
+                  await runAdminApi(() =>
+                    apiRequest('/api/admin/theme', {
+                      method: 'PUT',
+                      role: 'admin',
+                      body: {
+                        themeId: adminDefaultConfig.themeId,
+                        homeLayout: adminDefaultConfig.homeLayout,
+                        authLayout: adminDefaultConfig.authLayout,
+                        forceGlobal: true,
+                        uiControls: nextUiControls,
+                      },
+                    })
+                  );
+                } catch {
+                  // Continue to Firestore + local live sync even in serverless mode
+                }
+                await savePublicLayoutConfigToFirestore({
+                  themeId: adminDefaultConfig.themeId,
+                  homeLayout: adminDefaultConfig.homeLayout,
+                  authLayout: adminDefaultConfig.authLayout,
+                  forceGlobal: true,
+                  clientUpdatedAtMs: nowTs,
+                  uiControls: nextUiControls,
+                }).catch(() => false);
+                window.dispatchEvent(
+                  new CustomEvent('pr:apply-local-config', {
+                    detail: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      updatedAt: nowTs,
+                      uiControls: nextUiControls,
+                    },
+                  })
+                );
+              }}
               onShowToast={(msg: string, type?: ToastType) =>
                 toast.show(msg, { type: type ?? inferToastType(msg) })
               }
@@ -4292,6 +4377,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             settings={settings}
             uiControls={currentUiControls}
             lang={lang}
+            onSyncInstantCommissionControls={async (payload) => {
+              const nowTs = Date.now();
+              const nextUiControls = {
+                ...currentUiControls,
+                instantCommissionEnabled: payload.instantCommissionEnabled,
+                instantCommissionPct: payload.instantCommissionPct,
+              };
+              try {
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      uiControls: nextUiControls,
+                    },
+                  })
+                );
+              } catch {
+                // ignore
+              }
+              await savePublicLayoutConfigToFirestore({
+                themeId: adminDefaultConfig.themeId,
+                homeLayout: adminDefaultConfig.homeLayout,
+                authLayout: adminDefaultConfig.authLayout,
+                forceGlobal: true,
+                clientUpdatedAtMs: nowTs,
+                uiControls: nextUiControls,
+              }).catch(() => false);
+              window.dispatchEvent(
+                new CustomEvent('pr:apply-local-config', {
+                  detail: {
+                    themeId: adminDefaultConfig.themeId,
+                    homeLayout: adminDefaultConfig.homeLayout,
+                    authLayout: adminDefaultConfig.authLayout,
+                    forceGlobal: true,
+                    updatedAt: nowTs,
+                    uiControls: nextUiControls,
+                  },
+                })
+              );
+            }}
             onSyncMonthlyMinLocks={async (locks) => {
               const nowTs = Date.now();
               const nextUiControls = {

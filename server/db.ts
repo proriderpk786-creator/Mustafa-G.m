@@ -168,6 +168,7 @@ export function initDatabase() {
       waiting_charge_per_min REAL NOT NULL DEFAULT 5,
       extra_stop_pkr REAL NOT NULL DEFAULT 50,
       commission_pct REAL NOT NULL DEFAULT 15,
+      commission_enabled INTEGER NOT NULL DEFAULT 0,
       services_eligible TEXT NOT NULL DEFAULT '["pick_and_drop","ride_sharing","fuel_sharing"]',
       is_active INTEGER NOT NULL DEFAULT 1,
       sort_order INTEGER NOT NULL DEFAULT 1
@@ -548,6 +549,13 @@ export function initDatabase() {
     db.exec(`ALTER TABLE users ADD COLUMN admin_setup_completed INTEGER NOT NULL DEFAULT 0`);
   }
 
+  const fleetCols = new Set(
+    (db.prepare(`PRAGMA table_info(fleet_categories)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!fleetCols.has('commission_enabled')) {
+    db.exec(`ALTER TABLE fleet_categories ADD COLUMN commission_enabled INTEGER NOT NULL DEFAULT 0`);
+  }
+
   const bookingCols = new Set(
     (db.prepare(`PRAGMA table_info(bookings)`).all() as Array<{ name: string }>).map((c) => c.name)
   );
@@ -803,6 +811,7 @@ function seedInitialData() {
           OR fleet_categories.image_url LIKE 'https://images.unsplash.com/%'
           OR fleet_categories.image_url LIKE '/src/assets/images/fleet_%'
           OR fleet_categories.image_url LIKE '/assets/aistudio/%'
+          OR fleet_categories.image_url LIKE '/assets/fleet/%'
         THEN excluded.image_url
         ELSE fleet_categories.image_url
       END,
@@ -819,8 +828,8 @@ function seedInitialData() {
       id: 'fleet-economy',
       slug: 'economy',
       name: 'Economy · اکانومی',
-      tagline: '3 seats · 1 bags · Hatchback (Alto / Mira / WagonR)',
-      image_url: '/assets/fleet/economy.webp',
+      tagline: '3 seats · 1 bag · Hatchback (Suzuki Alto / Mira / WagonR)',
+      image_url: '/assets/aistudio/Meta_AI_938412592_1653759972462338_1383437960980148074_n_20261220_192830_70c4bbce.webp',
       seating_capacity: 3,
       base_fare_pkr: 120,
       per_km_min_pkr: 45,
@@ -835,8 +844,8 @@ function seedInitialData() {
       id: 'fleet-comfort',
       slug: 'comfort',
       name: 'Comfort · کمفرٹ',
-      tagline: '4 seats · 2 bags · Hatchback (+Rs 5/km over base)',
-      image_url: '/assets/fleet/comfort.webp',
+      tagline: '4 seats · 2 bags · Compact AC Car (Honda City / Swift / Cultus)',
+      image_url: '/assets/aistudio/Meta_AI_963451427_1717476860160521_3621702371557095863_n_20261220_193656_4c83acb7.webp',
       seating_capacity: 4,
       base_fare_pkr: 200,
       per_km_min_pkr: 50,
@@ -851,8 +860,8 @@ function seedInitialData() {
       id: 'fleet-comfort-plus',
       slug: 'comfort-plus',
       name: 'Comfort Plus · کمفرٹ پلس',
-      tagline: '4 seats · 2 bags · Sedan (Yaris / City / Swift)',
-      image_url: '/assets/fleet/comfort_plus.webp',
+      tagline: '4 seats · 2 bags · AC Sedan (Toyota Corolla GLi / Yaris)',
+      image_url: '/assets/aistudio/Meta_AI_966884383_1170668792552258_512344766046534120_n_20261220_193636_1fb9cff9.webp',
       seating_capacity: 4,
       base_fare_pkr: 300,
       per_km_min_pkr: 60,
@@ -867,8 +876,8 @@ function seedInitialData() {
       id: 'fleet-sedan',
       slug: 'sedan',
       name: 'Sedan · سیڈان',
-      tagline: '4 seats · 3 bags · Sedan (+Rs 20/km over base, Corolla / Civic)',
-      image_url: '/assets/fleet/sedan.webp',
+      tagline: '4 seats · 3 bags · Executive Sedan (Honda Civic / Corolla Altis)',
+      image_url: '/assets/aistudio/Meta_AI_966462300_1710004010911464_7382079506345021955_n_20261220_193644_0cb0eb20.webp',
       seating_capacity: 4,
       base_fare_pkr: 550,
       per_km_min_pkr: 55,
@@ -884,8 +893,8 @@ function seedInitialData() {
       id: 'fleet-suv',
       slug: 'suv',
       name: 'SUV · ایس یو وی',
-      tagline: '6 seats · 4 bags · SUV (Sportage / Tucson / BR-V)',
-      image_url: '/assets/fleet/suv.webp',
+      tagline: '6 seats · 4 bags · SUV (Toyota Fortuner / Sportage / BR-V)',
+      image_url: '/assets/aistudio/Meta_AI_968872454_1171674315230799_1907169614274321221_n_20261220_193620_a55dc3ba.webp',
       seating_capacity: 6,
       base_fare_pkr: 650,
       per_km_min_pkr: 60,
@@ -901,8 +910,8 @@ function seedInitialData() {
       id: 'fleet-premium',
       slug: 'premium',
       name: 'Premium · پریمیم',
-      tagline: '4 seats · 3 bags · Executive Sedan (Chauffeur Class)',
-      image_url: '/assets/fleet/premium.webp',
+      tagline: '4 seats · 3 bags · Premium Class (Mercedes / Executive Chauffeur)',
+      image_url: '/assets/aistudio/Meta_AI_939138036_3898349336970966_3638062117093382662_n_20261220_193629_82113bb3.webp',
       seating_capacity: 4,
       base_fare_pkr: 760,
       per_km_min_pkr: 75,
@@ -918,9 +927,9 @@ function seedInitialData() {
       id: 'fleet-luxury',
       slug: 'luxury',
       name: 'Luxury · لگژری',
-      tagline: '4 seats · 4 bags · Luxury Sedan / SUV (+10% VIP Tier)',
-      image_url: '/assets/fleet/luxury.webp',
-      seating_capacity: 4,
+      tagline: '6 seats · 4 bags · Luxury VIP (Toyota Prado / Land Cruiser)',
+      image_url: '/assets/aistudio/Meta_AI_964923116_1314727464185001_8829845667443895853_n_20261220_193609_78635566.webp',
+      seating_capacity: 6,
       base_fare_pkr: 870,
       per_km_min_pkr: 70,
       per_km_max_pkr: 100,
@@ -935,8 +944,8 @@ function seedInitialData() {
       id: 'fleet-van-7',
       slug: 'van-7',
       name: 'Van · 7-seater · وین',
-      tagline: '7 seats · 3 bags · Van (7-seater Every / APV)',
-      image_url: '/assets/fleet/van7.webp',
+      tagline: '7 seats · 3 bags · Van (Suzuki Every / Bolan / APV)',
+      image_url: '/assets/aistudio/Meta_AI_938412509_1179278987917868_1209548770311090891_n_20261220_192943_a88d7ba0.webp',
       seating_capacity: 7,
       base_fare_pkr: 980,
       per_km_min_pkr: 20,
@@ -951,8 +960,8 @@ function seedInitialData() {
       id: 'fleet-van-12',
       slug: 'van-12',
       name: 'Van · 12-seater · وین',
-      tagline: '12 seats · 6 bags · Van (12-seater HiAce)',
-      image_url: '/assets/fleet/van12.webp',
+      tagline: '12 seats · 6 bags · Van (12-seater Toyota HiAce)',
+      image_url: '/assets/aistudio/Meta_AI_hiace_12seater_light_20261220_193340_58f53b55.jpg',
       seating_capacity: 12,
       base_fare_pkr: 1090,
       per_km_min_pkr: 20,
@@ -966,9 +975,9 @@ function seedInitialData() {
     {
       id: 'fleet-van-15',
       slug: 'van-15',
-      name: 'Van · 15-seater · وین',
-      tagline: '15 seats · 8 bags · Van (15-seater Grand Cabin)',
-      image_url: '/assets/fleet/van15.webp',
+      name: 'Van · 15-seater High Roof · وین',
+      tagline: '15 seats · 8 bags · High Roof Van (15-seater Grand Cabin)',
+      image_url: '/assets/aistudio/Meta_AI_964771876_1733615588196160_2313016933793675074_n_20261220_193421_9c1f52b5.webp',
       seating_capacity: 15,
       base_fare_pkr: 1200,
       per_km_min_pkr: 15,
@@ -984,7 +993,7 @@ function seedInitialData() {
       slug: 'coaster',
       name: 'Coaster / Group Transport · کوسٹر',
       tagline: '28 seats · 15 bags · Coaster (28-seater corporate & university)',
-      image_url: '/assets/fleet/coaster.webp',
+      image_url: '/assets/aistudio/Meta_AI_coaster_12seater_light_20261220_193215_dd5ead91.jpg',
       seating_capacity: 28,
       base_fare_pkr: 1360,
       per_km_min_pkr: 10,
@@ -1000,7 +1009,7 @@ function seedInitialData() {
       slug: 'bike',
       name: 'Motorcycle / Bike · موٹر سائیکل',
       tagline: '1 seats · 0 bags · Motorcycle (Express single rider)',
-      image_url: '/assets/fleet/bike.webp',
+      image_url: '/assets/aistudio/Meta_AI_964670730_1206342605688215_3946850985010549654_n_20261220_193947_466153c9.webp',
       seating_capacity: 1,
       base_fare_pkr: 60,
       per_km_min_pkr: 10,
@@ -1016,7 +1025,7 @@ function seedInitialData() {
       slug: 'rickshaw',
       name: 'City Rickshaw · رکشہ',
       tagline: '3 seats · 1 bags · Auto Rickshaw (Short-hop city travel)',
-      image_url: '/assets/fleet/rickshaw.webp',
+      image_url: '/assets/aistudio/Meta_AI_939138014_1202315322749137_3900312328993382595_n_20261221_115704_a4989412.webp',
       seating_capacity: 3,
       base_fare_pkr: 120,
       per_km_min_pkr: 15,
@@ -1141,7 +1150,8 @@ function seedInitialData() {
   insertSetting.run('rate_coaster_min', '10');
   insertSetting.run('rate_coaster_max', '20');
   insertSetting.run('min_partner_wallet_pkr', '500');
-  insertSetting.run('instant_commission_pct', '15');
+  insertSetting.run('instant_commission_enabled', '0');
+  insertSetting.run('instant_commission_pct', '0');
   insertSetting.run('use_global_instant_commission', '0');
   insertSetting.run('commission_deduction_mode', 'on_accept');
   insertSetting.run('min_monthly_partner_wallet_pkr', '0');
@@ -1196,6 +1206,25 @@ function seedInitialData() {
     );
     db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
       'migration_driver_call_10s_v1',
+      '1'
+    );
+  }
+
+  const instantFreeMig = db
+    .prepare('SELECT value FROM platform_settings WHERE key = ?')
+    .get('migration_instant_free_v1') as { value?: string } | undefined;
+  if (!instantFreeMig) {
+    db.prepare(`UPDATE fleet_categories SET commission_enabled = 0`).run();
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+      'instant_commission_enabled',
+      '0'
+    );
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+      'instant_commission_pct',
+      '0'
+    );
+    db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`).run(
+      'migration_instant_free_v1',
       '1'
     );
   }

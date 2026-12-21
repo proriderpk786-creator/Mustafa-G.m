@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCheck,
   Loader2,
@@ -117,6 +118,8 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
     incomingOffer || awaitingCallerOffer ? 'incoming' : 'idle'
   );
   const [callSeconds, setCallSeconds] = useState(0);
+  const [callNoAnswer, setCallNoAnswer] = useState(false);
+  const [showFullSop, setShowFullSop] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speakerBoost, setSpeakerBoost] = useState(true);
   const [pendingOffer, setPendingOffer] = useState<IncomingCallPayload | null>(incomingOffer);
@@ -140,6 +143,8 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingOutgoingOfferRef = useRef<RTCSessionDescriptionInit | null>(null);
+  const pendingOutgoingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const iceServersRef = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
   const iceLoadedRef = useRef(false);
   const ringbackCtxRef = useRef<AudioContext | null>(null);
@@ -154,6 +159,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(incomingOffer || awaitingCallerOffer ? 'call' : initialTab);
+      setCallNoAnswer(false);
       if (incomingOffer) {
         setPendingOffer(incomingOffer);
         setCallState('incoming');
@@ -163,6 +169,9 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
     } else {
       autoStartedRef.current = false;
       acceptedPendingRef.current = false;
+      pendingOutgoingOfferRef.current = null;
+      pendingOutgoingIceRef.current = [];
+      setCallNoAnswer(false);
     }
   }, [isOpen, initialTab, incomingOffer, awaitingCallerOffer]);
 
@@ -295,6 +304,8 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       localStreamRef.current = null;
     }
     pendingIceRef.current = [];
+    pendingOutgoingOfferRef.current = null;
+    pendingOutgoingIceRef.current = [];
   }, [stopRingbackTone]);
 
   const markMessagesRead = useCallback(async () => {
@@ -440,7 +451,11 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
-        sendWsSignal(wsRef.current, 'call:ice', { candidate: ev.candidate.toJSON() });
+        const candJson = ev.candidate.toJSON();
+        const ok = sendWsSignal(wsRef.current, 'call:ice', { candidate: candJson });
+        if (!ok) {
+          pendingOutgoingIceRef.current.push(candJson);
+        }
       }
     };
 
@@ -528,13 +543,21 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
         setActiveTab('call');
       }
     } else if (event === 'call:ready' && callStateRef.current === 'calling') {
-      // Recipient woke up from background/closed Web Push; re-send a fresh WebRTC offer
+      // Recipient woke up or answered from background; resend active offer immediately or generate a fresh one
       void (async () => {
         try {
+          if (pcRef.current?.localDescription) {
+            const sentExisting = sendWsSignal(wsRef.current, 'call:offer', {
+              sdp: pcRef.current.localDescription,
+            });
+            if (sentExisting) pendingOutgoingOfferRef.current = null;
+            return;
+          }
           const pc = await createPeerConnection();
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
-          sendWsSignal(wsRef.current, 'call:offer', { sdp: offer });
+          const sent = sendWsSignal(wsRef.current, 'call:offer', { sdp: offer });
+          if (!sent) pendingOutgoingOfferRef.current = offer;
         } catch {
           // ignore reconnect offer race
         }
@@ -588,6 +611,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
   const startOutgoingCall = useCallback(async () => {
     try {
       unlockAudioAndPrimePlayback();
+      setCallNoAnswer(false);
       setCallState('calling');
       // Immediately wake peer's phone via high-priority Web Push + WS ring even if their app is closed
       void apiRequest(`/api/bookings/${encodeURIComponent(bookingId)}/in-app-call`, {
@@ -598,13 +622,16 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       const pc = await createPeerConnection();
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      pendingOutgoingOfferRef.current = offer;
       const sent = sendWsSignal(wsRef.current, 'call:offer', { sdp: offer });
-      if (!sent) {
+      if (sent) {
+        pendingOutgoingOfferRef.current = null;
+      } else {
         toast.info(
           tr(
             lang,
-            'Ringing their phone via background notification — hold on while they open the app.',
-            'بیک گراؤنڈ رنگ الرٹ بھیج دیا گیا ہے — ساتھی کے ایپ کھولنے تک انتظار کریں۔'
+            'Connecting secure voice line & ringing their phone — please hold.',
+            'محفوظ وائس لائن جڑ رہی ہے اور گھنٹی بھیج دی گئی ہے — براہِ کرم انتظار کریں۔'
           )
         );
       }
@@ -625,6 +652,48 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
       void startOutgoingCall();
     }
   }, [autoStartCall, awaitingCallerOffer, callState, incomingOffer, isOpen, startOutgoingCall]);
+
+  // Flush any queued WebRTC offer/ICE as soon as WebSocket finishes connecting + handle 32s no-answer timeout
+  useEffect(() => {
+    if (!isOpen || callState !== 'calling') return undefined;
+
+    const flushTimer = window.setInterval(() => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        if (pendingOutgoingOfferRef.current) {
+          const ok = sendWsSignal(ws, 'call:offer', { sdp: pendingOutgoingOfferRef.current });
+          if (ok) pendingOutgoingOfferRef.current = null;
+        }
+        if (pendingOutgoingIceRef.current.length > 0) {
+          const copy = [...pendingOutgoingIceRef.current];
+          pendingOutgoingIceRef.current = [];
+          for (const cand of copy) {
+            if (!sendWsSignal(ws, 'call:ice', { candidate: cand })) {
+              pendingOutgoingIceRef.current.push(cand);
+            }
+          }
+        }
+      }
+    }, 350);
+
+    const noAnswerTimer = window.setTimeout(() => {
+      if (callStateRef.current === 'calling') {
+        setCallNoAnswer(true);
+        toast.info(
+          tr(
+            lang,
+            'Call is taking longer to answer — you can Retry Call or send a Voice Note / Chat.',
+            'کال کا جواب نہیں ملا — آپ دوبارہ کال ٹرائی کر سکتے ہیں یا چیٹ/وائس میسج بھیج سکتے ہیں۔'
+          )
+        );
+      }
+    }, 30000);
+
+    return () => {
+      window.clearInterval(flushTimer);
+      window.clearTimeout(noAnswerTimer);
+    };
+  }, [callState, isOpen, lang, sendWsSignal, toast, wsRef]);
 
   useEffect(() => {
     if (isOpen && awaitingCallerOffer && !pendingOffer?.sdp) {
@@ -899,17 +968,69 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                 <p className="text-xs text-zinc-400">{peerRoleLabel}</p>
                 <p className="text-xs font-mono text-emerald-400 pt-2">
                   {callState === 'idle' && tr(lang, 'Ready for Masked Audio Call', 'محفوظ کال کے لیے تیار')}
-                  {callState === 'calling' && tr(lang, 'Ringing via Encrypted Proxy...', 'انکرپٹڈ پراکسی کے ذریعے کال جا رہی ہے...')}
+                  {callState === 'calling' &&
+                    (callNoAnswer
+                      ? tr(lang, 'No Answer Yet — Ringing / Retry or Message', 'ابھی جواب نہیں ملا — دوبارہ ٹرائی کریں یا چیٹ کریں')
+                      : tr(lang, 'Ringing via Encrypted Proxy...', 'انکرپٹڈ پراکسی کے ذریعے کال جا رہی ہے...'))}
                   {callState === 'incoming' && tr(lang, 'Incoming Masked Platform Call', 'پلیٹ فارم سے محفوظ کال آ رہی ہے')}
                   {callState === 'connected' && `${tr(lang, 'Connected', 'منسلک')} · ${formatDuration(callSeconds)}`}
                   {callState === 'ended' && tr(lang, 'Call Ended', 'کال ختم ہو گئی')}
                 </p>
               </div>
 
+              {/* Bilingual Compliance & Payment SOP Warning */}
+              <div className="mt-4 w-full max-w-sm rounded-2xl border border-amber-400/35 bg-amber-500/12 px-3.5 py-2.5 text-left space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {role === 'passenger'
+                        ? tr(lang, 'PRO RIDER Passenger Safety & Payment Rule', 'مسافر کے لیے حفاظتی و ادائیگی انتباہ')
+                        : tr(lang, 'PRO RIDER Captain SOP & Commission', 'کیپٹن ہدایت و کمیشن پالیسی')}
+                    </span>
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug text-amber-100/95">
+                  {role === 'passenger'
+                    ? tr(
+                        lang,
+                        'Do not travel directly with any driver until allowed by PRO RIDER AI. Always pay strictly via the official app payment schedule — PRO RIDER is not responsible for direct off-app payments or deals.',
+                        'انتباہ: جب تک ایپلیکیشن آپ کو اجازت نہ دے آپ ڈرائیور کے ساتھ براہِ راست نہیں جا سکتے۔ پیمنٹ صرف ایپ کے سرکاری شیڈول کے مطابق کریں — براہِ راست لین دین کی ذمہ داری کمپنی پر نہیں ہوگی۔'
+                      )
+                    : tr(
+                        lang,
+                        'All deals must stay strictly inside PRO RIDER AI — direct dealing is prohibited. Monthly packages carry 10% commission (e.g. Rs. 20,000 = Rs. 2,000 wallet balance; Rs. 30,000 = Rs. 3,000). Instant rides are FREE (0%).',
+                        'تمام ڈیلنگ صرف PRO RIDER AI ایپ کے ذریعے کریں؛ براہِ راست ڈیل ممنوع ہے۔ ماہانہ پیکج پر 10% کمیشن ہے (مثال: 20,000 رائیڈ = 2,000 بیلنس؛ 30,000 رائیڈ = 3,000 بیلنس) — فوری رائیڈز مفت (0%) ہیں۔'
+                      )}
+                </p>
+              </div>
+
+              {(callState === 'calling' && callNoAnswer) && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void startOutgoingCall()}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold"
+                  >
+                    {tr(lang, 'Retry Ring', 'دوبارہ کال کریں')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      endOrDeclineCall();
+                      setActiveTab('chat');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-ds-gold text-ds-text text-[11px] font-extrabold"
+                  >
+                    {tr(lang, 'Switch to Voice Note / Chat', 'وائس نوٹ / چیٹ پر جائیں')}
+                  </button>
+                </div>
+              )}
+
               {directPhoneNumber && (
                 <a
                   href={`tel:${directPhoneNumber}`}
-                  className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 border border-ds-gold/50 text-ds-gold-bright text-xs font-extrabold transition-colors"
+                  className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 border border-ds-gold/50 text-ds-gold-bright text-xs font-extrabold transition-colors"
                 >
                   <PhoneCall className="w-3.5 h-3.5 shrink-0" />
                   <span>{tr(lang, `Call Personal Number (${directPhoneNumber})`, `ذاتی نمبر پر کال کریں (${directPhoneNumber})`)}</span>
@@ -918,7 +1039,7 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
             </div>
 
             {/* Bottom Privacy Shield text centered directly above balanced large buttons */}
-            <div className="flex flex-col items-center gap-5 pt-6">
+            <div className="flex flex-col items-center gap-5 pt-4">
               <div className="text-ds-micro text-zinc-400 text-center max-w-xs leading-relaxed">
                 {tr(
                   lang,
@@ -1006,11 +1127,51 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
         {/* Chat Tab View */}
         {activeTab === 'chat' && (
           <div className="flex-1 flex flex-col min-h-0 bg-[#09090D]">
-            <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/20 text-amber-300 text-ds-micro text-center shrink-0">
-              {tr(
-                lang,
-                'Masked Ride Channel · Personal numbers hidden · Real-time encrypted chat & voice notes',
-                'محفوظ رائیڈ چینل · ذاتی نمبرز پوشیدہ · رئیل ٹائم چیٹ اور وائس نوٹس'
+            <div className="px-3 py-2 bg-amber-500/12 border-b border-amber-500/25 text-amber-200 text-ds-micro shrink-0 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {role === 'passenger'
+                      ? tr(
+                          lang,
+                          'App-Only Payment & Travel Rule (Read Carefully)',
+                          'انتباہ: صرف ایپ کے ذریعے سفر اور پیمنٹ کریں'
+                        )
+                      : tr(
+                          lang,
+                          'App-Only Deal SOP · Monthly 10% · Instant FREE (0%)',
+                          'ایپ ڈیل پالیسی · ماہانہ 10% کمیشن · فوری رائیڈ مفت'
+                        )}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowFullSop((v) => !v)}
+                  className="px-2 py-0.5 rounded-md bg-amber-400/20 text-amber-200 text-[10px] font-bold shrink-0"
+                >
+                  {showFullSop ? tr(lang, 'Hide', 'بند') : tr(lang, 'Details', 'تفصیل')}
+                </button>
+              </div>
+              <p className="text-[11px] leading-snug text-amber-100/95">
+                {role === 'passenger'
+                  ? tr(
+                      lang,
+                      'Do not travel directly until PRO RIDER allows it. Pay only via the official app schedule — PRO RIDER is not responsible for direct deals.',
+                      'جب تک ایپلیکیشن اجازت نہ دے براہِ راست سفر نہ کریں۔ پیمنٹ صرف ایپ شیڈول کے مطابق کریں — براہِ راست ڈیل کی ذمہ داری کمپنی پر نہیں ہوگی۔'
+                    )
+                  : tr(
+                      lang,
+                      'Do not strike direct off-app deals. Monthly 10% commission (Rs. 20k = 2k; Rs. 30k = 3k wallet). Instant rides FREE (0%).',
+                      'مسافر سے براہِ راست ڈیل منع ہے۔ ماہانہ پیکج پر 10% کمیشن (20,000 = 2,000 بیلنس؛ 30,000 = 3,000 بیلنس)؛ فوری رائیڈز مفت (0%) ہیں۔'
+                    )}
+              </p>
+              {showFullSop && (
+                <p className="text-[10.5px] leading-snug text-zinc-200 border-t border-amber-400/20 pt-1">
+                  {role === 'passenger'
+                    ? 'مسافر انتباہ: براہِ راست ڈرائیور کو کیش/ایڈوانس یا ایپ سے ہٹ کر رائیڈ لینے کی صورت میں کمپنی ذمہ دار نہیں ہوگی۔ پیمنٹ اور سفر مکمل طور پر ایپ شیڈول کے پابند ہیں۔'
+                    : 'Captain SOP: All rides, seats, and fares remain bound to PRO RIDER AI records. Keep at least 10% commission balance in your Pro Wallet for monthly packages (e.g., Rs. 2,000 for Rs. 20,000 package; Rs. 3,000 for Rs. 30,000 package).'}
+                </p>
               )}
             </div>
 
@@ -1057,18 +1218,23 @@ export const SecureCallAndChatModal: React.FC<SecureCallAndChatModalProps> = ({
                           </span>
                           {isMine && (
                             m.read_at ? (
-                              <CheckCheck
-                                className="w-3.5 h-3.5 text-sky-700 inline-block shrink-0"
-                                aria-label={tr(lang, 'Read', 'پڑھا گیا')}
-                              />
+                              <span
+                                className="inline-flex items-center justify-center rounded-full bg-white/85 px-1 py-[1px] shadow-2xs"
+                                title={tr(lang, 'Read', 'پڑھا گیا')}
+                              >
+                                <CheckCheck
+                                  className="w-3.5 h-3.5 text-[#0284C7] stroke-[2.6] inline-block shrink-0"
+                                  aria-label={tr(lang, 'Read', 'پڑھا گیا')}
+                                />
+                              </span>
                             ) : m.delivered_at ? (
                               <CheckCheck
-                                className="w-3.5 h-3.5 text-zinc-700/80 inline-block shrink-0"
+                                className="w-3.5 h-3.5 text-zinc-700/85 stroke-[2.2] inline-block shrink-0"
                                 aria-label={tr(lang, 'Delivered', 'پہنچ گیا')}
                               />
                             ) : (
                               <Check
-                                className="w-3.5 h-3.5 text-zinc-700/75 inline-block shrink-0"
+                                className="w-3.5 h-3.5 text-zinc-700/75 stroke-[2.2] inline-block shrink-0"
                                 aria-label={tr(lang, 'Sent', 'بھیج دیا گیا')}
                               />
                             )

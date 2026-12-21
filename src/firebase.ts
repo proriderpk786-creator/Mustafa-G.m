@@ -7,6 +7,9 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   setLogLevel,
   type Firestore,
   type FirestoreSettings,
@@ -25,14 +28,28 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const configuredDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
 
 function createFirestoreClient(): Firestore {
-  const settings: FirestoreSettings = {
+  const baseSettings: FirestoreSettings = {
     ignoreUndefinedProperties: true,
     ...(typeof window !== 'undefined' ? { experimentalAutoDetectLongPolling: true } : {}),
   };
+  if (typeof window !== 'undefined') {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          ...baseSettings,
+          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+        },
+        configuredDatabaseId || undefined
+      );
+    } catch {
+      // Fallback to memory cache if IndexedDB is blocked in private mode
+    }
+  }
   try {
     return initializeFirestore(
       app,
-      settings,
+      { ...baseSettings, localCache: memoryLocalCache() },
       configuredDatabaseId || undefined
     );
   } catch {
@@ -96,7 +113,7 @@ let lastFailureAtMs = 0;
 let inFlightConnectionTest: Promise<boolean> | null = null;
 
 const QUOTA_RETRY_COOLDOWN_MS = 2 * 60 * 1000;
-const UNAVAILABLE_RETRY_COOLDOWN_MS = 45 * 1000;
+const UNAVAILABLE_RETRY_COOLDOWN_MS = 10 * 1000;
 const QUOTA_SESSION_KEY = 'pr_firestore_quota_cooldown_until';
 
 function readSessionQuotaCooldownUntil(): number {
@@ -107,6 +124,10 @@ function readSessionQuotaCooldownUntil(): number {
   } catch {
     return 0;
   }
+}
+
+export function isFirestoreQuotaCooldownActive(): boolean {
+  return readSessionQuotaCooldownUntil() > Date.now();
 }
 
 export function markFirestoreOffline(reason: 'quota' | 'unavailable' | 'offline' = 'unavailable'): void {
@@ -204,7 +225,12 @@ export async function testFirestoreConnection(forceRetry = false): Promise<boole
         networkDisabledByFallback = false;
         await enableNetwork(db).catch(() => {});
       }
-      await getDocFromServer(doc(db, 'test', 'connection'));
+      await Promise.race([
+        getDocFromServer(doc(db, 'test', 'connection')),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('firestore connection probe timeout (unavailable)')), 5500)
+        ),
+      ]);
       connectionTested = true;
       connectionHealthy = true;
       lastFailureReason = null;

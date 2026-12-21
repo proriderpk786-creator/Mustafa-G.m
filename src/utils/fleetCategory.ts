@@ -296,3 +296,45 @@ export function getFleetCategoryShortLabel(
   const cleanLabel = String(vehicleLabel || '').split('·')[0].trim();
   return cleanLabel || (lang === 'ur' ? 'فلیٹ' : 'Captain');
 }
+
+export function resolveInstantVehicleCommissionPct(
+  vehicle?: { id?: string; commission_pct?: number; commission_enabled?: number } | null,
+  config?: {
+    instantCommissionEnabled?: boolean;
+    instantCommissionPct?: number;
+    useGlobalInstantCommission?: boolean;
+    uiControls?: {
+      instantCommissionEnabled?: boolean;
+      instantCommissionPct?: number;
+      instantCommissionFleetMap?: Record<string, number>;
+    };
+  } | null
+): number {
+  const ui = config?.uiControls;
+  const masterEnabled =
+    typeof ui?.instantCommissionEnabled === 'boolean'
+      ? ui.instantCommissionEnabled
+      : Boolean(config?.instantCommissionEnabled);
+  if (!masterEnabled) return 0;
+
+  const globalPct = Math.max(
+    0,
+    Math.min(50, Number(ui?.instantCommissionPct ?? config?.instantCommissionPct ?? 0) || 0)
+  );
+  if (config?.useGlobalInstantCommission) {
+    return globalPct;
+  }
+
+  const fleetMap = ui?.instantCommissionFleetMap;
+  if (vehicle?.id && fleetMap && Object.prototype.hasOwnProperty.call(fleetMap, vehicle.id)) {
+    const mapped = Number(fleetMap[vehicle.id]);
+    return Number.isFinite(mapped) && mapped > 0 ? Math.min(50, mapped) : 0;
+  }
+
+  if (vehicle?.commission_enabled !== undefined && Number(vehicle.commission_enabled) !== 1) {
+    return 0;
+  }
+  const pct = Number(vehicle?.commission_pct ?? 0);
+  return Number.isFinite(pct) && pct > 0 ? Math.min(50, pct) : globalPct;
+}
+

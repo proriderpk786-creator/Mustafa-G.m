@@ -29,6 +29,11 @@ interface FleetManagementTabProps {
   lang?: Language;
   onReload: () => Promise<void>;
   onSyncDisabledFleetIds?: (disabledCsv: string) => Promise<void> | void;
+  onSyncInstantCommissionControls?: (payload: {
+    instantCommissionEnabled: boolean;
+    instantCommissionPct: number;
+    instantCommissionFleetMap: Record<string, number>;
+  }) => Promise<void> | void;
   onShowToast: (msg: string, type?: ToastType) => void;
 }
 
@@ -44,6 +49,7 @@ interface FleetModalData {
   waiting_charge_per_min: number;
   extra_stop_pkr: number;
   commission_pct: number;
+  commission_enabled: boolean;
   services_eligible: ServiceType[];
   sort_order: number;
   is_active: boolean;
@@ -59,7 +65,8 @@ const DEFAULT_FLEET_DATA: FleetModalData = {
   per_km_max_pkr: 48,
   waiting_charge_per_min: 5,
   extra_stop_pkr: 50,
-  commission_pct: 15,
+  commission_pct: 10,
+  commission_enabled: false,
   services_eligible: ['pick_and_drop', 'ride_sharing', 'fuel_sharing'],
   sort_order: 10,
   is_active: true,
@@ -72,6 +79,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
   lang = 'en',
   onReload,
   onSyncDisabledFleetIds,
+  onSyncInstantCommissionControls,
   onShowToast,
 }) => {
   const [fleetScope, setFleetScope] = useState<'instant' | 'monthly'>('instant');
@@ -79,11 +87,45 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [formData, setFormData] = useState<FleetModalData>(DEFAULT_FLEET_DATA);
   const [saving, setSaving] = useState(false);
+  const [commissionBusyId, setCommissionBusyId] = useState<string | null>(null);
+  const [globalCommSaving, setGlobalCommSaving] = useState(false);
+  const [globalPctDraft, setGlobalPctDraft] = useState<string>(
+    () => String(settings.instant_commission_pct ?? uiControls?.instantCommissionPct ?? 0)
+  );
+  const [useGlobalDraft, setUseGlobalDraft] = useState<boolean>(
+    () => settings.use_global_instant_commission === '1'
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const instantMasterEnabled =
+    settings.instant_commission_enabled !== undefined
+      ? settings.instant_commission_enabled === '1'
+      : Boolean(uiControls?.instantCommissionEnabled);
+  const effectiveGlobalPct = Math.max(
+    0,
+    Math.min(50, Number(settings.instant_commission_pct ?? uiControls?.instantCommissionPct ?? globalPctDraft ?? 0) || 0)
+  );
+
+  const buildFleetCommMap = (overrides?: Record<string, number>) => {
+    const out: Record<string, number> = {};
+    for (const item of fleet) {
+      const enabled =
+        item.commission_enabled !== undefined
+          ? Number(item.commission_enabled) === 1
+          : Boolean((uiControls?.instantCommissionFleetMap?.[item.id] ?? 0) > 0);
+      out[item.id] = enabled ? Math.max(0, Math.min(50, Number(item.commission_pct || 0))) : 0;
+    }
+    if (overrides) {
+      for (const [k, v] of Object.entries(overrides)) {
+        out[k] = v;
+      }
+    }
+    return out;
+  };
 
   const computeMonthlyPreview = (f: FleetCategory) => {
     const key = `${f.slug || ''} ${f.name || ''}`.toLowerCase();
@@ -154,6 +196,10 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
       waiting_charge_per_min: item.waiting_charge_per_min,
       extra_stop_pkr: item.extra_stop_pkr,
       commission_pct: item.commission_pct,
+      commission_enabled:
+        item.commission_enabled !== undefined
+          ? Number(item.commission_enabled) === 1
+          : Boolean((uiControls?.instantCommissionFleetMap?.[item.id] ?? 0) > 0),
       services_eligible: item.services_eligible || ['pick_and_drop'],
       sort_order: item.sort_order ?? 10,
       is_active: item.is_active === 1,
@@ -215,6 +261,7 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             waiting_charge_per_min: Number(formData.waiting_charge_per_min),
             extra_stop_pkr: Number(formData.extra_stop_pkr),
             commission_pct: Number(formData.commission_pct),
+            commission_enabled: formData.commission_enabled,
             services_eligible: formData.services_eligible,
             sort_order: Number(formData.sort_order),
             is_active: formData.is_active,
@@ -243,11 +290,22 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             waiting_charge_per_min: Number(formData.waiting_charge_per_min),
             extra_stop_pkr: Number(formData.extra_stop_pkr),
             commission_pct: Number(formData.commission_pct),
+            commission_enabled: formData.commission_enabled,
             services_eligible: formData.services_eligible,
             sort_order: Number(formData.sort_order),
             is_active: formData.is_active,
           },
         });
+        if (formData.commission_enabled && !instantMasterEnabled) {
+          await apiRequest('/api/admin/settings', {
+            method: 'PUT',
+            role: 'admin',
+            body: {
+              instant_commission_enabled: '1',
+              use_global_instant_commission: '0',
+            },
+          }).catch(() => {});
+        }
         onShowToast(
           tr(
             lang,
@@ -264,6 +322,14 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
           )
           .filter((id): id is string => Boolean(id));
         await onSyncDisabledFleetIds?.(nextDisabledIds.join(','));
+        const nextFleetMap = buildFleetCommMap({
+          [formData.id]: formData.commission_enabled ? Math.max(0, Number(formData.commission_pct || 0)) : 0,
+        });
+        await onSyncInstantCommissionControls?.({
+          instantCommissionEnabled: formData.commission_enabled ? true : instantMasterEnabled,
+          instantCommissionPct: effectiveGlobalPct,
+          instantCommissionFleetMap: nextFleetMap,
+        });
       }
       setModalOpen(false);
       await onReload();
@@ -273,6 +339,108 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
       onShowToast(msg, 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveGlobalInstantCommission = async (nextMasterEnabled: boolean) => {
+    setGlobalCommSaving(true);
+    const parsedPct = Math.max(0, Math.min(50, Number(globalPctDraft) || 0));
+    try {
+      try {
+        await apiRequest('/api/admin/settings', {
+          method: 'PUT',
+          role: 'admin',
+          body: {
+            instant_commission_enabled: nextMasterEnabled ? '1' : '0',
+            instant_commission_pct: String(parsedPct),
+            use_global_instant_commission: useGlobalDraft ? '1' : '0',
+          },
+        });
+      } catch (err: any) {
+        if (!isNotFoundOrOfflineError(err)) throw err;
+      }
+      await onSyncInstantCommissionControls?.({
+        instantCommissionEnabled: nextMasterEnabled,
+        instantCommissionPct: parsedPct,
+        instantCommissionFleetMap: buildFleetCommMap(),
+      });
+      onShowToast(
+        nextMasterEnabled
+          ? tr(
+              lang,
+              `Instant Booking commission turned ON (${useGlobalDraft ? `${parsedPct}% global` : 'per-vehicle settings active'}).`,
+              `فوری رائیڈ کمیشن آن کر دیا گیا ہے۔`
+            )
+          : tr(
+              lang,
+              'Instant Booking commission turned OFF — All Instant rides are now FREE (0%).',
+              'فوری رائیڈ کمیشن بند کر دیا گیا ہے — تمام فوری سواریاں اب بالکل مفت (0%) ہیں۔'
+            ),
+        nextMasterEnabled ? 'info' : 'success'
+      );
+      await onReload();
+    } catch (err: any) {
+      onShowToast(tr(lang, `Failed to update commission: ${err.message}`, `کمیشن اپڈیٹ نہ ہو سکا: ${err.message}`), 'error');
+    } finally {
+      setGlobalCommSaving(false);
+    }
+  };
+
+  const handleToggleVehicleCommission = async (item: FleetCategory) => {
+    const currentlyOn =
+      instantMasterEnabled &&
+      (item.commission_enabled !== undefined
+        ? Number(item.commission_enabled) === 1
+        : Boolean((uiControls?.instantCommissionFleetMap?.[item.id] ?? 0) > 0));
+    const nextVehicleOn = !currentlyOn;
+    const nextPct =
+      nextVehicleOn && Number(item.commission_pct || 0) <= 0
+        ? Math.max(5, effectiveGlobalPct || 10)
+        : Number(item.commission_pct || 0);
+
+    setCommissionBusyId(item.id);
+    try {
+      try {
+        await apiRequest(`/api/admin/fleet/${item.id}`, {
+          method: 'PATCH',
+          role: 'admin',
+          body: {
+            commission_enabled: nextVehicleOn,
+            commission_pct: nextPct,
+          },
+        });
+        if (nextVehicleOn && !instantMasterEnabled) {
+          await apiRequest('/api/admin/settings', {
+            method: 'PUT',
+            role: 'admin',
+            body: {
+              instant_commission_enabled: '1',
+              use_global_instant_commission: '0',
+            },
+          });
+        }
+      } catch (err: any) {
+        if (!isNotFoundOrOfflineError(err)) throw err;
+      }
+
+      await onSyncInstantCommissionControls?.({
+        instantCommissionEnabled: nextVehicleOn ? true : instantMasterEnabled,
+        instantCommissionPct: effectiveGlobalPct,
+        instantCommissionFleetMap: buildFleetCommMap({
+          [item.id]: nextVehicleOn ? nextPct : 0,
+        }),
+      });
+      onShowToast(
+        nextVehicleOn
+          ? tr(lang, `${item.name}: Instant commission ON (${nextPct}%).`, `${item.name}: فوری کمیشن آن (${nextPct}%)`)
+          : tr(lang, `${item.name}: Instant rides now FREE (0%).`, `${item.name}: فوری رائیڈ اب مفت (0%) ہے۔`),
+        nextVehicleOn ? 'info' : 'success'
+      );
+      await onReload();
+    } catch (err: any) {
+      onShowToast(tr(lang, `Error updating vehicle commission: ${err.message}`, `کمیشن تبدیلی میں خرابی: ${err.message}`), 'error');
+    } finally {
+      setCommissionBusyId(null);
     }
   };
 
@@ -441,6 +609,91 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
         </button>
       </div>
 
+      {fleetScope === 'instant' && (
+        <div
+          className={`rounded-2xl border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs ${
+            instantMasterEnabled
+              ? 'border-[#DBA92F] bg-[#FFF9E6] text-[#2D2006]'
+              : 'border-emerald-300 bg-emerald-50/90 text-emerald-950'
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase ${
+                  instantMasterEnabled
+                    ? 'bg-[#0D0D10] text-[#F4C430]'
+                    : 'bg-emerald-600 text-white'
+                }`}
+              >
+                <Zap className="w-3 h-3" />
+                {instantMasterEnabled
+                  ? tr(lang, 'Instant Commission ACTIVE', 'فوری کمیشن آن ہے')
+                  : tr(lang, 'Instant Rides FREE (0%)', 'فوری سواریاں مفت (0%)')}
+              </span>
+              <span className="text-[11px] font-bold opacity-85">
+                {tr(
+                  lang,
+                  'Monthly Packages stay 10% (Rs. 20k = Rs. 2k wallet; Rs. 30k = Rs. 3k wallet)',
+                  'ماہانہ پیکجز پر 10% کمیشن برقرار ہے (20 ہزار = 2 ہزار؛ 30 ہزار = 3 ہزار والیٹ بیلنس)'
+                )}
+              </span>
+            </div>
+            <p className="text-xs opacity-90">
+              {tr(
+                lang,
+                'Toggle Global Instant Commission ON/OFF below, or turn commission ON/OFF individually on any vehicle card.',
+                'نیچے سے گلوبل فوری کمیشن آن/آف کریں یا ہر گاڑی کے کارڈ پر الگ الگ کمیشن کنٹرول کریں۔'
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 bg-white border border-black/15 rounded-xl px-2.5 py-1.5">
+              <span className="text-[11px] font-bold text-zinc-600">{tr(lang, 'Global %', 'گلوبل ٪')}:</span>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={globalPctDraft}
+                onChange={(e) => setGlobalPctDraft(e.target.value)}
+                className="w-14 px-1.5 py-0.5 rounded-lg border border-zinc-200 font-mono font-bold text-xs text-center text-[#0D0D10]"
+              />
+            </div>
+            <select
+              value={useGlobalDraft ? '1' : '0'}
+              onChange={(e) => setUseGlobalDraft(e.target.value === '1')}
+              className="px-2.5 py-2 rounded-xl border border-black/15 bg-white text-xs font-bold text-[#0D0D10]"
+            >
+              <option value="0">{tr(lang, 'Per-Vehicle Cards', 'ہر گاڑی کا الگ ٪')}</option>
+              <option value="1">{tr(lang, 'Force Global %', 'سب پر گلوبل ٪')}</option>
+            </select>
+            <button
+              type="button"
+              disabled={globalCommSaving}
+              onClick={() => void handleSaveGlobalInstantCommission(instantMasterEnabled)}
+              className="px-3 py-2 rounded-xl bg-white border border-black/20 hover:bg-zinc-50 text-[#0D0D10] text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {tr(lang, 'Save %', '٪ محفوظ')}
+            </button>
+            <button
+              type="button"
+              disabled={globalCommSaving}
+              onClick={() => void handleSaveGlobalInstantCommission(!instantMasterEnabled)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition-colors cursor-pointer disabled:opacity-50 ${
+                instantMasterEnabled
+                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-[#0D0D10] hover:bg-zinc-800 text-[#F4C430]'
+              }`}
+            >
+              {instantMasterEnabled
+                ? tr(lang, 'Turn OFF (Make FREE)', 'بند کریں (مفت کریں)')
+                : tr(lang, 'Turn ON Commission', 'کمیشن آن کریں')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {fleetScope === 'monthly' && (
         <div className="rounded-2xl border border-[#E5CF8B] bg-[#FFF9E6] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A3205]">
           <div className="flex items-center gap-2 font-bold">
@@ -448,8 +701,8 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             <span>
               {tr(
                 lang,
-                'Monthly Pick & Drop vehicles enforce per-category minimum monthly locks (from Rs. 15,000 for Economy upward) and scale automatically with distance. Edit per-vehicle locks & rates in Fare Controls → Monthly Pick & Drop.',
-                'ماہانہ پک اینڈ ڈراپ کی ہر گاڑی پر الگ کم از کم کرایہ لاک لاگو ہوتا ہے (اکانومی 15,000 سے اوپر) اور زیادہ فاصلے پر خودکار بڑھتا ہے۔ ریٹس اور لاک کرایہ کنٹرول کے ماہانہ ٹیب سے تبدیل کریں۔'
+                'Monthly Pick & Drop packages enforce 10% app commission (Rs. 20,000 ride = Rs. 2,000 wallet balance; Rs. 30,000 = Rs. 3,000) plus per-category minimum monthly locks.',
+                'ماہانہ پک اینڈ ڈراپ پیکجز پر 10% ایپ کمیشن (20 ہزار = 2 ہزار بیلنس؛ 30 ہزار = 3 ہزار بیلنس) اور کم از کم کرایہ لاک لاگو ہوتا ہے۔'
               )}
             </span>
           </div>
@@ -457,8 +710,10 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
       )}
 
       {/* Fleet Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {fleet.map((f) => {
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5">
+        {[...fleet]
+          .sort((a, b) => Number(a.sort_order ?? 999) - Number(b.sort_order ?? 999))
+          .map((f) => {
           const instant10km = Math.round(
             Number(f.base_fare_pkr || 0) + 10 * ((Number(f.per_km_min_pkr || 0) + Number(f.per_km_max_pkr || 0)) / 2)
           );
@@ -466,19 +721,19 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
           return (
           <div
             key={f.id}
-            className={`rounded-3xl border transition-all duration-200 bg-white p-5 flex flex-col justify-between shadow-sm hover:shadow-md ${
-              f.is_active === 1 ? 'border-[#DDD5C1]' : 'border-[#C9BFAA] bg-[#FAF8F2]/80 opacity-80'
+            className={`h-full rounded-3xl border transition-all duration-200 bg-white p-4 sm:p-5 flex flex-col justify-between shadow-sm hover:shadow-md ${
+              f.is_active === 1 ? 'border-[#DDD5C1]' : 'border-[#C9BFAA] bg-[#FAF8F2]/85 opacity-85'
             }`}
           >
             <div>
-              {/* Full-Bleed Balanced Vehicle Photo */}
-              <div className="relative mb-4 overflow-hidden rounded-2xl bg-[#FAF8F2] border border-[#DDD5C1] aspect-[16/10] flex items-center justify-center">
+              {/* Full-Bleed Uniform Studio Vehicle Stage */}
+              <div className="relative mb-4 overflow-hidden rounded-2xl bg-gradient-to-b from-white to-[#EEF2F7] border border-[#E5DEC9] aspect-[16/10] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
                 {f.image_url ? (
                   <VehicleImage
                     src={f.image_url}
                     alt={f.name}
                     categorySlug={f.slug}
-                    className="w-full h-full object-cover object-center !rounded-none"
+                    className="w-full h-full !rounded-none"
                   />
                 ) : (
                   <div className="flex flex-col items-center justify-center text-zinc-400 gap-1.5 p-4 text-center">
@@ -549,10 +804,46 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                     <span className="text-zinc-500">{tr(lang, '10km Est:', '10 کلومیٹر:')} </span>
                     <strong className="font-mono text-[#0D0D10] tabular-nums">Rs. {instant10km.toLocaleString()}</strong>
                   </div>
-                  <div className="bg-[#FAF8F2] p-2 rounded-xl border border-[#ECE6D8] text-ds-micro">
-                    <span className="text-zinc-500">{tr(lang, 'Comm:', 'کمیشن:')} </span>
-                    <strong className="font-mono text-emerald-700">{f.commission_pct}%</strong>
-                  </div>
+                  {(() => {
+                    const vehicleCommEnabled =
+                      f.commission_enabled !== undefined
+                        ? Number(f.commission_enabled) === 1
+                        : Boolean((uiControls?.instantCommissionFleetMap?.[f.id] ?? 0) > 0);
+                    const effectiveCardPct = !instantMasterEnabled
+                      ? 0
+                      : useGlobalDraft
+                      ? effectiveGlobalPct
+                      : vehicleCommEnabled
+                      ? Number(f.commission_pct || 0)
+                      : 0;
+                    const cardCommOn = instantMasterEnabled && (useGlobalDraft ? effectiveGlobalPct > 0 : vehicleCommEnabled && effectiveCardPct > 0);
+                    return (
+                      <button
+                        type="button"
+                        disabled={commissionBusyId === f.id}
+                        onClick={() => void handleToggleVehicleCommission(f)}
+                        title={tr(lang, 'Toggle Instant Commission ON/OFF for this vehicle', 'اس گاڑی کے لیے فوری کمیشن آن یا آف کریں')}
+                        className={`p-2 rounded-xl border text-ds-micro flex items-center justify-between gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                          cardCommOn
+                            ? 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100'
+                            : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <span className="truncate font-bold">
+                          {cardCommOn
+                            ? tr(lang, `Comm: ${effectiveCardPct}%`, `کمیشن: ${effectiveCardPct}%`)
+                            : tr(lang, 'FREE (0%)', 'مفت (0%)')}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                            cardCommOn ? 'bg-[#0D0D10] text-[#F4C430]' : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {commissionBusyId === f.id ? '...' : cardCommOn ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="mt-4 pt-3 border-t border-[#ECE6D8] grid grid-cols-2 gap-2 text-xs">
@@ -730,12 +1021,12 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   {tr(lang, 'Genuine Vehicle Photograph (Original Photo)', 'گاڑی کی اصل تصویر (فوٹو)')}
                 </label>
                 <div className="flex flex-col sm:flex-row gap-4 items-start">
-                  <div className="w-full sm:w-44 aspect-[16/10] rounded-2xl bg-zinc-100 border border-zinc-200 overflow-hidden relative flex items-center justify-center shrink-0">
+                  <div className="w-full sm:w-44 aspect-[16/10] rounded-2xl bg-gradient-to-b from-white to-[#EEF2F7] border border-zinc-200 overflow-hidden relative flex items-center justify-center shrink-0">
                     {formData.image_url ? (
                       <img
                         src={formData.image_url}
                         alt={tr(lang, 'Vehicle Preview', 'گاڑی کا پیش منظر')}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain mix-blend-multiply p-1"
                       />
                     ) : (
                       <div className="text-center p-3 text-zinc-400">
@@ -946,8 +1237,8 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Commission (%)', 'کمیشن (%)')}</label>
-                    <div className="relative">
+                    <label className="block text-zinc-600 text-ds-micro font-semibold mb-1">{tr(lang, 'Instant Commission (%)', 'فوری کمیشن (%)')}</label>
+                    <div className="space-y-1.5">
                       <input
                         type="number"
                         min={0}
@@ -958,6 +1249,21 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                         }
                         className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
                       />
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-zinc-700">
+                        <input
+                          type="checkbox"
+                          checked={formData.commission_enabled}
+                          onChange={(e) =>
+                            setFormData((prev) => ({ ...prev, commission_enabled: e.target.checked }))
+                          }
+                          className="w-3.5 h-3.5 accent-[#0D0D10] rounded"
+                        />
+                        <span>
+                          {formData.commission_enabled
+                            ? tr(lang, 'Instant Commission ON', 'فوری کمیشن آن')
+                            : tr(lang, 'OFF (FREE Instant)', 'آف (فوری مفت)')}
+                        </span>
+                      </label>
                     </div>
                   </div>
                 </div>

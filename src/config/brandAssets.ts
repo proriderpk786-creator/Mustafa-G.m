@@ -23,22 +23,22 @@ import classicSvcPickDropImg from '../assets/images/classic_svc_pickdrop_1797518
 import classicBikeServiceImg from '../assets/images/classic_bike_service_1797592281976.webp';
 
 /**
- * Lightweight WebP Studio PRO RIDER AI Vehicle Cutouts (max 640px, 7-25 KB each)
+ * White-Studio PRO RIDER AI Branded Vehicle Cutouts (exact fleet-matched lineup)
  */
 export const STUDIO_FLEET_IMAGES = {
-  economy: '/assets/fleet/economy.webp',
-  comfort: '/assets/fleet/comfort.webp',
-  comfortPlus: '/assets/fleet/comfort_plus.webp',
-  sedan: '/assets/fleet/sedan.webp',
-  premium: '/assets/fleet/premium.webp',
-  luxurySedan: '/assets/fleet/luxury.webp',
-  suv: '/assets/fleet/suv.webp',
-  van7: '/assets/fleet/van7.webp',
-  van12: '/assets/fleet/van12.webp',
-  van15: '/assets/fleet/van15.webp',
-  coaster: '/assets/fleet/coaster.webp',
-  bike: '/assets/fleet/bike.webp',
-  rickshaw: '/assets/fleet/rickshaw.webp',
+  economy: '/assets/aistudio/Meta_AI_938412592_1653759972462338_1383437960980148074_n_20261220_192830_70c4bbce.webp',
+  comfort: '/assets/aistudio/Meta_AI_963451427_1717476860160521_3621702371557095863_n_20261220_193656_4c83acb7.webp',
+  comfortPlus: '/assets/aistudio/Meta_AI_966884383_1170668792552258_512344766046534120_n_20261220_193636_1fb9cff9.webp',
+  sedan: '/assets/aistudio/Meta_AI_966462300_1710004010911464_7382079506345021955_n_20261220_193644_0cb0eb20.webp',
+  suv: '/assets/aistudio/Meta_AI_968872454_1171674315230799_1907169614274321221_n_20261220_193620_a55dc3ba.webp',
+  premium: '/assets/aistudio/Meta_AI_939138036_3898349336970966_3638062117093382662_n_20261220_193629_82113bb3.webp',
+  luxurySedan: '/assets/aistudio/Meta_AI_964923116_1314727464185001_8829845667443895853_n_20261220_193609_78635566.webp',
+  van7: '/assets/aistudio/Meta_AI_938412509_1179278987917868_1209548770311090891_n_20261220_192943_a88d7ba0.webp',
+  van12: '/assets/aistudio/Meta_AI_hiace_12seater_light_20261220_193340_58f53b55.jpg',
+  van15: '/assets/aistudio/Meta_AI_964771876_1733615588196160_2313016933793675074_n_20261220_193421_9c1f52b5.webp',
+  coaster: '/assets/aistudio/Meta_AI_coaster_12seater_light_20261220_193215_dd5ead91.jpg',
+  bike: '/assets/aistudio/Meta_AI_964670730_1206342605688215_3946850985010549654_n_20261220_193947_466153c9.webp',
+  rickshaw: '/assets/aistudio/Meta_AI_939138014_1202315322749137_3900312328993382595_n_20261221_115704_a4989412.webp',
   courier: '/assets/fleet/courier.webp',
   fastback: '/assets/fleet/fastback.webp',
 } as const;
@@ -92,34 +92,10 @@ export const SERVICE_DUAL_IMAGES = {
 } as const;
 
 const STUDIO_BLACK_FILENAMES = [
-  '/assets/fleet/economy.webp',
-  '/assets/fleet/comfort.webp',
-  '/assets/fleet/comfort_plus.webp',
-  '/assets/fleet/sedan.webp',
-  '/assets/fleet/premium.webp',
-  '/assets/fleet/luxury.webp',
-  '/assets/fleet/suv.webp',
-  '/assets/fleet/van7.webp',
-  '/assets/fleet/van12.webp',
-  '/assets/fleet/coaster.webp',
-  '/assets/fleet/bike.webp',
-  '/assets/fleet/rickshaw.webp',
   '/assets/fleet/courier.webp',
   '/assets/fleet/fastback.webp',
-  'bdc66892.jpg',
-  '07f55188.jpg',
-  '41da016d.jpg',
-  '69428081.jpg',
-  'c0a1f9c4.jpg',
-  '0098bb35.jpg',
-  '5738bcef.jpg',
-  '870b3d87.jpg',
-  '490eae0d.jpg',
-  'c7652efa.jpg',
-  '3f8f2fd2.jpg',
   'c909eb12.jpg',
   'f0892ee4.jpg',
-  'fleet_coaster_cutout',
 ];
 
 export function isStudioBlackVehicleImage(src?: string | null): boolean {
@@ -132,7 +108,11 @@ export function isStudioBlackVehicleImage(src?: string | null): boolean {
 
 export function isStudioWhiteVehicleImage(src?: string | null): boolean {
   if (!src) return false;
-  return src.includes('/assets/fleet/van15.webp') || src.includes('fleet_van15_cutout');
+  return (
+    src.includes('/assets/aistudio/Meta_AI_') ||
+    src.includes('/assets/fleet/van15.webp') ||
+    src.includes('fleet_van15_cutout')
+  );
 }
 
 export function getStudioFleetImageBySlug(slug?: string, name?: string): string {
@@ -145,6 +125,8 @@ export function getStudioFleetImageBySlug(slug?: string, name?: string): string 
     key.includes('van-15') ||
     key.includes('15-seater') ||
     key.includes('15 seater') ||
+    key.includes('high roof') ||
+    key.includes('highroof') ||
     key.includes('grand cabin')
   ) {
     return STUDIO_FLEET_IMAGES.van15;
@@ -152,17 +134,17 @@ export function getStudioFleetImageBySlug(slug?: string, name?: string): string 
   if (key.includes('van-12') || key.includes('12-seater') || key.includes('hiace')) {
     return STUDIO_FLEET_IMAGES.van12;
   }
-  if (key.includes('van-7') || key.includes('7-seater') || key.includes('karvaan') || key.includes('apv')) {
+  if (key.includes('van-7') || key.includes('7-seater') || key.includes('bolan') || key.includes('every') || key.includes('karvaan') || key.includes('apv')) {
     return STUDIO_FLEET_IMAGES.van7;
   }
-  if (key.includes('luxury')) return STUDIO_FLEET_IMAGES.luxurySedan;
-  if (key.includes('premium') || key.includes('executive')) return STUDIO_FLEET_IMAGES.premium;
-  if (key.includes('suv') || key.includes('sportage') || key.includes('tucson') || key.includes('br-v')) {
+  if (key.includes('luxury') || key.includes('prado') || key.includes('land cruiser')) return STUDIO_FLEET_IMAGES.luxurySedan;
+  if (key.includes('premium') || key.includes('mercedes') || key.includes('executive')) return STUDIO_FLEET_IMAGES.premium;
+  if (key.includes('suv') || key.includes('fortuner') || key.includes('sportage') || key.includes('tucson') || key.includes('br-v')) {
     return STUDIO_FLEET_IMAGES.suv;
   }
-  if (key.includes('comfort-plus') || key.includes('comfort plus')) return STUDIO_FLEET_IMAGES.comfortPlus;
-  if (key.includes('sedan') || key.includes('corolla') || key.includes('civic')) return STUDIO_FLEET_IMAGES.sedan;
-  if (key.includes('comfort') || key.includes('every')) return STUDIO_FLEET_IMAGES.comfort;
+  if (key.includes('comfort-plus') || key.includes('comfort plus') || key.includes('gli') || key.includes('yaris')) return STUDIO_FLEET_IMAGES.comfortPlus;
+  if (key.includes('sedan') || key.includes('civic') || key.includes('corolla')) return STUDIO_FLEET_IMAGES.sedan;
+  if (key.includes('comfort') || key.includes('city') || key.includes('swift')) return STUDIO_FLEET_IMAGES.comfort;
   if (key.includes('economy') || key.includes('mini') || key.includes('alto')) {
     return STUDIO_FLEET_IMAGES.economy;
   }

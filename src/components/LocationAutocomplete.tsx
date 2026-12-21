@@ -57,85 +57,133 @@ interface SearchOption {
 const reverseGeocodeInFlight = new Map<string, Promise<string>>();
 const reverseGeocodeCache = new Map<string, { label: string; ts: number }>();
 
+const LAST_GPS_STORAGE_KEY = 'pr_last_gps_coords';
+
+export function readStoredLastGps(): { lat: number; lng: number } | null {
+  try {
+    const raw =
+      (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(LAST_GPS_STORAGE_KEY)) ||
+      (typeof localStorage !== 'undefined' && localStorage.getItem(LAST_GPS_STORAGE_KEY));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { lat?: number; lng?: number };
+    const lat = Number(parsed?.lat);
+    const lng = Number(parsed?.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= 23.5 && lat <= 37.3 && lng >= 60.8 && lng <= 77.6) {
+      return { lat, lng };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function writeStoredLastGps(lat: number, lng: number): void {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  try {
+    const payload = JSON.stringify({ lat, lng, ts: Date.now() });
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LAST_GPS_STORAGE_KEY, payload);
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LAST_GPS_STORAGE_KEY, payload);
+  } catch {
+    // ignore
+  }
+}
+
 const PAKISTAN_LOCAL_AREAS: Array<{ label: string; lat: number; lng: number; maxKm: number }> = [
-  { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485, maxKm: 3.2 },
-  { label: 'Sector F-6 Markaz, Islamabad', lat: 33.7294, lng: 73.0751, maxKm: 2.5 },
-  { label: 'Sector F-7 Markaz, Islamabad', lat: 33.7215, lng: 73.0566, maxKm: 2.4 },
-  { label: 'Sector F-8 Markaz, Islamabad', lat: 33.7115, lng: 73.0414, maxKm: 2.5 },
-  { label: 'Sector F-10 Markaz, Islamabad', lat: 33.6968, lng: 73.0125, maxKm: 2.6 },
-  { label: 'Sector F-11 Markaz, Islamabad', lat: 33.6838, lng: 72.9892, maxKm: 2.8 },
-  { label: 'Sector E-11, Islamabad', lat: 33.7014, lng: 72.9766, maxKm: 3.2 },
-  { label: 'Sector D-12 Markaz, Islamabad', lat: 33.7031, lng: 72.9482, maxKm: 3.8 },
-  { label: 'Sector G-6 / Aabpara, Islamabad', lat: 33.7165, lng: 73.0894, maxKm: 2.5 },
-  { label: 'Sector G-7, Islamabad', lat: 33.7019, lng: 73.0652, maxKm: 2.4 },
-  { label: 'Sector G-8 / PIMS, Islamabad', lat: 33.7056, lng: 73.0558, maxKm: 2.4 },
-  { label: 'Sector G-9 Markaz, Islamabad', lat: 33.6892, lng: 73.0355, maxKm: 2.5 },
-  { label: 'Sector G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0155, maxKm: 2.5 },
-  { label: 'Sector G-11 Markaz, Islamabad', lat: 33.6682, lng: 72.9968, maxKm: 2.6 },
-  { label: 'Sector G-13, Islamabad', lat: 33.6531, lng: 72.9612, maxKm: 3.2 },
-  { label: 'Sector H-8 / Zero Point, Islamabad', lat: 33.6876, lng: 73.0659, maxKm: 2.5 },
-  { label: 'Sector I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.5 },
-  { label: 'Sector I-9, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.5 },
-  { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.6 },
-  { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.5 },
-  { label: 'Khanna Dak / Lehtrar Road, Islamabad', lat: 33.6352, lng: 73.1280, maxKm: 3.0 },
-  { label: 'Ghauri Town, Islamabad', lat: 33.6195, lng: 73.1335, maxKm: 3.2 },
-  { label: 'Koral Chowk, Islamabad', lat: 33.6062, lng: 73.1242, maxKm: 3.0 },
-  { label: 'Gulberg Greens, Islamabad', lat: 33.6058, lng: 73.1642, maxKm: 4.5 },
-  { label: 'Chak Shahzad, Islamabad', lat: 33.6625, lng: 73.1495, maxKm: 4.2 },
-  { label: 'Bani Gala, Islamabad', lat: 33.7132, lng: 73.1538, maxKm: 4.2 },
-  { label: 'PWD Housing Society, Islamabad', lat: 33.5683, lng: 73.1449, maxKm: 3.0 },
-  { label: 'Korang Town, Islamabad', lat: 33.5635, lng: 73.1325, maxKm: 2.8 },
-  { label: 'Soan Garden, Islamabad', lat: 33.5502, lng: 73.1525, maxKm: 3.2 },
-  { label: 'DHA Phase 2, Islamabad', lat: 33.5284, lng: 73.1582, maxKm: 4.5 },
+  { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485, maxKm: 3.0 },
+  { label: 'Sector F-6 Markaz, Islamabad', lat: 33.7294, lng: 73.0751, maxKm: 2.4 },
+  { label: 'Sector F-7 Markaz, Islamabad', lat: 33.7215, lng: 73.0566, maxKm: 2.3 },
+  { label: 'Sector F-8 Markaz, Islamabad', lat: 33.7115, lng: 73.0414, maxKm: 2.4 },
+  { label: 'Sector F-10 Markaz, Islamabad', lat: 33.6968, lng: 73.0125, maxKm: 2.5 },
+  { label: 'Sector F-11 Markaz, Islamabad', lat: 33.6838, lng: 72.9892, maxKm: 2.6 },
+  { label: 'Sector E-11, Islamabad', lat: 33.7014, lng: 72.9766, maxKm: 3.0 },
+  { label: 'Sector D-12 Markaz, Islamabad', lat: 33.7031, lng: 72.9482, maxKm: 3.6 },
+  { label: 'Sector G-6 / Aabpara, Islamabad', lat: 33.7165, lng: 73.0894, maxKm: 2.4 },
+  { label: 'Sector G-7, Islamabad', lat: 33.7019, lng: 73.0652, maxKm: 2.3 },
+  { label: 'Sector G-8 / PIMS, Islamabad', lat: 33.7056, lng: 73.0558, maxKm: 2.3 },
+  { label: 'Sector G-9 Markaz, Islamabad', lat: 33.6892, lng: 73.0355, maxKm: 2.4 },
+  { label: 'Sector G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0155, maxKm: 2.4 },
+  { label: 'Sector G-11 Markaz, Islamabad', lat: 33.6682, lng: 72.9968, maxKm: 2.5 },
+  { label: 'Sector G-13, Islamabad', lat: 33.6531, lng: 72.9612, maxKm: 3.0 },
+  { label: 'Sector H-8 / Zero Point, Islamabad', lat: 33.6876, lng: 73.0659, maxKm: 2.4 },
+  { label: 'Sector I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.4 },
+  { label: 'Sector I-9, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.4 },
+  { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.5 },
+  { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.4 },
+  // Precise Zone 4 / Lehtrar Road / Expressway areas so Burma Town & Ghauri Town never mix
+  { label: 'Burma Town, Islamabad', lat: 33.6347, lng: 73.1335, maxKm: 1.35 },
+  { label: 'Tarlai Kalan, Islamabad', lat: 33.6421, lng: 73.1388, maxKm: 1.35 },
+  { label: 'Ali Pur Farash, Islamabad', lat: 33.6438, lng: 73.1535, maxKm: 1.6 },
+  { label: 'Khanna Dak, Islamabad', lat: 33.6355, lng: 73.1205, maxKm: 1.15 },
+  { label: 'Zia Masjid, Islamabad', lat: 33.6305, lng: 73.1275, maxKm: 0.95 },
+  { label: 'Shakrial, Islamabad / Rawalpindi', lat: 33.6275, lng: 73.1112, maxKm: 1.2 },
+  { label: 'Gangal, Islamabad', lat: 33.6192, lng: 73.1125, maxKm: 1.1 },
+  { label: 'Fazaiya Colony, Islamabad', lat: 33.6145, lng: 73.1180, maxKm: 1.15 },
+  { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6205, lng: 73.1215, maxKm: 1.05 },
+  { label: 'Ghauri Town, Islamabad', lat: 33.6185, lng: 73.1330, maxKm: 1.15 },
+  { label: 'Ghauri Town Phase 4 & 5, Islamabad', lat: 33.6118, lng: 73.1275, maxKm: 1.45 },
+  { label: 'Khanna Pul, Islamabad', lat: 33.6338, lng: 73.1045, maxKm: 1.5 },
+  { label: 'Koral Chowk, Islamabad', lat: 33.6062, lng: 73.1242, maxKm: 2.2 },
+  { label: 'Gulberg Greens, Islamabad', lat: 33.6058, lng: 73.1642, maxKm: 4.2 },
+  { label: 'Chak Shahzad, Islamabad', lat: 33.6625, lng: 73.1495, maxKm: 3.8 },
+  { label: 'Bani Gala, Islamabad', lat: 33.7132, lng: 73.1538, maxKm: 4.0 },
+  { label: 'Tramri Chowk, Islamabad', lat: 33.6502, lng: 73.1755, maxKm: 3.6 },
+  { label: 'PWD Housing Society, Islamabad', lat: 33.5683, lng: 73.1449, maxKm: 2.6 },
+  { label: 'Korang Town, Islamabad', lat: 33.5635, lng: 73.1325, maxKm: 2.5 },
+  { label: 'Soan Garden, Islamabad', lat: 33.5502, lng: 73.1525, maxKm: 3.0 },
+  { label: 'DHA Phase 2, Islamabad', lat: 33.5284, lng: 73.1582, maxKm: 4.2 },
   { label: 'Islamabad International Airport', lat: 33.5602, lng: 72.8526, maxKm: 6.5 },
-  { label: 'Satellite Town, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.8 },
-  { label: 'Saddar / Murree Road, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.8 },
-  { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.5 },
+  { label: 'Satellite Town, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.6 },
+  { label: 'Saddar / Murree Road, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.6 },
+  { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.2 },
   { label: 'Bahria Town Phase 1, Rawalpindi', lat: 33.5674, lng: 73.1292, maxKm: 2.5 },
   { label: 'Bahria Town Phase 2, Rawalpindi', lat: 33.5625, lng: 73.1332, maxKm: 2.5 },
   { label: 'Bahria Town Phase 3, Rawalpindi', lat: 33.5592, lng: 73.1295, maxKm: 2.5 },
-  { label: 'Bahria Town Phase 4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.2 },
+  { label: 'Bahria Town Phase 4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.0 },
   { label: 'Bahria Town Phase 5, Rawalpindi', lat: 33.5515, lng: 73.1165, maxKm: 2.8 },
   { label: 'Bahria Town Phase 6, Rawalpindi', lat: 33.5468, lng: 73.1112, maxKm: 2.8 },
-  { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.8 },
+  { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.5 },
   { label: 'Bahria Town Phase 8, Rawalpindi', lat: 33.4892, lng: 73.0885, maxKm: 5.5 },
   { label: 'Bahria Enclave, Islamabad', lat: 33.6889, lng: 73.2145, maxKm: 4.0 },
   { label: 'DHA Phase 1, Islamabad', lat: 33.5256, lng: 73.1035, maxKm: 3.2 },
-  { label: 'DHA Phase 2, Islamabad', lat: 33.5295, lng: 73.1534, maxKm: 3.8 },
   { label: 'DHA Phase 5, Islamabad', lat: 33.5168, lng: 73.1872, maxKm: 3.8 },
   { label: 'Giga Mall, DHA Phase 2, Islamabad', lat: 33.5218, lng: 73.1566, maxKm: 1.5 },
-  { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6215, lng: 73.1215, maxKm: 2.2 },
-  { label: 'Ghauri Town Phase 4 & 5, Islamabad', lat: 33.6118, lng: 73.1275, maxKm: 2.5 },
-  { label: 'Soan Gardens, Islamabad', lat: 33.5658, lng: 73.1518, maxKm: 2.8 },
-  { label: 'PWD Housing Society, Islamabad', lat: 33.5718, lng: 73.1448, maxKm: 2.5 },
-  { label: 'Gulberg Greens, Islamabad', lat: 33.6062, lng: 73.1592, maxKm: 4.5 },
-  { label: 'Khanna Pul, Islamabad', lat: 33.6338, lng: 73.1045, maxKm: 2.2 },
-  { label: 'Faizabad Interchange, Rawalpindi/Islamabad', lat: 33.6631, lng: 73.0827, maxKm: 2.2 },
-  { label: 'Blue Area, Islamabad', lat: 33.7082, lng: 73.0598, maxKm: 2.5 },
   { label: 'Centaurus Mall, F-8, Islamabad', lat: 33.7077, lng: 73.0501, maxKm: 1.5 },
   { label: 'PIMS Hospital, G-8, Islamabad', lat: 33.7024, lng: 73.0528, maxKm: 1.5 },
   { label: 'Shifa International Hospital, H-8, Islamabad', lat: 33.6754, lng: 73.0672, maxKm: 1.5 },
-  { label: 'Islamabad International Airport', lat: 33.5490, lng: 72.8258, maxKm: 4.5 },
-  { label: 'Saddar, Rawalpindi', lat: 33.5973, lng: 73.0522, maxKm: 2.8 },
-  { label: 'Commercial Market, Satellite Town, Rawalpindi', lat: 33.6391, lng: 73.0715, maxKm: 2.2 },
-  { label: 'Chaklala Scheme 3, Rawalpindi', lat: 33.5914, lng: 73.0872, maxKm: 2.5 },
-  { label: 'F-6 Markaz, Islamabad', lat: 33.7297, lng: 73.0752, maxKm: 2.0 },
-  { label: 'F-7 Markaz (Jinnah Super), Islamabad', lat: 33.7215, lng: 73.0561, maxKm: 2.0 },
-  { label: 'F-8 Markaz, Islamabad', lat: 33.7107, lng: 73.0402, maxKm: 2.0 },
-  { label: 'F-10 Markaz, Islamabad', lat: 33.6915, lng: 73.0124, maxKm: 2.2 },
-  { label: 'F-11 Markaz, Islamabad', lat: 33.6844, lng: 72.9885, maxKm: 2.2 },
-  { label: 'G-6 Markaz, Islamabad', lat: 33.7192, lng: 73.0842, maxKm: 2.0 },
-  { label: 'G-9 Markaz (Karachi Company), Islamabad', lat: 33.6884, lng: 73.0332, maxKm: 2.0 },
-  { label: 'G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0168, maxKm: 2.0 },
-  { label: 'G-11 Markaz, Islamabad', lat: 33.6685, lng: 72.9985, maxKm: 2.0 },
-  { label: 'G-13, Islamabad', lat: 33.6492, lng: 72.9632, maxKm: 2.5 },
-  { label: 'I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.0 },
-  { label: 'I-10 Markaz, Islamabad', lat: 33.6492, lng: 73.0398, maxKm: 2.2 },
-  { label: 'E-11, Islamabad', lat: 33.6994, lng: 72.9718, maxKm: 2.5 },
   { label: 'B-17 Multi Gardens, Islamabad', lat: 33.6848, lng: 72.8254, maxKm: 3.8 },
-  { label: 'Gulberg III, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 6.0 },
-  { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298, maxKm: 12.0 },
+  // Lahore
+  { label: 'Gulberg III / MM Alam Road, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 4.8 },
+  { label: 'DHA Phase 5 / Cantt, Lahore', lat: 31.4712, lng: 74.3825, maxKm: 6.5 },
+  { label: 'Johar Town, Lahore', lat: 31.4697, lng: 74.2728, maxKm: 5.0 },
+  { label: 'Model Town, Lahore', lat: 31.4805, lng: 74.3239, maxKm: 4.5 },
+  { label: 'Wapda Town, Lahore', lat: 31.4309, lng: 74.2654, maxKm: 4.5 },
+  { label: 'Bahria Town, Lahore', lat: 31.3679, lng: 74.1815, maxKm: 6.0 },
+  { label: 'Allama Iqbal International Airport, Lahore', lat: 31.5216, lng: 74.4036, maxKm: 5.5 },
+  // Karachi
+  { label: 'Clifton / Defence, Karachi', lat: 24.8138, lng: 67.0299, maxKm: 6.5 },
+  { label: 'Shahrah-e-Faisal / PECHS, Karachi', lat: 24.8668, lng: 67.0725, maxKm: 6.5 },
+  { label: 'Gulshan-e-Iqbal, Karachi', lat: 24.918, lng: 67.0971, maxKm: 6.0 },
+  { label: 'Gulistan-e-Johar, Karachi', lat: 24.9204, lng: 67.1344, maxKm: 6.5 },
+  { label: 'North Nazimabad, Karachi', lat: 24.9372, lng: 67.0422, maxKm: 6.5 },
+  { label: 'Jinnah International Airport, Karachi', lat: 24.9065, lng: 67.1607, maxKm: 7.5 },
+  // Peshawar, Multan, Faisalabad, Quetta & All Major Pakistani Cities
+  { label: 'Hayatabad, Peshawar', lat: 33.9912, lng: 71.4488, maxKm: 6.0 },
+  { label: 'University Road / Saddar, Peshawar', lat: 34.0083, lng: 71.5055, maxKm: 7.5 },
+  { label: 'Cantt / Bosan Road, Multan', lat: 30.1978, lng: 71.4697, maxKm: 10.0 },
+  { label: 'D Ground / Peoples Colony, Faisalabad', lat: 31.4108, lng: 73.1072, maxKm: 10.0 },
+  { label: 'Jinnah Road / Cantt, Quetta', lat: 30.1841, lng: 67.0014, maxKm: 12.0 },
+  { label: 'Satellite Town / GT Road, Gujranwala', lat: 32.1617, lng: 74.1883, maxKm: 10.0 },
+  { label: 'Cantt / Paris Road, Sialkot', lat: 32.4972, lng: 74.5361, maxKm: 10.0 },
+  { label: 'Latifabad / Qasimabad, Hyderabad', lat: 25.3792, lng: 68.3683, maxKm: 11.0 },
+  { label: 'Mansehra Road / Supply, Abbottabad', lat: 34.1688, lng: 73.2215, maxKm: 9.0 },
+  { label: 'Model Town / University Chowk, Bahawalpur', lat: 29.3956, lng: 71.6836, maxKm: 10.0 },
+  { label: 'Satellite Town / University Road, Sargodha', lat: 32.074, lng: 72.6861, maxKm: 10.0 },
+  { label: 'Barrage Road / Military Road, Sukkur', lat: 27.7052, lng: 68.8574, maxKm: 10.0 },
+  { label: 'Wah Cantt / Taxila', lat: 33.766, lng: 72.7511, maxKm: 8.5 },
+  { label: 'Bank Road, Mardan', lat: 34.1986, lng: 72.0404, maxKm: 9.0 },
+  { label: 'Mingora, Swat', lat: 34.7717, lng: 72.36, maxKm: 10.0 },
+  { label: 'Sector F-1, Mirpur AJK', lat: 33.148, lng: 73.7537, maxKm: 9.0 },
+  { label: 'Chehla / Bank Square, Muzaffarabad', lat: 34.3553, lng: 73.4769, maxKm: 9.0 },
 ];
 
 function searchLocalPakistanAreas(rawQuery: string): SearchOption[] {
@@ -229,17 +277,24 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
       const parts = [
         data?.name && !/^\d+$/.test(data.name) ? data.name : '',
         addr.road || addr.residential || addr.pedestrian || '',
-        addr.neighbourhood || addr.suburb || addr.quarter || addr.village || addr.city_district || '',
+        addr.hamlet || addr.quarter || addr.neighbourhood || addr.village || addr.suburb || addr.city_district || '',
         addr.city || addr.town || addr.county || '',
       ]
         .map((s) => String(s || '').trim())
         .filter(Boolean);
       const uniqueParts = parts.filter((p, idx) => parts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx);
+      const refineClientAreaLabel = (rawLbl: string): string => {
+        const nearest = nearestPakistanAreaLabel(lat, lng).replace(/^Near\s+/i, '');
+        if (/burma\s*town/i.test(nearest) && /ghauri\s*town/i.test(rawLbl)) {
+          return nearest;
+        }
+        return rawLbl;
+      };
       if (uniqueParts.length > 0) {
-        return uniqueParts.slice(0, 3).join(', ');
+        return refineClientAreaLabel(uniqueParts.slice(0, 3).join(', '));
       }
       if (data?.display_name) {
-        return data.display_name.split(',').slice(0, 3).join(',').trim();
+        return refineClientAreaLabel(data.display_name.split(',').slice(0, 3).join(',').trim());
       }
     }
   } catch {
@@ -527,13 +582,16 @@ const LocationAutocompleteInner: React.FC<
         }
       }
 
+      const storedGps = readStoredLastGps();
+      const effectiveBias =
+        value && Number.isFinite(value.lat) && Number.isFinite(value.lng)
+          ? { lat: value.lat, lng: value.lng }
+          : storedGps;
+
       // 2. Backend proxy (when Railway backend is online)
       if (!isExpressBackendKnownOffline()) {
         try {
-          const biasParams =
-            value && Number.isFinite(value.lat) && Number.isFinite(value.lng)
-              ? `&lat=${value.lat}&lng=${value.lng}`
-              : '';
+          const biasParams = effectiveBias ? `&lat=${effectiveBias.lat}&lng=${effectiveBias.lng}` : '';
           const res = await apiRequest<{
             results: Array<{ id: string; label: string; lat: number; lng: number }>;
           }>(`/api/map/search?q=${encodeURIComponent(trimmed)}${biasParams}`, { timeoutMs: 2500 });
@@ -547,14 +605,13 @@ const LocationAutocompleteInner: React.FC<
         }
       }
 
-      // 4. Direct browser Photon (Komoot) search biased to Islamabad/Rawalpindi/Pakistan (fast & free)
+      // 4. Direct browser Photon (Komoot) search across ALL of Pakistan (biased only when live/selected GPS exists)
       try {
-        const biasLat = value && Number.isFinite(value.lat) ? value.lat : 33.62;
-        const biasLng = value && Number.isFinite(value.lng) ? value.lng : 73.08;
+        const biasQuery = effectiveBias ? `&lat=${effectiveBias.lat}&lon=${effectiveBias.lng}` : '';
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const tId = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
         const pRes = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${trimmed} Pakistan`)}&lat=${biasLat}&lon=${biasLng}&limit=7`,
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${trimmed} Pakistan`)}${biasQuery}&limit=7`,
           { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) }
         );
         if (tId !== null) window.clearTimeout(tId);
@@ -687,6 +744,7 @@ const LocationAutocompleteInner: React.FC<
     const applyPosition = async (pos: GeolocationPosition) => {
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
+      writeStoredLastGps(lat, lng);
       try {
         const resolvedLabel = await reverseGeocodePakistan(lat, lng);
         onSelect({ label: resolvedLabel, lat, lng });

@@ -447,15 +447,20 @@ export function registerAdminRoutes(app: Express) {
       return;
     }
 
-    const fleet = db.prepare('SELECT commission_pct FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
+    const fleet = db.prepare('SELECT commission_pct, commission_enabled FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
+    const masterEnabledRow = db.prepare(`SELECT value FROM platform_settings WHERE key = 'instant_commission_enabled'`).get() as any;
     const useGlobal = db.prepare(`SELECT value FROM platform_settings WHERE key = 'use_global_instant_commission'`).get() as any;
     const globalPctRow = db.prepare(`SELECT value FROM platform_settings WHERE key = 'instant_commission_pct'`).get() as any;
     const commPct =
       booking.booking_mode === 'schedule'
         ? resolveMonthlyCommissionRate()
+        : masterEnabledRow?.value !== '1'
+        ? 0
         : useGlobal?.value === '1' && Number.isFinite(Number(globalPctRow?.value))
         ? Number(globalPctRow.value)
-        : Number(booking.commission_pct || fleet?.commission_pct || 15);
+        : Number(fleet?.commission_enabled) === 1
+        ? Number(fleet?.commission_pct ?? booking.commission_pct ?? 0)
+        : 0;
 
     const agreed = Number.isFinite(Number(agreedFarePkr)) && Number(agreedFarePkr) > 0
       ? Math.round(Number(agreedFarePkr))
@@ -611,8 +616,8 @@ function logAdminAudit(
       INSERT INTO fleet_categories (
         id, slug, name, tagline, image_url, seating_capacity, base_fare_pkr,
         per_km_min_pkr, per_km_max_pkr, waiting_charge_per_min, extra_stop_pkr,
-        commission_pct, services_eligible, is_active, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        commission_pct, commission_enabled, services_eligible, is_active, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       slug,
@@ -625,7 +630,8 @@ function logAdminAudit(
       Number(f.per_km_max_pkr || 45),
       Number(f.waiting_charge_per_min || 5),
       Number(f.extra_stop_pkr || 50),
-      Number(f.commission_pct || 15),
+      Number(f.commission_pct ?? 0),
+      f.commission_enabled === true || Number(f.commission_enabled) === 1 ? 1 : 0,
       JSON.stringify(Array.isArray(f.services_eligible) ? f.services_eligible : ['pick_and_drop']),
       f.is_active === false ? 0 : 1,
       Number(f.sort_order || 10)
@@ -650,6 +656,7 @@ function logAdminAudit(
           waiting_charge_per_min = COALESCE(?, waiting_charge_per_min),
           extra_stop_pkr = COALESCE(?, extra_stop_pkr),
           commission_pct = COALESCE(?, commission_pct),
+          commission_enabled = COALESCE(?, commission_enabled),
           services_eligible = COALESCE(?, services_eligible),
           is_active = COALESCE(?, is_active),
           sort_order = COALESCE(?, sort_order)
@@ -665,6 +672,11 @@ function logAdminAudit(
       f.waiting_charge_per_min !== undefined ? Number(f.waiting_charge_per_min) : null,
       f.extra_stop_pkr !== undefined ? Number(f.extra_stop_pkr) : null,
       f.commission_pct !== undefined ? Number(f.commission_pct) : null,
+      typeof f.commission_enabled === 'boolean'
+        ? (f.commission_enabled ? 1 : 0)
+        : f.commission_enabled !== undefined
+        ? Number(f.commission_enabled)
+        : null,
       Array.isArray(f.services_eligible) ? JSON.stringify(f.services_eligible) : null,
       typeof f.is_active === 'boolean' ? (f.is_active ? 1 : 0) : f.is_active !== undefined ? Number(f.is_active) : null,
       f.sort_order !== undefined ? Number(f.sort_order) : null,
@@ -1389,6 +1401,18 @@ function logAdminAudit(
             : typeof existingControls.disabledFleetIdsCsv === 'string'
             ? existingControls.disabledFleetIdsCsv
             : '',
+        instantCommissionEnabled: Boolean(raw.instantCommissionEnabled),
+        instantCommissionPct: Number.isFinite(Number(raw.instantCommissionPct))
+          ? Math.max(0, Math.min(50, Number(raw.instantCommissionPct)))
+          : 0,
+        instantCommissionFleetMap:
+          raw.instantCommissionFleetMap && typeof raw.instantCommissionFleetMap === 'object'
+            ? Object.fromEntries(
+                Object.entries(raw.instantCommissionFleetMap as Record<string, unknown>)
+                  .slice(0, 30)
+                  .map(([k, v]) => [String(k).slice(0, 40), Math.max(0, Math.min(50, Number(v) || 0))])
+              )
+            : {},
       };
     }
 

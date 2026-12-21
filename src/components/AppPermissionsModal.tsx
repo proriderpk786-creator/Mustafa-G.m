@@ -1,12 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
+  BatteryCharging,
   Bell,
+  Bluetooth,
   Camera,
   CheckCircle2,
+  Contact,
   ExternalLink,
+  Image as ImageIcon,
+  Layers,
+  Map as MapIcon,
   MapPin,
   Mic,
   Phone,
+  Satellite,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -24,6 +33,9 @@ import {
   isNativeAndroidApp,
   markPermissionsPrompted,
   openNativeAppSettings,
+  openNativeBatterySettings,
+  openNativeDisplayOverlaySettings,
+  openNativeModifySystemSettings,
   openNativeNotificationSettings,
   queryAllAppPermissions,
   queryNativeExtraPermissions,
@@ -54,62 +66,138 @@ const PERMISSION_ITEMS: PermissionItemMeta[] = [
   {
     key: 'location',
     icon: MapPin,
-    titleEn: 'Location (GPS)',
-    titleUr: 'لوکیشن (GPS)',
-    descEn: 'Live pickup pin, navigation & real-time trip tracking.',
-    descUr: 'لائیو پِک اپ، روٹ نیویگیشن اور ٹرپ ٹریکنگ کے لیے۔',
-    activationPointEn: 'Requested when you tap "Use Current Location" or Go Online.',
-    activationPointUr: 'جب آپ "موجودہ لوکیشن" دبائیں یا آن لائن ہوں۔',
-  },
-  {
-    key: 'notifications',
-    icon: Bell,
-    titleEn: 'Notifications (Android 13+)',
-    titleUr: 'نوٹیفکیشنز (Android 13+)',
-    descEn: 'Ride confirmation, counter-offers & driver arrival alerts.',
-    descUr: 'رائیڈ کی تصدیق، کرایہ آفر اور ڈرائیور آمد الرٹس۔',
-    activationPointEn: 'Requested when you confirm a ride or driver goes online.',
-    activationPointUr: 'جب آپ سفر کنفرم کریں یا ڈرائیور آن لائن ہو۔',
-  },
-  {
-    key: 'ride_bell',
-    icon: Volume2,
-    titleEn: 'Ride Bell & Chime',
-    titleUr: 'رائیڈ بیل اور گھنٹی',
-    descEn: 'Sound chime & ringtone when rides update or confirm.',
-    descUr: 'بُکنگ کنفرم یا اپڈیٹ ہونے پر بیل اور گھنٹی کی آواز۔',
-    activationPointEn: 'Active in-app by default; customized anytime here.',
-    activationPointUr: 'ایپ میں خودکار فعال؛ کسی بھی وقت تبدیل کریں۔',
-  },
-  {
-    key: 'camera',
-    icon: Camera,
-    titleEn: 'Camera',
-    titleUr: 'کیمرہ',
-    descEn: 'Capture CNIC, Driving Licence & Vehicle inspection photos.',
-    descUr: 'شناختی کارڈ، لائسنس اور گاڑی کی تصویر کے لیے۔',
-    activationPointEn: 'Requested only when you tap "Take Photo with Camera".',
-    activationPointUr: 'صرف اس وقت جب آپ "کیمرہ سے تصویر لیں" دبائیں۔',
+    titleEn: 'Location & Live Map (GPS)',
+    titleUr: 'لوکیشن اور لائیو میپ (GPS)',
+    descEn: 'Live pickup pin, route navigation & continuous driver tracking.',
+    descUr: 'لائیو پِک اپ، روٹ نیویگیشن اور ڈرائیور ٹریکنگ کے لیے۔',
+    activationPointEn: 'Required for Street Map & Satellite live GPS lock.',
+    activationPointUr: 'اسٹریٹ میپ اور سیٹلائٹ لائیو لوکیشن کے لیے ضروری ہے۔',
   },
   {
     key: 'microphone',
     icon: Mic,
-    titleEn: 'Microphone (Voice)',
-    titleUr: 'مائیکروفون (وائس)',
-    descEn: 'Voice location search & hands-free Gemini Copilot.',
-    descUr: 'بول کر پتہ تلاش کرنے اور وائس کمانڈز کے لیے۔',
-    activationPointEn: 'Requested only when you tap the microphone button.',
-    activationPointUr: 'صرف اس وقت جب آپ مائیکروفون کا بٹن دبائیں۔',
+    titleEn: 'Microphone (Voice & AI)',
+    titleUr: 'مائیکروفون (وائس اور اے آئی)',
+    descEn: 'Voice location search, Urdu/English voice notes & AI Assistant.',
+    descUr: 'بول کر پتہ تلاش کرنے، وائس میسج اور اے آئی اسسٹنٹ کے لیے۔',
+    activationPointEn: 'Active when you tap any microphone or send a voice message.',
+    activationPointUr: 'جب آپ مائیک دبائیں یا چیٹ میں وائس میسج بھیجیں۔',
+  },
+  {
+    key: 'notifications',
+    icon: Bell,
+    titleEn: 'Notifications & Priority Ring',
+    titleUr: 'نوٹیفکیشنز اور ترجیحی الرٹ',
+    descEn: 'Instant ride calls, counter-offers, app updates & arrival alerts.',
+    descUr: 'رائیڈ کال، کرایہ آفرز، ایپ اپڈیٹ اور آمد کے الرٹس۔',
+    activationPointEn: 'Active on ride confirmation, updates & online dispatch.',
+    activationPointUr: 'رائیڈ کنفرم ہونے، ایپ اپڈیٹ اور ڈسپیچ پر فعال۔',
+  },
+  {
+    key: 'ride_bell',
+    icon: Volume2,
+    titleEn: 'Ride Bell & Update Chime',
+    titleUr: 'رائیڈ بیل اور اپڈیٹ گھنٹی',
+    descEn: 'Loud dispatch ringtone & chime when rides or app updates arrive.',
+    descUr: 'نئی رائیڈ یا نئی اپڈیٹ آنے پر خودکار گھنٹی کی آواز۔',
+    activationPointEn: 'Active by default; customize ringtone anytime below.',
+    activationPointUr: 'خودکار فعال؛ نیچے سے اپنی پسند کی گھنٹی منتخب کریں۔',
+  },
+  {
+    key: 'camera',
+    icon: Camera,
+    titleEn: 'Camera (KYC & Verification)',
+    titleUr: 'کیمرہ (دستاویزات اور تصدیق)',
+    descEn: 'Capture CNIC, Driving Licence, QR scan & vehicle photos.',
+    descUr: 'شناختی کارڈ، لائسنس، کیو آر اسکین اور گاڑی کی تصویر کے لیے۔',
+    activationPointEn: 'Requested only when taking photos or scanning Driver QR.',
+    activationPointUr: 'صرف تصویر کھینچنے یا ڈرائیور QR اسکین پر کھلتا ہے۔',
   },
   {
     key: 'phone_call',
     icon: Phone,
-    titleEn: 'Phone & Direct Call',
-    titleUr: 'فون اور ڈائریکٹ کال',
-    descEn: 'One-tap direct call to driver, passenger & emergency SOS.',
-    descUr: 'ڈرائیور، مسافر اور سپورٹ کو فوری کال کرنے کے لیے۔',
-    activationPointEn: 'Launches phone dialer only when you tap Admin Helpline or Emergency SOS.',
-    activationPointUr: 'کال ڈرائیور یا ایس او ایس دبانے پر ڈائلر کھلتا ہے۔',
+    titleEn: 'Phone & In-App Call Audio',
+    titleUr: 'فون اور ان ایپ کال',
+    descEn: 'Instant in-app calling, dialer helpline & emergency SOS.',
+    descUr: 'فوری ان ایپ کال، ہیلپ لائن اور ایمرجنسی ایس او ایس کے لیے۔',
+    activationPointEn: 'Active when calling passenger, driver, or support.',
+    activationPointUr: 'مسافر، ڈرائیور یا ہیلپ لائن کو کال کرنے پر فعال۔',
+  },
+];
+
+interface NativeExtraMeta {
+  key: NativeExtraPermissionKey;
+  icon: React.FC<{ className?: string }>;
+  titleEn: string;
+  titleUr: string;
+  hintEn: string;
+  hintUr: string;
+}
+
+const NATIVE_EXTRA_ITEMS: NativeExtraMeta[] = [
+  {
+    key: 'background_location',
+    icon: MapPin,
+    titleEn: 'Location (All the time)',
+    titleUr: 'لوکیشن (ہر وقت فعال)',
+    hintEn: 'Keeps live driver GPS running smoothly in background.',
+    hintUr: 'اسکرین بند ہونے پر بھی لائیو لوکیشن فعال رکھتی ہے۔',
+  },
+  {
+    key: 'physical_activity',
+    icon: Activity,
+    titleEn: 'Physical Activity',
+    titleUr: 'فزیکل ایکٹیویٹی (سفر موشن)',
+    hintEn: 'Detects driving speed & reduces GPS battery drain.',
+    hintUr: 'ڈرائیونگ حرکت کی شناخت اور بیٹری کی بچت کے لیے۔',
+  },
+  {
+    key: 'nearby_devices',
+    icon: Bluetooth,
+    titleEn: 'Nearby Devices',
+    titleUr: 'قریبی ڈیوائسز (بلوٹوتھ)',
+    hintEn: 'Hands-free car Bluetooth & audio headset pairing.',
+    hintUr: 'کار بلوٹوتھ اور ہینڈز فری کال آڈیو کے لیے۔',
+  },
+  {
+    key: 'gallery',
+    icon: ImageIcon,
+    titleEn: 'Photos & Gallery',
+    titleUr: 'تصاویر اور گیلری',
+    hintEn: 'Upload vehicle, CNIC or payment screenshot cleanly.',
+    hintUr: 'شناختی کارڈ یا ادائیگی کا اسکرین شاٹ اپلوڈ کریں۔',
+  },
+  {
+    key: 'contacts',
+    icon: Contact,
+    titleEn: 'Contacts (SOS / Share)',
+    titleUr: 'کانٹیکٹس (ایمرجنسی شیئر)',
+    hintEn: 'Optional quick selection of trusted SOS contact.',
+    hintUr: 'ایمرجنسی نمبر یا ٹرپ شیئر کرنے کے لیے (اختیاری)۔',
+  },
+  {
+    key: 'display_overlay',
+    icon: Layers,
+    titleEn: 'Display Over Other Apps',
+    titleUr: 'دوسری ایپس کے اوپر دکھائیں',
+    hintEn: 'Shows incoming ride popups even while using Maps/WhatsApp.',
+    hintUr: 'واٹس ایپ یا میپ کھلا ہونے پر بھی نئی رائیڈ کارڈ اوپر دکھائے۔',
+  },
+  {
+    key: 'modify_system',
+    icon: Settings,
+    titleEn: 'Modify System Settings',
+    titleUr: 'سسٹم سیٹنگز کی اجازت',
+    hintEn: 'Ensures crisp notification chime & screen wake for calls.',
+    hintUr: 'رائیڈ کال اور گھنٹی کی آواز صاف بجنے کے لیے۔',
+  },
+  {
+    key: 'battery_unrestricted',
+    icon: BatteryCharging,
+    titleEn: 'Unrestricted Battery',
+    titleUr: 'بیٹری پابندی ہٹائیں',
+    hintEn: 'Prevents phone from pausing instant ride notifications.',
+    hintUr: 'تاکہ موبائل پسِ پردہ ایپ کی گھنٹی بند نہ کرے۔',
   },
 ];
 
@@ -132,6 +220,11 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     background_location: 'prompt',
     gallery: 'prompt',
     nearby_devices: 'prompt',
+    contacts: 'prompt',
+    physical_activity: 'prompt',
+    display_overlay: 'prompt',
+    modify_system: 'prompt',
+    battery_unrestricted: 'prompt',
   });
   const [busyKey, setBusyKey] = useState<AppPermissionKey | NativeExtraPermissionKey | 'all' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -166,7 +259,7 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     return next;
   }, [role]);
 
-  // Open via settings menu OR automatically once on first open of Passenger/Partner app if core permissions are not yet granted
+  // Open via settings menu OR automatically once on first open of Passenger/Partner app if GPS / Notifications / Mic need activation
   useEffect(() => {
     const onOpenModal = () => {
       void refresh();
@@ -186,13 +279,17 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
     if (isRidePortal && !isEmbeddedIframe() && !hasPromptedPermissionsBefore()) {
       autoTimer = window.setTimeout(() => {
         void refresh().then((snap) => {
-          if (snap.location !== 'granted' || snap.notifications !== 'granted') {
+          if (
+            snap.location !== 'granted' ||
+            snap.notifications !== 'granted' ||
+            snap.microphone !== 'granted'
+          ) {
             setOpen(true);
           } else {
             markPermissionsPrompted();
           }
         });
-      }, 1100);
+      }, 750);
     }
 
     return () => {
@@ -219,8 +316,8 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
             : 'This permission is blocked in Android Settings — tap "Android App Settings" below to allow it.'
           : inIframe
           ? lang === 'ur'
-            ? 'پریویو فریم میں براؤزر یہ پرمیشن روکتا ہے — آپ ایپ کو نئے ٹیب میں کھول کر تمام پرمیشنز آن کر سکتے ہیں، یا نقشے پر پن اور گیلری اپ لوڈ یہیں استعمال کریں۔'
-            : 'Preview frame restricts this popup. Open the app in a full browser tab to grant live device access, or use map pin & file upload directly here.'
+            ? 'پریویو فریم میں براؤزر یہ پرمیشن روکتا ہے — ایپ کو نئے ٹیب میں کھول کر تمام پرمیشنز آن کریں۔'
+            : 'Preview frame restricts this popup. Open the app in a full browser tab to grant live device access.'
           : lang === 'ur'
           ? 'براؤزر نے یہ پرمیشن بلاک کر رکھی ہے۔ براؤزر ایڈریس بار کے Lock آئیکن سے Allow کریں۔'
           : 'This permission is blocked in browser settings. Allow it from the browser site settings icon.'
@@ -231,8 +328,20 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
 
   const handleRequestNativeExtra = async (extraKey: NativeExtraPermissionKey) => {
     setBusyKey(extraKey);
-    const nextState = await requestNativeExtraPermission(extraKey);
-    setNativeExtras((prev) => ({ ...prev, [extraKey]: nextState }));
+    if (isAndroidApk) {
+      if (extraKey === 'display_overlay') {
+        await openNativeDisplayOverlaySettings();
+      } else if (extraKey === 'modify_system') {
+        await openNativeModifySystemSettings();
+      } else if (extraKey === 'battery_unrestricted') {
+        await openNativeBatterySettings();
+      } else {
+        const nextState = await requestNativeExtraPermission(extraKey);
+        setNativeExtras((prev) => ({ ...prev, [extraKey]: nextState }));
+      }
+      const latest = await queryNativeExtraPermissions();
+      setNativeExtras(latest);
+    }
     setBusyKey(null);
   };
 
@@ -253,12 +362,33 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
   const handleAllowAll = async () => {
     setBusyKey('all');
     setNotice(null);
-    const order: AppPermissionKey[] = ['location', 'notifications', 'ride_bell', 'phone_call', 'microphone', 'camera'];
+    // Priority order: 1) Map GPS Location, 2) Microphone, 3) Notifications, 4) Ride Bell, 5) Camera, 6) Phone Call
+    const order: AppPermissionKey[] = [
+      'location',
+      'microphone',
+      'notifications',
+      'ride_bell',
+      'camera',
+      'phone_call',
+    ];
     const updated: PermissionsSnapshot = { ...snapshot };
     for (const key of order) {
       if (updated[key] !== 'granted') {
         updated[key] = await requestAppPermission(key, role);
         setSnapshot({ ...updated });
+      }
+    }
+    if (isAndroidApk) {
+      const nativeOrder: NativeExtraPermissionKey[] = [
+        'physical_activity',
+        'nearby_devices',
+        'gallery',
+      ];
+      for (const nk of nativeOrder) {
+        if (nativeExtras[nk] !== 'granted') {
+          const st = await requestNativeExtraPermission(nk);
+          setNativeExtras((prev) => ({ ...prev, [nk]: st }));
+        }
       }
     }
     setBellTone(getSavedRideBellSound(role));
@@ -267,10 +397,10 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
       setNotice(
         inIframe
           ? lang === 'ur'
-            ? 'پریویو فریم میں کیمرہ اور GPS محدود ہوتے ہیں۔ مکمل فیچرز کے لیے نیچے "نئے ٹیب میں کھولیں" دبائیں، یا نقشے پر پن اور گیلری سے کام جاری رکھیں۔'
-            : 'Preview frame restricts live GPS/Camera popups. Open in a full browser tab for native prompts, or continue using manual map pin & file uploads here.'
+            ? 'پریویو فریم میں کیمرہ، مائیک اور GPS محدود ہوتے ہیں۔ مکمل فیچرز کے لیے "نئے ٹیب میں کھولیں" دبائیں۔'
+            : 'Preview frame restricts live GPS/Mic/Camera popups. Open in a full browser tab for native prompts.'
           : lang === 'ur'
-          ? 'کچھ پرمیشنز براؤزر میں بند ہیں — آپ انہیں نیچے الگ سے یا براؤزر سیٹنگ سے آن کر سکتے ہیں۔'
+          ? 'کچھ پرمیشنز براؤزر میں بند ہیں — آپ انہیں براؤزر سیٹنگ (Lock آئیکن) یا نیچے سے آن کر سکتے ہیں۔'
           : 'Some permissions were blocked by the browser — you can allow them in browser site settings.'
       );
     }
@@ -303,16 +433,16 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-base font-bold leading-tight">
-                  {lang === 'ur' ? 'ایپ پرمیشنز اور پرائیویسی' : 'App Permissions & Privacy'}
+                  {lang === 'ur' ? 'میپ، مائیک اور تمام ایپ پرمیشنز' : 'Maps, Mic & All App Permissions'}
                 </h2>
                 <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-ds-2xs font-semibold">
-                  <Smartphone className="w-3 h-3" /> Android Standard
+                  <Smartphone className="w-3 h-3" /> {isAndroidApk ? 'Native APK' : 'Full Suite'}
                 </span>
               </div>
               <p className="text-ds-micro text-zinc-400">
                 {lang === 'ur'
-                  ? `${grantedCount}/${totalCount} فعال — آن یا آف کنٹرول کریں`
-                  : `${grantedCount}/${totalCount} active — full control at feature activation`}
+                  ? `${grantedCount}/${totalCount} بنیادی پرمیشنز فعال — تیز اور مکمل کنٹرول`
+                  : `${grantedCount}/${totalCount} core active — fast unified setup`}
               </p>
             </div>
           </div>
@@ -326,51 +456,53 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
           </button>
         </div>
 
-        {/* Industry Standard Policy Callout */}
-        <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-ds-micro text-zinc-700 flex items-center gap-2">
+        {/* Status Bar */}
+        <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-ds-micro text-zinc-700 flex items-center gap-2 shrink-0">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span className="leading-snug">
             {lang === 'ur'
-              ? 'پرو رائیڈر بین الاقوامی رائیڈ ہیلنگ معیار کے مطابق پرمیشنز صرف اس وقت مانگتا ہے جب آپ متعلقہ فیچر استعمال کریں۔'
-              : 'Pro Rider follows Google Play & ride-hailing industry standards: permissions are requested only when you activate a feature.'}
+              ? 'پہلے میپ + لوکیشن، مائیک، اور نوٹیفیکیشنز آن کریں — دونوں نقشے (اسٹریٹ اور سیٹلائٹ) ہر میپ اسکرین کے اوپر بھی موجود ہیں۔'
+              : 'Activate Map + GPS Location, Mic & Alerts first — both Street & Satellite maps are also switchable directly on every map screen.'}
           </span>
         </div>
 
         {/* Permissions List */}
         <div className="p-4 sm:p-5 space-y-2.5 overflow-y-auto">
-          {/* Map Style Preference Selector */}
-          <div className="rounded-2xl border border-ds-gold/40 bg-amber-50/60 p-3 flex flex-wrap items-center justify-between gap-2">
+          {/* Dual Map Style Preference Selector */}
+          <div className="rounded-2xl border border-ds-gold/50 bg-amber-50/75 p-3 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-bold text-ds-text">
-                {lang === 'ur' ? 'اپنی مرضی کا میپ منتخب کریں' : 'Choose Your Preferred Map View'}
+                {lang === 'ur' ? '1. دو نقشے (اسٹریٹ یا سیٹلائٹ میپ)' : '1. Dual Map Mode (Street or Satellite)'}
               </div>
               <div className="text-ds-micro text-zinc-600">
                 {lang === 'ur'
-                  ? 'اسٹریٹ میپ یا سیٹلائٹ میپ کسی بھی وقت بدلیں'
-                  : 'Switch between Street Map or Satellite Map anytime'}
+                  ? 'اسٹریٹ میپ یا سیٹلائٹ ہائبرڈ کسی بھی وقت میپ کے اوپر سے بھی بدلیں'
+                  : 'Switch live between Street Map & Satellite Hybrid right on any map'}
               </div>
             </div>
             <div className="inline-flex rounded-xl bg-white border border-zinc-200 p-1 gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => handleSelectMapStyle('street')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                   mapStyleMode === 'street'
-                    ? 'bg-ds-obsidian text-ds-gold-bright'
+                    ? 'bg-ds-obsidian text-ds-gold-bright shadow-xs'
                     : 'text-zinc-600 hover:bg-zinc-100'
                 }`}
               >
+                <MapIcon className="w-3.5 h-3.5" />
                 {lang === 'ur' ? 'اسٹریٹ میپ' : 'Street Map'}
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectMapStyle('satellite')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                   mapStyleMode === 'satellite'
-                    ? 'bg-ds-obsidian text-ds-gold-bright'
+                    ? 'bg-ds-obsidian text-ds-gold-bright shadow-xs'
                     : 'text-zinc-600 hover:bg-zinc-100'
                 }`}
               >
+                <Satellite className="w-3.5 h-3.5" />
                 {lang === 'ur' ? 'سیٹلائٹ' : 'Satellite'}
               </button>
             </div>
@@ -493,54 +625,63 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
             );
           })}
 
-          {isAndroidApk && (
-            <div className="rounded-2xl border border-ds-gold/40 bg-amber-50/70 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-ds-text">
-                  {lang === 'ur' ? 'اینڈرائیڈ سسٹم پرمیشنز اور کیٹیگریز' : 'Android System Permissions & Categories'}
-                </span>
-                <span className="text-ds-2xs font-semibold text-amber-800">APK Native</span>
-              </div>
+          {/* Full Android System & Special Permissions Matrix */}
+          <div className="rounded-2xl border border-ds-gold/40 bg-amber-50/70 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-ds-text">
+                {lang === 'ur'
+                  ? 'اینڈرائیڈ سسٹم اور اسپیشل پرمیشنز (مکمل لسٹ)'
+                  : 'Android System & Special Permissions'}
+              </span>
+              <span className="text-ds-2xs font-semibold text-amber-800">
+                {isAndroidApk ? 'Native APK Ready' : 'APK + Web'}
+              </span>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  disabled={busyKey !== null}
-                  onClick={() => void handleRequestNativeExtra('background_location')}
-                  className={`px-2.5 py-2 rounded-xl border text-ds-micro font-semibold text-left transition-colors ${
-                    nativeExtras.background_location === 'granted'
-                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-zinc-200 text-ds-text hover:bg-zinc-100'
-                  }`}
-                >
-                  {lang === 'ur' ? 'لوکیشن (All the time)' : 'Location (All the time)'}
-                </button>
-                <button
-                  type="button"
-                  disabled={busyKey !== null}
-                  onClick={() => void handleRequestNativeExtra('gallery')}
-                  className={`px-2.5 py-2 rounded-xl border text-ds-micro font-semibold text-left transition-colors ${
-                    nativeExtras.gallery === 'granted'
-                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-zinc-200 text-ds-text hover:bg-zinc-100'
-                  }`}
-                >
-                  {lang === 'ur' ? 'گیلری / تصاویر' : 'Photos & Gallery'}
-                </button>
-                <button
-                  type="button"
-                  disabled={busyKey !== null}
-                  onClick={() => void handleRequestNativeExtra('nearby_devices')}
-                  className={`px-2.5 py-2 rounded-xl border text-ds-micro font-semibold text-left transition-colors ${
-                    nativeExtras.nearby_devices === 'granted'
-                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-zinc-200 text-ds-text hover:bg-zinc-100'
-                  }`}
-                >
-                  {lang === 'ur' ? 'قریبی ڈیوائسز (Bluetooth)' : 'Nearby Devices'}
-                </button>
-              </div>
+            {!isAndroidApk && (
+              <p className="text-ds-2xs text-zinc-600 leading-snug">
+                {lang === 'ur'
+                  ? 'ویب / PWA ورژن میں موبائل سیٹنگز صرف Location اور Notifications دکھاتی ہے جبکہ مائیک اور کیمرہ اوپر سے فوراً آن ہوتے ہیں۔ باقی تمام سسٹم پرمیشنز (Overlay، Modify System، Physical Activity، Bluetooth) پلے اسٹور / APK ایپ میں خودکار فعال ہوتی ہیں۔'
+                  : 'In Chrome WebAPK, Android App Settings lists Location & Notifications while Mic/Camera activate directly above. Overlay, Modify System, Nearby Devices & Physical Activity run inside the native Android APK.'}
+              </p>
+            )}
 
+            <div className="grid grid-cols-2 sm:grid-cols-2 gap-1.5">
+              {NATIVE_EXTRA_ITEMS.map((extra) => {
+                const ExtraIcon = extra.icon;
+                const state = nativeExtras[extra.key];
+                const isGranted = state === 'granted';
+                const isBusyExtra = busyKey === extra.key;
+                return (
+                  <button
+                    key={extra.key}
+                    type="button"
+                    disabled={!isAndroidApk || busyKey !== null}
+                    onClick={() => void handleRequestNativeExtra(extra.key)}
+                    title={lang === 'ur' ? extra.hintUr : extra.hintEn}
+                    className={`p-2 rounded-xl border text-left transition-colors flex items-start gap-2 ${
+                      isGranted
+                        ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                        : isAndroidApk
+                        ? 'bg-white border-zinc-200 text-ds-text hover:bg-zinc-100 cursor-pointer'
+                        : 'bg-white/75 border-zinc-200/80 text-zinc-600'
+                    }`}
+                  >
+                    <ExtraIcon className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isGranted ? 'text-emerald-700' : 'text-amber-700'}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-ds-micro font-bold leading-tight truncate">
+                        {isBusyExtra ? '...' : lang === 'ur' ? extra.titleUr : extra.titleEn}
+                      </div>
+                      <div className="text-[10px] opacity-80 leading-tight mt-0.5 line-clamp-2">
+                        {lang === 'ur' ? extra.hintUr : extra.hintEn}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {isAndroidApk && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
@@ -559,8 +700,8 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
                   {lang === 'ur' ? 'نوٹیفیکیشن کیٹیگریز' : 'Notification Categories'}
                 </button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Footer */}
@@ -573,11 +714,11 @@ export const AppPermissionsModal: React.FC<{ lang: Language; activeRoute: string
           >
             {busyKey === 'all'
               ? lang === 'ur'
-                ? 'آن کیا جا رہا ہے...'
+                ? 'پرمیشنز آن کی جا رہی ہیں...'
                 : 'Activating...'
               : lang === 'ur'
-              ? 'تمام پرمیشنز آن کریں'
-              : 'Turn All Permissions ON'}
+              ? 'میپ، مائیک اور تمام پرمیشنز آن کریں'
+              : 'Allow GPS, Mic & All Permissions'}
           </button>
           <button
             type="button"

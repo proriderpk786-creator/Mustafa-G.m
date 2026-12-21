@@ -35,6 +35,9 @@ interface LeafletStreetMapProps {
   onMoveStateChange?: (moving: boolean) => void;
   onLocateUser?: (lat: number, lng: number) => void;
   mapStyleMode?: 'street' | 'satellite';
+  fitFocusMode?: 'route' | 'passenger_driver';
+  liveRouteTarget?: 'pickup' | 'dropoff' | null;
+  fitPadding?: { top?: number; bottom?: number; left?: number; right?: number } | null;
   actionsRef?: React.MutableRefObject<{
     zoomIn: () => void;
     zoomOut: () => void;
@@ -121,12 +124,21 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   onMoveStateChange,
   onLocateUser,
   mapStyleMode = 'street',
+  fitFocusMode = 'route',
+  liveRouteTarget = null,
+  fitPadding = null,
   actionsRef,
   className = 'w-full h-full min-h-[22rem]',
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const streetLayerRef = useRef<L.TileLayer | null>(null);
+  const satImageryLayerRef = useRef<L.TileLayer | null>(null);
+  const satLabelLayerRef = useRef<L.TileLayer | null>(null);
+  const labelOverlayLayerRef = useRef<L.LayerGroup | null>(null);
+  const appliedStyleModeRef = useRef<'street' | 'satellite' | null>(null);
+  const tilesLoadTimerRef = useRef<number>(0);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const polylineLayerRef = useRef<L.LayerGroup | null>(null);
   const radarLayerRef = useRef<L.LayerGroup | null>(null);
@@ -137,17 +149,21 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   const onLocateUserRef = useRef(onLocateUser);
   const lastFocusTsRef = useRef<number>(0);
   const lastFittedBoundsKeyRef = useRef<string>('');
+  const lastLiveTrackKeyRef = useRef<string>('');
   const glideTimerRef = useRef<number>(0);
   const syncedCenterRef = useRef<{ lat: number; lng: number }>({
     lat: Number.isFinite(center[0]) ? center[0] : 33.6844,
     lng: Number.isFinite(center[1]) ? center[1] : 73.0479,
   });
   const programmaticUntilRef = useRef<number>(0);
+  const userInteractionPausedUntilRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const lastUserDragEndRef = useRef<number>(0);
   const centerPinModeRef = useRef<boolean>(centerPinMode);
   const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
   const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
+  const [trackingPaused, setTrackingPaused] = useState<boolean>(false);
+  const [tilesLoading, setTilesLoading] = useState<boolean>(false);
 
   centerPinModeRef.current = centerPinMode;
   onPartnerSelectRef.current = onPartnerSelect;
@@ -181,15 +197,114 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       attributionControl: false,
       zoomControl: false,
       zoomSnap: 0.25,
+      fadeAnimation: true,
     });
 
-    // 100% free OpenStreetMap street tiles (never requires an API key on any domain)
-    tileLayerRef.current = L.tileLayer(
-      mapStyleMode === 'satellite'
-        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 19, keepBuffer: 4 }
-    ).addTo(map);
+    const wireTileFeedback = (layer: L.TileLayer) => {
+      layer.on('loading', () => {
+        setTilesLoading(true);
+        if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+        tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1800);
+      });
+      layer.on('load', () => {
+        if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+        setTilesLoading(false);
+      });
+    };
+
+    const getOrCreateStreetLayer = () => {
+      if (streetLayerRef.current) return streetLayerRef.current;
+      const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        keepBuffer: 1,
+        updateWhenZooming: false,
+        updateWhenIdle: false,
+        crossOrigin: true,
+      });
+      let switchedToBackup = false;
+      layer.on('tileerror', () => {
+        if (switchedToBackup) return;
+        switchedToBackup = true;
+        try {
+          layer.setUrl(
+            'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+          );
+        } catch {
+          // ignore
+        }
+      });
+      wireTileFeedback(layer);
+      streetLayerRef.current = layer;
+      return layer;
+    };
+
+    const getOrCreateSatelliteLayers = () => {
+      if (!satImageryLayerRef.current) {
+        const imgLayer = L.tileLayer(
+          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          {
+            maxZoom: 19,
+            keepBuffer: 1,
+            updateWhenZooming: false,
+            updateWhenIdle: false,
+            crossOrigin: true,
+          }
+        );
+        wireTileFeedback(imgLayer);
+        satImageryLayerRef.current = imgLayer;
+      }
+      if (!satLabelLayerRef.current) {
+        satLabelLayerRef.current = L.tileLayer(
+          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+          {
+            maxZoom: 19,
+            keepBuffer: 0,
+            updateWhenZooming: false,
+            opacity: 0.92,
+            crossOrigin: true,
+          }
+        );
+      }
+      return { imagery: satImageryLayerRef.current, labels: satLabelLayerRef.current };
+    };
+
+    const applyTileLayers = (mode: 'street' | 'satellite') => {
+      appliedStyleModeRef.current = mode;
+      if (tileLayerRef.current && map.hasLayer(tileLayerRef.current)) {
+        try {
+          map.removeLayer(tileLayerRef.current);
+        } catch {
+          // ignore
+        }
+      }
+      if (satLabelLayerRef.current && map.hasLayer(satLabelLayerRef.current)) {
+        try {
+          map.removeLayer(satLabelLayerRef.current);
+        } catch {
+          // ignore
+        }
+      }
+      if (labelOverlayLayerRef.current && map.hasLayer(labelOverlayLayerRef.current)) {
+        try {
+          map.removeLayer(labelOverlayLayerRef.current);
+        } catch {
+          // ignore
+        }
+        labelOverlayLayerRef.current = null;
+      }
+
+      if (mode === 'satellite') {
+        const { imagery, labels } = getOrCreateSatelliteLayers();
+        tileLayerRef.current = imagery.addTo(map);
+        labels.addTo(map);
+      } else {
+        const street = getOrCreateStreetLayer();
+        tileLayerRef.current = street.addTo(map);
+      }
+    };
+
+    // Fast cached OpenStreetMap street tiles (with Esri CDN fallback) + Hybrid Satellite with persistent layers
+    applyTileLayers(mapStyleMode);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     polylineLayerRef.current = L.layerGroup().addTo(map);
@@ -206,12 +321,22 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     map.on('dragstart', () => {
       isDraggingRef.current = true;
       programmaticUntilRef.current = 0;
+      userInteractionPausedUntilRef.current = Date.now() + 7500;
+      setTrackingPaused(true);
       onMoveStateChangeRef.current?.(true);
+    });
+
+    map.on('zoomstart', () => {
+      if (Date.now() > programmaticUntilRef.current) {
+        userInteractionPausedUntilRef.current = Date.now() + 6500;
+        setTrackingPaused(true);
+      }
     });
 
     map.on('dragend', () => {
       isDraggingRef.current = false;
       lastUserDragEndRef.current = Date.now();
+      userInteractionPausedUntilRef.current = Date.now() + 7500;
       onMoveStateChangeRef.current?.(false);
       const c = map.getCenter();
       syncedCenterRef.current = { lat: c.lat, lng: c.lng };
@@ -331,33 +456,114 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       window.cancelAnimationFrame(rafId);
       if (introTimer) window.clearTimeout(introTimer);
       if (glideTimerRef.current) window.clearTimeout(glideTimerRef.current);
+      if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
       resizeObs?.disconnect();
       if (actionsRef) actionsRef.current = null;
       tileLayerRef.current = null;
+      streetLayerRef.current = null;
+      satImageryLayerRef.current = null;
+      satLabelLayerRef.current = null;
+      labelOverlayLayerRef.current = null;
+      appliedStyleModeRef.current = null;
       map.remove();
       mapInstanceRef.current = null;
     };
   }, []);
 
-  // Switch between 100% free OpenStreetMap street tiles and Satellite imagery smoothly
+  // Switch between persistent Street & Satellite layers smoothly without recreating on initial mount
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    const nextUrl =
-      mapStyleMode === 'satellite'
-        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-    if (tileLayerRef.current) {
+    if (appliedStyleModeRef.current === mapStyleMode) return;
+    appliedStyleModeRef.current = mapStyleMode;
+
+    const isSat = mapStyleMode === 'satellite';
+    if (tileLayerRef.current && map.hasLayer(tileLayerRef.current)) {
       try {
         map.removeLayer(tileLayerRef.current);
       } catch {
         // ignore
       }
     }
-    tileLayerRef.current = L.tileLayer(nextUrl, {
-      maxZoom: 19,
-      keepBuffer: 4,
-    }).addTo(map);
+    if (satLabelLayerRef.current && map.hasLayer(satLabelLayerRef.current)) {
+      try {
+        map.removeLayer(satLabelLayerRef.current);
+      } catch {
+        // ignore
+      }
+    }
+
+    if (isSat) {
+      if (!satImageryLayerRef.current) {
+        const imgLayer = L.tileLayer(
+          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          {
+            maxZoom: 19,
+            keepBuffer: 1,
+            updateWhenZooming: false,
+            updateWhenIdle: false,
+            crossOrigin: true,
+          }
+        );
+        imgLayer.on('loading', () => {
+          setTilesLoading(true);
+          if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1800);
+        });
+        imgLayer.on('load', () => {
+          if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+          setTilesLoading(false);
+        });
+        satImageryLayerRef.current = imgLayer;
+      }
+      if (!satLabelLayerRef.current) {
+        satLabelLayerRef.current = L.tileLayer(
+          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+          {
+            maxZoom: 19,
+            keepBuffer: 0,
+            updateWhenZooming: false,
+            opacity: 0.92,
+            crossOrigin: true,
+          }
+        );
+      }
+      tileLayerRef.current = satImageryLayerRef.current.addTo(map);
+      satLabelLayerRef.current.addTo(map);
+    } else {
+      if (!streetLayerRef.current) {
+        const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          keepBuffer: 1,
+          updateWhenZooming: false,
+          updateWhenIdle: false,
+          crossOrigin: true,
+        });
+        let switchedToBackup = false;
+        layer.on('tileerror', () => {
+          if (switchedToBackup) return;
+          switchedToBackup = true;
+          try {
+            layer.setUrl(
+              'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+            );
+          } catch {
+            // ignore
+          }
+        });
+        layer.on('loading', () => {
+          setTilesLoading(true);
+          if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1800);
+        });
+        layer.on('load', () => {
+          if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+          setTilesLoading(false);
+        });
+        streetLayerRef.current = layer;
+      }
+      tileLayerRef.current = streetLayerRef.current.addTo(map);
+    }
   }, [mapStyleMode]);
 
   // Automatically upgrade any 2-point straight fallback route into a real curved road route via OSRM
@@ -671,20 +877,24 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         ? resolvedRoadCoords
         : null;
 
+    const liveTrackingActive =
+      Boolean(livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) &&
+      (fitFocusMode === 'passenger_driver' || Boolean(liveRouteTarget));
+
     if (effectiveRoadCoords && effectiveRoadCoords.length >= 2) {
       // Soft dark-navy outer casing + crisp navigation blue road line
       L.polyline(effectiveRoadCoords, { color: '#1e3a8a', weight: 8, opacity: 0.35, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
       L.polyline(effectiveRoadCoords, { color: '#2563eb', weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
 
-      if (!searchingRadarPickup && !centerPinMode) {
+      if (!searchingRadarPickup && !centerPinMode && !liveTrackingActive) {
         const boundsKey = `${effectiveRoadCoords[0][0].toFixed(3)},${effectiveRoadCoords[0][1].toFixed(3)}:${effectiveRoadCoords[effectiveRoadCoords.length - 1][0].toFixed(3)},${effectiveRoadCoords[effectiveRoadCoords.length - 1][1].toFixed(3)}:${effectiveRoadCoords.length}`;
         if (lastFittedBoundsKeyRef.current !== boundsKey) {
           lastFittedBoundsKeyRef.current = boundsKey;
           try {
             programmaticUntilRef.current = Date.now() + 900;
             map.fitBounds(L.latLngBounds(effectiveRoadCoords), {
-              paddingTopLeft: [40, 78],
-              paddingBottomRight: [40, 96],
+              paddingTopLeft: [fitPadding?.left ?? 40, fitPadding?.top ?? 72],
+              paddingBottomRight: [fitPadding?.right ?? 40, fitPadding?.bottom ?? 96],
               maxZoom: 15.5,
               animate: true,
             });
@@ -696,15 +906,15 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     } else if (latLngs.length >= 2) {
       // Subtle dashed preview while road route resolves (<1s)
       L.polyline(latLngs, { color: '#2563eb', weight: 4, opacity: 0.65, dashArray: '6, 8' }).addTo(polyGroup);
-      if (!searchingRadarPickup && !centerPinMode) {
+      if (!searchingRadarPickup && !centerPinMode && !liveTrackingActive) {
         const boundsKey = `${latLngs[0][0].toFixed(3)},${latLngs[0][1].toFixed(3)}:${latLngs[1][0].toFixed(3)},${latLngs[1][1].toFixed(3)}:preview`;
         if (lastFittedBoundsKeyRef.current !== boundsKey) {
           lastFittedBoundsKeyRef.current = boundsKey;
           try {
             programmaticUntilRef.current = Date.now() + 900;
             map.fitBounds(L.latLngBounds(latLngs), {
-              paddingTopLeft: [40, 78],
-              paddingBottomRight: [40, 96],
+              paddingTopLeft: [fitPadding?.left ?? 40, fitPadding?.top ?? 72],
+              paddingBottomRight: [fitPadding?.right ?? 40, fitPadding?.bottom ?? 96],
               maxZoom: 15,
               animate: true,
             });
@@ -727,18 +937,165 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     searchingRadarPickup,
     centerPinMode,
     glidePinPhase,
+    fitFocusMode,
+    liveRouteTarget,
+    fitPadding?.top,
+    fitPadding?.bottom,
+    fitPadding?.left,
+    fitPadding?.right,
   ]);
 
+  // Continuous live camera auto-tracking for Passenger & Active Driver navigation
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || centerPinMode || searchingRadarPickup) return;
+    const isTrackingMode = fitFocusMode === 'passenger_driver' || Boolean(liveRouteTarget);
+    if (!isTrackingMode || !livePartner || !Number.isFinite(livePartner.lat) || !Number.isFinite(livePartner.lng)) {
+      lastLiveTrackKeyRef.current = '';
+      if (trackingPaused) setTrackingPaused(false);
+      return;
+    }
+
+    const runAutoTrack = (force: boolean) => {
+      if (!mapInstanceRef.current || isDraggingRef.current) return;
+      if (!force && Date.now() < userInteractionPausedUntilRef.current) {
+        return;
+      }
+      if (trackingPaused && Date.now() >= userInteractionPausedUntilRef.current) {
+        setTrackingPaused(false);
+      }
+
+      const dLat = Number(livePartner.lat);
+      const dLng = Number(livePartner.lng);
+      const targetPt: [number, number] | null =
+        liveRouteTarget === 'dropoff' && dropoff && Number.isFinite(dropoff.lat) && Number.isFinite(dropoff.lng)
+          ? [Number(dropoff.lat), Number(dropoff.lng)]
+          : passengerLive && Number.isFinite(passengerLive.lat) && Number.isFinite(passengerLive.lng)
+          ? [Number(passengerLive.lat), Number(passengerLive.lng)]
+          : pickup && Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)
+          ? [Number(pickup.lat), Number(pickup.lng)]
+          : dropoff && Number.isFinite(dropoff.lat) && Number.isFinite(dropoff.lng)
+          ? [Number(dropoff.lat), Number(dropoff.lng)]
+          : null;
+
+      const trackKey = `${dLat.toFixed(4)},${dLng.toFixed(4)}->${targetPt ? `${targetPt[0].toFixed(4)},${targetPt[1].toFixed(4)}` : 'self'}:${liveRouteTarget || fitFocusMode}`;
+      if (!force && lastLiveTrackKeyRef.current === trackKey) return;
+      lastLiveTrackKeyRef.current = trackKey;
+
+      try {
+        programmaticUntilRef.current = Date.now() + 950;
+        if (targetPt) {
+          const distMeters = map.distance([dLat, dLng], targetPt);
+          if (distMeters < 180) {
+            const targetZoom = Math.max(map.getZoom() || 15.5, 16);
+            map.setView([dLat, dLng], targetZoom, { animate: true });
+          } else {
+            const boundsPts: Array<[number, number]> = [[dLat, dLng], targetPt];
+            if (
+              liveRouteTarget === 'pickup' &&
+              pickup &&
+              Number.isFinite(pickup.lat) &&
+              Number.isFinite(pickup.lng) &&
+              passengerLive &&
+              Number.isFinite(passengerLive.lat)
+            ) {
+              boundsPts.push([Number(pickup.lat), Number(pickup.lng)]);
+            }
+            map.fitBounds(L.latLngBounds(boundsPts), {
+              paddingTopLeft: [fitPadding?.left ?? 44, fitPadding?.top ?? 68],
+              paddingBottomRight: [fitPadding?.right ?? 44, fitPadding?.bottom ?? 96],
+              maxZoom: 16,
+              animate: true,
+            });
+          }
+        } else {
+          const targetZoom = Math.max(map.getZoom() || 15, 15.75);
+          map.setView([dLat, dLng], targetZoom, { animate: true });
+        }
+      } catch {
+        // ignore map tracking error during teardown
+      }
+    };
+
+    runAutoTrack(false);
+
+    // Automatically resume live lock once the 7.5s manual pan grace expires
+    const remainingPauseMs = userInteractionPausedUntilRef.current - Date.now();
+    let resumeTimer = 0;
+    if (remainingPauseMs > 0) {
+      resumeTimer = window.setTimeout(() => {
+        userInteractionPausedUntilRef.current = 0;
+        setTrackingPaused(false);
+        runAutoTrack(true);
+      }, remainingPauseMs + 80);
+    }
+
+    return () => {
+      if (resumeTimer) window.clearTimeout(resumeTimer);
+    };
+  }, [
+    livePartner?.lat,
+    livePartner?.lng,
+    passengerLive?.lat,
+    passengerLive?.lng,
+    pickup?.lat,
+    pickup?.lng,
+    dropoff?.lat,
+    dropoff?.lng,
+    fitFocusMode,
+    liveRouteTarget,
+    centerPinMode,
+    searchingRadarPickup,
+    trackingPaused,
+    fitPadding?.top,
+    fitPadding?.bottom,
+    fitPadding?.left,
+    fitPadding?.right,
+  ]);
+
+  const showLiveTrackingActive =
+    !centerPinMode &&
+    !searchingRadarPickup &&
+    Boolean(livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) &&
+    (fitFocusMode === 'passenger_driver' || Boolean(liveRouteTarget));
+
+  const handleRecenterLiveDriver = () => {
+    userInteractionPausedUntilRef.current = 0;
+    lastLiveTrackKeyRef.current = '';
+    setTrackingPaused(false);
+  };
+
   return (
-    <div className={`relative ${className}`}>
+    <div
+      className={`relative ${mapStyleMode === 'satellite' ? 'bg-[#18212E]' : 'bg-[#EAE6DC]'} ${className}`}
+    >
       <div
         ref={mapContainerRef}
-        className={`w-full h-full z-10 ${cinematicIntro ? 'pr-map-cinema-enter' : ''} ${
+        className={`w-full h-full z-10 ${mapStyleMode === 'satellite' ? 'bg-[#18212E]' : 'bg-[#EAE6DC]'} ${cinematicIntro ? 'pr-map-cinema-enter' : ''} ${
           mapStyleMode !== 'satellite'
-            ? '[&_.leaflet-tile-pane]:brightness-[1.04] [&_.leaflet-tile-pane]:saturate-[0.55] [&_.leaflet-tile-pane]:contrast-[0.94]'
+            ? '[&_.leaflet-tile-pane]:brightness-[1.01] [&_.leaflet-tile-pane]:saturate-[1.24] [&_.leaflet-tile-pane]:contrast-[1.05]'
             : ''
         }`}
       />
+      {tilesLoading && (
+        <div
+          aria-live="polite"
+          className="pr-no-recolor pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0D0D10]/85 text-[#F4C430] border border-[#F4C430]/40 shadow-md text-[10px] font-bold backdrop-blur-xs"
+        >
+          <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-[#F4C430]/35 border-t-[#F4C430] animate-spin" />
+          <span>{mapStyleMode === 'satellite' ? 'Satellite' : 'Map'}…</span>
+        </div>
+      )}
+      {showLiveTrackingActive && trackingPaused && (
+        <button
+          type="button"
+          onClick={handleRecenterLiveDriver}
+          className="pr-no-recolor absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0D0D10]/95 text-[#F4C430] border border-[#F4C430]/75 shadow-lg text-[11px] font-extrabold backdrop-blur-sm hover:brightness-110 cursor-pointer"
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span>Focus Driver</span>
+        </button>
+      )}
       {!centerPinMode && glidePinPhase !== 'idle' && (
         <div
           aria-hidden="true"

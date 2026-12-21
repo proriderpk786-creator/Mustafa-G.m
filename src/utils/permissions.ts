@@ -12,7 +12,15 @@ export type AppPermissionKey =
   | 'microphone'
   | 'phone_call';
 
-export type NativeExtraPermissionKey = 'background_location' | 'gallery' | 'nearby_devices';
+export type NativeExtraPermissionKey =
+  | 'background_location'
+  | 'gallery'
+  | 'nearby_devices'
+  | 'contacts'
+  | 'physical_activity'
+  | 'display_overlay'
+  | 'modify_system'
+  | 'battery_unrestricted';
 
 export type PermissionGrantState = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
@@ -22,6 +30,11 @@ export interface NativePermissionsExtrasSnapshot {
   background_location: PermissionGrantState;
   gallery: PermissionGrantState;
   nearby_devices: PermissionGrantState;
+  contacts: PermissionGrantState;
+  physical_activity: PermissionGrantState;
+  display_overlay: PermissionGrantState;
+  modify_system: PermissionGrantState;
+  battery_unrestricted: PermissionGrantState;
 }
 
 interface ProRiderPermissionsNativePlugin {
@@ -31,6 +44,9 @@ interface ProRiderPermissionsNativePlugin {
   }): Promise<{ state: PermissionGrantState; statuses?: Record<string, PermissionGrantState> }>;
   openAppSettings(): Promise<void>;
   openNotificationSettings(): Promise<void>;
+  openDisplayOverlaySettings(): Promise<{ state?: PermissionGrantState; statuses?: Record<string, PermissionGrantState> }>;
+  openModifySystemSettings(): Promise<{ state?: PermissionGrantState; statuses?: Record<string, PermissionGrantState> }>;
+  openBatteryOptimizationSettings(): Promise<{ state?: PermissionGrantState; statuses?: Record<string, PermissionGrantState> }>;
 }
 
 const ProRiderPermissions = registerPlugin<ProRiderPermissionsNativePlugin>('ProRiderPermissions');
@@ -39,7 +55,7 @@ const CALL_PERMISSION_STORAGE_KEY = 'pr_perm_phone_call_ready';
 const INAPP_NOTIF_STORAGE_KEY = 'pr_perm_inapp_notif_ready';
 const CAMERA_GRANTED_HINT_KEY = 'pr_perm_camera_ready';
 const MIC_GRANTED_HINT_KEY = 'pr_perm_mic_ready';
-const PERMS_PROMPTED_STORAGE_KEY = 'pr_permissions_prompted_v1';
+const PERMS_PROMPTED_STORAGE_KEY = 'pr_permissions_prompted_v2';
 const USER_DISABLED_PREFIX = 'pr_perm_user_disabled_';
 const LAST_ACTIVE_BELL_PREFIX = 'pr_last_active_bell_';
 
@@ -69,12 +85,44 @@ export async function openNativeNotificationSettings(): Promise<void> {
   }
 }
 
+export async function openNativeDisplayOverlaySettings(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await ProRiderPermissions.openDisplayOverlaySettings();
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+export async function openNativeModifySystemSettings(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await ProRiderPermissions.openModifySystemSettings();
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+export async function openNativeBatterySettings(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await ProRiderPermissions.openBatteryOptimizationSettings();
+  } catch {
+    // ignore if unavailable
+  }
+}
+
 export async function queryNativeExtraPermissions(): Promise<NativePermissionsExtrasSnapshot> {
   if (!isNativeAndroidApp()) {
     return {
       background_location: 'unsupported',
       gallery: 'unsupported',
       nearby_devices: 'unsupported',
+      contacts: 'unsupported',
+      physical_activity: 'unsupported',
+      display_overlay: 'unsupported',
+      modify_system: 'unsupported',
+      battery_unrestricted: 'unsupported',
     };
   }
   try {
@@ -83,12 +131,22 @@ export async function queryNativeExtraPermissions(): Promise<NativePermissionsEx
       background_location: statuses.background_location || 'prompt',
       gallery: statuses.gallery || 'prompt',
       nearby_devices: statuses.nearby_devices || 'prompt',
+      contacts: statuses.contacts || 'prompt',
+      physical_activity: statuses.physical_activity || 'prompt',
+      display_overlay: statuses.display_overlay || 'prompt',
+      modify_system: statuses.modify_system || 'prompt',
+      battery_unrestricted: statuses.battery_unrestricted || 'prompt',
     };
   } catch {
     return {
       background_location: 'prompt',
       gallery: 'prompt',
       nearby_devices: 'prompt',
+      contacts: 'prompt',
+      physical_activity: 'prompt',
+      display_overlay: 'prompt',
+      modify_system: 'prompt',
+      battery_unrestricted: 'prompt',
     };
   }
 }

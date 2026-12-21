@@ -41,6 +41,7 @@ import {
 } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useInAppBackHandler } from '../../utils/inAppHistory';
 import { t, tr, trVerificationStatus } from '../../i18n/translations';
 import type {
   AppNotification,
@@ -418,12 +419,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   );
   const [tab, setTab] = useState<PartnerTab>(() => {
     try {
-      const saved = sessionStorage.getItem('pr_partner_active_tab');
+      const saved =
+        sessionStorage.getItem('pr_partner_active_tab') ||
+        localStorage.getItem('pr_partner_active_tab');
       if (
         saved === 'requests' ||
         saved === 'routes' ||
+        saved === 'trips' ||
         saved === 'earnings' ||
         saved === 'wallet' ||
+        saved === 'vehicle' ||
+        saved === 'documents' ||
         saved === 'notifications' ||
         saved === 'support' ||
         saved === 'profile'
@@ -435,8 +441,29 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
     return 'requests';
   });
-  const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>('trips');
-  const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(undefined);
+  const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>(() => {
+    try {
+      const saved =
+        sessionStorage.getItem('pr_partner_rides_section') ||
+        localStorage.getItem('pr_partner_rides_section');
+      return saved === 'requests' ? 'requests' : 'trips';
+    } catch {
+      return 'trips';
+    }
+  });
+  const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(() => {
+    try {
+      const saved =
+        sessionStorage.getItem('pr_partner_trips_subtab') ||
+        localStorage.getItem('pr_partner_trips_subtab');
+      if (saved === 'active' || saved === 'schedule' || saved === 'completed' || saved === 'cancelled') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return undefined;
+  });
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
@@ -444,6 +471,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   useEffect(() => {
     try {
       sessionStorage.setItem('pr_partner_active_tab', tab);
+      localStorage.setItem('pr_partner_active_tab', tab);
+      sessionStorage.setItem('pr_partner_rides_section', ridesSection);
+      localStorage.setItem('pr_partner_rides_section', ridesSection);
+      if (tripsInitialTab) {
+        sessionStorage.setItem('pr_partner_trips_subtab', tripsInitialTab);
+        localStorage.setItem('pr_partner_trips_subtab', tripsInitialTab);
+      } else {
+        sessionStorage.removeItem('pr_partner_trips_subtab');
+        localStorage.removeItem('pr_partner_trips_subtab');
+      }
     } catch {
       // ignore
     }
@@ -454,7 +491,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     } catch {
       window.scrollTo(0, 0);
     }
-  }, [tab, ridesSection]);
+  }, [tab, ridesSection, tripsInitialTab]);
 
   const [requests, setRequests] = useState<Booking[]>([]);
   const [approved, setApproved] = useState<boolean>(
@@ -479,7 +516,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     netEarnings: 0,
     availableBalancePkr: 0,
     minRequiredWalletPkr: 0,
-    instantCommissionPct: 15,
+    instantCommissionPct: 0,
     commissionDeductionMode: 'on_accept',
     pendingSettlementsPkr: 0,
     paidWithdrawalsPkr: 0,
@@ -546,6 +583,45 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       text: `[LIVE_DISPATCH_ALERT] New ride request from ${incomingRideNotice.pickup_address} to ${incomingRideNotice.dropoff_address}, fare Rs. ${incomingRideNotice.proposed_fare_pkr}, vehicle category ${incomingRideNotice.vehicle_category_name}.`,
     };
   }, [incomingRideNotice?.id, incomingRideNotice?.proposed_fare_pkr]);
+
+  const updateBellCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!token || updateBellCheckedRef.current) return;
+    updateBellCheckedRef.current = true;
+    try {
+      const currentBuildVer = String((import.meta as any).env?.VITE_APP_BUILD_VERSION || '').trim();
+      const prevBuildVer = localStorage.getItem('pr_driver_last_build_ver') || '';
+      const pendingBell = localStorage.getItem('pr_pending_update_bell') === '1';
+      if (currentBuildVer) {
+        localStorage.setItem('pr_driver_last_build_ver', currentBuildVer);
+      }
+      if (pendingBell) {
+        localStorage.removeItem('pr_pending_update_bell');
+      }
+      const hasUpdated = pendingBell || Boolean(prevBuildVer && currentBuildVer && prevBuildVer !== currentBuildVer);
+      if (!hasUpdated) return;
+
+      const timer = window.setTimeout(() => {
+        playNotificationBell(bellSoundRef.current === 'muted' ? 'pak_chime' : bellSoundRef.current, 2);
+        sendRideBrowserNotification(
+          '🔔 PRO RIDER AI Updated',
+          tr(
+            lang,
+            'App updated automatically to the newest fast build. Live maps & ride alerts are active.',
+            'پرو رائیڈر خودکار نئے تیز ورژن پر اپڈیٹ ہو گیا ہے۔ لائیو میپ اور گھنٹی الرٹ فعال ہیں۔'
+          ),
+          'general_updates',
+          { url: '/?portal=partner', tag: 'prorider-app-updated' }
+        );
+        toast.success(
+          tr(lang, 'PRO RIDER updated automatically!', 'پرو رائیڈر خودکار نئے ورژن پر اپڈیٹ ہو گیا!')
+        );
+      }, 900);
+      return () => window.clearTimeout(timer);
+    } catch {
+      // ignore storage errors
+    }
+  }, [token, lang, toast]);
 
   const handleExecutePartnerTool = async (name: string, args: Record<string, any>): Promise<Record<string, unknown>> => {
     if (!user) {
@@ -1255,6 +1331,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     window.addEventListener('open-prorider-qr-scanner', onOpenScanner);
     return () => window.removeEventListener('open-prorider-qr-scanner', onOpenScanner);
   }, []);
+
+  useInAppBackHandler(tab !== 'requests', () => {
+    setTab('requests');
+  });
+
+  useInAppBackHandler(quickMenuOpen, () => {
+    setQuickMenuOpen(false);
+  });
+
+  useInAppBackHandler(qrScannerOpen, () => {
+    setQrScannerOpen(false);
+    setQrScannerView('scan');
+  });
 
   // Auto-subscribe partner to OS-level Web Push when notifications are granted & listen to SW background messages
   useEffect(() => {
@@ -2147,7 +2236,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           netEarnings: earnRes.netEarnings || 0,
           availableBalancePkr: Math.max(baseBal, cloudBal),
           minRequiredWalletPkr: 0,
-          instantCommissionPct: earnRes.instantCommissionPct ?? reqRes?.instantCommissionPct ?? config?.instantCommissionPct ?? 15,
+          instantCommissionPct: earnRes.instantCommissionPct ?? reqRes?.instantCommissionPct ?? config?.instantCommissionPct ?? 0,
           commissionDeductionMode: earnRes.commissionDeductionMode ?? reqRes?.commissionDeductionMode ?? 'on_accept',
           pendingSettlementsPkr: earnRes.pendingSettlementsPkr || 0,
           paidWithdrawalsPkr: earnRes.paidWithdrawalsPkr || 0,
@@ -3080,9 +3169,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         (rt) =>
           `${rt.id} (${rt.is_active !== false ? 'Active' : 'Paused'}: ${rt.start_address} -> ${rt.end_address}, ${rt.pickup_first_time || rt.leave_home_time})`
       );
+    const gpsStr =
+      profile?.current_lat && profile?.current_lng
+        ? `${Number(profile.current_lat).toFixed(4)},${Number(profile.current_lng).toFixed(4)}`
+        : 'Unknown';
     return [
       `Role: Pro Partner Driver`,
       `Name: ${user?.full_name || 'Partner'}`,
+      `City: ${profile?.operating_city || user?.city || 'Islamabad'}`,
+      `Vehicle: ${profile?.vehicle_name || 'Unset'} (${profile?.vehicle_category_id || 'economy'})`,
+      `DriverGPS: ${gpsStr}`,
       `Online: ${profile?.is_online === 1}`,
       `Approved: ${approved}`,
       `DriverCancelEnabledByAdmin: ${Boolean(config?.driverCancelEnabled)}`,
@@ -3092,7 +3188,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       `OpenRequests(${requests.length}): ${openReqList.length ? openReqList.join(' | ') : 'None'}`,
       `PublishedRoutes(${(myPartnerRoutes || []).length}): ${publishedRoutesSummary.length ? publishedRoutesSummary.join(' | ') : 'None'}`,
     ].join('\n');
-  }, [trips, requests, myPartnerRoutes, user?.full_name, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
+  }, [trips, requests, myPartnerRoutes, user?.full_name, user?.city, profile?.operating_city, profile?.vehicle_name, profile?.vehicle_category_id, profile?.current_lat, profile?.current_lng, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
 
   if (hydratingSession || (!authReady && !isExplicitlyLoggedOut() && !token)) {
     return (
@@ -3694,7 +3790,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
         <main
           key={isProExpressDriver && tab !== 'requests' ? `pro-express-drv-${tab}` : undefined}
-          className={`flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 pb-24 md:pb-8 space-y-4 ${
+          className={`flex-1 max-w-7xl w-full min-w-0 overflow-x-clip mx-auto p-3 sm:p-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-8 space-y-4 ${
             isProExpressDriver && tab !== 'requests' ? 'pr-express-pop-full' : ''
           }`}
         >

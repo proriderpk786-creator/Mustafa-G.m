@@ -38,6 +38,7 @@ import {
   extractFrequentDailyRoutes,
   fetchRoadRoute,
   getCurrentGpsPosition,
+  getStoredLastGpsCoords,
   isGpsPickupAlias,
   matchFleetCategory,
   resolvePakistanPlaceQuery,
@@ -51,7 +52,9 @@ import {
   getMonthlyScheduleMinFloorPkr,
   PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
 } from '../../utils/scheduledFarePricing';
+import { resolveInstantVehicleCommissionPct } from '../../utils/fleetCategory';
 import { ProfileThemeRowButton } from '../../components/ThemeSwitcher';
+import { useInAppBackHandler } from '../../utils/inAppHistory';
 import {
   mapAvailableRideToBooking,
   useFirebase,
@@ -335,7 +338,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   }, []);
   const [tab, setTab] = useState<PassengerTab>(() => {
     try {
-      const saved = sessionStorage.getItem('pr_passenger_active_tab');
+      const saved =
+        sessionStorage.getItem('pr_passenger_active_tab') ||
+        localStorage.getItem('pr_passenger_active_tab');
       if (
         saved === 'home' ||
         saved === 'bookings' ||
@@ -351,11 +356,50 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     }
     return 'home';
   });
-  const [profileSection, setProfileSection] = useState<'overview' | 'ride_history'>('overview');
+  const [profileSection, setProfileSection] = useState<'overview' | 'ride_history'>(() => {
+    try {
+      const saved =
+        sessionStorage.getItem('pr_passenger_profile_section') ||
+        localStorage.getItem('pr_passenger_profile_section');
+      if (saved === 'ride_history' || saved === 'overview') return saved;
+    } catch {
+      // ignore
+    }
+    return 'overview';
+  });
+  const [bookingFullScreen, setBookingFullScreen] = useState(false);
+  const [bookingsSubTab, setBookingsSubTab] = useState<'pending' | 'active' | 'completed' | 'cancelled' | undefined>(() => {
+    try {
+      const saved =
+        sessionStorage.getItem('pr_passenger_bookings_subtab') ||
+        localStorage.getItem('pr_passenger_bookings_subtab');
+      if (
+        saved === 'pending' ||
+        saved === 'active' ||
+        saved === 'completed' ||
+        saved === 'cancelled'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return undefined;
+  });
 
   useEffect(() => {
     try {
       sessionStorage.setItem('pr_passenger_active_tab', tab);
+      localStorage.setItem('pr_passenger_active_tab', tab);
+      sessionStorage.setItem('pr_passenger_profile_section', profileSection);
+      localStorage.setItem('pr_passenger_profile_section', profileSection);
+      if (bookingsSubTab) {
+        sessionStorage.setItem('pr_passenger_bookings_subtab', bookingsSubTab);
+        localStorage.setItem('pr_passenger_bookings_subtab', bookingsSubTab);
+      } else {
+        sessionStorage.removeItem('pr_passenger_bookings_subtab');
+        localStorage.removeItem('pr_passenger_bookings_subtab');
+      }
     } catch {
       // ignore
     }
@@ -366,9 +410,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     } catch {
       window.scrollTo(0, 0);
     }
-  }, [tab, profileSection]);
-  const [bookingFullScreen, setBookingFullScreen] = useState(false);
-  const [bookingsSubTab, setBookingsSubTab] = useState<'pending' | 'active' | 'completed' | 'cancelled' | undefined>(undefined);
+  }, [tab, profileSection, bookingsSubTab]);
 
   // Sync integrated Home Dock drawer trigger, Pro Lite tab switching, QR scanner & in-app navigation
   useEffect(() => {
@@ -445,6 +487,27 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const purgedCloudIdsRef = useRef<Set<string>>(new Set());
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+
+  useInAppBackHandler(tab !== 'home', () => {
+    setTab('home');
+  });
+
+  useInAppBackHandler(quickMenuOpen, () => {
+    if (drawerPage !== 'main') {
+      setDrawerPage(drawerPage === 'bell' ? 'settings' : 'main');
+    } else {
+      setQuickMenuOpen(false);
+    }
+  });
+
+  useInAppBackHandler(safetyModalOpen, () => {
+    setSafetyModalOpen(false);
+  });
+
+  useInAppBackHandler(qrScannerOpen, () => {
+    setQrScannerOpen(false);
+    setQrScannerView('scan');
+  });
 
   // Handle QR Boarding Sticker scan: /?portal=passenger&qr=1&partnerId=<id>
   useEffect(() => {
@@ -633,7 +696,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       expectedDropoffTime: draft.dropoffTime,
       returnJourney: draft.returnJourney,
       packageDays: draft.bookingMode === 'schedule' ? draft.packageDays : undefined,
-      packageId: draft.bookingMode === 'schedule' ? (draft.packageDays === 26 ? 'pkg-26-days' : 'pkg-22-days') : undefined,
+      packageId:
+        draft.bookingMode === 'schedule'
+          ? `pkg-${draft.packageDays === 30 ? 30 : draft.packageDays === 26 ? 26 : 22}-days`
+          : undefined,
       proposedFarePkr: proposedFare,
     };
 
@@ -686,15 +752,28 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         expected_dropoff_time: draft.dropoffTime,
         actual_dropoff_time: null,
         return_journey: draft.bookingMode === 'go_now' ? 0 : (draft.returnJourney ? 1 : 0),
-        package_id: draft.bookingMode === 'schedule' ? (draft.packageDays === 26 ? 'pkg-26-days' : 'pkg-22-days') : null,
+        package_id:
+          draft.bookingMode === 'schedule'
+            ? `pkg-${draft.packageDays === 30 ? 30 : draft.packageDays === 26 ? 26 : 22}-days`
+            : null,
         schedule_days: draft.bookingMode === 'schedule' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] : [],
         notes: 'AI Assistant Booking',
         proposed_fare_pkr: proposedFare,
         agreed_fare_pkr: proposedFare,
         total_bill_pkr: proposedFare,
         amount_paid_pkr: 0,
-        commission_pkr: Math.round(proposedFare * 0.15),
-        commission_pct: 15,
+        ...(() => {
+          const matchedFleet =
+            (config?.fleet || []).find((f) => f.id === draft.vehicleCategoryId) || null;
+          const pct =
+            draft.bookingMode === 'schedule'
+              ? Number(config?.monthlyCommissionPct ?? 10)
+              : resolveInstantVehicleCommissionPct(matchedFleet, config);
+          return {
+            commission_pkr: Math.round((proposedFare * pct) / 100),
+            commission_pct: pct,
+          };
+        })(),
         payment_status: 'UNPAID',
         created_at: new Date().toISOString(),
       };
@@ -751,12 +830,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             .filter((addr): addr is string => Boolean(addr && addr.toLowerCase().includes(lower)))
         )
       ).slice(0, 5);
-      const biasLat = passengerLiveLocation?.lat ?? 33.6844;
-      const biasLng = passengerLiveLocation?.lng ?? 73.0479;
+      const biasCoords = passengerLiveLocation || getStoredLastGpsCoords();
+      const searchUrl = biasCoords
+        ? `/api/map/search?q=${encodeURIComponent(q)}&lat=${biasCoords.lat}&lng=${biasCoords.lng}`
+        : `/api/map/search?q=${encodeURIComponent(q)}`;
       try {
         const res = await apiRequest<{
           results?: Array<{ id: string; label: string; lat: number; lng: number }>;
-        }>(`/api/map/search?q=${encodeURIComponent(q)}&lat=${biasLat}&lng=${biasLng}`);
+        }>(searchUrl);
         const matches = (res?.results || []).slice(0, 6).map((r) => ({
           label: r.label,
           lat: r.lat,
@@ -801,7 +882,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const vehiclePref = String(args.vehiclePreference || existingDraft?.vehicleCategoryId || 'economy');
       const seatsRequested = Math.max(1, Number(args.seatsRequested || existingDraft?.seatsRequested || 1));
       const hasExplicitDirection =
-        typeof args.returnJourney === 'boolean' || typeof existingDraft?.returnJourney === 'boolean';
+        typeof args.returnJourney === 'boolean' ||
+        (existingDraft?.bookingMode === 'schedule' && typeof existingDraft?.returnJourney === 'boolean');
       const returnJourney =
         typeof args.returnJourney === 'boolean'
           ? args.returnJourney
@@ -2127,6 +2209,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return [
       `Role: Passenger`,
       `Name: ${effectiveUser.full_name}`,
+      `City: ${effectiveUser.city || 'Islamabad'}`,
+      `OperatingArea: ${effectiveUser.operating_area || 'not_specified'}`,
       `Authenticated: ${isAuthenticated}`,
       `ScreenTab: ${tab}`,
       `GPS: ${gpsStr}`,
@@ -2134,7 +2218,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       `TopDailyRoutes: ${frequent.length ? frequent.map((r) => `${r.pickupAddress} -> ${r.dropoffAddress} (${r.count}x)`).join(' | ') : 'None yet'}`,
       `ActiveOrPendingRides: ${active.length ? active.join(' | ') : 'None'}`,
     ].join('\n');
-  }, [safeBookings, passengerLiveLocation, passengerLiveGpsLabel, effectiveUser.full_name, isAuthenticated, tab]);
+  }, [safeBookings, passengerLiveLocation, passengerLiveGpsLabel, effectiveUser.full_name, effectiveUser.city, effectiveUser.operating_area, isAuthenticated, tab]);
 
   const navItems: Array<{ id: PassengerTab; label: string; icon: any; badge?: number }> = [
     { id: 'home', label: t(lang, 'home'), icon: Home },

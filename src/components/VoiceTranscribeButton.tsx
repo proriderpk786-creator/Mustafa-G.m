@@ -4,6 +4,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
 import type { Language } from '../types';
 import { apiRequest, isNotFoundOrOfflineError } from '../utils/api';
+import { isNativeAndroidApp, requestAppPermission } from '../utils/permissions';
 
 interface VoiceTranscribeButtonProps {
   lang?: Language;
@@ -185,6 +186,20 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
         return null;
       }
     };
+
+    if (isNativeAndroidApp()) {
+      const micState = await requestAppPermission('microphone');
+      if (micState === 'denied') {
+        onError?.(
+          tr(
+            lang,
+            'Microphone permission denied. Please allow mic access in App Permissions.',
+            'مائیک کی اجازت بند ہے — براہِ کرم ایپ پرمیشنز میں مائیک آن کریں۔'
+          )
+        );
+        return;
+      }
+    }
 
     // 1. Primary on Android & Chrome: EXCLUSIVE Web Speech API (never let getUserMedia steal hardware mic focus!)
     if (SpeechRec) {

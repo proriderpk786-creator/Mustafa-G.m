@@ -27,6 +27,10 @@ interface FareManagementTabProps {
   uiControls?: UiControlsConfig;
   lang?: Language;
   onSyncMonthlyMinLocks?: (locks: Record<string, number>) => Promise<void>;
+  onSyncInstantCommissionControls?: (payload: {
+    instantCommissionEnabled: boolean;
+    instantCommissionPct: number;
+  }) => Promise<void>;
   onReload: () => Promise<void>;
   onShowToast: (msg: string, type?: ToastType) => void;
 }
@@ -37,6 +41,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
   uiControls,
   lang = 'en',
   onSyncMonthlyMinLocks,
+  onSyncInstantCommissionControls,
   onReload,
   onShowToast,
 }) => {
@@ -95,7 +100,8 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     rate_coaster_max: settings.rate_coaster_max || '20',
     min_partner_wallet_pkr: settings.min_partner_wallet_pkr || '500',
     min_monthly_partner_wallet_pkr: settings.min_monthly_partner_wallet_pkr || '0',
-    instant_commission_pct: settings.instant_commission_pct || '15',
+    instant_commission_enabled: settings.instant_commission_enabled || (uiControls?.instantCommissionEnabled ? '1' : '0'),
+    instant_commission_pct: settings.instant_commission_pct || '0',
     use_global_instant_commission: settings.use_global_instant_commission || '0',
     commission_deduction_mode: settings.commission_deduction_mode || 'on_accept',
     monthly_commission_pct: settings.monthly_commission_pct || '10',
@@ -165,7 +171,9 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       min_partner_wallet_pkr: settings.min_partner_wallet_pkr || prev.min_partner_wallet_pkr || '500',
       min_monthly_partner_wallet_pkr:
         settings.min_monthly_partner_wallet_pkr || prev.min_monthly_partner_wallet_pkr || '0',
-      instant_commission_pct: settings.instant_commission_pct || prev.instant_commission_pct || '15',
+      instant_commission_enabled:
+        settings.instant_commission_enabled || prev.instant_commission_enabled || '0',
+      instant_commission_pct: settings.instant_commission_pct || prev.instant_commission_pct || '0',
       use_global_instant_commission:
         settings.use_global_instant_commission || prev.use_global_instant_commission || '0',
       commission_deduction_mode: settings.commission_deduction_mode || prev.commission_deduction_mode || 'on_accept',
@@ -288,6 +296,12 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
           'van-12': cleanLock(localSettings.min_lock_van_12, DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-12']),
           'van-15': cleanLock(localSettings.min_lock_van_15, DEFAULT_PICK_AND_DROP_MIN_LOCKS['van-15']),
           coaster: cleanLock(localSettings.min_lock_coaster, DEFAULT_PICK_AND_DROP_MIN_LOCKS.coaster),
+        });
+      }
+      if (onSyncInstantCommissionControls) {
+        await onSyncInstantCommissionControls({
+          instantCommissionEnabled: localSettings.instant_commission_enabled === '1',
+          instantCommissionPct: Math.max(0, Math.min(50, Number(localSettings.instant_commission_pct) || 0)),
         });
       }
       lastSavedAtRef.current = Date.now();
@@ -573,7 +587,30 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+                  <div>
+                    <label className="block text-zinc-700 font-semibold mb-1">
+                      {tr(lang, 'Instant Commission Status', 'فوری کمیشن اسٹیٹس')}
+                    </label>
+                    <select
+                      value={localSettings.instant_commission_enabled}
+                      onChange={(e) =>
+                        setLocalSettings((s) => ({ ...s, instant_commission_enabled: e.target.value }))
+                      }
+                      className={`w-full px-3 py-2 rounded-xl border font-bold text-xs ${
+                        localSettings.instant_commission_enabled === '1'
+                          ? 'border-amber-400 bg-amber-50 text-amber-950'
+                          : 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                      }`}
+                    >
+                      <option value="0">{tr(lang, 'OFF — FREE Instant Rides (0%)', 'آف — فوری رائیڈ مفت (0%)')}</option>
+                      <option value="1">{tr(lang, 'ON — Charge Commission', 'آن — کمیشن وصول کریں')}</option>
+                    </select>
+                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
+                      {tr(lang, 'Turn OFF to keep Instant 0% FREE', 'آف رکھنے پر فوری سواریاں مفت ہوں گی')}
+                    </span>
+                  </div>
+
                   <div>
                     <label className="block text-zinc-700 font-semibold mb-1">
                       {tr(lang, 'Min Partner Wallet (PKR)', 'کم از کم والیٹ حد (روپے)')}

@@ -483,11 +483,18 @@ const KNOWN_PK_LANDMARKS: Array<{
     lng: 73.1628,
   },
   {
-    keywords: ['ghauri town', 'ghouri town', 'غوری ٹاؤن'],
+    keywords: ['ghauri town', 'ghouri town', 'ghori town', 'غوری ٹاؤن', 'گوری ٹاؤن', 'گھوڑی ٹاؤن', 'گھوری ٹاؤن'],
     searchHint: 'Ghauri Town Islamabad',
     label: 'Ghauri Town, Islamabad',
-    lat: 33.6386,
-    lng: 73.1198,
+    lat: 33.6185,
+    lng: 73.133,
+  },
+  {
+    keywords: ['ghauri town phase 1', 'ghauri phase 1', 'غوری ٹاؤن فیز 1'],
+    searchHint: 'Ghauri Town Phase 1 Islamabad',
+    label: 'Ghauri Town Phase 1, Islamabad',
+    lat: 33.6205,
+    lng: 73.1215,
   },
   {
     keywords: ['barakahu', 'bhara kahu', 'bara kahu', 'بارہ کہو'],
@@ -790,6 +797,132 @@ const KNOWN_PK_LANDMARKS: Array<{
     lat: 33.9912,
     lng: 71.4488,
   },
+  {
+    keywords: ['university road peshawar', 'saddar peshawar', 'پشاور یونیورسٹی روڈ'],
+    searchHint: 'University Road Saddar Peshawar',
+    label: 'University Road / Saddar, Peshawar',
+    lat: 34.0083,
+    lng: 71.5055,
+  },
+  {
+    keywords: ['cantt multan', 'bosan road', 'ملتان کینٹ'],
+    searchHint: 'Cantt Bosan Road Multan',
+    label: 'Cantt / Bosan Road, Multan',
+    lat: 30.1978,
+    lng: 71.4697,
+  },
+  {
+    keywords: ['d ground', 'peoples colony faisalabad', 'ڈی گراؤنڈ فیصل آباد'],
+    searchHint: 'D Ground Peoples Colony Faisalabad',
+    label: 'D Ground / Peoples Colony, Faisalabad',
+    lat: 31.4108,
+    lng: 73.1072,
+  },
+  {
+    keywords: ['quetta', 'jinnah road quetta', 'کوئٹہ'],
+    searchHint: 'Jinnah Road Cantt Quetta',
+    label: 'Jinnah Road / Cantt, Quetta',
+    lat: 30.1841,
+    lng: 67.0014,
+  },
+  {
+    keywords: ['gujranwala', 'گوجرانوالہ'],
+    searchHint: 'Satellite Town Gujranwala',
+    label: 'Satellite Town / GT Road, Gujranwala',
+    lat: 32.1617,
+    lng: 74.1883,
+  },
+  {
+    keywords: ['sialkot', 'سیالکوٹ'],
+    searchHint: 'Cantt Paris Road Sialkot',
+    label: 'Cantt / Paris Road, Sialkot',
+    lat: 32.4972,
+    lng: 74.5361,
+  },
+  {
+    keywords: ['hyderabad', 'latifabad', 'qasimabad', 'حیدرآباد'],
+    searchHint: 'Latifabad Qasimabad Hyderabad',
+    label: 'Latifabad / Qasimabad, Hyderabad',
+    lat: 25.3792,
+    lng: 68.3683,
+  },
+  {
+    keywords: ['abbottabad', 'ایبٹ آباد'],
+    searchHint: 'Mansehra Road Supply Abbottabad',
+    label: 'Mansehra Road / Supply, Abbottabad',
+    lat: 34.1688,
+    lng: 73.2215,
+  },
+  {
+    keywords: ['bahawalpur', 'بہاولپور'],
+    searchHint: 'Model Town Bahawalpur',
+    label: 'Model Town / University Chowk, Bahawalpur',
+    lat: 29.3956,
+    lng: 71.6836,
+  },
+  {
+    keywords: ['sargodha', 'سرگودھا'],
+    searchHint: 'Satellite Town Sargodha',
+    label: 'Satellite Town, Sargodha',
+    lat: 32.074,
+    lng: 72.6861,
+  },
+  {
+    keywords: ['sukkur', 'سکھر'],
+    searchHint: 'Barrage Road Sukkur',
+    label: 'Barrage Road / Military Road, Sukkur',
+    lat: 27.7052,
+    lng: 68.8574,
+  },
+  {
+    keywords: ['mardan', 'مردان'],
+    searchHint: 'Bank Road Mardan',
+    label: 'Bank Road, Mardan',
+    lat: 34.1986,
+    lng: 72.0404,
+  },
+  {
+    keywords: ['swat', 'mingora', 'سوات', 'مینگورہ'],
+    searchHint: 'Mingora Swat',
+    label: 'Mingora, Swat',
+    lat: 34.7717,
+    lng: 72.36,
+  },
+  {
+    keywords: ['wah cantt', 'taxila', 'واہ کینٹ', 'ٹیکسلا'],
+    searchHint: 'Wah Cantt Taxila',
+    label: 'Wah Cantt / Taxila',
+    lat: 33.766,
+    lng: 72.7511,
+  },
+  {
+    keywords: ['mirpur', 'میرپور'],
+    searchHint: 'Sector F-1 Mirpur Azad Kashmir',
+    label: 'Sector F-1, Mirpur AJK',
+    lat: 33.148,
+    lng: 73.7537,
+  },
+  {
+    keywords: ['muzaffarabad', 'مظفرآباد'],
+    searchHint: 'Chehla Bank Square Muzaffarabad',
+    label: 'Chehla / Bank Square, Muzaffarabad',
+    lat: 34.3553,
+    lng: 73.4769,
+  },
+  {
+    keywords: ['khanna dak', 'کھنہ ڈاک'],
+    searchHint: 'Khanna Dak Islamabad',
+    label: 'Khanna Dak, Islamabad',
+    lat: 33.6355,
+    lng: 73.1205,
+  },
+  {
+    keywords: ['tarlai', 'tarlai kalan', 'ترلائی'],
+    searchHint: 'Tarlai Kalan Islamabad',
+    label: 'Tarlai Kalan, Islamabad',
+    lat: 33.6421,
+    lng: 73.1388,
+  },
 ];
 
 export function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -857,21 +990,52 @@ function getApiBaseUrl(): string {
   return (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
 }
 
+const VOICE_GPS_STORAGE_KEY = 'pr_last_gps_coords';
+
+export function getStoredLastGpsCoords(): { lat: number; lng: number } | null {
+  try {
+    const raw =
+      (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(VOICE_GPS_STORAGE_KEY)) ||
+      (typeof localStorage !== 'undefined' && localStorage.getItem(VOICE_GPS_STORAGE_KEY));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { lat?: number; lng?: number };
+    if (isValidFiniteCoord(parsed?.lat, parsed?.lng)) {
+      return { lat: Number(parsed.lat), lng: Number(parsed.lng) };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function persistLastGpsCoords(lat: number, lng: number): void {
+  if (!isValidFiniteCoord(lat, lng)) return;
+  try {
+    const payload = JSON.stringify({ lat, lng, ts: Date.now() });
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(VOICE_GPS_STORAGE_KEY, payload);
+    if (typeof localStorage !== 'undefined') localStorage.setItem(VOICE_GPS_STORAGE_KEY, payload);
+  } catch {
+    // ignore
+  }
+}
+
 export async function getCurrentGpsPosition(
   cachedGps?: { lat: number; lng: number } | null
 ): Promise<{ lat: number; lng: number } | null> {
   if (cachedGps && isValidFiniteCoord(cachedGps.lat, cachedGps.lng)) {
+    persistLastGpsCoords(cachedGps.lat, cachedGps.lng);
     return { lat: cachedGps.lat, lng: cachedGps.lng };
   }
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    return null;
+    return getStoredLastGpsCoords();
   }
   return await new Promise<{ lat: number; lng: number } | null>((resolve) => {
     let settled = false;
     const finish = (val: { lat: number; lng: number } | null) => {
       if (settled) return;
       settled = true;
-      resolve(val);
+      if (val) persistLastGpsCoords(val.lat, val.lng);
+      resolve(val || getStoredLastGpsCoords());
     };
     const timer = window.setTimeout(() => finish(null), 3200);
     navigator.geolocation.getCurrentPosition(
@@ -894,6 +1058,7 @@ export async function getCurrentGpsPosition(
 
 export async function reverseGeocodeCoordinates(lat: number, lng: number): Promise<string> {
   if (!isValidFiniteCoord(lat, lng)) return 'Current GPS Location';
+  persistLastGpsCoords(lat, lng);
   try {
     const baseUrl = getApiBaseUrl();
     const res = await fetch(`${baseUrl}/api/map/reverse?lat=${lat}&lng=${lng}`, {
@@ -915,7 +1080,7 @@ export async function reverseGeocodeCoordinates(lat: number, lng: number): Promi
   for (const lm of KNOWN_PK_LANDMARKS) {
     const d = haversineDistanceKm(lat, lng, lm.lat, lm.lng);
     if (d <= 2.5 && (!closest || d < closest.dist)) {
-      closest = { label: `Near ${lm.label}`, dist: d };
+      closest = { label: d <= 0.85 ? lm.label : `Near ${lm.label}`, dist: d };
     }
   }
   if (closest) return closest.label;
@@ -1027,7 +1192,9 @@ export function normalizePakistanPlaceQuery(rawQuery: string): string {
   s = replaceUrduBoundaryWord(s, 'انکلیو', 'Enclave');
   s = replaceUrduBoundaryWord(s, 'اسکیم|سکیم', 'Scheme');
 
-  // Major Pakistani city names in Urdu
+  // Major Pakistani areas & cities in Urdu (including Burma Town & Ghauri Town phonetic variants)
+  s = replaceUrduBoundaryWord(s, 'برما\\s*ٹاؤن|برما\\s*ٹاون', 'Burma Town');
+  s = replaceUrduBoundaryWord(s, '(?:غوری|گوری|گھوڑی|گھوری)\\s*(?:ٹاؤن|ٹاون)', 'Ghauri Town');
   s = replaceUrduBoundaryWord(s, 'اسلام\\s*آباد|اسلام\\s*اباد', 'Islamabad');
   s = replaceUrduBoundaryWord(s, 'راولپنڈی|پنڈی', 'Rawalpindi');
   s = replaceUrduBoundaryWord(s, 'لاہور', 'Lahore');
@@ -1035,6 +1202,22 @@ export function normalizePakistanPlaceQuery(rawQuery: string): string {
   s = replaceUrduBoundaryWord(s, 'پشاور', 'Peshawar');
   s = replaceUrduBoundaryWord(s, 'ملتان', 'Multan');
   s = replaceUrduBoundaryWord(s, 'فیصل\\s*آباد|فیصل\\s*اباد', 'Faisalabad');
+  s = replaceUrduBoundaryWord(s, 'کوئٹہ', 'Quetta');
+  s = replaceUrduBoundaryWord(s, 'گوجرانوالہ', 'Gujranwala');
+  s = replaceUrduBoundaryWord(s, 'سیالکوٹ', 'Sialkot');
+  s = replaceUrduBoundaryWord(s, 'حیدر\\s*آباد|حیدر\\s*اباد', 'Hyderabad');
+  s = replaceUrduBoundaryWord(s, 'ایبٹ\\s*آباد|ایبٹ\\s*اباد', 'Abbottabad');
+  s = replaceUrduBoundaryWord(s, 'بہاولپور', 'Bahawalpur');
+  s = replaceUrduBoundaryWord(s, 'سرگودھا', 'Sargodha');
+  s = replaceUrduBoundaryWord(s, 'سکھر', 'Sukkur');
+  s = replaceUrduBoundaryWord(s, 'مردان', 'Mardan');
+  s = replaceUrduBoundaryWord(s, 'سوات|مینگورہ', 'Swat');
+  s = replaceUrduBoundaryWord(s, 'واہ\\s*کینٹ', 'Wah Cantt');
+  s = replaceUrduBoundaryWord(s, 'ٹیکسلا', 'Taxila');
+  s = replaceUrduBoundaryWord(s, 'میرپور', 'Mirpur');
+  s = replaceUrduBoundaryWord(s, 'مظفر\\s*آباد|مظفر\\s*اباد', 'Muzaffarabad');
+  s = replaceUrduBoundaryWord(s, 'گلگت', 'Gilgit');
+  s = replaceUrduBoundaryWord(s, 'سکردو', 'Skardu');
 
   // Phonetic Roman-Urdu spelling fixes for Bahria
   s = s.replace(/\b(behria|behrria|bariya|bahriya)\s+enclave\b/gi, 'Bahria Enclave');
@@ -1123,7 +1306,7 @@ export async function resolvePakistanPlaceQuery(
   const isInsidePakistan = (lat: number, lng: number) =>
     isValidFiniteCoord(lat, lng) && lat >= 23.5 && lat <= 37.3 && lng >= 60.8 && lng <= 77.6;
 
-  // Detect explicit city mention so Islamabad/Rawalpindi queries NEVER jump to Karachi/Lahore
+  // Detect explicit city mention across ALL of Pakistan so queries stay anchored to the right city
   const mentionedCities: string[] = [];
   if (/rawalpindi|pindi|راولپنڈی|پنڈی/i.test(normLower)) mentionedCities.push('rawalpindi', 'islamabad');
   if (/islamabad|isb|اسلام آباد/i.test(normLower)) mentionedCities.push('islamabad', 'rawalpindi');
@@ -1132,6 +1315,30 @@ export async function resolvePakistanPlaceQuery(
   if (/peshawar|پشاور/i.test(normLower)) mentionedCities.push('peshawar');
   if (/multan|ملتان/i.test(normLower)) mentionedCities.push('multan');
   if (/faisalabad|فیصل آباد/i.test(normLower)) mentionedCities.push('faisalabad');
+  if (/quetta|کوئٹہ/i.test(normLower)) mentionedCities.push('quetta');
+  if (/gujranwala|گوجرانوالہ/i.test(normLower)) mentionedCities.push('gujranwala');
+  if (/sialkot|سیالکوٹ/i.test(normLower)) mentionedCities.push('sialkot');
+  if (/hyderabad|حیدرآباد/i.test(normLower)) mentionedCities.push('hyderabad');
+  if (/abbottabad|ایبٹ آباد/i.test(normLower)) mentionedCities.push('abbottabad');
+  if (/bahawalpur|بہاولپور/i.test(normLower)) mentionedCities.push('bahawalpur');
+  if (/sargodha|سرگودھا/i.test(normLower)) mentionedCities.push('sargodha');
+  if (/sukkur|سکھر/i.test(normLower)) mentionedCities.push('sukkur');
+  if (/mardan|مردان/i.test(normLower)) mentionedCities.push('mardan');
+  if (/swat|mingora|سوات/i.test(normLower)) mentionedCities.push('swat', 'mingora');
+  if (/wah\s*cantt|taxila|واہ|ٹیکسلا/i.test(normLower)) mentionedCities.push('wah', 'taxila');
+  if (/mirpur|میرپور/i.test(normLower)) mentionedCities.push('mirpur');
+  if (/muzaffarabad|مظفرآباد/i.test(normLower)) mentionedCities.push('muzaffarabad');
+  if (/gilgit|گلگت/i.test(normLower)) mentionedCities.push('gilgit');
+  if (/skardu|سکردو/i.test(normLower)) mentionedCities.push('skardu');
+  if (/gujrat|گجرات/i.test(normLower)) mentionedCities.push('gujrat');
+  if (/jhelum|جہلم/i.test(normLower)) mentionedCities.push('jhelum');
+  if (/sahiwal|ساہیوال/i.test(normLower)) mentionedCities.push('sahiwal');
+  if (/okara|اوکاڑہ/i.test(normLower)) mentionedCities.push('okara');
+  if (/rahim\s*yar\s*khan|ryk|رحیم یار خان/i.test(normLower)) mentionedCities.push('rahim yar khan');
+  if (/dera\s*ghazi\s*khan|dg\s*khan/i.test(normLower)) mentionedCities.push('dera ghazi khan');
+  if (/larkana|لاڑکانہ/i.test(normLower)) mentionedCities.push('larkana');
+  if (/nawabshah|نواب شاہ/i.test(normLower)) mentionedCities.push('nawabshah');
+  if (/gwadar|گوادر/i.test(normLower)) mentionedCities.push('gwadar');
 
   // Extract explicit phase / sector / scheme / sub-location qualifiers so generic landmarks NEVER override them
   const explicitPhaseMatch = normLower.match(/\bphase\s*(\d+[a-z]?)\b/i);
@@ -1222,10 +1429,14 @@ export async function resolvePakistanPlaceQuery(
 
   try {
     const baseUrl = getApiBaseUrl();
-    const biasParams =
+    const effectiveBias =
       fallbackGps && isInsidePakistan(fallbackGps.lat, fallbackGps.lng)
-        ? `&lat=${fallbackGps.lat}&lng=${fallbackGps.lng}`
-        : '&lat=33.6844&lng=73.0479';
+        ? fallbackGps
+        : getStoredLastGpsCoords();
+    const biasParams =
+      effectiveBias && isInsidePakistan(effectiveBias.lat, effectiveBias.lng)
+        ? `&lat=${effectiveBias.lat}&lng=${effectiveBias.lng}`
+        : '';
     const res = await fetch(
       `${baseUrl}/api/map/search?q=${encodeURIComponent(searchQuery)}${biasParams}`,
       { signal: AbortSignal.timeout(7500) }
