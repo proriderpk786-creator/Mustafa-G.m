@@ -44,7 +44,6 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
   const speechRecRef = useRef<any>(null);
   const speechCapturedRef = useRef<boolean>(false);
   const lastInterimRef = useRef<string>('');
-  const interimCommitTimerRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const vadTimerRef = useRef<number | null>(null);
@@ -55,15 +54,7 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
     onListeningChange?.(active);
   };
 
-  const clearInterimTimer = () => {
-    if (interimCommitTimerRef.current !== null) {
-      window.clearTimeout(interimCommitTimerRef.current);
-      interimCommitTimerRef.current = null;
-    }
-  };
-
   const stopSpeechRec = () => {
-    clearInterimTimer();
     if (speechRecRef.current) {
       try {
         speechRecRef.current.onresult = null;
@@ -131,7 +122,6 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
     const clean = String(raw || '').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim();
     if (!clean || speechCapturedRef.current) return false;
     speechCapturedRef.current = true;
-    clearInterimTimer();
     onTranscript(clean);
     return true;
   };
@@ -139,6 +129,7 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
   const handleToggle = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
     if (recording) {
+      // If user taps stop manually while we already have interim text, use it immediately
       const pendingInterim = lastInterimRef.current.trim();
       stopRecorderSafely();
       if (pendingInterim && !speechCapturedRef.current) {
@@ -149,7 +140,6 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
 
     speechCapturedRef.current = false;
     lastInterimRef.current = '';
-    clearInterimTimer();
 
     const SpeechRec =
       typeof window !== 'undefined'
@@ -170,30 +160,17 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
       return;
     }
 
-    const startMediaRecorderBackup = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
-        });
-        return stream;
-      } catch {
-        return null;
-      }
-    };
-
-    // 1. Primary on Android & Chrome: EXCLUSIVE Web Speech API (never let getUserMedia steal hardware mic focus!)
+    // 1. Start fast live Web Speech API in parallel when available for instant response + live interim text
+    let speechOnlyMode = !hasMediaRecorder;
     if (SpeechRec) {
       try {
         const rec = new SpeechRec();
+        // en-PK handles Pakistani English + Roman Urdu sector/landmark names ("PWD", "F-10", "Bahria") cleanly;
+        // ur-PK handles full Urdu speech cleanly.
         rec.lang = lang === 'ur' ? 'ur-PK' : 'en-PK';
         rec.interimResults = true;
         rec.continuous = false;
-        rec.maxAlternatives = 5;
+        rec.maxAlternatives = 3;
         speechRecRef.current = rec;
 
         rec.onresult = (ev: any) => {
@@ -212,16 +189,6 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
           if (interimText) {
             lastInterimRef.current = interimText;
             onInterimTranscript?.(interimText);
-            // Fast silence-commit: if user pauses 1.05s after speaking a place name, commit immediately!
-            clearInterimTimer();
-            if (autoStopOnSilence) {
-              interimCommitTimerRef.current = window.setTimeout(() => {
-                if (!speechCapturedRef.current && lastInterimRef.current.trim()) {
-                  deliverTranscript(lastInterimRef.current);
-                  stopRecorderSafely();
-                }
-              }, 1050);
-            }
           }
           if (finalText) {
             lastInterimRef.current = finalText;
@@ -232,60 +199,61 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
           }
         };
 
-        rec.onerror = (ev: any) => {
-          const errCode = String(ev?.error || '');
+        rec.onerror = () => {
           speechRecRef.current = null;
-          clearInterimTimer();
-          if (lastInterimRef.current.trim()) {
-            deliverTranscript(lastInterimRef.current);
+          if (speechOnlyMode) {
             emitListening(false);
-            return;
+            if (lastInterimRef.current.trim()) {
+              deliverTranscript(lastInterimRef.current);
+            } else {
+              onError?.(
+                tr(
+                  lang,
+                  'Could not hear clearly — tap mic & speak closer.',
+                  'آواز واضح نہیں سنی جا سکی — مائیک دبا کر قریب سے بولیں۔'
+                )
+              );
+            }
           }
-          if (errCode === 'not-allowed' || errCode === 'permission-denied') {
-            emitListening(false);
-            onError?.(
-              tr(
-                lang,
-                'Microphone permission denied. Please allow mic access.',
-                'مائیک کی اجازت بند ہے — براہِ کرم مائیک آن کریں۔'
-              )
-            );
-            return;
-          }
-          emitListening(false);
-          onError?.(
-            tr(
-              lang,
-              'Could not hear clearly — tap mic and speak place name clearly.',
-              'آواز واضح نہیں سنی گئی — مائیک دبا کر جگہ کا نام واضح بولیں۔'
-            )
-          );
         };
 
         rec.onend = () => {
           speechRecRef.current = null;
-          clearInterimTimer();
           if (!speechCapturedRef.current && lastInterimRef.current.trim()) {
-            deliverTranscript(lastInterimRef.current);
+            if (deliverTranscript(lastInterimRef.current)) {
+              stopRecorderSafely();
+              return;
+            }
           }
-          emitListening(false);
+          if (speechOnlyMode) {
+            emitListening(false);
+          }
         };
 
         rec.start();
-        emitListening(true);
-        return;
+        if (speechOnlyMode) {
+          emitListening(true);
+          return;
+        }
       } catch {
         speechRecRef.current = null;
-        // Fall through to MediaRecorder backup if SpeechRecognition fails to start
+        if (speechOnlyMode) {
+          emitListening(false);
+          return;
+        }
       }
     }
 
-    // 2. Fallback for browsers without Web Speech API: MediaRecorder + /api/ai/transcribe
+    // 2. High-gain MediaRecorder with autoGainControl + Gemini /api/ai/transcribe backup
     try {
-      const stream = await startMediaRecorderBackup();
-      if (!stream) {
-        throw new Error('mic_denied');
-      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       streamRef.current = stream;
       chunksRef.current = [];
       const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -445,6 +413,7 @@ export const VoiceTranscribeButton: React.FC<VoiceTranscribeButtonProps> = ({
       stopTracks();
       if (speechRecRef.current) {
         // Keep Web Speech running if getUserMedia failed while SpeechRecognition is active
+        speechOnlyMode = true;
         emitListening(true);
         return;
       }

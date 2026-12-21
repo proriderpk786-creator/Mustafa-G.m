@@ -21,12 +21,12 @@ import {
 } from 'lucide-react';
 import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { MapFocusTarget, StreetMap } from '../../components/StreetMap';
-import { useFirebase, type InstantOfferCloud } from '../../contexts/FirebaseContext';
+import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import type { Booking, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
-import { apiRequest, getRoleToken, isExpressBackendKnownOffline, isLocalOnlySessionToken } from '../../utils/api';
+import { apiRequest } from '../../utils/api';
 import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
 import { getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
 import { formatShortCaptainName } from '../../utils/mapVehicleSvg';
@@ -46,10 +46,8 @@ interface NearbyDriver {
 
 interface UnifiedCaptainOffer {
   id: string;
-  source: 'offer' | 'application' | 'cloud_offer';
-  partnerId?: string;
+  source: 'offer' | 'application';
   partnerName: string;
-  partnerPhone?: string;
   partnerAvatarUrl?: string | null;
   partnerRating: number;
   vehicleName: string;
@@ -98,17 +96,11 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   onBoostFare,
   onRefreshBookings,
 }) => {
-  const {
-    onlinePartners,
-    subscribeInstantOffersForRide,
-    acceptInstantOfferInFirestore,
-    rejectInstantOfferInFirestore,
-  } = useFirebase();
+  const { onlinePartners } = useFirebase();
   const { passengerHomeStyle } = useTheme();
   const isExpressMode = passengerHomeStyle === 'map_express';
   const toast = useToast();
   const [partnerMarkers, setPartnerMarkers] = useState<NearbyDriver[]>([]);
-  const [cloudOffers, setCloudOffers] = useState<InstantOfferCloud[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_SEARCH_SECONDS);
   const [isTimedOut, setIsTimedOut] = useState(false);
   const [currentFare, setCurrentFare] = useState(
@@ -122,59 +114,21 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
   const prevOffersCountRef = useRef<number>(0);
 
-  // Real-time Firestore subscription for captain counter-offers on this ride
-  useEffect(() => {
-    if (!booking?.id) {
-      setCloudOffers([]);
-      return;
-    }
-    const unsub = subscribeInstantOffersForRide(booking.id, (offers) => {
-      setCloudOffers(Array.isArray(offers) ? offers : []);
-    });
-    return () => {
-      unsub();
-    };
-  }, [booking?.id, subscribeInstantOffersForRide]);
-
-  // Merge Firestore live offers + backend offers + pending captain applications so NO incoming offer is ever missed
+  // Merge both counter-offers (booking.offers) and pending captain applications so NO incoming offer is ever missed
   const incomingOffers = useMemo<UnifiedCaptainOffer[]>(() => {
     const list: UnifiedCaptainOffer[] = [];
     const seen = new Set<string>();
-    for (const co of cloudOffers) {
-      if (!co || co.status !== 'pending' || co.senderRole === 'passenger') continue;
-      const key = `cloud:${co.partnerId || co.id}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push({
-        id: co.id || co.partnerId,
-        source: 'cloud_offer',
-        partnerId: co.partnerId,
-        partnerName: co.partnerName || tr(lang, 'Pro Captain', 'پرو کیپٹن'),
-        partnerPhone: co.partnerPhone || undefined,
-        partnerAvatarUrl: null,
-        partnerRating: 4.9,
-        vehicleName: co.partnerVehicleName || booking.vehicle_category_name || 'Verified Vehicle',
-        vehicleNumber: co.partnerVehicleNumber || undefined,
-        amountPkr: Number(co.amountPkr || booking.proposed_fare_pkr || currentFare),
-        etaMin: 4,
-        note: co.message || undefined,
-      });
-    }
-
     const rawOffers = Array.isArray(booking.offers)
       ? booking.offers.filter((o: any) => o && (o.status === 'pending' || !o.status))
       : [];
     for (const o of rawOffers) {
       const id = String(o.id || '');
-      const partnerKey = o.partner_id ? `cloud:${o.partner_id}` : '';
-      if (!id || seen.has(id) || (partnerKey && seen.has(partnerKey))) continue;
+      if (!id || seen.has(id)) continue;
       seen.add(id);
       list.push({
         id,
         source: 'offer',
-        partnerId: o.partner_id || undefined,
         partnerName: o.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن'),
-        partnerPhone: (o as any).partner_phone || undefined,
         partnerAvatarUrl: o.partner_avatar_url || null,
         partnerRating: Number(o.partner_rating || 4.9),
         vehicleName: o.partner_vehicle_name || booking.vehicle_category_name || 'Verified Vehicle',
@@ -195,7 +149,6 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       list.push({
         id,
         source: 'application',
-        partnerId: app.partner_id || undefined,
         partnerName: app.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن'),
         partnerAvatarUrl: (app as any).partner_avatar_url || null,
         partnerRating: Number((app as any).partner_rating || 4.9),
@@ -207,7 +160,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       });
     }
     return list;
-  }, [cloudOffers, booking.offers, booking.applications, booking.vehicle_category_name, booking.proposed_fare_pkr, currentFare, lang]);
+  }, [booking.offers, booking.applications, booking.vehicle_category_name, booking.proposed_fare_pkr, currentFare, lang]);
 
   // Announce newly arrived captain offers immediately
   useEffect(() => {
@@ -227,30 +180,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const handleAcceptOffer = async (item: UnifiedCaptainOffer) => {
     setOfferBusyId(item.id);
     try {
-      const passengerTk = getRoleToken('passenger');
-      const preferCloud =
-        item.source === 'cloud_offer' ||
-        isExpressBackendKnownOffline() ||
-        isLocalOnlySessionToken(passengerTk);
-
-      if (preferCloud && item.partnerId) {
-        const ok = await acceptInstantOfferInFirestore(booking.id, {
-          partnerId: item.partnerId,
-          partnerName: item.partnerName,
-          partnerPhone: item.partnerPhone,
-          partnerVehicleName: item.vehicleName,
-          partnerVehicleNumber: item.vehicleNumber,
-          partnerSelfieUrl: item.partnerAvatarUrl || undefined,
-          amountPkr: item.amountPkr,
-        });
-        if (!ok && !isExpressBackendKnownOffline()) {
-          await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
-            method: 'POST',
-            role: 'passenger',
-            body: { offerId: item.id },
-          });
-        }
-      } else if (item.source === 'application') {
+      if (item.source === 'application') {
         await apiRequest(`/api/passenger/bookings/${booking.id}/accept-application`, {
           method: 'POST',
           role: 'passenger',
@@ -262,16 +192,6 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           role: 'passenger',
           body: { offerId: item.id },
         });
-        if (item.partnerId) {
-          void acceptInstantOfferInFirestore(booking.id, {
-            partnerId: item.partnerId,
-            partnerName: item.partnerName,
-            partnerPhone: item.partnerPhone,
-            partnerVehicleName: item.vehicleName,
-            partnerVehicleNumber: item.vehicleNumber,
-            amountPkr: item.amountPkr,
-          }).catch(() => {});
-        }
       }
       toast.success(tr(lang, 'Captain offer accepted! Your ride is confirmed.', 'کیپٹن کی آفر قبول کر لی گئی! آپ کی رائیڈ کنفرم ہو گئی۔'));
       await onRefreshBookings();
@@ -285,15 +205,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const handleRejectOffer = async (item: UnifiedCaptainOffer) => {
     setOfferBusyId(item.id);
     try {
-      const passengerTk = getRoleToken('passenger');
-      const preferCloud =
-        item.source === 'cloud_offer' ||
-        isExpressBackendKnownOffline() ||
-        isLocalOnlySessionToken(passengerTk);
-
-      if (preferCloud && item.partnerId) {
-        await rejectInstantOfferInFirestore(booking.id, item.partnerId);
-      } else if (item.source === 'application') {
+      if (item.source === 'application') {
         await apiRequest(`/api/passenger/bookings/${booking.id}/reject-application`, {
           method: 'POST',
           role: 'passenger',
@@ -305,9 +217,6 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           role: 'passenger',
           body: { offerId: item.id },
         });
-        if (item.partnerId) {
-          void rejectInstantOfferInFirestore(booking.id, item.partnerId).catch(() => {});
-        }
       }
       toast.info(tr(lang, 'Offer declined.', 'آفر مسترد کر دی گئی۔'));
       await onRefreshBookings();
@@ -330,9 +239,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     [booking.vehicle_category_id, booking.vehicle_category_name, lang]
   );
 
-  // Fetch real online drivers within geographic reach & matching vehicle family (skipped when Railway offline — Firestore onlinePartners streams live)
+  // Fetch real online drivers within geographic reach & matching vehicle family
   const fetchNearbyDrivers = useCallback(async () => {
-    if (isExpressBackendKnownOffline()) return;
     try {
       const q = new URLSearchParams();
       if (Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)) {
@@ -343,9 +251,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         q.set('vehicleCategoryId', booking.vehicle_category_id);
       }
       q.set('radiusKm', '30');
-      const res = await apiRequest<{ drivers: NearbyDriver[] }>(`/api/drivers/nearby?${q.toString()}`, {
-        timeoutMs: 3000,
-      });
+      const res = await apiRequest<{ drivers: NearbyDriver[] }>(`/api/drivers/nearby?${q.toString()}`);
       if (res && Array.isArray(res.drivers)) {
         setPartnerMarkers(res.drivers);
       }
@@ -363,7 +269,6 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
 
   useEffect(() => {
     const syncInterval = setInterval(() => {
-      if (isExpressBackendKnownOffline()) return;
       void onRefreshBookings();
     }, 3000);
     return () => clearInterval(syncInterval);

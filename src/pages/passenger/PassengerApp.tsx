@@ -1619,41 +1619,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     }
   }, [token, authReady, loadAll, loadDemand]);
 
+  // Real-time cloud sync when partner accepts or progresses a ride in Firestore
   useEffect(() => {
-    const onLocalCancel = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ bookingId?: string; reasonCode?: string; reasonText?: string }>)?.detail;
-      const cancelId = detail?.bookingId;
-      if (!cancelId) return;
-      setBookings((prev) =>
-        (Array.isArray(prev) ? prev : []).map((b) =>
-          b.id === cancelId
-            ? {
-                ...b,
-                status: 'cancelled',
-                cancelled_by_role: 'passenger',
-                cancellation_reason: detail?.reasonText || detail?.reasonCode || b.cancellation_reason || '',
-              }
-            : b
-        )
-      );
-    };
-    window.addEventListener('pr:booking-cancelled-locally', onLocalCancel);
-    return () => window.removeEventListener('pr:booking-cancelled-locally', onLocalCancel);
-  }, []);
-
-  // Real-time cloud sync when partner accepts/progresses OR admin clears/deletes a ride in Firestore
-  useEffect(() => {
-    if (!token || !ridesSyncReady) return;
-    const cloudMapped = Array.isArray(myPassengerRides) ? myPassengerRides.map(mapAvailableRideToBooking) : [];
-    const cloudIds = new Set(cloudMapped.map((cb) => cb.id));
+    if (!token || !Array.isArray(myPassengerRides) || myPassengerRides.length === 0) return;
+    const cloudMapped = myPassengerRides.map(mapAvailableRideToBooking);
     const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
     const nowMs = Date.now();
-    const isVerifiedCloud = Boolean(firebaseUser?.emailVerified);
-
     for (const cb of cloudMapped) {
       if (storageUid) saveLocalPassengerBooking(cb, storageUid);
       if (
-        isVerifiedCloud &&
+        firebaseUser?.emailVerified &&
         ['searching', 'negotiating'].includes(String(cb.status || '').toLowerCase()) &&
         !cb.partner_id &&
         isPassengerRideRetentionExpired(cb, nowMs) &&
@@ -1663,35 +1638,6 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         void deleteAvailableRideInFirestore(cb.id).catch(() => false);
       }
     }
-
-    // If cloud is verified & synced, purge any stale open/active rides that Admin cleared or deleted from Firestore
-    const isDeletedFromCloud = (b: Booking): boolean => {
-      if (!isVerifiedCloud || !b?.id || !b.id.startsWith('BK-')) return false;
-      if (cloudIds.has(b.id)) return false;
-      if (['completed', 'cancelled'].includes(String(b.status || '').toLowerCase())) return false;
-      const createdMs = b.created_at ? new Date(b.created_at).getTime() : 0;
-      // Allow a 12-second grace window for a brand-new booking currently being written to Firestore
-      return !createdMs || nowMs - createdMs > 12_000;
-    };
-
-    if (isVerifiedCloud && storageUid) {
-      try {
-        const key = getLocalPassengerBookingsKey(storageUid);
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          const existing = JSON.parse(raw) as Booking[];
-          if (Array.isArray(existing)) {
-            const cleaned = existing.filter((b) => !isDeletedFromCloud(b));
-            if (cleaned.length !== existing.length) {
-              localStorage.setItem(key, JSON.stringify(cleaned));
-            }
-          }
-        }
-      } catch {
-        // ignore storage errors
-      }
-    }
-
     setBookings((prev) => {
       const prevList = Array.isArray(prev) ? prev : [];
       const prevConfirmedIds = new Set(
@@ -1699,7 +1645,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       );
       const map = new Map<string, Booking>();
       for (const b of prevList) {
-        if (b?.id && !isDeletedFromCloud(b)) map.set(b.id, b);
+        if (b?.id) map.set(b.id, b);
       }
       for (const cb of cloudMapped) {
         if (!cb?.id) continue;
@@ -1726,16 +1672,47 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       }
       return next;
     });
+  }, [myPassengerRides, token, firebaseUser?.uid, firebaseUser?.emailVerified, user?.firebase_uid, user?.id, lang, deleteAvailableRideInFirestore]);
+
+  // Auto-republish queued local open bookings to Firestore once verified Firebase auth & listener are ready
+  useEffect(() => {
+    if (!token || !authReady || !firebaseUser?.emailVerified || !ridesSyncReady) return;
+    const storageUid = resolveStorageUid(firebaseUser.uid, user?.id);
+    const localList = readLocalPassengerBookings(storageUid, [user?.id]);
+    const cloudIds = new Set((myPassengerRides || []).map((r) => r.id));
+
+    const queued = localList.filter(
+      (b) =>
+        b?.id &&
+        b.id.startsWith('BK-') &&
+        ['searching', 'negotiating'].includes(b.status) &&
+        !isPassengerRideRetentionExpired(b) &&
+        !cloudIds.has(b.id) &&
+        !republishedIdsRef.current.has(b.id)
+    );
+    if (queued.length === 0) return;
+
+    queued.forEach((b) => republishedIdsRef.current.add(b.id));
+    void Promise.allSettled(
+      queued.map((b) =>
+        publishAvailableRide({
+          ...b,
+          passenger_name: b.passenger_name || user?.full_name,
+          passenger_phone: b.passenger_phone || user?.phone,
+        })
+      )
+    );
   }, [
-    myPassengerRides,
-    ridesSyncReady,
     token,
+    authReady,
     firebaseUser?.uid,
     firebaseUser?.emailVerified,
-    user?.firebase_uid,
+    ridesSyncReady,
+    myPassengerRides,
     user?.id,
-    lang,
-    deleteAvailableRideInFirestore,
+    user?.full_name,
+    user?.phone,
+    publishAvailableRide,
   ]);
 
   // Real-time cloud sync for Passenger Wallet balance & top-up request statuses

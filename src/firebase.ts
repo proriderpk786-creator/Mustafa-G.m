@@ -122,10 +122,10 @@ export function markFirestoreOffline(reason: 'quota' | 'unavailable' | 'offline'
     } catch {
       // ignore storage unavailability
     }
-    if (!networkDisabledByFallback) {
-      networkDisabledByFallback = true;
-      void disableNetwork(db).catch(() => {});
-    }
+  }
+  if (!networkDisabledByFallback) {
+    networkDisabledByFallback = true;
+    void disableNetwork(db).catch(() => {});
   }
 }
 

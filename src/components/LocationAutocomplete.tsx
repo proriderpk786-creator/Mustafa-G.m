@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import { Clock, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import type { Language, MapPoint } from '../types';
-import { apiRequest, isExpressBackendKnownOffline } from '../utils/api';
+import { apiRequest } from '../utils/api';
 import {
   isGoogleClientMapsBlocked,
   isGoogleMapsEnabled,
@@ -40,7 +40,6 @@ interface LocationAutocompleteProps {
   lang?: Language;
   voiceSearchQuery?: string | null;
   dropdownDirection?: 'down' | 'up';
-  hideVoiceButton?: boolean;
 }
 
 interface SearchOption {
@@ -92,79 +91,12 @@ const PAKISTAN_LOCAL_AREAS: Array<{ label: string; lat: number; lng: number; max
   { label: 'Satellite Town, Rawalpindi', lat: 33.6368, lng: 73.0685, maxKm: 2.8 },
   { label: 'Saddar / Murree Road, Rawalpindi', lat: 33.5973, lng: 73.0479, maxKm: 2.8 },
   { label: 'Chaklala Scheme III, Rawalpindi', lat: 33.5882, lng: 73.0825, maxKm: 3.5 },
-  { label: 'Bahria Town Phase 1, Rawalpindi', lat: 33.5674, lng: 73.1292, maxKm: 2.5 },
-  { label: 'Bahria Town Phase 2, Rawalpindi', lat: 33.5625, lng: 73.1332, maxKm: 2.5 },
-  { label: 'Bahria Town Phase 3, Rawalpindi', lat: 33.5592, lng: 73.1295, maxKm: 2.5 },
   { label: 'Bahria Town Phase 4, Rawalpindi', lat: 33.5565, lng: 73.1225, maxKm: 3.2 },
-  { label: 'Bahria Town Phase 5, Rawalpindi', lat: 33.5515, lng: 73.1165, maxKm: 2.8 },
-  { label: 'Bahria Town Phase 6, Rawalpindi', lat: 33.5468, lng: 73.1112, maxKm: 2.8 },
   { label: 'Bahria Town Phase 7, Rawalpindi', lat: 33.5245, lng: 73.0972, maxKm: 3.8 },
   { label: 'Bahria Town Phase 8, Rawalpindi', lat: 33.4892, lng: 73.0885, maxKm: 5.5 },
-  { label: 'Bahria Enclave, Islamabad', lat: 33.6889, lng: 73.2145, maxKm: 4.0 },
-  { label: 'DHA Phase 1, Islamabad', lat: 33.5256, lng: 73.1035, maxKm: 3.2 },
-  { label: 'DHA Phase 2, Islamabad', lat: 33.5295, lng: 73.1534, maxKm: 3.8 },
-  { label: 'DHA Phase 5, Islamabad', lat: 33.5168, lng: 73.1872, maxKm: 3.8 },
-  { label: 'Giga Mall, DHA Phase 2, Islamabad', lat: 33.5218, lng: 73.1566, maxKm: 1.5 },
-  { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6215, lng: 73.1215, maxKm: 2.2 },
-  { label: 'Ghauri Town Phase 4 & 5, Islamabad', lat: 33.6118, lng: 73.1275, maxKm: 2.5 },
-  { label: 'Soan Gardens, Islamabad', lat: 33.5658, lng: 73.1518, maxKm: 2.8 },
-  { label: 'PWD Housing Society, Islamabad', lat: 33.5718, lng: 73.1448, maxKm: 2.5 },
-  { label: 'Gulberg Greens, Islamabad', lat: 33.6062, lng: 73.1592, maxKm: 4.5 },
-  { label: 'Khanna Pul, Islamabad', lat: 33.6338, lng: 73.1045, maxKm: 2.2 },
-  { label: 'Faizabad Interchange, Rawalpindi/Islamabad', lat: 33.6631, lng: 73.0827, maxKm: 2.2 },
-  { label: 'Blue Area, Islamabad', lat: 33.7082, lng: 73.0598, maxKm: 2.5 },
-  { label: 'Centaurus Mall, F-8, Islamabad', lat: 33.7077, lng: 73.0501, maxKm: 1.5 },
-  { label: 'PIMS Hospital, G-8, Islamabad', lat: 33.7024, lng: 73.0528, maxKm: 1.5 },
-  { label: 'Shifa International Hospital, H-8, Islamabad', lat: 33.6754, lng: 73.0672, maxKm: 1.5 },
-  { label: 'Islamabad International Airport', lat: 33.5490, lng: 72.8258, maxKm: 4.5 },
-  { label: 'Saddar, Rawalpindi', lat: 33.5973, lng: 73.0522, maxKm: 2.8 },
-  { label: 'Commercial Market, Satellite Town, Rawalpindi', lat: 33.6391, lng: 73.0715, maxKm: 2.2 },
-  { label: 'Chaklala Scheme 3, Rawalpindi', lat: 33.5914, lng: 73.0872, maxKm: 2.5 },
-  { label: 'F-6 Markaz, Islamabad', lat: 33.7297, lng: 73.0752, maxKm: 2.0 },
-  { label: 'F-7 Markaz (Jinnah Super), Islamabad', lat: 33.7215, lng: 73.0561, maxKm: 2.0 },
-  { label: 'F-8 Markaz, Islamabad', lat: 33.7107, lng: 73.0402, maxKm: 2.0 },
-  { label: 'F-10 Markaz, Islamabad', lat: 33.6915, lng: 73.0124, maxKm: 2.2 },
-  { label: 'F-11 Markaz, Islamabad', lat: 33.6844, lng: 72.9885, maxKm: 2.2 },
-  { label: 'G-6 Markaz, Islamabad', lat: 33.7192, lng: 73.0842, maxKm: 2.0 },
-  { label: 'G-9 Markaz (Karachi Company), Islamabad', lat: 33.6884, lng: 73.0332, maxKm: 2.0 },
-  { label: 'G-10 Markaz, Islamabad', lat: 33.6795, lng: 73.0168, maxKm: 2.0 },
-  { label: 'G-11 Markaz, Islamabad', lat: 33.6685, lng: 72.9985, maxKm: 2.0 },
-  { label: 'G-13, Islamabad', lat: 33.6492, lng: 72.9632, maxKm: 2.5 },
-  { label: 'I-8 Markaz, Islamabad', lat: 33.6685, lng: 73.0748, maxKm: 2.0 },
-  { label: 'I-10 Markaz, Islamabad', lat: 33.6492, lng: 73.0398, maxKm: 2.2 },
-  { label: 'E-11, Islamabad', lat: 33.6994, lng: 72.9718, maxKm: 2.5 },
-  { label: 'B-17 Multi Gardens, Islamabad', lat: 33.6848, lng: 72.8254, maxKm: 3.8 },
   { label: 'Gulberg III, Lahore', lat: 31.5098, lng: 74.3491, maxKm: 6.0 },
   { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298, maxKm: 12.0 },
 ];
-
-function searchLocalPakistanAreas(rawQuery: string): SearchOption[] {
-  const q = rawQuery.trim().toLowerCase().replace(/[-,]+/g, ' ').replace(/\s+/g, ' ');
-  if (q.length < 2) return [];
-  const tokens = q.split(' ').filter(Boolean);
-  const scored: Array<{ area: (typeof PAKISTAN_LOCAL_AREAS)[number]; score: number }> = [];
-  for (const area of PAKISTAN_LOCAL_AREAS) {
-    const hay = area.label.toLowerCase().replace(/[-,]+/g, ' ');
-    let score = 0;
-    if (hay.startsWith(q)) score += 100;
-    else if (hay.includes(q)) score += 70;
-    else {
-      const matched = tokens.filter((t) => hay.includes(t)).length;
-      if (matched === tokens.length) score += 55;
-      else if (tokens.length >= 2 && matched >= tokens.length - 1) score += 25;
-    }
-    if (score > 0) scored.push({ area, score });
-  }
-  return scored
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 6)
-    .map(({ area }, idx) => ({
-      id: `pk_local_${idx}_${area.lat.toFixed(4)}`,
-      label: area.label,
-      lat: area.lat,
-      lng: area.lng,
-    }));
-}
 
 function nearestPakistanAreaLabel(lat: number, lng: number): string {
   let best: { label: string; distKm: number } | null = null;
@@ -180,31 +112,27 @@ function nearestPakistanAreaLabel(lat: number, lng: number): string {
   return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
-let googlePlacesAutocompleteBlocked = false;
-
 async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<string> {
-  // 1. Backend /api/map/reverse proxy (only if backend is reachable)
+  // 1. Backend /api/map/reverse proxy (Google -> Nominatim -> Photon -> BigDataCloud -> nearest area)
   let serverFallbackLabel = '';
-  if (!isExpressBackendKnownOffline()) {
-    try {
-      const rev = await apiRequest<{ label: string; provider?: string }>(
-        `/api/map/reverse?lat=${lat}&lng=${lng}`,
-        { timeoutMs: 2500 }
-      );
-      if (
-        rev?.label &&
-        !rev.label.includes('Main Street, Sector Area') &&
-        !rev.label.includes('Main Road Location') &&
-        !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())
-      ) {
-        if (rev.provider && rev.provider !== 'fallback') {
-          return rev.label;
-        }
-        serverFallbackLabel = rev.label;
+  try {
+    const rev = await apiRequest<{ label: string; provider?: string }>(
+      `/api/map/reverse?lat=${lat}&lng=${lng}`,
+      { timeoutMs: 5500 }
+    );
+    if (
+      rev?.label &&
+      !rev.label.includes('Main Street, Sector Area') &&
+      !rev.label.includes('Main Road Location') &&
+      !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())
+    ) {
+      if (rev.provider && rev.provider !== 'fallback') {
+        return rev.label;
       }
-    } catch {
-      // Fallback to browser providers below
+      serverFallbackLabel = rev.label;
     }
+  } catch {
+    // Fallback to browser providers below
   }
 
   // 2. Direct OpenStreetMap Nominatim reverse geocoding (real road/colony/sector name)
@@ -368,7 +296,6 @@ const LocationAutocompleteInner: React.FC<
   lang = 'en',
   voiceSearchQuery = null,
   dropdownDirection = 'down',
-  hideVoiceButton = false,
   hasGoogleKey,
   placesLib,
 }) => {
@@ -468,30 +395,10 @@ const LocationAutocompleteInner: React.FC<
       setLoading(true);
       setErrorMsg(null);
 
-      // Instant local Pakistan matches shown immediately while cloud providers resolve
-      const instantLocal = searchLocalPakistanAreas(trimmed);
-      if (!cancelled && instantLocal.length > 0) {
-        setResults(instantLocal);
-      }
-
-      const mergeWithLocal = (primary: SearchOption[]): SearchOption[] => {
-        const merged: SearchOption[] = [];
-        const seen = new Set<string>();
-        for (const item of [...primary, ...instantLocal]) {
-          const norm = item.label.trim().toLowerCase();
-          if (!norm || seen.has(norm)) continue;
-          seen.add(norm);
-          merged.push(item);
-          if (merged.length >= 8) break;
-        }
-        return merged;
-      };
-
       // 1. Primary: Official Google Maps Places API (New) AutocompleteSuggestion
       try {
         if (
           hasGoogleKey &&
-          !googlePlacesAutocompleteBlocked &&
           !isGoogleClientMapsBlocked() &&
           placesLib?.AutocompleteSuggestion &&
           placesLib?.AutocompleteSessionToken
@@ -516,120 +423,41 @@ const LocationAutocompleteInner: React.FC<
             }))
             .filter((x: SearchOption) => x.label.length > 0);
           if (!cancelled && list.length > 0) {
-            setResults(mergeWithLocal(list));
+            setResults(list);
             setLoading(false);
             return;
           }
         }
       } catch (placesErr) {
         if (isLikelyGoogleBillingOrAuthError(placesErr)) {
-          googlePlacesAutocompleteBlocked = true;
+          markGoogleClientMapsBlocked('places_autocomplete');
         }
+        // Fall through to backend Google Places / Nominatim search proxy
       }
 
-      // 2. Backend proxy (when Railway backend is online)
-      if (!isExpressBackendKnownOffline()) {
-        try {
-          const biasParams =
-            value && Number.isFinite(value.lat) && Number.isFinite(value.lng)
-              ? `&lat=${value.lat}&lng=${value.lng}`
-              : '';
-          const res = await apiRequest<{
-            results: Array<{ id: string; label: string; lat: number; lng: number }>;
-          }>(`/api/map/search?q=${encodeURIComponent(trimmed)}${biasParams}`, { timeoutMs: 2500 });
-          if (!cancelled && Array.isArray(res.results) && res.results.length > 0) {
-            setResults(mergeWithLocal(res.results));
-            setLoading(false);
-            return;
-          }
-        } catch {
-          // Fall through to direct browser Photon / Nominatim search
-        }
-      }
-
-      // 4. Direct browser Photon (Komoot) search biased to Islamabad/Rawalpindi/Pakistan (fast & free)
+      // 2. Secondary: Backend proxy backed by Google Places API (New) places:searchText
       try {
-        const biasLat = value && Number.isFinite(value.lat) ? value.lat : 33.62;
-        const biasLng = value && Number.isFinite(value.lng) ? value.lng : 73.08;
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const tId = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
-        const pRes = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${trimmed} Pakistan`)}&lat=${biasLat}&lon=${biasLng}&limit=7`,
-          { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) }
-        );
-        if (tId !== null) window.clearTimeout(tId);
-        if (pRes.ok) {
-          const pData = (await pRes.json()) as {
-            features?: Array<{
-              geometry?: { coordinates?: [number, number] };
-              properties?: { name?: string; street?: string; district?: string; locality?: string; city?: string; countrycode?: string };
-            }>;
-          };
-          const photonList: SearchOption[] = (pData?.features || [])
-            .filter((f) => !f.properties?.countrycode || f.properties.countrycode.toUpperCase() === 'PK')
-            .map((f, idx) => {
-              const p = f.properties || {};
-              const coords = f.geometry?.coordinates;
-              const parts = [p.name, p.street, p.district || p.locality, p.city]
-                .map((s) => String(s || '').trim())
-                .filter(Boolean);
-              const unique = parts.filter((item, i) => pPartsClean(parts, item, i));
-              return {
-                id: `ph_${idx}_${coords?.[1] || 0}`,
-                label: unique.slice(0, 3).join(', '),
-                lat: Array.isArray(coords) ? Number(coords[1]) : NaN,
-                lng: Array.isArray(coords) ? Number(coords[0]) : NaN,
-              };
-            })
-            .filter((x) => x.label.length > 0 && Number.isFinite(x.lat) && Number.isFinite(x.lng));
-          if (!cancelled && photonList.length > 0) {
-            setResults(mergeWithLocal(photonList));
-            setLoading(false);
-            return;
-          }
+        const biasParams =
+          value && Number.isFinite(value.lat) && Number.isFinite(value.lng)
+            ? `&lat=${value.lat}&lng=${value.lng}`
+            : '';
+        const res = await apiRequest<{
+          results: Array<{ id: string; label: string; lat: number; lng: number }>;
+        }>(`/api/map/search?q=${encodeURIComponent(trimmed)}${biasParams}`);
+        if (!cancelled && Array.isArray(res.results) && res.results.length > 0) {
+          setResults(res.results);
+          setLoading(false);
+          return;
         }
       } catch {
-        // Fall through to Nominatim
-      }
-
-      // 5. Direct OpenStreetMap Nominatim search restricted to Pakistan
-      try {
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const tId = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
-        const nRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pk&limit=6&q=${encodeURIComponent(trimmed)}`,
-          { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) }
-        );
-        if (tId !== null) window.clearTimeout(tId);
-        if (nRes.ok) {
-          const nData = (await nRes.json()) as Array<{ place_id?: number; display_name?: string; lat?: string; lon?: string }>;
-          const nomList: SearchOption[] = (Array.isArray(nData) ? nData : [])
-            .map((item, idx) => ({
-              id: `nom_${item.place_id || idx}`,
-              label: String(item.display_name || '')
-                .split(',')
-                .slice(0, 3)
-                .join(', ')
-                .trim(),
-              lat: Number(item.lat),
-              lng: Number(item.lon),
-            }))
-            .filter((x) => x.label.length > 0 && Number.isFinite(x.lat) && Number.isFinite(x.lng));
-          if (!cancelled && nomList.length > 0) {
-            setResults(mergeWithLocal(nomList));
-            setLoading(false);
-            return;
-          }
-        }
-      } catch {
-        // Keep local results if any
+        // No places returned
       }
 
       if (!cancelled) {
-        setResults(instantLocal);
+        setResults([]);
         setLoading(false);
       }
-    }, 180);
+    }, 240);
 
     return () => {
       cancelled = true;
@@ -754,27 +582,25 @@ const LocationAutocompleteInner: React.FC<
           />
           <div className={`absolute ${searchBarLg ? 'end-2.5' : 'right-2'} flex items-center gap-1`}>
             {(loading || gpsLoading) && <Loader2 className="w-4 h-4 text-ds-gold animate-spin" />}
-            {!hideVoiceButton && (
-              <VoiceTranscribeButton
-                lang={lang}
-                disabled={disabled}
-                title={lang === 'ur' ? 'جگہ کا نام بولیں' : 'Speak location name'}
-                onInterimTranscript={(interim) => {
-                  setQuery(interim);
-                  setOpen(true);
-                  onFocusChange?.(true);
-                  setErrorMsg(null);
-                }}
-                onTranscript={(text) => {
-                  setQuery(text);
-                  setOpen(true);
-                  onFocusChange?.(true);
-                  setErrorMsg(null);
-                  window.requestAnimationFrame(() => compactInputRef.current?.focus());
-                }}
-                onError={(msg) => setErrorMsg(msg)}
-              />
-            )}
+            <VoiceTranscribeButton
+              lang={lang}
+              disabled={disabled}
+              title={lang === 'ur' ? 'جگہ کا نام بولیں' : 'Speak location name'}
+              onInterimTranscript={(interim) => {
+                setQuery(interim);
+                setOpen(true);
+                onFocusChange?.(true);
+                setErrorMsg(null);
+              }}
+              onTranscript={(text) => {
+                setQuery(text);
+                setOpen(true);
+                onFocusChange?.(true);
+                setErrorMsg(null);
+                window.requestAnimationFrame(() => compactInputRef.current?.focus());
+              }}
+              onError={(msg) => setErrorMsg(msg)}
+            />
             {query && !disabled && (
               <button
                 type="button"

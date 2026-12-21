@@ -7,32 +7,10 @@ import { runMobileCacheRefreshPurge, runOneTimeCleanSlatePurge } from './utils/b
 import { initPWAInstallCapture } from './utils/pwaInstall';
 import './index.css';
 
-// Google Maps authentication & Demo Key quota-exceeded listener
+// Google Maps authentication error listener
 if (typeof window !== 'undefined') {
-  const prevAuthFailure = (window as any).gm_authFailure;
   (window as any).gm_authFailure = () => {
-    if (typeof prevAuthFailure === 'function') {
-      try {
-        prevAuthFailure();
-      } catch {
-        // ignore previous handler errors
-      }
-    }
     window.dispatchEvent(new CustomEvent('gmp-auth-failure'));
-    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-  };
-
-  const origConsoleError = console.error.bind(console);
-  console.error = (...args: unknown[]) => {
-    try {
-      const joined = args.map((a) => (typeof a === 'string' ? a : String((a as any)?.message || a || ''))).join(' ');
-      if (/OverQuotaMapError|QuotaExceededError|exceeded your daily request quota/i.test(joined)) {
-        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-      }
-    } catch {
-      // ignore console inspection errors
-    }
-    origConsoleError(...args);
   };
 }
 

@@ -545,13 +545,15 @@ export const PassengerBookingsView: React.FC<{
           method: 'POST',
           role: 'passenger',
           body: { reasonCode, reasonText },
-          timeoutMs: 4000,
         }
       );
       await finishLocalAndCloudCancel(Number(res?.penaltyPkr || 0));
-    } catch {
-      // Never leave passenger trapped on a stuck cancellation button when backend is unreachable
-      await finishLocalAndCloudCancel(0);
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
+        await finishLocalAndCloudCancel(0);
+        return;
+      }
+      toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
     } finally {
       setActionBusyId(null);
     }

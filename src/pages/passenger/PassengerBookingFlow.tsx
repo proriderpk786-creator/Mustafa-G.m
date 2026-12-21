@@ -94,12 +94,10 @@ import type {
   ServiceType,
 } from '../../types';
 import {
-  ApiRequestError,
   apiRequest,
   buildApiUrl,
   getRoleToken,
   isBackendOfflineError,
-  isExpressBackendKnownOffline,
   isLocalOnlySessionToken,
   isNotFoundOrOfflineError,
   isSessionRejectedError,
@@ -1346,18 +1344,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       : trimmedNotes;
     const priorityCaptainId = selectedRouteSeatContext?.partnerId || qrDriverBio?.id;
     try {
-      const passengerTkForBooking = getRoleToken('passenger');
-      if (
-        isExpressBackendKnownOffline() ||
-        isLocalOnlySessionToken(passengerTkForBooking) ||
-        (!passengerTkForBooking && Boolean(firebaseUser))
-      ) {
-        throw new ApiRequestError('Firebase cloud dispatch active', 503, true);
-      }
       const res = await apiRequest<{ booking: Booking }>('/api/passenger/bookings', {
         method: 'POST',
         role: 'passenger',
-        timeoutMs: 3500,
         body: {
           passengerName,
           bookingMode: effectiveBookingMode,
@@ -1447,7 +1436,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         } else {
           setLastWhatsAppUrl(null);
         }
-        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
+        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
         try {
           cloudPublish = await publishAvailableRide(createdBooking);
         } catch {
@@ -1502,11 +1491,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         await onRefreshBookings();
       }
     } catch (err: any) {
-      const canFallbackToFirebaseCloud =
-        isBackendOfflineError(err) ||
-        isNotFoundOrOfflineError(err) ||
-        (Boolean(firebaseUser) && err?.status !== 400);
-      if (canFallbackToFirebaseCloud) {
+      if (isBackendOfflineError(err)) {
         const nowIso = new Date().toISOString();
         const codeSuffix = `${String(Date.now()).slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
         const storageUid = firebaseUser?.uid || passengerId;
@@ -1566,23 +1551,21 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             // ignore storage quota errors
           }
         }
-        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
+        let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' } = { ok: false };
         try {
           cloudPublish = await publishAvailableRide(localBooking);
         } catch {
           cloudPublish = { ok: false };
         }
         onBookingCreated?.(localBooking);
-        if (!isExpressBackendKnownOffline()) {
-          void fetch(buildApiUrl('/api/push/dispatch-ride'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ...localBooking,
-              ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
-            }),
-          }).catch(() => {});
-        }
+        void fetch(buildApiUrl('/api/push/dispatch-ride'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...localBooking,
+            ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
+          }),
+        }).catch(() => {});
         if (firebaseUser?.emailVerified) {
           void syncBookingSummary({
             bookingCode: localBooking.id,
@@ -1655,19 +1638,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               `بُکنگ ${localBooking.id} صرف اس فون پر محفوظ ہوئی ہے۔ دوسرے موبائل پر بھیجنے کے لیے ای میل تصدیق یا Google لاگ اِن کریں۔`
             )
           );
-        } else if (cloudPublish.reason === 'firestore_error') {
-          toast.warning(
-            tr(
-              lang,
-              `Booking ${localBooking.id} saved on this phone, but cloud dispatch returned an error (${cloudPublish.errorMessage || 'sync error'}). Please check internet & retry.`,
-              `بُکنگ ${localBooking.id} محفوظ ہو گئی، مگر کلاؤڈ پر بھیجنے میں مسئلہ آیا (${cloudPublish.errorMessage || 'sync error'})۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔`
-            )
-          );
         } else {
           toast.warning(
             tr(
               lang,
-              `Booking ${localBooking.id} saved on this phone, but cloud dispatch did not receive it. Sign in with Google or verified Email and retry.`,
+              `Booking ${localBooking.id} saved on this phone, but cloud dispatch failed. Sign in with Google or verified Email and retry.`,
               `بُکنگ ${localBooking.id} اس فون پر محفوظ ہو گئی، مگر کلاؤڈ پر نہیں جا سکی۔ Google یا تصدیق شدہ ای میل سے لاگ اِن کریں۔`
             )
           );
@@ -1813,55 +1788,15 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const bookingToCancel = explicitBooking || cancelModalBooking || confirmedBooking || activeBooking;
     if (!bookingToCancel) return;
     setCancellingTrackingId(bookingToCancel.id);
-
-    // 1. Immediately update local state + close Searching screen in <50ms so ride NEVER gets stuck
-    updateLocalBookingEntry(bookingToCancel.id, {
-      status: 'cancelled',
-      cancelled_by_role: 'passenger',
-      cancellation_reason: reasonText || reasonCode || '',
-    });
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('pr:booking-cancelled-locally', {
-          detail: {
-            bookingId: bookingToCancel.id,
-            reasonCode: reasonCode || '',
-            reasonText: reasonText || '',
-          },
-        })
-      );
-    }
-    setCancelModalBooking(null);
-    setTrackedBookingId(null);
-    setConfirmedBooking(null);
-    setViewActiveTripTab(false);
-    resetWizardInputs(bookingMode);
-    setCurrentStep(0);
-
-    try {
-      // 2. Sync cancellation to Firestore in parallel with Railway backend (if online)
-      const cloudCancelPromise = cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
-      let penaltyPkr = 0;
-      const passengerTk = getRoleToken('passenger');
-      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
-        try {
-          const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
-            `/api/passenger/bookings/${bookingToCancel.id}/cancel`,
-            {
-              method: 'POST',
-              role: 'passenger',
-              body: { reasonCode, reasonText },
-              timeoutMs: 2500,
-            }
-          );
-          penaltyPkr = Number(res?.penaltyPkr || 0);
-        } catch {
-          // Railway backend offline — Firestore cancellation already handles multi-device sync
-        }
-      }
-      await cloudCancelPromise;
+    const finalizeCancellation = async (penaltyPkr = 0) => {
+      await cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
+      updateLocalBookingEntry(bookingToCancel.id, {
+        status: 'cancelled',
+        cancelled_by_role: 'passenger',
+        cancellation_reason: reasonText || reasonCode || '',
+        cancellation_penalty_pkr: penaltyPkr,
+      });
       if (penaltyPkr > 0) {
-        updateLocalBookingEntry(bookingToCancel.id, { cancellation_penalty_pkr: penaltyPkr });
         toast.warning(
           tr(
             lang,
@@ -1872,7 +1807,35 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       } else {
         toast.info(tr(lang, 'Ride request cancelled.', 'رائیڈ کی درخواست منسوخ کر دی گئی۔'));
       }
-      void onRefreshBookings();
+      setCancelModalBooking(null);
+      setTrackedBookingId(null);
+      setConfirmedBooking(null);
+      setViewActiveTripTab(false);
+      resetWizardInputs(bookingMode);
+      setCurrentStep(0);
+      await onRefreshBookings();
+    };
+    try {
+      const passengerTk = getRoleToken('passenger');
+      if (isLocalOnlySessionToken(passengerTk)) {
+        await finalizeCancellation(0);
+        return;
+      }
+      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+        `/api/passenger/bookings/${bookingToCancel.id}/cancel`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { reasonCode, reasonText },
+        }
+      );
+      await finalizeCancellation(Number(res?.penaltyPkr || 0));
+    } catch (err: any) {
+      if (isNotFoundOrOfflineError(err) || isSessionRejectedError(err)) {
+        await finalizeCancellation(0);
+        return;
+      }
+      toast.error(err?.message || tr(lang, 'Unable to cancel booking.', 'بُکنگ منسوخ نہیں ہو سکی۔'));
     } finally {
       setCancellingTrackingId(null);
     }
@@ -1920,14 +1883,6 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       return newFare;
     };
 
-    const passengerTkForBoost = getRoleToken('passenger');
-    if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(passengerTkForBoost)) {
-      const currentAmount = Number(
-        targetBooking.agreed_fare_pkr || targetBooking.proposed_fare_pkr || offeredFare || 500
-      );
-      return await applyBoostLocallyAndCloud(currentAmount + additionalPkr);
-    }
-
     try {
       const res = await apiRequest<{ ok: boolean; newFare: number; booking: Booking }>(
         `/api/passenger/bookings/${targetBooking.id}/boost-fare`,
@@ -1941,7 +1896,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         return await applyBoostLocallyAndCloud(res.newFare);
       }
     } catch (err: any) {
-      if (isNotFoundOrOfflineError(err) || (Boolean(firebaseUser) && err?.status !== 400)) {
+      if (isNotFoundOrOfflineError(err)) {
         const currentAmount = Number(
           targetBooking.agreed_fare_pkr || targetBooking.proposed_fare_pkr || offeredFare || 500
         );

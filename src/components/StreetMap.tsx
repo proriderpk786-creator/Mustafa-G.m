@@ -879,16 +879,26 @@ const MapController: React.FC<{
     };
   }, [map, centerPinMode]);
 
-  // In centerPinMode, the user owns 100% of map dragging — intentional camera jumps use focusTarget only.
-  // Keeping syncedCenterRef aligned prevents any snap-back or lag after dragging.
+  // Keep map centered when centerPinMode center prop updates externally (skip drag-originated updates)
   useEffect(() => {
     if (!map || !centerPinMode || isDraggingRef.current) return;
-    if (Date.now() < programmaticMoveUntilRef.current) return;
+    const targetLat = center[0];
+    const targetLng = center[1];
+    const prev = syncedCenterRef.current;
     const current = map.getCenter();
-    if (current) {
-      syncedCenterRef.current = { lat: current.lat(), lng: current.lng() };
-    }
-  }, [map, centerPinMode]);
+    const matchesSynced =
+      Math.abs(prev.lat - targetLat) < 0.00018 && Math.abs(prev.lng - targetLng) < 0.00018;
+    const matchesMap =
+      current &&
+      Math.abs(current.lat() - targetLat) < 0.00018 &&
+      Math.abs(current.lng() - targetLng) < 0.00018;
+    if (matchesSynced || matchesMap) return;
+    userGestureActiveRef.current = false;
+    runCinematicFlyTo(targetLat, targetLng, Math.max(15, map.getZoom() ?? 15), {
+      aerialStart: false,
+      durationMs: 360,
+    });
+  }, [map, center[0], center[1], centerPinMode, runCinematicFlyTo]);
 
   // Map toolbar actions (zoom in/out, locate GPS)
   useEffect(() => {
@@ -1308,16 +1318,22 @@ const MapController: React.FC<{
                 'travelAdvisory.speedReadingIntervals',
               ],
             });
-          } catch {
-            try {
-              res = await (routesLib as any).Route.computeRoutes({
-                origin,
-                destination,
-                travelMode: 'DRIVING',
-                fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-              });
-            } catch {
-              // Routes API unavailable on this key; fall back silently to OSRM while keeping Google Map active
+          } catch (routeErr) {
+            if (isLikelyGoogleBillingOrAuthError(routeErr)) {
+              markGoogleClientMapsBlocked('routes_nav');
+            } else {
+              try {
+                res = await (routesLib as any).Route.computeRoutes({
+                  origin,
+                  destination,
+                  travelMode: 'DRIVING',
+                  fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+                });
+              } catch (retryErr) {
+                if (isLikelyGoogleBillingOrAuthError(retryErr)) {
+                  markGoogleClientMapsBlocked('routes_nav_retry');
+                }
+              }
             }
           }
           if (cancelled) return;
@@ -1635,7 +1651,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [mapStyleMode, setMapStyleMode] = useState<'street' | 'satellite'>(() => {
     try {
-      return localStorage.getItem('pr_map_display_mode') === 'satellite' ? 'satellite' : 'street';
+      localStorage.setItem('pr_map_display_mode', 'street');
+      return 'street';
     } catch {
       return 'street';
     }
@@ -1870,8 +1887,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
             <span className="font-display text-xs sm:text-sm font-bold truncate">
-              PRO RIDER · {!hasGoogleKey || mapAuthError ? 'Street Map' : 'Google Maps'}{' '}
-              {peakHotspot ? `· ${peakHotspot.areaName.split('/')[0].trim()}` : ''}
+              PRO RIDER · Google Maps {peakHotspot ? `· ${peakHotspot.areaName.split('/')[0].trim()}` : ''}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1927,9 +1943,6 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             onMapPick={onMapPick}
             onCenterChange={onCenterChange}
             onMoveStateChange={onMoveStateChange}
-            onLocateUser={onLocateUser}
-            mapStyleMode={mapStyleMode}
-            actionsRef={mapActionsRef}
           />
         ) : (
           <ErrorBoundary
@@ -1949,9 +1962,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             disableDefaultUI
             style={{ width: '100%', height: '100%' }}
             onClick={(ev) => {
-              if (centerPinMode) {
-                // Keep map dragging 100% finger-controlled in centerPinMode without accidental click jumps
-                return;
+              if (centerPinMode && onCenterChange && ev.detail.latLng) {
+                onCenterChange(ev.detail.latLng.lat, ev.detail.latLng.lng);
               } else if (pickMode && onMapPick && ev.detail.latLng) {
                 onMapPick(ev.detail.latLng.lat, ev.detail.latLng.lng);
               } else {
