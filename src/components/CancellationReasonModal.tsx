@@ -108,15 +108,22 @@ export const CancellationReasonModal: React.FC<CancellationReasonModalProps> = (
       setSelectedCode('');
       return;
     }
+    const defaultCode =
+      role === 'partner'
+        ? DRIVER_CANCEL_REASONS[0].code
+        : booking?.partner_id
+        ? 'plans_changed'
+        : PASSENGER_CANCEL_REASONS[0].code;
+    setSelectedCode(defaultCode);
     setNowMs(Date.now());
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [isOpen, booking?.id]);
+  }, [isOpen, booking?.id, booking?.partner_id, role]);
 
   if (!isOpen || !booking) return null;
 
   const options = role === 'partner' ? DRIVER_CANCEL_REASONS : PASSENGER_CANCEL_REASONS;
-  const selectedOption = options.find((o) => o.code === selectedCode) || null;
+  const selectedOption = options.find((o) => o.code === selectedCode) || options[0];
 
   const penaltyEnabled = config?.cancellationPenaltyEnabled !== false;
   const graceSec = Math.max(0, Number(config?.cancellationGraceSec ?? 10) || 10);
@@ -139,7 +146,7 @@ export const CancellationReasonModal: React.FC<CancellationReasonModalProps> = (
 
   return (
     <div
-      className="pr-preserve-light fixed inset-0 z-[90] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="pr-preserve-light fixed inset-0 z-[9998] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={() => !busy && onClose()}
     >
       <div

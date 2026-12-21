@@ -11,11 +11,13 @@ fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 export const db = new Database(DB_PATH);
 
 try {
-  db.pragma('journal_mode = DELETE');
-  db.pragma('busy_timeout = 5000');
+  db.pragma('journal_mode = WAL');
+  db.pragma('busy_timeout = 10000');
   db.pragma('synchronous = NORMAL');
   db.pragma('temp_store = MEMORY');
-  db.pragma('cache_size = -16000');
+  db.pragma('cache_size = -64000');
+  db.pragma('mmap_size = 268435456');
+  db.pragma('wal_autocheckpoint = 1000');
 } catch {
   // fallback
 }
@@ -537,6 +539,19 @@ export function initDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_admin_ai_records_kind ON admin_ai_records(kind, created_at);
+
+    -- High-concurrency composite indexes for 5,000-10,000+ concurrent users
+    CREATE INDEX IF NOT EXISTS idx_bookings_partner_status ON bookings(partner_id, status);
+    CREATE INDEX IF NOT EXISTS idx_bookings_passenger_created ON bookings(passenger_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_bookings_status_created ON bookings(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_bookings_mode_status ON bookings(booking_mode, status);
+    CREATE INDEX IF NOT EXISTS idx_booking_offers_booking ON booking_offers(booking_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_booking_offers_partner ON booking_offers(partner_id, booking_id);
+    CREATE INDEX IF NOT EXISTS idx_partner_profiles_online ON partner_profiles(verification_status, is_online, vehicle_category_id);
+    CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created ON wallet_transactions(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_wallet_tx_status_created ON wallet_transactions(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_role ON notifications(user_id, role, created_at);
+    CREATE INDEX IF NOT EXISTS idx_otp_phone_role_expires ON otp_challenges(phone, role, expires_at);
   `);
 
   // Safe schema migrations for existing SQLite databases

@@ -1,13 +1,101 @@
 import 'dotenv/config';
 import compression from 'compression';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { initDatabase } from './server/db.ts';
+import { db, initDatabase } from './server/db.ts';
 import { registerAppRoutes } from './server/routes.ts';
 import { registerAdminRoutes } from './server/adminRoutes.ts';
 import { attachWebSocketServer } from './server/ws.ts';
+
+// Process-level resilience so one transient async error never takes down active riders
+process.on('unhandledRejection', (reason) => {
+  console.error('[PRO RIDER AI] Unhandled promise rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[PRO RIDER AI] Uncaught exception:', err);
+});
+
+interface RateBucket {
+  count: number;
+  resetAt: number;
+}
+
+function createApiRateLimiter() {
+  const buckets = new Map<string, RateBucket>();
+  const MAX_TRACKED_KEYS = 25_000;
+
+  // Periodic sweep keeps memory strictly bounded even under heavy DDoS / burst traffic
+  const sweepTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, b] of buckets) {
+      if (b.resetAt <= now) buckets.delete(k);
+    }
+    if (buckets.size > MAX_TRACKED_KEYS) {
+      let toDrop = buckets.size - MAX_TRACKED_KEYS;
+      for (const k of buckets.keys()) {
+        buckets.delete(k);
+        if (--toDrop <= 0) break;
+      }
+    }
+  }, 60_000);
+  if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
+
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.path.startsWith('/api/') || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    if (req.path === '/api/health' || req.path === '/api/public/config') {
+      next();
+      return;
+    }
+
+    const ip =
+      (typeof req.ip === 'string' && req.ip) ||
+      (typeof req.socket?.remoteAddress === 'string' && req.socket.remoteAddress) ||
+      'unknown';
+
+    let tier: 'auth' | 'ai' | 'api' = 'api';
+    let limit = 300;
+    const windowMs = 60_000;
+
+    if (
+      req.path.startsWith('/api/auth/') ||
+      req.path.startsWith('/api/admin/login') ||
+      req.path.startsWith('/api/admin/security/')
+    ) {
+      tier = 'auth';
+      limit = 60;
+    } else if (req.path.startsWith('/api/ai/')) {
+      tier = 'ai';
+      limit = 75;
+    }
+
+    const now = Date.now();
+    const key = `${tier}:${ip}`;
+    let bucket = buckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 1, resetAt: now + windowMs };
+      buckets.set(key, bucket);
+    } else {
+      bucket.count += 1;
+    }
+
+    if (bucket.count > limit) {
+      const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Too many requests. Please wait a moment and try again.',
+        retryAfterSec,
+      });
+      return;
+    }
+
+    next();
+  };
+}
 
 async function startServer() {
   initDatabase();
@@ -15,6 +103,7 @@ async function startServer() {
   const app = express();
   const port = Number(process.env.PORT || 3000);
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(compression({ threshold: 1024 }));
   app.use((req, res, next) => {
@@ -29,6 +118,8 @@ async function startServer() {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
     res.setHeader('Access-Control-Max-Age', '86400');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -39,14 +130,15 @@ async function startServer() {
     next();
   });
 
+  app.use(createApiRateLimiter());
   app.use(express.json({ limit: '15mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
   registerAppRoutes(app);
   registerAdminRoutes(app);
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'PRO RIDER AI' });
+    res.json({ status: 'ok', service: 'PRO RIDER AI', uptimeSec: Math.round(process.uptime()) });
   });
 
   app.get('/.well-known/assetlinks.json', (_req, res) => {
@@ -66,6 +158,11 @@ async function startServer() {
   });
 
   const httpServer = http.createServer(app);
+  // Keep-alive & header timeout tuning prevents random 502s behind reverse proxies under peak concurrency
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
+  httpServer.requestTimeout = 35_000;
+
   attachWebSocketServer(httpServer);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -149,9 +246,43 @@ async function startServer() {
     }
   }
 
+  // Global JSON error handler — catches malformed JSON payloads, oversized bodies, and unexpected route errors cleanly
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Uploaded payload is too large. Please compress and try again.' });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
+      return;
+    }
+    console.error(`[PRO RIDER AI] Route error on ${req.method} ${req.path}:`, err?.message || err);
+    res.status(Number(err?.status || 500)).json({
+      error: 'Temporary server error. Please try again.',
+    });
+  });
+
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`PRO RIDER AI server listening on http://0.0.0.0:${port}`);
   });
+
+  const gracefulShutdown = () => {
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch {
+      // ignore checkpoint errors during shutdown
+    }
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', gracefulShutdown);
+  process.on('SIGINT', gracefulShutdown);
 }
 
 startServer().catch((err) => {

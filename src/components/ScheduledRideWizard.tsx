@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,37 +15,11 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { tr, trDay } from '../i18n/translations';
 import type { Language } from '../types';
+import { RoundClockTimeModal } from './RoundClockTimeModal';
 
 export type ScheduleWizardSubStep = 'time' | 'calendar' | 'days';
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
-
-const TIME_SLOTS_12H: Array<{ label: string; hour: number; minute: number }> = [
-  { label: '05:00', hour: 5, minute: 0 },
-  { label: '05:30', hour: 5, minute: 30 },
-  { label: '06:00', hour: 6, minute: 0 },
-  { label: '06:30', hour: 6, minute: 30 },
-  { label: '07:00', hour: 7, minute: 0 },
-  { label: '07:30', hour: 7, minute: 30 },
-  { label: '08:00', hour: 8, minute: 0 },
-  { label: '08:30', hour: 8, minute: 30 },
-  { label: '09:00', hour: 9, minute: 0 },
-  { label: '09:30', hour: 9, minute: 30 },
-  { label: '10:00', hour: 10, minute: 0 },
-  { label: '10:30', hour: 10, minute: 30 },
-  { label: '11:00', hour: 11, minute: 0 },
-  { label: '11:30', hour: 11, minute: 30 },
-  { label: '12:00', hour: 12, minute: 0 },
-  { label: '12:30', hour: 12, minute: 30 },
-  { label: '01:00', hour: 1, minute: 0 },
-  { label: '01:30', hour: 1, minute: 30 },
-  { label: '02:00', hour: 2, minute: 0 },
-  { label: '02:30', hour: 2, minute: 30 },
-  { label: '03:00', hour: 3, minute: 0 },
-  { label: '03:30', hour: 3, minute: 30 },
-  { label: '04:00', hour: 4, minute: 0 },
-  { label: '04:30', hour: 4, minute: 30 },
-];
 
 const PICKUP_QUICK_HOURS: Array<{ label: string; hour: number; minute: number; ampm: 'AM' | 'PM' }> = [
   { label: '8:00', hour: 8, minute: 0, ampm: 'AM' },
@@ -185,7 +159,6 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
   const [scheduleObjectionModalOpen, setScheduleObjectionModalOpen] = useState(false);
   const [pendingActionAfterObjection, setPendingActionAfterObjection] = useState<'vehicles' | 'routes'>('vehicles');
   const [scheduleValidationError, setScheduleValidationError] = useState<string | null>(null);
-  const timingBoxRef = useRef<HTMLDivElement | null>(null);
 
   const resetScheduleReviewPrompt = () => {
     setScheduleValidationError(null);
@@ -199,17 +172,6 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
     const now = new Date();
     return formatIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
   }, []);
-
-  useEffect(() => {
-    if (!openTimeMenu) return;
-    const handleClickOutside = (ev: MouseEvent) => {
-      if (timingBoxRef.current && !timingBoxRef.current.contains(ev.target as Node)) {
-        setOpenTimeMenu(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [openTimeMenu]);
 
   const packagePresets = useMemo(
     () => [
@@ -476,10 +438,7 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
         </div>
 
         {/* CARD 3 (ABOVE SEATS & TRIP): SELECT TIMING — DIGITAL PICKUP & RETURN MODULES */}
-        <div
-          ref={timingBoxRef}
-          className="relative z-20 rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] p-3 space-y-2.5 shadow-[0_3px_12px_rgba(13,13,16,0.045)]"
-        >
+        <div className="relative z-20 rounded-2xl border border-[#DDD5C1] dark:border-zinc-700/90 bg-white dark:bg-[#14151B] p-3 space-y-2.5 shadow-[0_3px_12px_rgba(13,13,16,0.045)]">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFEAD9] dark:border-zinc-800/90">
             <div className="flex items-center gap-1.5 min-w-0">
               <Clock className="w-4 h-4 text-[#9A6E08] dark:text-[#F1CA64] shrink-0" />
@@ -535,12 +494,12 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                 </div>
               </div>
 
-              {/* Independent Digital Time Dropdown Trigger */}
+              {/* Round Analog Clock Trigger for Pick-up Time */}
               <button
                 type="button"
-                onClick={() => setOpenTimeMenu((m) => (m === 'pickup' ? null : 'pickup'))}
+                onClick={() => setOpenTimeMenu('pickup')}
                 aria-expanded={openTimeMenu === 'pickup'}
-                className={`pr-no-3d w-full min-h-[44px] px-2.5 py-1.5 rounded-xl border bg-white dark:bg-zinc-950 flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
+                className={`pr-no-3d w-full min-h-[44px] px-2.5 py-1.5 rounded-xl border bg-white dark:bg-zinc-950 flex items-center justify-between gap-1.5 transition-all cursor-pointer active:scale-[0.985] ${
                   openTimeMenu === 'pickup'
                     ? 'border-[#DBA92F] ring-2 ring-[#DBA92F]/25 shadow-xs'
                     : 'border-[#D5CCB4] dark:border-zinc-700 hover:border-[#C89B22]'
@@ -554,49 +513,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                     {pickupParts.ampm}
                   </span>
                 </div>
-                <ChevronDown
-                  className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-150 ${
-                    openTimeMenu === 'pickup' ? 'rotate-180 text-[#9A6E08]' : ''
-                  }`}
-                />
+                <span className="w-7 h-7 rounded-full bg-[#FFF6DA] dark:bg-[#222634] border border-[#DBA92F]/60 flex items-center justify-center shrink-0">
+                  <Clock className="w-3.5 h-3.5 text-[#9A6E08] dark:text-[#F5D680]" />
+                </span>
               </button>
-
-              {/* Independent Dropdown Menu for Pick-up (z-40, opens cleanly over Seats & Trip) */}
-              {openTimeMenu === 'pickup' && (
-                <div
-                  dir="ltr"
-                  className="absolute left-0 right-0 top-[86px] z-40 max-h-48 overflow-y-auto rounded-xl border border-[#DBA92F] bg-white dark:bg-[#14151B] shadow-[0_12px_28px_rgba(13,13,16,0.18)] p-1.5 grid grid-cols-2 gap-1"
-                >
-                  {TIME_SLOTS_12H.map((slot) => {
-                    const isSelected =
-                      pickupParts.hour === slot.hour && pickupParts.minute === slot.minute;
-                    return (
-                      <button
-                        key={`pu-slot-${slot.label}`}
-                        type="button"
-                        onClick={() => {
-                          resetScheduleReviewPrompt();
-                          onChangePickupTime(
-                            formatTimeParts({
-                              hour: slot.hour,
-                              minute: slot.minute,
-                              ampm: pickupParts.ampm,
-                            })
-                          );
-                          setOpenTimeMenu(null);
-                        }}
-                        className={`pr-no-3d py-1.5 px-1 rounded-lg border font-mono text-[11px] font-extrabold tabular-nums text-center cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680]'
-                            : 'bg-ds-surface-alt dark:bg-zinc-900 border-[#EAE3CE] dark:border-zinc-800 text-[#0D0D10] dark:text-zinc-200 hover:bg-[#FFF5D6] dark:hover:bg-zinc-800'
-                        }`}
-                      >
-                        {slot.label} {pickupParts.ampm}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
 
               {/* Quick 1-Tap Digital Presets: 8:00 · 9:00 · 10:00 */}
               <div dir="ltr" className="grid grid-cols-3 gap-1">
@@ -662,12 +582,12 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                   </div>
                 </div>
 
-                {/* Independent Digital Time Dropdown Trigger */}
+                {/* Round Analog Clock Trigger for Return Time */}
                 <button
                   type="button"
-                  onClick={() => setOpenTimeMenu((m) => (m === 'dropoff' ? null : 'dropoff'))}
+                  onClick={() => setOpenTimeMenu('dropoff')}
                   aria-expanded={openTimeMenu === 'dropoff'}
-                  className={`pr-no-3d w-full min-h-[44px] px-2.5 py-1.5 rounded-xl border bg-white dark:bg-zinc-950 flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
+                  className={`pr-no-3d w-full min-h-[44px] px-2.5 py-1.5 rounded-xl border bg-white dark:bg-zinc-950 flex items-center justify-between gap-1.5 transition-all cursor-pointer active:scale-[0.985] ${
                     openTimeMenu === 'dropoff'
                       ? 'border-[#DBA92F] ring-2 ring-[#DBA92F]/25 shadow-xs'
                       : 'border-[#D5CCB4] dark:border-zinc-700 hover:border-[#C89B22]'
@@ -681,49 +601,10 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
                       {dropoffParts.ampm}
                     </span>
                   </div>
-                  <ChevronDown
-                    className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-150 ${
-                      openTimeMenu === 'dropoff' ? 'rotate-180 text-[#9A6E08]' : ''
-                    }`}
-                  />
+                  <span className="w-7 h-7 rounded-full bg-[#FFF6DA] dark:bg-[#222634] border border-[#DBA92F]/60 flex items-center justify-center shrink-0">
+                    <Clock className="w-3.5 h-3.5 text-[#9A6E08] dark:text-[#F5D680]" />
+                  </span>
                 </button>
-
-                {/* Independent Dropdown Menu for Return (z-40) */}
-                {openTimeMenu === 'dropoff' && (
-                  <div
-                    dir="ltr"
-                    className="absolute left-0 right-0 top-[86px] z-40 max-h-48 overflow-y-auto rounded-xl border border-[#DBA92F] bg-white dark:bg-[#14151B] shadow-[0_12px_28px_rgba(13,13,16,0.18)] p-1.5 grid grid-cols-2 gap-1"
-                  >
-                    {TIME_SLOTS_12H.map((slot) => {
-                      const isSelected =
-                        dropoffParts.hour === slot.hour && dropoffParts.minute === slot.minute;
-                      return (
-                        <button
-                          key={`ret-slot-${slot.label}`}
-                          type="button"
-                          onClick={() => {
-                            resetScheduleReviewPrompt();
-                            onChangeDropoffTime(
-                              formatTimeParts({
-                                hour: slot.hour,
-                                minute: slot.minute,
-                                ampm: dropoffParts.ampm,
-                              })
-                            );
-                            setOpenTimeMenu(null);
-                          }}
-                          className={`pr-no-3d py-1.5 px-1 rounded-lg border font-mono text-[11px] font-extrabold tabular-nums text-center cursor-pointer transition-colors ${
-                            isSelected
-                              ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] text-[#F5D680]'
-                              : 'bg-ds-surface-alt dark:bg-zinc-900 border-[#EAE3CE] dark:border-zinc-800 text-[#0D0D10] dark:text-zinc-200 hover:bg-[#FFF5D6] dark:hover:bg-zinc-800'
-                          }`}
-                        >
-                          {slot.label} {dropoffParts.ampm}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
 
                 {/* Quick 1-Tap Digital Presets: 5:00 · 6:00 · 7:00 */}
                 <div dir="ltr" className="grid grid-cols-3 gap-1">
@@ -963,6 +844,27 @@ export const ScheduledRideWizard: React.FC<ScheduledRideWizardProps> = ({
           </div>
         </div>
       )}
+
+      {/* POP-OUT ROUND ANALOG CLOCK MODAL FOR PICK-UP & RETURN TIME */}
+      <RoundClockTimeModal
+        open={openTimeMenu !== null}
+        title={
+          openTimeMenu === 'dropoff'
+            ? tr(lang, 'Return Time', 'واپسی کا وقت')
+            : tr(lang, 'Pick-up Time', 'پک اپ کا وقت')
+        }
+        value={openTimeMenu === 'dropoff' ? dropoffParts : pickupParts}
+        lang={lang}
+        onConfirm={(next) => {
+          resetScheduleReviewPrompt();
+          if (openTimeMenu === 'dropoff') {
+            onChangeDropoffTime(formatTimeParts(next));
+          } else {
+            onChangePickupTime(formatTimeParts(next));
+          }
+        }}
+        onClose={() => setOpenTimeMenu(null)}
+      />
 
       {/* PINNED SINGLE-TAP BOTTOM ACTION BAR */}
       <div className="fixed bottom-0 left-0 right-0 md:left-64 z-30 bg-white/96 dark:bg-ds-obsidian/96 border-t border-ds-border dark:border-zinc-800 px-3.5 pt-2.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">

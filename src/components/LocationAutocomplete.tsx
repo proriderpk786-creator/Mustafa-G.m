@@ -109,13 +109,29 @@ const PAKISTAN_LOCAL_AREAS: Array<{ label: string; lat: number; lng: number; max
   { label: 'Sector I-9, Islamabad', lat: 33.6598, lng: 73.0544, maxKm: 2.4 },
   { label: 'Sector I-10 Markaz, Islamabad', lat: 33.6494, lng: 73.0366, maxKm: 2.5 },
   { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.4 },
-  // Precise Zone 4 / Lehtrar Road / Expressway areas so Burma Town & Ghauri Town never mix
+  // Precise Zone 4 / Lehtrar Road / Expressway & Rawalpindi Murree Road corridors
   { label: 'Burma Town, Islamabad', lat: 33.6347, lng: 73.1335, maxKm: 1.35 },
+  { label: 'Burma Bridge / Lehtrar Road, Islamabad', lat: 33.6318, lng: 73.1245, maxKm: 0.95 },
+  { label: 'Khanna Link Road, Islamabad', lat: 33.6295, lng: 73.1275, maxKm: 0.9 },
   { label: 'Tarlai Kalan, Islamabad', lat: 33.6421, lng: 73.1388, maxKm: 1.35 },
   { label: 'Ali Pur Farash, Islamabad', lat: 33.6438, lng: 73.1535, maxKm: 1.6 },
+  { label: 'Chatha Bakhtawar, Islamabad', lat: 33.6585, lng: 73.1415, maxKm: 1.8 },
+  { label: 'Park View City, Islamabad', lat: 33.7118, lng: 73.2185, maxKm: 3.5 },
   { label: 'Khanna Dak, Islamabad', lat: 33.6355, lng: 73.1205, maxKm: 1.15 },
   { label: 'Zia Masjid, Islamabad', lat: 33.6305, lng: 73.1275, maxKm: 0.95 },
+  { label: 'Raja Town, Islamabad', lat: 33.6322, lng: 73.1088, maxKm: 1.0 },
   { label: 'Shakrial, Islamabad / Rawalpindi', lat: 33.6275, lng: 73.1112, maxKm: 1.2 },
+  { label: 'Sohan, Islamabad', lat: 33.6448, lng: 73.0955, maxKm: 1.6 },
+  { label: 'Dhoke Kala Khan, Rawalpindi', lat: 33.6382, lng: 73.0985, maxKm: 1.3 },
+  { label: 'Dhoke Paracha, Rawalpindi', lat: 33.6428, lng: 73.0858, maxKm: 1.25 },
+  { label: 'Shamsabad, Rawalpindi', lat: 33.6485, lng: 73.0802, maxKm: 1.45 },
+  { label: 'Allama Iqbal Park / Double Road, Rawalpindi', lat: 33.6512, lng: 73.0762, maxKm: 1.15 },
+  { label: 'Rehmanabad / Murree Road, Rawalpindi', lat: 33.6385, lng: 73.0748, maxKm: 1.3 },
+  { label: '6th Road, Rawalpindi', lat: 33.6426, lng: 73.0744, maxKm: 1.15 },
+  { label: 'Chandni Chowk, Rawalpindi', lat: 33.6292, lng: 73.0718, maxKm: 1.35 },
+  { label: 'Commercial Market, Rawalpindi', lat: 33.6358, lng: 73.0695, maxKm: 1.3 },
+  { label: 'Benazir Bhutto Hospital, Rawalpindi', lat: 33.6258, lng: 73.0728, maxKm: 1.2 },
+  { label: 'Committee Chowk, Rawalpindi', lat: 33.6075, lng: 73.0588, maxKm: 1.8 },
   { label: 'Gangal, Islamabad', lat: 33.6192, lng: 73.1125, maxKm: 1.1 },
   { label: 'Fazaiya Colony, Islamabad', lat: 33.6145, lng: 73.1180, maxKm: 1.15 },
   { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6205, lng: 73.1215, maxKm: 1.05 },
@@ -186,6 +202,16 @@ const PAKISTAN_LOCAL_AREAS: Array<{ label: string; lat: number; lng: number; max
   { label: 'Chehla / Bank Square, Muzaffarabad', lat: 34.3553, lng: 73.4769, maxKm: 9.0 },
 ];
 
+const RAW_COORDS_RE = /^-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)?$/;
+const BARE_CITY_ONLY_RE =
+  /^(?:islamabad|rawalpindi|lahore|karachi|peshawar|multan|faisalabad|quetta|gujranwala|sialkot|hyderabad|abbottabad|bahawalpur|sargodha|sukkur|mardan|swat|mirpur|muzaffarabad|pakistan|punjab|sindh|balochistan|khyber pakhtunkhwa|islamabad capital territory)(?:\s*,\s*(?:pakistan|punjab|sindh|islamabad capital territory))?$/i;
+
+export function isRawCoordinateLabel(label?: string | null): boolean {
+  const trimmed = String(label || '').trim();
+  if (!trimmed) return true;
+  return RAW_COORDS_RE.test(trimmed);
+}
+
 function searchLocalPakistanAreas(rawQuery: string): SearchOption[] {
   const q = rawQuery.trim().toLowerCase().replace(/[-,]+/g, ' ').replace(/\s+/g, ' ');
   if (q.length < 2) return [];
@@ -214,18 +240,67 @@ function searchLocalPakistanAreas(rawQuery: string): SearchOption[] {
     }));
 }
 
-function nearestPakistanAreaLabel(lat: number, lng: number): string {
-  let best: { label: string; distKm: number } | null = null;
+function nearestPakistanAreaMatch(
+  lat: number,
+  lng: number
+): { label: string; distKm: number; withinMax: boolean } | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  let bestWithin: { label: string; distKm: number } | null = null;
+  let closestOverall: { label: string; distKm: number } | null = null;
   for (const area of PAKISTAN_LOCAL_AREAS) {
     const dLat = (lat - area.lat) * 111.32;
     const dLng = (lng - area.lng) * 111.32 * Math.cos((lat * Math.PI) / 180);
     const distKm = Math.hypot(dLat, dLng);
-    if (distKm <= area.maxKm && (!best || distKm < best.distKm)) {
-      best = { label: area.label, distKm };
+    if (distKm <= area.maxKm && (!bestWithin || distKm < bestWithin.distKm)) {
+      bestWithin = { label: area.label, distKm };
+    }
+    if (!closestOverall || distKm < closestOverall.distKm) {
+      closestOverall = { label: area.label, distKm };
     }
   }
-  if (best) return best.distKm <= 0.8 ? best.label : `Near ${best.label}`;
-  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  if (bestWithin) return { ...bestWithin, withinMax: true };
+  if (closestOverall) return { ...closestOverall, withinMax: false };
+  return null;
+}
+
+/**
+ * Synchronous 0ms human-readable Pakistani area/city label for map pins.
+ * NEVER returns raw numeric GPS coordinates (e.g. "33.6513, 73.0767").
+ */
+export function getInstantPakistanAreaLabel(lat: number, lng: number): string {
+  const match = nearestPakistanAreaMatch(lat, lng);
+  if (!match) return 'Islamabad, Pakistan';
+  if (match.withinMax) {
+    return match.distKm <= 1.15 ? match.label : `Near ${match.label}`;
+  }
+  // Outside exact neighborhood radius: extract clean city/region instead of raw numbers
+  const parts = match.label.split(',').map((s) => s.trim()).filter(Boolean);
+  const city = parts.length > 1 ? parts[parts.length - 1] : match.label;
+  return match.distKm <= 25 ? `Near ${match.label}` : `${city} Region`;
+}
+
+function nearestPakistanAreaLabel(lat: number, lng: number): string {
+  return getInstantPakistanAreaLabel(lat, lng);
+}
+
+function refineClientReverseLabel(lat: number, lng: number, rawLbl: string): string {
+  const trimmed = String(rawLbl || '').trim();
+  if (!trimmed || isRawCoordinateLabel(trimmed)) {
+    return getInstantPakistanAreaLabel(lat, lng);
+  }
+  const match = nearestPakistanAreaMatch(lat, lng);
+  if (match && match.withinMax) {
+    const cleanNearest = match.label.replace(/^Near\s+/i, '');
+    // Upgrade vague bare city responses (e.g. "Islamabad" / "Rawalpindi") to the actual local area
+    if (BARE_CITY_ONLY_RE.test(trimmed)) {
+      return cleanNearest;
+    }
+    // Fix neighboring Zone 4 misattributions
+    if (/burma\s*town|burma\s*bridge|khanna\s*link/i.test(cleanNearest) && /ghauri\s*town/i.test(trimmed)) {
+      return cleanNearest;
+    }
+  }
+  return trimmed;
 }
 
 let googlePlacesAutocompleteBlocked = false;
@@ -243,12 +318,13 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
         rev?.label &&
         !rev.label.includes('Main Street, Sector Area') &&
         !rev.label.includes('Main Road Location') &&
-        !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(rev.label.trim())
+        !isRawCoordinateLabel(rev.label)
       ) {
-        if (rev.provider && rev.provider !== 'fallback') {
-          return rev.label;
+        const refined = refineClientReverseLabel(lat, lng, rev.label);
+        if (rev.provider && rev.provider !== 'fallback' && !BARE_CITY_ONLY_RE.test(rev.label.trim())) {
+          return refined;
         }
-        serverFallbackLabel = rev.label;
+        serverFallbackLabel = refined;
       }
     } catch {
       // Fallback to browser providers below
@@ -258,7 +334,7 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
   // 2. Direct OpenStreetMap Nominatim reverse geocoding (real road/colony/sector name)
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? window.setTimeout(() => controller.abort(), 4500) : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 4000) : null;
     const nomRes = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`,
       {
@@ -283,18 +359,11 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
         .map((s) => String(s || '').trim())
         .filter(Boolean);
       const uniqueParts = parts.filter((p, idx) => parts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx);
-      const refineClientAreaLabel = (rawLbl: string): string => {
-        const nearest = nearestPakistanAreaLabel(lat, lng).replace(/^Near\s+/i, '');
-        if (/burma\s*town/i.test(nearest) && /ghauri\s*town/i.test(rawLbl)) {
-          return nearest;
-        }
-        return rawLbl;
-      };
       if (uniqueParts.length > 0) {
-        return refineClientAreaLabel(uniqueParts.slice(0, 3).join(', '));
+        return refineClientReverseLabel(lat, lng, uniqueParts.slice(0, 3).join(', '));
       }
       if (data?.display_name) {
-        return refineClientAreaLabel(data.display_name.split(',').slice(0, 3).join(',').trim());
+        return refineClientReverseLabel(lat, lng, data.display_name.split(',').slice(0, 3).join(',').trim());
       }
     }
   } catch {
@@ -304,7 +373,7 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
   // 3. Photon (Komoot) direct reverse geocoder
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? window.setTimeout(() => controller.abort(), 4000) : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
     const pRes = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`, {
       headers: { Accept: 'application/json' },
       ...(controller ? { signal: controller.signal } : {}),
@@ -328,7 +397,7 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
           .filter(Boolean);
         const uniquePhoton = pParts.filter((p, idx) => pParts.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx);
         if (uniquePhoton.length > 0) {
-          return uniquePhoton.slice(0, 3).join(', ');
+          return refineClientReverseLabel(lat, lng, uniquePhoton.slice(0, 3).join(', '));
         }
       }
     }
@@ -339,7 +408,7 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
   // 4. BigDataCloud free reverse geocoder
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 3000) : null;
     const bRes = await fetch(
       `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`,
       {
@@ -355,7 +424,7 @@ async function resolveReverseGeocodeLabel(lat: number, lng: number): Promise<str
         .filter(Boolean);
       const uniqueBdc = bParts.filter((p, idx) => pPartsClean(bParts, p, idx));
       if (uniqueBdc.length > 0) {
-        return uniqueBdc.join(', ');
+        return refineClientReverseLabel(lat, lng, uniqueBdc.join(', '));
       }
     }
   } catch {
@@ -371,11 +440,11 @@ function pPartsClean(arr: string[], p: string, idx: number): boolean {
 
 export async function reverseGeocodePakistan(lat: number, lng: number): Promise<string> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return '';
+    return 'Islamabad, Pakistan';
   }
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
   const cached = reverseGeocodeCache.get(key);
-  if (cached && Date.now() - cached.ts < 45_000) {
+  if (cached && Date.now() - cached.ts < 45_000 && !isRawCoordinateLabel(cached.label)) {
     return cached.label;
   }
   const existing = reverseGeocodeInFlight.get(key);
@@ -384,10 +453,10 @@ export async function reverseGeocodePakistan(lat: number, lng: number): Promise<
   }
   const pending = resolveReverseGeocodeLabel(lat, lng)
     .then((label) => {
-      if (label) {
-        reverseGeocodeCache.set(key, { label, ts: Date.now() });
-      }
-      return label;
+      const safeLabel =
+        label && !isRawCoordinateLabel(label) ? label : getInstantPakistanAreaLabel(lat, lng);
+      reverseGeocodeCache.set(key, { label: safeLabel, ts: Date.now() });
+      return safeLabel;
     })
     .finally(() => {
       reverseGeocodeInFlight.delete(key);
@@ -395,8 +464,6 @@ export async function reverseGeocodePakistan(lat: number, lng: number): Promise<
   reverseGeocodeInFlight.set(key, pending);
   return pending;
 }
-
-const RAW_COORDS_RE = /^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/;
 
 const LocationAutocompleteInner: React.FC<
   LocationAutocompleteProps & {
@@ -475,14 +542,14 @@ const LocationAutocompleteInner: React.FC<
       setQuery('');
       return;
     }
-    if (value.label && !RAW_COORDS_RE.test(value.label.trim())) {
+    if (value.label && !isRawCoordinateLabel(value.label)) {
       setQuery(value.label);
     } else if (typeof value.lat === 'number' && typeof value.lng === 'number') {
-      const coordStr = `${value.lat.toFixed(4)}, ${value.lng.toFixed(4)}`;
-      setQuery(coordStr);
+      const instantName = getInstantPakistanAreaLabel(value.lat, value.lng);
+      setQuery(instantName);
       let active = true;
       reverseGeocodePakistan(value.lat, value.lng).then((resolved) => {
-        if (active && resolved && !RAW_COORDS_RE.test(resolved.trim())) {
+        if (active && resolved && !isRawCoordinateLabel(resolved)) {
           setQuery(resolved);
           onSelect({ ...value, label: resolved });
         }

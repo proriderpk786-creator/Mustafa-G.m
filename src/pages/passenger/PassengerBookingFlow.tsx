@@ -63,6 +63,7 @@ import { CancellationReasonModal } from '../../components/CancellationReasonModa
 import { CaptainTierProgressBar } from '../../components/CaptainTierProgressBar';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { StationaryMapPin } from '../../components/StationaryMapPin';
+import { markBookingCancelledLocally } from '../../utils/localRideCancel';
 import { LocationAutocomplete, reverseGeocodePakistan } from '../../components/LocationAutocomplete';
 import { PassengerHomeScreen } from '../../components/PassengerHomeScreen';
 import { PassengerRouteBrowserModal, type RouteSeatHandoffSelection } from '../../components/PassengerRouteBrowserModal';
@@ -1981,23 +1982,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     if (!bookingToCancel) return;
     setCancellingTrackingId(bookingToCancel.id);
 
-    // 1. Immediately update local state + close Searching screen in <50ms so ride NEVER gets stuck
+    // 1. Immediately persist durable cancellation tombstone + close Searching screen in <30ms so ride NEVER gets stuck
+    markBookingCancelledLocally(bookingToCancel, {
+      reasonCode: reasonCode || '',
+      reasonText: reasonText || '',
+      dispatchEvent: true,
+    });
     updateLocalBookingEntry(bookingToCancel.id, {
       status: 'cancelled',
       cancelled_by_role: 'passenger',
       cancellation_reason: reasonText || reasonCode || '',
     });
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('pr:booking-cancelled-locally', {
-          detail: {
-            bookingId: bookingToCancel.id,
-            reasonCode: reasonCode || '',
-            reasonText: reasonText || '',
-          },
-        })
-      );
-    }
     setCancelModalBooking(null);
     setTrackedBookingId(null);
     setConfirmedBooking(null);

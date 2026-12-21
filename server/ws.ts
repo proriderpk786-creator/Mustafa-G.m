@@ -8,10 +8,82 @@ interface ConnectedClient {
   ws: WebSocket;
   userId: string;
   role: UserRole;
+  isAlive: boolean;
+  connectedAt: number;
 }
 
 const clients = new Set<ConnectedClient>();
+const clientsByUser = new Map<string, Set<ConnectedClient>>();
+const clientsByRole = new Map<UserRole, Set<ConnectedClient>>([
+  ['passenger', new Set()],
+  ['partner', new Set()],
+  ['admin', new Set()],
+]);
 const activeCallBookingByUser = new Map<string, string>();
+const lastLocationWriteAt = new Map<string, number>();
+const lastPublicRadarBroadcastAt = new Map<string, number>();
+
+const MAX_SOCKETS_PER_USER = 5;
+const MAX_WS_BUFFERED_BYTES = 512 * 1024;
+const LOCATION_DB_THROTTLE_MS = 2_500;
+const PUBLIC_RADAR_THROTTLE_MS = 5_000;
+
+function userIndexKey(role: UserRole, userId: string): string {
+  return `${role}:${userId}`;
+}
+
+function safeWsSend(ws: WebSocket, payload: string): boolean {
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  if (ws.bufferedAmount > MAX_WS_BUFFERED_BYTES) return false;
+  try {
+    ws.send(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function registerClient(client: ConnectedClient) {
+  const key = userIndexKey(client.role, client.userId);
+  let userSet = clientsByUser.get(key);
+  if (!userSet) {
+    userSet = new Set<ConnectedClient>();
+    clientsByUser.set(key, userSet);
+  }
+  // Evict oldest stale socket if user exceeds per-account socket cap
+  if (userSet.size >= MAX_SOCKETS_PER_USER) {
+    const oldest = userSet.values().next().value as ConnectedClient | undefined;
+    if (oldest) {
+      unregisterClient(oldest);
+      try {
+        oldest.ws.close(4008, 'Replaced by newer session');
+      } catch {
+        // ignore
+      }
+    }
+  }
+  clients.add(client);
+  userSet.add(client);
+  clientsByRole.get(client.role)?.add(client);
+}
+
+function unregisterClient(client: ConnectedClient) {
+  clients.delete(client);
+  const key = userIndexKey(client.role, client.userId);
+  const userSet = clientsByUser.get(key);
+  if (userSet) {
+    userSet.delete(client);
+    if (userSet.size === 0) {
+      clientsByUser.delete(key);
+      if (activeCallBookingByUser.has(client.userId)) {
+        activeCallBookingByUser.delete(client.userId);
+      }
+      lastLocationWriteAt.delete(key);
+      lastPublicRadarBroadcastAt.delete(client.userId);
+    }
+  }
+  clientsByRole.get(client.role)?.delete(client);
+}
 
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const DEVA_VOWELS: Record<string, string> = {
@@ -397,8 +469,30 @@ export function computeSeatFareMultiplier(seatsRequested?: number | null): Serve
 }
 
 export function attachWebSocketServer(httpServer: HttpServer) {
-  const wss = new WebSocketServer({ noServer: true });
-  const liveWss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  const liveWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+
+  // 30s heartbeat sweeper cleans up dead 4G mobile sockets so RAM & file descriptors stay rock-solid
+  const heartbeatTimer = setInterval(() => {
+    for (const c of clients) {
+      if (!c.isAlive || c.ws.readyState !== WebSocket.OPEN) {
+        unregisterClient(c);
+        try {
+          c.ws.terminate();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      c.isAlive = false;
+      try {
+        c.ws.ping();
+      } catch {
+        unregisterClient(c);
+      }
+    }
+  }, 30_000);
+  if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 
   httpServer.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -427,15 +521,33 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       ws,
       userId: payload.sub,
       role: payload.role,
+      isAlive: true,
+      connectedAt: Date.now(),
     };
-    clients.add(client);
+    registerClient(client);
 
-    ws.send(JSON.stringify({ event: 'ws:connected', data: { userId: payload.sub, role: payload.role } }));
+    ws.on('pong', () => {
+      client.isAlive = true;
+    });
+
+    ws.on('error', () => {
+      unregisterClient(client);
+    });
+
+    safeWsSend(ws, JSON.stringify({ event: 'ws:connected', data: { userId: payload.sub, role: payload.role } }));
 
     ws.on('message', (raw) => {
+      client.isAlive = true;
       try {
         const msg = JSON.parse(raw.toString()) as { event?: string; data?: Record<string, unknown> };
         if (msg.event === 'partner:location' && client.role === 'partner' && msg.data) {
+          const locKey = userIndexKey('partner', client.userId);
+          const nowMs = Date.now();
+          if (nowMs - (lastLocationWriteAt.get(locKey) || 0) < LOCATION_DB_THROTTLE_MS) {
+            return;
+          }
+          lastLocationWriteAt.set(locKey, nowMs);
+
           const lat = Number(msg.data.lat);
           const lng = Number(msg.data.lng);
           if (
@@ -499,8 +611,15 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                 vehicle: partner.vehicle_name || '',
                 timestamp: new Date().toISOString(),
               });
-              // Only show on open idle passenger radar if driver is NOT currently busy on another active trip
-              if (activeTrips.length === 0) {
+              // Only broadcast idle radar pings with 5s throttle & fan-out safety guard so 5k-10k users never cause an O(N^2) storm
+              const passengerSocketsCount = clientsByRole.get('passenger')?.size || 0;
+              if (
+                activeTrips.length === 0 &&
+                passengerSocketsCount > 0 &&
+                passengerSocketsCount <= 1500 &&
+                nowMs - (lastPublicRadarBroadcastAt.get(client.userId) || 0) >= PUBLIC_RADAR_THROTTLE_MS
+              ) {
+                lastPublicRadarBroadcastAt.set(client.userId, nowMs);
                 emitToRole('passenger', 'partner:location', {
                   partnerId: client.userId,
                   lat,
@@ -513,6 +632,13 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             }
           }
         } else if (msg.event === 'passenger:location' && client.role === 'passenger' && msg.data) {
+          const paxLocKey = userIndexKey('passenger', client.userId);
+          const paxNowMs = Date.now();
+          if (paxNowMs - (lastLocationWriteAt.get(paxLocKey) || 0) < LOCATION_DB_THROTTLE_MS) {
+            return;
+          }
+          lastLocationWriteAt.set(paxLocKey, paxNowMs);
+
           const lat = Number(msg.data.lat);
           const lng = Number(msg.data.lng);
           const requestedBookingId = typeof msg.data.bookingId === 'string' ? msg.data.bookingId.trim() : '';
@@ -644,10 +770,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     });
 
     ws.on('close', () => {
-      clients.delete(client);
-      if (activeCallBookingByUser.get(client.userId)) {
-        activeCallBookingByUser.delete(client.userId);
-      }
+      unregisterClient(client);
     });
   });
 
@@ -770,11 +893,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
 }
 
 export function emitToUser(userId: string, role: UserRole, event: string, data: unknown): number {
+  const userSet = clientsByUser.get(userIndexKey(role, userId));
+  if (!userSet || userSet.size === 0) return 0;
   const payload = JSON.stringify({ event, data });
   let sentCount = 0;
-  for (const c of clients) {
-    if (c.userId === userId && c.role === role && c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
+  for (const c of userSet) {
+    if (safeWsSend(c.ws, payload)) {
       sentCount += 1;
     }
   }
@@ -782,11 +906,11 @@ export function emitToUser(userId: string, role: UserRole, event: string, data: 
 }
 
 export function emitToRole(role: UserRole, event: string, data: unknown) {
+  const roleSet = clientsByRole.get(role);
+  if (!roleSet || roleSet.size === 0) return;
   const payload = JSON.stringify({ event, data });
-  for (const c of clients) {
-    if (c.role === role && c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+  for (const c of roleSet) {
+    safeWsSend(c.ws, payload);
   }
 }
 
@@ -804,6 +928,18 @@ export function emitToApprovedOnlinePartners(
   excludeBusy: boolean = event === 'booking:created',
   options?: PartnerEmitOptions
 ) {
+  const partnerSockets = clientsByRole.get('partner');
+  if (!partnerSockets || partnerSockets.size === 0) return;
+
+  const connectedPartnerIds = Array.from(
+    new Set(
+      Array.from(partnerSockets)
+        .filter((c) => c.ws.readyState === WebSocket.OPEN)
+        .map((c) => c.userId)
+    )
+  );
+  if (connectedPartnerIds.length === 0) return;
+
   const dataObj = (data && typeof data === 'object' ? data : {}) as Record<string, any>;
   const bookingMode = String(options?.bookingMode ?? dataObj.booking_mode ?? dataObj.bookingMode ?? '').trim();
   const serviceType = String(options?.serviceType ?? dataObj.service_type ?? dataObj.serviceType ?? '').trim();
@@ -813,34 +949,54 @@ export function emitToApprovedOnlinePartners(
   const isOpenDispatch = options?.openReach ?? event === 'booking:created';
   const isPickAndDropMonthly = isMonthlyPickAndDropRide(bookingMode, serviceType);
 
-  const partnerRows = db
-    .prepare(
-      `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy, pp.verification_status,
-              COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
-              COALESCE(u.status, 'active') AS user_status,
-              EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
-       FROM partner_profiles pp
-       LEFT JOIN users u ON u.id = pp.user_id`
-    )
-    .all() as Array<{
-    user_id: string;
-    vehicle_category_id: string | null;
-    vehicle_name: string | null;
-    is_busy: number;
-    verification_status: string | null;
-    accept_lower_categories: number;
-    user_status: string | null;
-    has_active_trip: number;
-  }>;
+  // Query ONLY currently connected partners in chunks of 400 (avoids full-table scan across 10k+ historical drivers)
+  const profileByUserId = new Map<
+    string,
+    {
+      user_id: string;
+      vehicle_category_id: string | null;
+      vehicle_name: string | null;
+      is_busy: number;
+      verification_status: string | null;
+      accept_lower_categories: number;
+      user_status: string | null;
+      has_active_trip: number;
+    }
+  >();
 
-  const profileByUserId = new Map(partnerRows.map((r) => [r.user_id, r]));
+  for (let i = 0; i < connectedPartnerIds.length; i += 400) {
+    const chunk = connectedPartnerIds.slice(i, i + 400);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = db
+      .prepare(
+        `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy, pp.verification_status,
+                COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
+                COALESCE(u.status, 'active') AS user_status,
+                EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
+         FROM partner_profiles pp
+         LEFT JOIN users u ON u.id = pp.user_id
+         WHERE pp.user_id IN (${placeholders})`
+      )
+      .all(...chunk) as Array<{
+      user_id: string;
+      vehicle_category_id: string | null;
+      vehicle_name: string | null;
+      is_busy: number;
+      verification_status: string | null;
+      accept_lower_categories: number;
+      user_status: string | null;
+      has_active_trip: number;
+    }>;
+    for (const r of rows) profileByUserId.set(r.user_id, r);
+  }
+
   const targetCat = requiredVehicleCategoryId
     ? normalizeFleetCategoryId(requiredVehicleCategoryId, rideCategoryName)
     : '';
 
   const payload = JSON.stringify({ event, data });
-  for (const c of clients) {
-    if (c.role !== 'partner' || c.ws.readyState !== WebSocket.OPEN) continue;
+  for (const c of partnerSockets) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
 
     const prof = profileByUserId.get(c.userId);
     if (prof) {
@@ -873,15 +1029,14 @@ export function emitToApprovedOnlinePartners(
       if (bookingMode === 'go_now' && targetCat) continue;
     }
 
-    c.ws.send(payload);
+    safeWsSend(c.ws, payload);
   }
 }
 
 export function emitToAll(event: string, data: unknown) {
+  if (clients.size === 0) return;
   const payload = JSON.stringify({ event, data });
   for (const c of clients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+    safeWsSend(c.ws, payload);
   }
 }

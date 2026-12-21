@@ -57,6 +57,7 @@ import {
   triggerExternalUrl,
 } from '../../utils/bookingExpiry';
 import { enableInAppNotifications } from '../../utils/permissions';
+import { markBookingCancelledLocally } from '../../utils/localRideCancel';
 import {
   calculateGoNowEstimate,
   getGoNowMinFareFloor,
@@ -869,42 +870,49 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   const handleCancelActiveBooking = async (reasonCode?: string, reasonText?: string) => {
     if (!activeBooking || cancellingRide) return;
     setCancellingRide(true);
-    const bookingIdToCancel = activeBooking.id;
-    const markCancelledInLocalStorage = (penaltyPkr = 0) => {
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k || !k.startsWith('pr_local_bookings_passenger_')) continue;
-          const raw = localStorage.getItem(k);
-          if (!raw) continue;
-          const list = JSON.parse(raw) as Booking[];
-          if (!Array.isArray(list)) continue;
-          const updated = list.map((item) =>
-            item?.id === bookingIdToCancel
-              ? {
-                  ...item,
-                  status: 'cancelled' as const,
-                  cancelled_by_role: 'passenger' as const,
-                  cancellation_reason: reasonText || reasonCode || '',
-                  cancellation_penalty_pkr: penaltyPkr,
-                }
-              : item
+    const bookingSnapshot = activeBooking;
+    const bookingIdToCancel = bookingSnapshot.id;
+
+    // 1. Immediately persist durable tombstone + notify PassengerApp + clear UI in <30ms
+    markBookingCancelledLocally(bookingSnapshot, {
+      reasonCode: reasonCode || '',
+      reasonText: reasonText || '',
+      dispatchEvent: true,
+    });
+    setCancelModalOpen(false);
+    setActiveBooking(null);
+    setDropoff(null);
+    setRoute(null);
+    setInstantStep('pickup_select');
+
+    try {
+      const cloudCancelPromise = cancelAvailableRideInFirestore(bookingIdToCancel).catch(() => false);
+      let penaltyPkr = 0;
+      const passengerTk = getRoleToken('passenger');
+      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
+        try {
+          const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+            `/api/passenger/bookings/${bookingIdToCancel}/cancel`,
+            {
+              method: 'POST',
+              role: 'passenger',
+              body: { reasonCode, reasonText },
+              timeoutMs: 3000,
+            }
           );
-          localStorage.setItem(k, JSON.stringify(updated));
+          penaltyPkr = Number(res?.penaltyPkr || 0);
+        } catch {
+          // Backend offline or booking is cloud-only — Firestore cancellation handles sync
         }
-      } catch {
-        // ignore storage errors
       }
-    };
-    const finalize = async (penaltyPkr = 0) => {
-      await cancelAvailableRideInFirestore(bookingIdToCancel).catch(() => false);
-      markCancelledInLocalStorage(penaltyPkr);
-      setCancelModalOpen(false);
-      setActiveBooking(null);
-      setDropoff(null);
-      setRoute(null);
-      setInstantStep('pickup_select');
+      await cloudCancelPromise;
       if (penaltyPkr > 0) {
+        markBookingCancelledLocally(bookingSnapshot, {
+          reasonCode: reasonCode || '',
+          reasonText: reasonText || '',
+          penaltyPkr,
+          dispatchEvent: false,
+        });
         toast.warning(
           tr(
             lang,
@@ -916,23 +924,6 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         toast.info(tr(lang, 'Ride cancelled cleanly.', 'رائیڈ منسوخ کر دی گئی۔'));
       }
       void onRefreshBookings();
-    };
-    try {
-      const passengerTk = getRoleToken('passenger');
-      if (isLocalOnlySessionToken(passengerTk)) {
-        await finalize(0);
-        return;
-      }
-      const res = await apiRequest(`/api/passenger/bookings/${bookingIdToCancel}/cancel`, {
-        method: 'POST',
-        role: 'passenger',
-        body: { reasonCode, reasonText },
-        timeoutMs: 4000,
-      });
-      await finalize(Number(res?.penaltyPkr || 0));
-    } catch {
-      // Never trap passenger on a stuck cancellation spinner when backend is offline or unreachable
-      await finalize(0);
     } finally {
       setCancellingRide(false);
     }

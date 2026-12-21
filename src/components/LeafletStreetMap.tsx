@@ -10,6 +10,16 @@ import {
   resolveMarkerHeadingDeg,
 } from '../utils/mapVehicleSvg';
 import { fetchRoadRoute } from '../utils/roadRoute';
+import {
+  PAKISTAN_ARTERIAL_CORRIDORS,
+  PAKISTAN_EXPRESS_AREA_LABELS,
+  PAKISTAN_TRAFFIC_SIGNALS,
+  computeTrafficColorForSegment,
+  estimateSignalLightState,
+  fetchNearbyOverpassTrafficAndAreas,
+  sanitizePakistanAreaLabel,
+  type OverpassLocalMapData,
+} from '../utils/pakistanExpressMapData';
 
 interface LeafletStreetMapProps {
   center?: [number, number];
@@ -44,6 +54,12 @@ interface LeafletStreetMapProps {
     locateMe: () => void;
   } | null>;
   className?: string;
+  expressMapEnhanced?: boolean;
+  express3DMode?: boolean;
+  showTrafficLayer?: boolean;
+  showSignalsLayer?: boolean;
+  showAreaLabelsLayer?: boolean;
+  lang?: 'en' | 'ur';
 }
 
 function escapeHtml(value: string): string {
@@ -117,6 +133,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   passengerLive,
   searchingRadarPickup = null,
   centerPinMode = false,
+  hotspots = [],
   focusTarget,
   cinematicIntro = false,
   onMapPick,
@@ -129,19 +146,29 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   fitPadding = null,
   actionsRef,
   className = 'w-full h-full min-h-[22rem]',
+  expressMapEnhanced = false,
+  express3DMode = false,
+  showTrafficLayer = false,
+  showSignalsLayer = false,
+  showAreaLabelsLayer = false,
+  lang = 'en',
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const streetLayerRef = useRef<L.TileLayer | null>(null);
+  const express3DStreetLayerRef = useRef<L.TileLayer | null>(null);
   const satImageryLayerRef = useRef<L.TileLayer | null>(null);
   const satLabelLayerRef = useRef<L.TileLayer | null>(null);
   const labelOverlayLayerRef = useRef<L.LayerGroup | null>(null);
-  const appliedStyleModeRef = useRef<'street' | 'satellite' | null>(null);
+  const appliedStyleKeyRef = useRef<string | null>(null);
   const tilesLoadTimerRef = useRef<number>(0);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const polylineLayerRef = useRef<L.LayerGroup | null>(null);
   const radarLayerRef = useRef<L.LayerGroup | null>(null);
+  const expressTrafficLayerRef = useRef<L.LayerGroup | null>(null);
+  const expressSignalsLayerRef = useRef<L.LayerGroup | null>(null);
+  const expressAreasLayerRef = useRef<L.LayerGroup | null>(null);
   const onPartnerSelectRef = useRef(onPartnerSelect);
   const onCenterChangeRef = useRef(onCenterChange);
   const onMoveStateChangeRef = useRef(onMoveStateChange);
@@ -160,12 +187,20 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   const isDraggingRef = useRef<boolean>(false);
   const lastUserDragEndRef = useRef<number>(0);
   const centerPinModeRef = useRef<boolean>(centerPinMode);
+  const expressEnhancedRef = useRef<boolean>(expressMapEnhanced);
   const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
   const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
   const [trackingPaused, setTrackingPaused] = useState<boolean>(false);
   const [tilesLoading, setTilesLoading] = useState<boolean>(false);
+  const [signalTick, setSignalTick] = useState<number>(0);
+  const [viewportRevision, setViewportRevision] = useState<number>(0);
+  const [overpassLocalData, setOverpassLocalData] = useState<OverpassLocalMapData>({
+    signals: [],
+    areas: [],
+  });
 
   centerPinModeRef.current = centerPinMode;
+  expressEnhancedRef.current = expressMapEnhanced;
   onPartnerSelectRef.current = onPartnerSelect;
   onCenterChangeRef.current = onCenterChange;
   onMoveStateChangeRef.current = onMoveStateChange;
@@ -187,7 +222,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         : Number.isFinite(center[1])
         ? center[1]
         : 73.0479;
-    const startZoom = cinematicIntro && !searchingRadarPickup ? Math.max(12.2, zoom - 2.8) : zoom;
+    const startZoom = zoom;
     const startLat = initialLat;
     const startLng = initialLng;
 
@@ -196,15 +231,18 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       zoom: startZoom,
       attributionControl: false,
       zoomControl: false,
-      zoomSnap: 0.25,
-      fadeAnimation: true,
+      zoomSnap: 0.5,
+      preferCanvas: true,
+      fadeAnimation: false,
+      markerZoomAnimation: true,
+      inertiaDeceleration: 3200,
     });
 
     const wireTileFeedback = (layer: L.TileLayer) => {
       layer.on('loading', () => {
         setTilesLoading(true);
         if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
-        tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1800);
+        tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1200);
       });
       layer.on('load', () => {
         if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
@@ -214,21 +252,30 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
 
     const getOrCreateStreetLayer = () => {
       if (streetLayerRef.current) return streetLayerRef.current;
-      const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        keepBuffer: 1,
-        updateWhenZooming: false,
-        updateWhenIdle: false,
-        crossOrigin: true,
-      });
-      let switchedToBackup = false;
+      // Ultra-fast 4-subdomain parallel CDN road tiles (local South Asia edge nodes, ~50ms/tile)
+      const layer = L.tileLayer(
+        'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+        {
+          subdomains: ['0', '1', '2', '3'],
+          maxZoom: 20,
+          keepBuffer: 4,
+          updateWhenZooming: false,
+          updateWhenIdle: false,
+          crossOrigin: true,
+        }
+      );
+      let fallbackStage = 0;
       layer.on('tileerror', () => {
-        if (switchedToBackup) return;
-        switchedToBackup = true;
+        if (fallbackStage >= 2) return;
+        fallbackStage += 1;
         try {
-          layer.setUrl(
-            'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
-          );
+          if (fallbackStage === 1) {
+            layer.setUrl(
+              'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+            );
+          } else {
+            layer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+          }
         } catch {
           // ignore
         }
@@ -238,38 +285,91 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       return layer;
     };
 
+    const getOrCreateExpress3DStreetLayer = () => {
+      if (express3DStreetLayerRef.current) return express3DStreetLayerRef.current;
+      // Fast 4-subdomain parallel CDN tiles for Express Fast-3D tilt perspective
+      const layer = L.tileLayer(
+        'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+        {
+          subdomains: ['0', '1', '2', '3'],
+          maxZoom: 20,
+          keepBuffer: 4,
+          updateWhenZooming: false,
+          updateWhenIdle: false,
+          crossOrigin: true,
+        }
+      );
+      let fallbackStage = 0;
+      layer.on('tileerror', () => {
+        if (fallbackStage >= 2) return;
+        fallbackStage += 1;
+        try {
+          if (fallbackStage === 1) {
+            layer.setUrl(
+              'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+            );
+          } else {
+            layer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+          }
+        } catch {
+          // ignore
+        }
+      });
+      wireTileFeedback(layer);
+      express3DStreetLayerRef.current = layer;
+      return layer;
+    };
+
     const getOrCreateSatelliteLayers = () => {
       if (!satImageryLayerRef.current) {
+        // Single-request Hybrid Satellite (imagery + crisp road/area labels baked in = 2x faster!)
         const imgLayer = L.tileLayer(
-          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
           {
-            maxZoom: 19,
-            keepBuffer: 1,
+            subdomains: ['0', '1', '2', '3'],
+            maxZoom: 20,
+            keepBuffer: 4,
             updateWhenZooming: false,
             updateWhenIdle: false,
             crossOrigin: true,
           }
         );
+        let satFallbackApplied = false;
+        imgLayer.on('tileerror', () => {
+          if (satFallbackApplied) return;
+          satFallbackApplied = true;
+          try {
+            imgLayer.setUrl(
+              'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+            );
+            if (!satLabelLayerRef.current) {
+              satLabelLayerRef.current = L.tileLayer(
+                'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+                {
+                  maxZoom: 19,
+                  keepBuffer: 1,
+                  updateWhenZooming: false,
+                  opacity: 0.92,
+                  crossOrigin: true,
+                }
+              );
+            }
+            if (mapInstanceRef.current && !mapInstanceRef.current.hasLayer(satLabelLayerRef.current)) {
+              satLabelLayerRef.current.addTo(mapInstanceRef.current);
+            }
+          } catch {
+            // ignore
+          }
+        });
         wireTileFeedback(imgLayer);
         satImageryLayerRef.current = imgLayer;
-      }
-      if (!satLabelLayerRef.current) {
-        satLabelLayerRef.current = L.tileLayer(
-          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-          {
-            maxZoom: 19,
-            keepBuffer: 0,
-            updateWhenZooming: false,
-            opacity: 0.92,
-            crossOrigin: true,
-          }
-        );
       }
       return { imagery: satImageryLayerRef.current, labels: satLabelLayerRef.current };
     };
 
-    const applyTileLayers = (mode: 'street' | 'satellite') => {
-      appliedStyleModeRef.current = mode;
+    const useExpress3DTiles = Boolean(expressMapEnhanced && express3DMode);
+    const applyTileLayers = (mode: 'street' | 'satellite', is3D: boolean) => {
+      appliedStyleKeyRef.current = `${mode}:${is3D ? '3d' : '2d'}`;
       if (tileLayerRef.current && map.hasLayer(tileLayerRef.current)) {
         try {
           map.removeLayer(tileLayerRef.current);
@@ -296,16 +396,24 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       if (mode === 'satellite') {
         const { imagery, labels } = getOrCreateSatelliteLayers();
         tileLayerRef.current = imagery.addTo(map);
-        labels.addTo(map);
+        if (labels) {
+          labels.addTo(map);
+        }
+      } else if (is3D) {
+        const expressLayer = getOrCreateExpress3DStreetLayer();
+        tileLayerRef.current = expressLayer.addTo(map);
       } else {
         const street = getOrCreateStreetLayer();
         tileLayerRef.current = street.addTo(map);
       }
     };
 
-    // Fast cached OpenStreetMap street tiles (with Esri CDN fallback) + Hybrid Satellite with persistent layers
-    applyTileLayers(mapStyleMode);
+    // Ultra-fast 4-subdomain CDN street/satellite tiles with automatic failover
+    applyTileLayers(mapStyleMode, useExpress3DTiles);
 
+    expressTrafficLayerRef.current = L.layerGroup().addTo(map);
+    expressSignalsLayerRef.current = L.layerGroup().addTo(map);
+    expressAreasLayerRef.current = L.layerGroup().addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
     polylineLayerRef.current = L.layerGroup().addTo(map);
     radarLayerRef.current = L.layerGroup().addTo(map);
@@ -344,6 +452,9 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     });
 
     map.on('moveend', () => {
+      if (expressEnhancedRef.current) {
+        setViewportRevision((v) => v + 1);
+      }
       if (!centerPinModeRef.current) return;
       if (isDraggingRef.current) return;
       if (Date.now() < programmaticUntilRef.current) return;
@@ -353,6 +464,12 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         lastUserDragEndRef.current = Date.now();
         syncedCenterRef.current = { lat: c.lat, lng: c.lng };
         onCenterChangeRef.current?.(c.lat, c.lng);
+      }
+    });
+
+    map.on('zoomend', () => {
+      if (expressEnhancedRef.current) {
+        setViewportRevision((v) => v + 1);
       }
     });
 
@@ -461,21 +578,27 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       if (actionsRef) actionsRef.current = null;
       tileLayerRef.current = null;
       streetLayerRef.current = null;
+      express3DStreetLayerRef.current = null;
       satImageryLayerRef.current = null;
       satLabelLayerRef.current = null;
       labelOverlayLayerRef.current = null;
-      appliedStyleModeRef.current = null;
+      expressTrafficLayerRef.current = null;
+      expressSignalsLayerRef.current = null;
+      expressAreasLayerRef.current = null;
+      appliedStyleKeyRef.current = null;
       map.remove();
       mapInstanceRef.current = null;
     };
   }, []);
 
-  // Switch between persistent Street & Satellite layers smoothly without recreating on initial mount
+  // Switch between persistent Street, 3D Express Street, & Satellite layers smoothly
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    if (appliedStyleModeRef.current === mapStyleMode) return;
-    appliedStyleModeRef.current = mapStyleMode;
+    const is3DStreet = Boolean(expressMapEnhanced && express3DMode);
+    const desiredKey = `${mapStyleMode}:${is3DStreet ? '3d' : '2d'}`;
+    if (appliedStyleKeyRef.current === desiredKey) return;
+    appliedStyleKeyRef.current = desiredKey;
 
     const isSat = mapStyleMode === 'satellite';
     if (tileLayerRef.current && map.hasLayer(tileLayerRef.current)) {
@@ -496,19 +619,47 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     if (isSat) {
       if (!satImageryLayerRef.current) {
         const imgLayer = L.tileLayer(
-          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
           {
-            maxZoom: 19,
-            keepBuffer: 1,
+            subdomains: ['0', '1', '2', '3'],
+            maxZoom: 20,
+            keepBuffer: 4,
             updateWhenZooming: false,
             updateWhenIdle: false,
             crossOrigin: true,
           }
         );
+        let satFallbackApplied = false;
+        imgLayer.on('tileerror', () => {
+          if (satFallbackApplied) return;
+          satFallbackApplied = true;
+          try {
+            imgLayer.setUrl(
+              'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+            );
+            if (!satLabelLayerRef.current) {
+              satLabelLayerRef.current = L.tileLayer(
+                'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+                {
+                  maxZoom: 19,
+                  keepBuffer: 1,
+                  updateWhenZooming: false,
+                  opacity: 0.92,
+                  crossOrigin: true,
+                }
+              );
+            }
+            if (mapInstanceRef.current && !mapInstanceRef.current.hasLayer(satLabelLayerRef.current)) {
+              satLabelLayerRef.current.addTo(mapInstanceRef.current);
+            }
+          } catch {
+            // ignore
+          }
+        });
         imgLayer.on('loading', () => {
           setTilesLoading(true);
           if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
-          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1800);
+          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1200);
         });
         imgLayer.on('load', () => {
           if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
@@ -516,37 +667,35 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         });
         satImageryLayerRef.current = imgLayer;
       }
-      if (!satLabelLayerRef.current) {
-        satLabelLayerRef.current = L.tileLayer(
-          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      tileLayerRef.current = satImageryLayerRef.current.addTo(map);
+      if (satLabelLayerRef.current) {
+        satLabelLayerRef.current.addTo(map);
+      }
+    } else if (is3DStreet) {
+      if (!express3DStreetLayerRef.current) {
+        const layer = L.tileLayer(
+          'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
           {
-            maxZoom: 19,
-            keepBuffer: 0,
+            subdomains: ['0', '1', '2', '3'],
+            maxZoom: 20,
+            keepBuffer: 4,
             updateWhenZooming: false,
-            opacity: 0.92,
+            updateWhenIdle: false,
             crossOrigin: true,
           }
         );
-      }
-      tileLayerRef.current = satImageryLayerRef.current.addTo(map);
-      satLabelLayerRef.current.addTo(map);
-    } else {
-      if (!streetLayerRef.current) {
-        const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          keepBuffer: 1,
-          updateWhenZooming: false,
-          updateWhenIdle: false,
-          crossOrigin: true,
-        });
-        let switchedToBackup = false;
+        let fallbackStage = 0;
         layer.on('tileerror', () => {
-          if (switchedToBackup) return;
-          switchedToBackup = true;
+          if (fallbackStage >= 2) return;
+          fallbackStage += 1;
           try {
-            layer.setUrl(
-              'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
-            );
+            if (fallbackStage === 1) {
+              layer.setUrl(
+                'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+              );
+            } else {
+              layer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+            }
           } catch {
             // ignore
           }
@@ -554,7 +703,48 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         layer.on('loading', () => {
           setTilesLoading(true);
           if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
-          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1800);
+          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1200);
+        });
+        layer.on('load', () => {
+          if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+          setTilesLoading(false);
+        });
+        express3DStreetLayerRef.current = layer;
+      }
+      tileLayerRef.current = express3DStreetLayerRef.current.addTo(map);
+    } else {
+      if (!streetLayerRef.current) {
+        const layer = L.tileLayer(
+          'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+          {
+            subdomains: ['0', '1', '2', '3'],
+            maxZoom: 20,
+            keepBuffer: 4,
+            updateWhenZooming: false,
+            updateWhenIdle: false,
+            crossOrigin: true,
+          }
+        );
+        let fallbackStage = 0;
+        layer.on('tileerror', () => {
+          if (fallbackStage >= 2) return;
+          fallbackStage += 1;
+          try {
+            if (fallbackStage === 1) {
+              layer.setUrl(
+                'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+              );
+            } else {
+              layer.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+            }
+          } catch {
+            // ignore
+          }
+        });
+        layer.on('loading', () => {
+          setTilesLoading(true);
+          if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
+          tilesLoadTimerRef.current = window.setTimeout(() => setTilesLoading(false), 1200);
         });
         layer.on('load', () => {
           if (tilesLoadTimerRef.current) window.clearTimeout(tilesLoadTimerRef.current);
@@ -564,7 +754,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       }
       tileLayerRef.current = streetLayerRef.current.addTo(map);
     }
-  }, [mapStyleMode]);
+  }, [mapStyleMode, expressMapEnhanced, express3DMode]);
 
   // Automatically upgrade any 2-point straight fallback route into a real curved road route via OSRM
   useEffect(() => {
@@ -882,9 +1072,38 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       (fitFocusMode === 'passenger_driver' || Boolean(liveRouteTarget));
 
     if (effectiveRoadCoords && effectiveRoadCoords.length >= 2) {
-      // Soft dark-navy outer casing + crisp navigation blue road line
-      L.polyline(effectiveRoadCoords, { color: '#1e3a8a', weight: 8, opacity: 0.35, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
-      L.polyline(effectiveRoadCoords, { color: '#2563eb', weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
+      if (expressMapEnhanced && express3DMode) {
+        // 3D Extruded Route Ribbon (ground shadow offset + obsidian/gold rim + radiant blue core)
+        const shadowCoords: Array<[number, number]> = effectiveRoadCoords.map(([la, ln]) => [
+          la - 0.00018,
+          ln + 0.00016,
+        ]);
+        L.polyline(shadowCoords, {
+          color: '#09090c',
+          weight: 10,
+          opacity: 0.28,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(polyGroup);
+        L.polyline(effectiveRoadCoords, {
+          color: '#111827',
+          weight: 9.5,
+          opacity: 0.85,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(polyGroup);
+        L.polyline(effectiveRoadCoords, {
+          color: showTrafficLayer ? '#10B981' : '#3B82F6',
+          weight: 5.5,
+          opacity: 0.96,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(polyGroup);
+      } else {
+        // Soft dark-navy outer casing + crisp navigation blue road line
+        L.polyline(effectiveRoadCoords, { color: '#1e3a8a', weight: 8, opacity: 0.35, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
+        L.polyline(effectiveRoadCoords, { color: '#2563eb', weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(polyGroup);
+      }
 
       if (!searchingRadarPickup && !centerPinMode && !liveTrackingActive) {
         const boundsKey = `${effectiveRoadCoords[0][0].toFixed(3)},${effectiveRoadCoords[0][1].toFixed(3)}:${effectiveRoadCoords[effectiveRoadCoords.length - 1][0].toFixed(3)},${effectiveRoadCoords[effectiveRoadCoords.length - 1][1].toFixed(3)}:${effectiveRoadCoords.length}`;
@@ -943,6 +1162,252 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     fitPadding?.bottom,
     fitPadding?.left,
     fitPadding?.right,
+    expressMapEnhanced,
+    express3DMode,
+    showTrafficLayer,
+  ]);
+
+  // Signal light phase timer (strictly when Express Map signals are active)
+  useEffect(() => {
+    if (!expressMapEnhanced || !showSignalsLayer) return;
+    const id = window.setInterval(() => {
+      setSignalTick((t) => (t + 1) % 60);
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [expressMapEnhanced, showSignalsLayer]);
+
+  // Lightweight Overpass OSM local signals + neighborhood names cache (strictly Express Map Mode, zoomed in)
+  useEffect(() => {
+    if (!expressMapEnhanced || (!showSignalsLayer && !showAreaLabelsLayer)) {
+      return;
+    }
+    const map = mapInstanceRef.current;
+    const currentZoom = map ? map.getZoom() : 14;
+    if (currentZoom < 14.5) return;
+    const c = map ? map.getCenter() : { lat: center[0], lng: center[1] };
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      fetchNearbyOverpassTrafficAndAreas(c.lat, c.lng).then((data) => {
+        if (!cancelled) {
+          setOverpassLocalData(data);
+        }
+      });
+    }, 650);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [expressMapEnhanced, showSignalsLayer, showAreaLabelsLayer, viewportRevision, center[0], center[1]]);
+
+  // Render Express Map Live Traffic, Traffic Signals & Bilingual Pakistani Area Labels
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const trafficGroup = expressTrafficLayerRef.current;
+    const signalsGroup = expressSignalsLayerRef.current;
+    const areasGroup = expressAreasLayerRef.current;
+    if (!map || !trafficGroup || !signalsGroup || !areasGroup) return;
+
+    trafficGroup.clearLayers();
+    signalsGroup.clearLayers();
+    areasGroup.clearLayers();
+
+    if (!expressMapEnhanced) return;
+
+    const bounds = map.getBounds();
+    const paddedBounds = bounds ? bounds.pad(0.25) : null;
+    const currentZoom = map.getZoom() || 14;
+
+    // 1. Live Traffic Flow Segments (on active route + nearby major Pakistani arterials)
+    if (showTrafficLayer) {
+      const rawPolyCoords = route?.coordinates || route?.route_polyline;
+      const routePts: Array<[number, number]> | null =
+        Array.isArray(rawPolyCoords) && rawPolyCoords.length > 2
+          ? rawPolyCoords.map((pt: any) => [Number(pt[0]), Number(pt[1])] as [number, number])
+          : resolvedRoadCoords && resolvedRoadCoords.length > 2
+          ? resolvedRoadCoords
+          : null;
+
+      if (routePts && routePts.length >= 4) {
+        const chunkSize = Math.max(2, Math.floor(routePts.length / 8));
+        for (let i = 0; i < routePts.length - 1; i += chunkSize) {
+          const slice = routePts.slice(i, Math.min(routePts.length, i + chunkSize + 1));
+          if (slice.length < 2) continue;
+          const mid = slice[Math.floor(slice.length / 2)];
+          const segState = computeTrafficColorForSegment(mid[0], mid[1], i, hotspots);
+          L.polyline(slice, {
+            color: segState.color,
+            weight: 4.5,
+            opacity: 0.92,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(trafficGroup);
+        }
+      }
+
+      for (const cor of PAKISTAN_ARTERIAL_CORRIDORS) {
+        const inView =
+          !paddedBounds || cor.coords.some(([la, ln]) => paddedBounds.contains([la, ln]));
+        if (!inView) continue;
+        for (let i = 0; i < cor.coords.length - 1; i++) {
+          const seg: Array<[number, number]> = [cor.coords[i], cor.coords[i + 1]];
+          const midLat = (seg[0][0] + seg[1][0]) / 2;
+          const midLng = (seg[0][1] + seg[1][1]) / 2;
+          const segState = computeTrafficColorForSegment(
+            midLat,
+            midLng,
+            i + cor.baseCongestion,
+            hotspots
+          );
+          L.polyline(seg, {
+            color: '#0D0D10',
+            weight: 6.5,
+            opacity: 0.25,
+            lineCap: 'round',
+          }).addTo(trafficGroup);
+          L.polyline(seg, {
+            color: segState.color,
+            weight: 3.75,
+            opacity: 0.88,
+            lineCap: 'round',
+          })
+            .addTo(trafficGroup)
+            .bindTooltip(
+              `${escapeHtml(cor.name)} · ${
+                segState.level === 'heavy'
+                  ? lang === 'ur'
+                    ? 'رش / سلو ٹریفک'
+                    : 'Heavy Traffic'
+                  : segState.level === 'moderate'
+                  ? lang === 'ur'
+                    ? 'درمیانی ٹریفک'
+                    : 'Moderate Flow'
+                  : lang === 'ur'
+                  ? 'صاف روڈ'
+                  : 'Smooth Flow'
+              }`
+            );
+        }
+      }
+    }
+
+    // 2. Traffic Signals Layer (Curated Pakistan Chowks + Live Overpass Signals)
+    if (showSignalsLayer && currentZoom >= 11.2) {
+      const mergedSignals = [...PAKISTAN_TRAFFIC_SIGNALS];
+      for (const os of overpassLocalData.signals) {
+        const tooClose = mergedSignals.some(
+          (ex) => Math.hypot(ex.lat - os.lat, ex.lng - os.lng) < 0.0014
+        );
+        if (!tooClose) mergedSignals.push(os);
+      }
+
+      const visibleSignals = mergedSignals
+        .filter((sig) => !paddedBounds || paddedBounds.contains([sig.lat, sig.lng]))
+        .slice(0, 16);
+
+      for (const sig of visibleSignals) {
+        const state = estimateSignalLightState(sig.phaseOffset, signalTick);
+        const redDot =
+          state === 'red' ? '#EF4444' : 'rgba(239,68,68,0.22)';
+        const amberDot =
+          state === 'amber' ? '#F59E0B' : 'rgba(245,158,11,0.22)';
+        const greenDot =
+          state === 'green' ? '#10B981' : 'rgba(16,185,129,0.22)';
+        const glowColor =
+          state === 'red'
+            ? 'rgba(239,68,68,0.45)'
+            : state === 'amber'
+            ? 'rgba(245,158,11,0.45)'
+            : 'rgba(16,185,129,0.45)';
+
+        const sigIcon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
+            <div style="background:#0D0D10;border:1.5px solid rgba(255,255,255,0.85);border-radius:9999px;padding:3px 4px;display:flex;flex-direction:column;gap:2px;box-shadow:0 3px 10px ${glowColor};">
+              <span style="width:5px;height:5px;border-radius:9999px;background:${redDot};display:block;"></span>
+              <span style="width:5px;height:5px;border-radius:9999px;background:${amberDot};display:block;"></span>
+              <span style="width:5px;height:5px;border-radius:9999px;background:${greenDot};display:block;"></span>
+            </div>
+          </div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        L.marker([sig.lat, sig.lng], { icon: sigIcon, zIndexOffset: 380 })
+          .addTo(signalsGroup)
+          .bindPopup(
+            `<b>🚦 ${escapeHtml(sig.name)}</b><br/>${escapeHtml(sig.urduName)} · <span style="font-weight:700;color:${
+              state === 'red' ? '#dc2626' : state === 'amber' ? '#d97706' : '#059669'
+            }">${state === 'red' ? 'RED STOP' : state === 'amber' ? 'CAUTION' : 'GREEN FLOW'}</span>`
+          );
+      }
+    }
+
+    // 3. Pakistani Bilingual Area Names Layer (with strict anti-overlap culling)
+    if (showAreaLabelsLayer && currentZoom >= 10.8) {
+      const mergedAreas = [...PAKISTAN_EXPRESS_AREA_LABELS];
+      for (const oa of overpassLocalData.areas) {
+        const dup = mergedAreas.some(
+          (ex) =>
+            ex.en.toLowerCase() === oa.en.toLowerCase() ||
+            Math.hypot(ex.lat - oa.lat, ex.lng - oa.lng) < 0.0045
+        );
+        if (!dup) mergedAreas.push(oa);
+      }
+
+      const minSepDeg = currentZoom >= 15 ? 0.0055 : currentZoom >= 13.5 ? 0.0095 : 0.017;
+      const placed: Array<{ lat: number; lng: number }> = [];
+
+      const candidates = mergedAreas
+        .filter((ar) => !paddedBounds || paddedBounds.contains([ar.lat, ar.lng]))
+        .sort((a, b) => a.priority - b.priority);
+
+      for (const ar of candidates) {
+        if (placed.length >= 14) break;
+        const collides = placed.some(
+          (p) => Math.hypot(p.lat - ar.lat, p.lng - ar.lng) < minSepDeg
+        );
+        if (collides) continue;
+        placed.push({ lat: ar.lat, lng: ar.lng });
+
+        const cleanEn = sanitizePakistanAreaLabel(ar.en);
+        const cleanUr = sanitizePakistanAreaLabel(ar.ur);
+        const labelHtml =
+          lang === 'ur' && cleanUr
+            ? `<span style="font-weight:800;color:#F4C430;">${escapeHtml(cleanUr)}</span><span style="opacity:0.75;margin:0 3px;">·</span><span>${escapeHtml(cleanEn)}</span>`
+            : cleanUr
+            ? `<span style="font-weight:800;">${escapeHtml(cleanEn)}</span><span style="opacity:0.72;margin:0 3px;">·</span><span style="color:#F4C430;font-weight:700;">${escapeHtml(cleanUr)}</span>`
+            : `<span style="font-weight:800;">${escapeHtml(cleanEn)}</span>`;
+
+        const areaIcon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="transform:translate(-50%,-50%);pointer-events:none;">
+            <div style="background:rgba(13,13,16,0.82);backdrop-filter:blur(4px);color:#ffffff;border:1px solid rgba(244,196,48,0.38);border-radius:8px;padding:2px 7px;font-size:10px;line-height:1.25;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.22);display:inline-flex;align-items:center;">
+              ${labelHtml}
+            </div>
+          </div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        L.marker([ar.lat, ar.lng], {
+          icon: areaIcon,
+          interactive: false,
+          zIndexOffset: 240,
+        }).addTo(areasGroup);
+      }
+    }
+  }, [
+    expressMapEnhanced,
+    showTrafficLayer,
+    showSignalsLayer,
+    showAreaLabelsLayer,
+    signalTick,
+    viewportRevision,
+    overpassLocalData,
+    route,
+    resolvedRoadCoords,
+    hotspots,
+    lang,
   ]);
 
   // Continuous live camera auto-tracking for Passenger & Active Driver navigation

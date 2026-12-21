@@ -725,9 +725,21 @@ export function registerAppRoutes(app: Express) {
       .slice(0, 12) || String(Math.floor(Date.now() / 1000));
 
   // ===========================================================================
-  // PUBLIC CONFIGURATION & MARKETING DATA
+  // PUBLIC CONFIGURATION & MARKETING DATA (10s RAM-cached for 10k+ users)
   // ===========================================================================
-  app.get('/api/public/config', (_req: Request, res: Response) => {
+  let cachedPublicConfigJson = '';
+  let cachedPublicConfigAt = 0;
+  const PUBLIC_CONFIG_CACHE_TTL_MS = 10_000;
+
+  app.get('/api/public/config', (req: Request, res: Response) => {
+    const forceFresh = req.query?.fresh === '1';
+    const now = Date.now();
+    if (!forceFresh && cachedPublicConfigJson && now - cachedPublicConfigAt < PUBLIC_CONFIG_CACHE_TTL_MS) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.send(cachedPublicConfigJson);
+      return;
+    }
+
     const fleet = db
       .prepare('SELECT * FROM fleet_categories ORDER BY sort_order ASC')
       .all()
@@ -740,7 +752,7 @@ export function registerAppRoutes(app: Express) {
     const packages = db.prepare('SELECT * FROM monthly_packages WHERE is_active = 1').all();
     const serverMapsKey = resolveServerMapsKey();
 
-    res.json({
+    const payload = {
       brand: 'PRO RIDER AI',
       tagline: 'Travel with Trust',
       appBuildVersion: SERVER_BUILD_VERSION,
@@ -888,7 +900,11 @@ export function registerAppRoutes(app: Express) {
       fleet,
       zones,
       packages,
-    });
+    };
+    cachedPublicConfigJson = JSON.stringify(payload);
+    cachedPublicConfigAt = Date.now();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.send(cachedPublicConfigJson);
   });
 
   // ===========================================================================
@@ -1457,13 +1473,24 @@ export function registerAppRoutes(app: Express) {
     { label: 'Sector I-14 / NUST Link, Islamabad', lat: 33.6212, lng: 72.9765, maxKm: 3.6 },
     { label: 'Faizabad Interchange, Islamabad', lat: 33.6649, lng: 73.0870, maxKm: 2.4 },
     { label: 'Sohan / Islamabad Expressway, Islamabad', lat: 33.6435, lng: 73.0955, maxKm: 2.2 },
-    // High-precision Zone 4 / Lehtrar Road / Expressway Corridor (prevent Burma Town vs Ghauri Town overlap)
+    // High-precision Zone 4 / Lehtrar Road / Expressway & Murree Road Corridor
     { label: 'Burma Town, Islamabad', lat: 33.6347, lng: 73.1335, maxKm: 1.35 },
+    { label: 'Burma Bridge / Lehtrar Road, Islamabad', lat: 33.6318, lng: 73.1245, maxKm: 0.95 },
+    { label: 'Khanna Link Road, Islamabad', lat: 33.6295, lng: 73.1275, maxKm: 0.9 },
     { label: 'Tarlai Kalan, Islamabad', lat: 33.6421, lng: 73.1388, maxKm: 1.35 },
     { label: 'Ali Pur Farash, Islamabad', lat: 33.6438, lng: 73.1535, maxKm: 1.6 },
+    { label: 'Chatha Bakhtawar, Islamabad', lat: 33.6585, lng: 73.1415, maxKm: 1.8 },
     { label: 'Khanna Dak, Islamabad', lat: 33.6355, lng: 73.1205, maxKm: 1.15 },
     { label: 'Zia Masjid, Islamabad', lat: 33.6305, lng: 73.1275, maxKm: 0.95 },
+    { label: 'Raja Town, Islamabad', lat: 33.6322, lng: 73.1088, maxKm: 1.0 },
     { label: 'Shakrial, Islamabad / Rawalpindi', lat: 33.6275, lng: 73.1112, maxKm: 1.2 },
+    { label: 'Dhoke Kala Khan, Rawalpindi', lat: 33.6382, lng: 73.0985, maxKm: 1.3 },
+    { label: 'Dhoke Paracha, Rawalpindi', lat: 33.6428, lng: 73.0858, maxKm: 1.25 },
+    { label: 'Allama Iqbal Park / Double Road, Rawalpindi', lat: 33.6512, lng: 73.0762, maxKm: 1.15 },
+    { label: 'Rehmanabad / Murree Road, Rawalpindi', lat: 33.6385, lng: 73.0748, maxKm: 1.3 },
+    { label: '6th Road, Rawalpindi', lat: 33.6426, lng: 73.0744, maxKm: 1.15 },
+    { label: 'Chandni Chowk, Rawalpindi', lat: 33.6292, lng: 73.0718, maxKm: 1.35 },
+    { label: 'Benazir Bhutto Hospital, Rawalpindi', lat: 33.6258, lng: 73.0728, maxKm: 1.2 },
     { label: 'Gangal, Islamabad', lat: 33.6192, lng: 73.1125, maxKm: 1.1 },
     { label: 'Fazaiya Colony, Islamabad', lat: 33.6145, lng: 73.1180, maxKm: 1.15 },
     { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6205, lng: 73.1215, maxKm: 1.05 },
@@ -1534,6 +1561,9 @@ export function registerAppRoutes(app: Express) {
     { label: 'Marine Drive / Jinnah Avenue, Gwadar', lat: 25.1264, lng: 62.3225, maxKm: 10.0 },
   ];
 
+  const BARE_CITY_RE =
+    /^(?:islamabad|rawalpindi|lahore|karachi|peshawar|multan|faisalabad|quetta|gujranwala|sialkot|hyderabad|abbottabad|bahawalpur|sargodha|sukkur|mardan|swat|mirpur|muzaffarabad|pakistan|punjab|sindh|balochistan|khyber pakhtunkhwa|islamabad capital territory)(?:\s*,\s*(?:pakistan|punjab|sindh|islamabad capital territory))?$/i;
+
   function findNearestKnownZone(lat: number, lng: number): { label: string; distKm: number } | null {
     let best: { label: string; distKm: number } | null = null;
     for (const area of KNOWN_PK_ZONES) {
@@ -1549,9 +1579,15 @@ export function registerAppRoutes(app: Express) {
 
   function refineSpecificPakistanZoneLabel(lat: number, lng: number, rawLabel: string): string {
     const trimmed = String(rawLabel || '').trim();
-    if (!trimmed) return fallbackPakistanReverseGeocode(lat, lng);
+    if (!trimmed || /^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/.test(trimmed)) {
+      return fallbackPakistanReverseGeocode(lat, lng);
+    }
     const nearest = findNearestKnownZone(lat, lng);
     if (!nearest) return trimmed;
+    // Upgrade vague bare city responses (e.g. "Islamabad") to the actual local neighborhood
+    if (BARE_CITY_RE.test(trimmed)) {
+      return nearest.label;
+    }
     const lower = trimmed.toLowerCase();
     // Fix neighboring Zone 4 misattributions (e.g. GPS is in Burma Town but Google/OSM returns Ghauri Town Phase 1)
     if (
@@ -1563,8 +1599,8 @@ export function registerAppRoutes(app: Express) {
     }
     if (
       nearest.distKm <= 1.05 &&
-      /burma\s*town/i.test(nearest.label) &&
-      !/burma\s*town/i.test(lower)
+      /burma\s*town|burma\s*bridge/i.test(nearest.label) &&
+      !/burma\s*town|burma\s*bridge|lehtrar/i.test(lower)
     ) {
       return `${nearest.label}`;
     }
@@ -1574,9 +1610,24 @@ export function registerAppRoutes(app: Express) {
   function fallbackPakistanReverseGeocode(lat: number, lng: number): string {
     const best = findNearestKnownZone(lat, lng);
     if (best) {
-      return best.distKm <= 0.85 ? best.label : `Near ${best.label}`;
+      return best.distKm <= 1.15 ? best.label : `Near ${best.label}`;
     }
-    return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    // Never return raw GPS coordinates — pick nearest Pakistani city/area
+    let closest: { label: string; distKm: number } | null = null;
+    for (const area of KNOWN_PK_ZONES) {
+      const dLat = (lat - area.lat) * 111.32;
+      const dLng = (lng - area.lng) * 111.32 * Math.cos((lat * Math.PI) / 180);
+      const distKm = Math.hypot(dLat, dLng);
+      if (!closest || distKm < closest.distKm) {
+        closest = { label: area.label, distKm };
+      }
+    }
+    if (closest) {
+      const parts = closest.label.split(',').map((s) => s.trim()).filter(Boolean);
+      const city = parts.length > 1 ? parts[parts.length - 1] : closest.label;
+      return closest.distKm <= 25 ? `Near ${closest.label}` : `${city} Region`;
+    }
+    return 'Islamabad, Pakistan';
   }
 
   let googleGeocodeDeniedUntil = 0;
@@ -3715,9 +3766,27 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.post('/api/passenger/bookings/:id/cancel', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
-    const booking = db
+    let booking = db
       .prepare('SELECT * FROM bookings WHERE id = ? AND passenger_id = ?')
       .get(req.params.id, req.auth!.sub) as any;
+    if (!booking) {
+      const me = db.prepare('SELECT email, phone FROM users WHERE id = ?').get(req.auth!.sub) as
+        | { email?: string; phone?: string }
+        | undefined;
+      if (me?.email || me?.phone) {
+        booking = db
+          .prepare(
+            `SELECT b.* FROM bookings b
+             LEFT JOIN users u ON u.id = b.passenger_id
+             WHERE b.id = ?
+               AND (
+                 (u.email IS NOT NULL AND lower(u.email) = lower(?))
+                 OR (u.phone IS NOT NULL AND u.phone != '' AND u.phone = ?)
+               )`
+          )
+          .get(req.params.id, me.email || '__none__', me.phone || '__none__') as any;
+      }
+    }
     if (!booking) {
       res.status(404).json({ error: 'Booking not found.' });
       return;

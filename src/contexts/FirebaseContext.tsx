@@ -1298,7 +1298,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const openRidesQuery = query(
       collection(db, 'available_rides'),
       where('status', 'in', ['searching', 'negotiating']),
-      limit(150)
+      limit(60)
     );
     const unsubOpen = onSnapshot(
       openRidesQuery,
@@ -1327,7 +1327,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const partnerTripsQuery = query(
       collection(db, 'available_rides'),
       where('partnerId', '==', activeUid),
-      limit(50)
+      limit(25)
     );
     const unsubPartnerTrips = onSnapshot(
       partnerTripsQuery,
@@ -1353,7 +1353,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const passengerRidesQuery = query(
       collection(db, 'available_rides'),
       where('passengerId', '==', activeUid),
-      limit(50)
+      limit(25)
     );
     const unsubPassengerRides = onSnapshot(
       passengerRidesQuery,
@@ -1464,13 +1464,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     if (firestoreOnline) return;
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       testFirestoreConnection(true)
         .then((ok) => {
           if (ok) setFirestoreOnline(true);
         })
         .catch(() => {});
-    }, 12_000);
+    }, 25_000);
     return () => window.clearInterval(timer);
   }, [firestoreOnline]);
 
@@ -1652,7 +1653,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     const unsubOnlinePartners = onSnapshot(
-      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(40)),
+      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(30)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ ...(d.data() as OnlinePartnerCloud), uid: d.data().uid || d.id }))
@@ -1669,7 +1670,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     const unsubDriverRoutes = onSnapshot(
-      query(collection(db, 'driver_routes'), limit(35)),
+      query(collection(db, 'driver_routes'), limit(25)),
       (snap) => {
         const mapped: DriverRoute[] = snap.docs.map((d) => {
           const data = d.data() as any;
@@ -3228,15 +3229,47 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const cancelAvailableRideInFirestore = useCallback(
     async (rideId: string): Promise<boolean> => {
+      const cleanId = sanitizeId(rideId);
+      // 1. Optimistically update local Firestore state immediately so UI never resurrects the ride
+      setMyPassengerRidesRaw((prev) =>
+        prev.map((r) => (r.id === cleanId ? { ...r, status: 'cancelled' } : r))
+      );
+      setAvailableRidesRaw((prev) => prev.filter((r) => r.id !== cleanId));
+      setMyPartnerTrips((prev) =>
+        prev.map((r) => (r.id === cleanId ? { ...r, status: 'cancelled' } : r))
+      );
+
+      // 2. Also update user's synced booking summary document if present (non-blocking)
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void (async () => {
+          try {
+            const summaryRef = doc(db, 'users', firebaseUser.uid, 'bookings', cleanId);
+            const summarySnap = await getDoc(summaryRef);
+            if (summarySnap.exists()) {
+              const currStatus = String(summarySnap.data()?.status || '');
+              if (currStatus !== 'cancelled' && currStatus !== 'completed') {
+                await updateDoc(summaryRef, {
+                  status: 'cancelled',
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          } catch {
+            // ignore optional summary sync error
+          }
+        })();
+      }
+
+      // 3. Persist cancellation in available_rides with deleteDoc fallback
       try {
-        const updated = await updateAvailableRideStatusInFirestore(rideId, 'cancelled');
+        const updated = await updateAvailableRideStatusInFirestore(cleanId, 'cancelled');
         if (updated) return true;
       } catch {
         // Fall through to deleteDoc fallback if rule/schema mismatch blocks update
       }
-      return deleteAvailableRideInFirestore(rideId);
+      return deleteAvailableRideInFirestore(cleanId);
     },
-    [updateAvailableRideStatusInFirestore, deleteAvailableRideInFirestore]
+    [firebaseUser, updateAvailableRideStatusInFirestore, deleteAvailableRideInFirestore]
   );
 
   const adminClearAllRidesInFirestore = useCallback(async (): Promise<number> => {

@@ -63,6 +63,11 @@ import {
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { t, tr } from '../../i18n/translations';
+import {
+  getLocalCancellationMeta,
+  isBookingCancelledLocally,
+  markBookingCancelledLocally,
+} from '../../utils/localRideCancel';
 import type {
   AppNotification,
   Booking,
@@ -169,13 +174,23 @@ function saveLocalPassengerBooking(booking: Booking, activeUid?: string | null) 
   const uid = String(activeUid || booking.passenger_id || '').trim();
   if (!uid || uid === 'guest' || uid === 'local-passenger') return;
   try {
+    const cancelMeta = isBookingCancelledLocally(booking.id) ? getLocalCancellationMeta(booking.id) : null;
+    const safeBooking: Booking = cancelMeta
+      ? {
+          ...booking,
+          status: 'cancelled',
+          cancelled_by_role: booking.cancelled_by_role || 'passenger',
+          cancellation_reason: cancelMeta.reasonText || cancelMeta.reasonCode || booking.cancellation_reason || '',
+          cancellation_penalty_pkr: cancelMeta.penaltyPkr || booking.cancellation_penalty_pkr || 0,
+        }
+      : booking;
     const key = getLocalPassengerBookingsKey(uid);
     const raw = localStorage.getItem(key);
     const existing = raw ? (JSON.parse(raw) as Booking[]) : [];
     const filtered = (Array.isArray(existing) ? existing : []).filter(
-      (item) => item?.id && item.id !== booking.id && !isPassengerRideRetentionExpired(item)
+      (item) => item?.id && item.id !== safeBooking.id && !isPassengerRideRetentionExpired(item)
     );
-    const nextList = isPassengerRideRetentionExpired(booking) ? filtered : [booking, ...filtered];
+    const nextList = isPassengerRideRetentionExpired(safeBooking) ? filtered : [safeBooking, ...filtered];
     localStorage.setItem(key, JSON.stringify(nextList.slice(0, 50)));
   } catch {
     // ignore storage quota errors
@@ -1156,6 +1171,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const reasonCode = String(args.reasonCode || 'plans_changed');
       const reasonText = String(args.reasonText || 'Cancelled via AI Assistant');
       const finishCancelLocallyAndCloud = async (penaltyPkr = 0) => {
+        markBookingCancelledLocally(activeOrPending, {
+          reasonCode,
+          reasonText,
+          penaltyPkr,
+          dispatchEvent: false,
+        });
         await cancelAvailableRideInFirestore(activeOrPending.id).catch(() => false);
         const cancelledEntry: Booking = {
           ...activeOrPending,
@@ -1450,14 +1471,33 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   };
 
   const mergeBookingPreservingProgression = (existing: Booking | undefined, incoming: Booking): Booking => {
-    if (!existing) return incoming;
+    const cancelMeta = isBookingCancelledLocally(incoming.id) ? getLocalCancellationMeta(incoming.id) : null;
+    const normalizedIncoming: Booking =
+      cancelMeta && incoming.status !== 'completed'
+        ? {
+            ...incoming,
+            status: 'cancelled',
+            cancelled_by_role: incoming.cancelled_by_role || 'passenger',
+            cancellation_reason: cancelMeta.reasonText || cancelMeta.reasonCode || incoming.cancellation_reason || '',
+            cancellation_penalty_pkr: cancelMeta.penaltyPkr || incoming.cancellation_penalty_pkr || 0,
+          }
+        : incoming;
+    if (!existing) return normalizedIncoming;
+    const existingIsCancelled = existing.status === 'cancelled';
+    const incomingIsCancelled = normalizedIncoming.status === 'cancelled';
     const existingRank = BOOKING_STAGE_RANK[String(existing.status || '').toLowerCase()] || 0;
-    const incomingRank = BOOKING_STAGE_RANK[String(incoming.status || '').toLowerCase()] || 0;
-    const primary = incomingRank >= existingRank ? incoming : existing;
-    const secondary = incomingRank >= existingRank ? existing : incoming;
+    const incomingRank = BOOKING_STAGE_RANK[String(normalizedIncoming.status || '').toLowerCase()] || 0;
+    const preferIncoming =
+      incomingIsCancelled && !existingIsCancelled
+        ? true
+        : existingIsCancelled && !incomingIsCancelled && normalizedIncoming.status !== 'completed'
+        ? false
+        : incomingRank >= existingRank;
+    const primary = preferIncoming ? normalizedIncoming : existing;
+    const secondary = preferIncoming ? existing : normalizedIncoming;
     const preservedMode: 'go_now' | 'schedule' =
-      (existing.booking_mode === 'go_now' && !incoming.package_id) ||
-      (incoming.booking_mode === 'go_now' && !existing.package_id)
+      (existing.booking_mode === 'go_now' && !normalizedIncoming.package_id) ||
+      (normalizedIncoming.booking_mode === 'go_now' && !existing.package_id)
         ? 'go_now'
         : primary.booking_mode || secondary.booking_mode;
     return {
@@ -1733,6 +1773,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     const isVerifiedCloud = Boolean(firebaseUser?.emailVerified);
 
     for (const cb of cloudMapped) {
+      if (isBookingCancelledLocally(cb.id) && cb.status !== 'cancelled' && cb.status !== 'completed') {
+        cb.status = 'cancelled';
+        cb.cancelled_by_role = cb.cancelled_by_role || 'passenger';
+        if (isVerifiedCloud && !purgedCloudIdsRef.current.has(`cancel:${cb.id}`)) {
+          purgedCloudIdsRef.current.add(`cancel:${cb.id}`);
+          void cancelAvailableRideInFirestore(cb.id).catch(() => false);
+        }
+      }
       if (storageUid) saveLocalPassengerBooking(cb, storageUid);
       if (
         isVerifiedCloud &&
@@ -2234,7 +2282,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const isLiteHome = tab === 'home' && passengerHomeStyle === 'lite';
 
   return (
-    <div dir={lang === 'ur' ? 'rtl' : 'ltr'} className={`min-h-screen flex flex-col md:flex-row transition-colors ${isDark ? 'bg-ds-obsidian-deep text-ds-canvas-soft' : 'bg-ds-surface-warm text-ds-text'}`}>
+    <div
+      dir={lang === 'ur' ? 'rtl' : 'ltr'}
+      className={`min-h-screen flex flex-col md:flex-row transition-colors ${
+        isDark
+          ? 'bg-ds-obsidian-deep text-ds-canvas-soft'
+          : isClassicHome
+          ? 'bg-[#F6E9CE] text-ds-text'
+          : 'bg-ds-surface-warm text-ds-text'
+      }`}
+    >
       {/* Desktop Obsidian Black Sidebar — Strictly Passenger Navigation Only */}
       <aside className="hidden md:flex md:w-64 bg-ds-obsidian text-white flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
         <div className="space-y-6">
@@ -2335,7 +2392,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 isClassicHome
                   ? isDark
                     ? 'bg-[#0B0D14]/72 border-white/[0.08] text-white'
-                    : 'bg-white/72 border-black/[0.06] text-[#111318] shadow-[0_2px_14px_-6px_rgba(17,19,24,0.06)]'
+                    : 'bg-gradient-to-b from-[#FFF9EA]/90 via-[#F8E7BF]/82 to-[#F2DCA6]/76 border-[#D4A017]/40 text-[#1A1407] shadow-[0_6px_22px_-6px_rgba(180,130,15,0.24),inset_0_1px_0_rgba(255,255,255,0.88)]'
                   : isDark
                   ? 'bg-[#090A0E]/55 border-white/[0.08] text-white'
                   : 'bg-[#FFFDF9]/55 border-black/[0.06] text-[#0D0D10]'

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { MotionConfig } from 'motion/react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
@@ -147,8 +148,48 @@ function normalizePath(pathname: string): string {
 
 const SS_LAST_PORTAL_ROUTE = 'pr_last_portal_route';
 
+function isInstalledStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (Capacitor.isNativePlatform()) return true;
+    if ((window.navigator as { standalone?: boolean })?.standalone === true) return true;
+    if (window.matchMedia?.('(display-mode: standalone)')?.matches) return true;
+  } catch {
+    // ignore standalone detection errors
+  }
+  return false;
+}
+
+function clearSavedAdminPortalRoute(): void {
+  try {
+    const ss = sessionStorage.getItem(SS_LAST_PORTAL_ROUTE);
+    if (ss && ss.startsWith('/admin')) {
+      sessionStorage.removeItem(SS_LAST_PORTAL_ROUTE);
+    }
+    const ls = localStorage.getItem(SS_LAST_PORTAL_ROUTE);
+    if (ls && ls.startsWith('/admin')) {
+      localStorage.removeItem(SS_LAST_PORTAL_ROUTE);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function resolveCurrentRoute(): string {
+  clearSavedAdminPortalRoute();
   const normalized = normalizePath(window.location.pathname);
+  const standalone = isInstalledStandaloneApp();
+
+  // Super Admin portal is strictly browser-only and must never launch inside an installed mobile app / APK
+  if ((normalized === '/admin' || normalized === '/admin/login') && standalone) {
+    try {
+      window.history.replaceState({}, '', '/');
+    } catch {
+      // ignore history errors
+    }
+    return '/';
+  }
+
   if (normalized === '/') {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -157,14 +198,15 @@ function resolveCurrentRoute(): string {
         return '/passenger';
       }
       if (portal === 'partner') return '/partner';
-      if (portal === 'admin') return '/admin';
+      if (portal === 'admin' && !standalone) return '/admin';
 
       const browseWelcome = sessionStorage.getItem('pr_browse_welcome') === '1';
       const explicitLogout = localStorage.getItem('pr_explicit_logout') === '1';
       if (!browseWelcome && !explicitLogout) {
         const lastPortal =
           sessionStorage.getItem(SS_LAST_PORTAL_ROUTE) || localStorage.getItem(SS_LAST_PORTAL_ROUTE);
-        if (lastPortal === '/passenger' || lastPortal === '/partner' || lastPortal === '/admin') {
+        // Never auto-restore /admin from storage — only passenger or partner portals
+        if (lastPortal === '/passenger' || lastPortal === '/partner') {
           return lastPortal;
         }
       }
@@ -188,8 +230,26 @@ export default function App() {
 
   useEffect(() => {
     const onQuotaExceeded = () => setQuotaExceeded(true);
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const msg = String(event?.reason?.message || event?.reason || '').toLowerCase();
+      // Gracefully absorb transient mobile network / abort / offline rejections so the UI never freezes
+      if (
+        msg.includes('aborterror') ||
+        msg.includes('timeouterror') ||
+        msg.includes('failed to fetch') ||
+        msg.includes('load failed') ||
+        msg.includes('backend api unavailable') ||
+        msg.includes('networkerror')
+      ) {
+        event.preventDefault();
+      }
+    };
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+    };
   }, []);
   const [config, setConfig] = useState<PublicConfig>(() => {
     try {
@@ -257,13 +317,17 @@ export default function App() {
   }, [buildConfigSig, config]);
 
   const navigate = (nextPath: string) => {
-    const clean = normalizePath(nextPath);
+    const rawClean = normalizePath(nextPath);
+    const clean =
+      (rawClean === '/admin' || rawClean === '/admin/login') && isInstalledStandaloneApp()
+        ? '/'
+        : rawClean;
     try {
-      if (clean === '/passenger' || clean === '/partner' || clean === '/admin') {
+      if (clean === '/passenger' || clean === '/partner') {
         sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, clean);
         localStorage.setItem(SS_LAST_PORTAL_ROUTE, clean);
         sessionStorage.removeItem('pr_browse_welcome');
-      } else if (clean === '/') {
+      } else if (clean === '/' || clean === '/admin' || clean === '/admin/login') {
         sessionStorage.removeItem(SS_LAST_PORTAL_ROUTE);
         localStorage.removeItem(SS_LAST_PORTAL_ROUTE);
       }
@@ -278,8 +342,18 @@ export default function App() {
   };
 
   useEffect(() => {
+    clearSavedAdminPortalRoute();
+    if ((path === '/admin' || path === '/admin/login') && isInstalledStandaloneApp()) {
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // ignore history errors
+      }
+      setPath('/');
+      return;
+    }
     try {
-      if (path === '/passenger' || path === '/partner' || path === '/admin') {
+      if (path === '/passenger' || path === '/partner') {
         sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, path);
         localStorage.setItem(SS_LAST_PORTAL_ROUTE, path);
       }
@@ -435,7 +509,7 @@ export default function App() {
 
   const fetchConfig = useCallback(
     (force = false) => {
-      apiRequest<PublicConfig>('/api/public/config')
+      apiRequest<PublicConfig>(force ? '/api/public/config?fresh=1' : '/api/public/config')
         .then((res) => {
           if (res?.googleMapsApiKey) {
             setRuntimeGoogleMapsApiKey(res.googleMapsApiKey);
@@ -558,10 +632,11 @@ export default function App() {
     window.addEventListener('pr:refresh-config', onRefresh);
     window.addEventListener('pr:apply-local-config', onApplyLocalConfig);
     window.addEventListener('focus', onFocus);
+    const jitterMs = Math.floor(Math.random() * 15_000);
     const poll = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetchConfig(false);
-    }, 30000);
+    }, 120_000 + jitterMs);
     return () => {
       window.removeEventListener('pr:refresh-config', onRefresh);
       window.removeEventListener('pr:apply-local-config', onApplyLocalConfig);

@@ -2522,6 +2522,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               )}
             </>
           )}
+
+          <div className="pt-3 border-t border-zinc-800/80 flex flex-col items-center gap-2 text-center">
+            <p className="text-[11px] text-zinc-500">
+              {tr(
+                lang,
+                'Browser-Only Admin Portal • Regular Passengers & Drivers never see this screen.',
+                'صرف براؤزر کے لیے ایڈمن پورٹل • عام مسافر یا ڈرائیور ایپ میں یہ اسکرین نہیں آتی۔'
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.removeItem('pr_last_portal_route');
+                  sessionStorage.removeItem('pr_last_portal_route');
+                  sessionStorage.setItem('pr_browse_welcome', '1');
+                } catch {
+                  // ignore storage errors
+                }
+                if (onNavigate) {
+                  onNavigate('/');
+                } else {
+                  window.location.href = '/';
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-700 bg-zinc-900/90 hover:bg-zinc-800 text-xs font-semibold text-zinc-200 cursor-pointer"
+            >
+              {tr(lang, '← Open Passenger / Driver App', '← مسافر / ڈرائیور ایپ کھولیں')}
+            </button>
+          </div>
         </div>
       </div>
     );

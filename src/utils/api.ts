@@ -352,7 +352,7 @@ export function buildApiUrl(path: string): string {
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
-const EXPRESS_OFFLINE_TTL_MS = 180_000;
+const EXPRESS_OFFLINE_TTL_MS = 45_000;
 const EXPRESS_OFFLINE_STORAGE_KEY = 'pr_express_offline_until';
 let expressBackendOfflineUntil = (() => {
   try {
@@ -363,6 +363,21 @@ let expressBackendOfflineUntil = (() => {
     return 0;
   }
 })();
+
+function clearExpressBackendOffline() {
+  expressBackendOfflineUntil = 0;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(EXPRESS_OFFLINE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', clearExpressBackendOffline);
+}
 
 function markExpressBackendOffline(ttlMs = EXPRESS_OFFLINE_TTL_MS) {
   expressBackendOfflineUntil = Date.now() + ttlMs;
@@ -378,6 +393,8 @@ function markExpressBackendOffline(ttlMs = EXPRESS_OFFLINE_TTL_MS) {
 export function isExpressBackendKnownOffline(): boolean {
   return Date.now() < expressBackendOfflineUntil;
 }
+
+const inFlightGetRequests = new Map<string, Promise<any>>();
 
 const inFlightSessionRefresh: Partial<Record<UserRole, Promise<string | null>>> = {};
 
@@ -467,11 +484,20 @@ export async function apiRequest<T = any>(
     timeoutMs?: number;
   } = {}
 ): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
   const isAiRoute = isServerlessAiPath(path);
   if (!isAiRoute && Date.now() < expressBackendOfflineUntil) {
     throw new ApiRequestError('Backend API unavailable (Firebase cloud mode active).', 503, true);
   }
 
+  // Deduplicate identical concurrent GET requests (eliminates burst storms on mount/focus/WS sync)
+  const dedupeKey =
+    method === 'GET' && !isAiRoute ? `${options.role || 'anon'}:${path}` : null;
+  if (dedupeKey && inFlightGetRequests.has(dedupeKey)) {
+    return inFlightGetRequests.get(dedupeKey)! as Promise<T>;
+  }
+
+  const runRequest = async (): Promise<T> => {
   const fullUrl = buildApiUrl(path);
   const canAutoRefresh =
     !isAiRoute &&
@@ -497,13 +523,13 @@ export async function apiRequest<T = any>(
     if (activeToken) {
       headers.Authorization = `Bearer ${activeToken}`;
     }
-    const timeoutMs = Math.max(1500, Number(options.timeoutMs || (isAiRoute ? 25000 : 2500)));
+    const timeoutMs = Math.max(1800, Number(options.timeoutMs || (isAiRoute ? 25000 : 5500)));
     const signal =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
         ? AbortSignal.timeout(timeoutMs)
         : undefined;
     return await fetch(fullUrl, {
-      method: options.method || 'GET',
+      method,
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       ...(signal ? { signal } : {}),
@@ -594,7 +620,21 @@ export async function apiRequest<T = any>(
     );
   }
 
+  if (expressBackendOfflineUntil > 0 && !isAiRoute) {
+    clearExpressBackendOffline();
+  }
   return data as T;
+  };
+
+  if (dedupeKey) {
+    const promise = runRequest().finally(() => {
+      inFlightGetRequests.delete(dedupeKey);
+    });
+    inFlightGetRequests.set(dedupeKey, promise);
+    return promise;
+  }
+
+  return runRequest();
 }
 
 export function useRoleWebSocket(
@@ -617,8 +657,26 @@ export function useRoleWebSocket(
     let retryTimer: number | undefined;
     let retryCount = 0;
 
+    const scheduleReconnect = () => {
+      if (!active) return;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      retryCount += 1;
+      // Exponential backoff with random jitter (2s -> 30s cap) so 10k devices never reconnect simultaneously
+      const baseDelay = Math.min(30_000, 2000 * Math.pow(1.6, Math.min(retryCount - 1, 6)));
+      const jitter = Math.floor(Math.random() * 1200);
+      retryTimer = window.setTimeout(connect, baseDelay + jitter);
+    };
+
     const connect = () => {
-      if (!active || retryCount > 4) return;
+      if (!active) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
       let wsHost = window.location.host;
       let proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       if (customBase) {
@@ -650,23 +708,45 @@ export function useRoleWebSocket(
           }
         };
 
-        ws.onclose = () => {
-          if (active) {
-            retryCount += 1;
-            retryTimer = window.setTimeout(connect, Math.min(15000, 3000 * retryCount));
+        ws.onerror = () => {
+          // handled cleanly by onclose reconnect
+        };
+
+        ws.onclose = (ev) => {
+          if (wsRef.current === ws) {
+            wsRef.current = null;
+          }
+          // Do not reconnect endlessly if token was explicitly unauthorized (4001) or replaced (4008)
+          if (active && ev.code !== 4001 && ev.code !== 4008) {
+            scheduleReconnect();
           }
         };
       } catch {
-        // ignore WebSocket init errors
+        scheduleReconnect();
       }
     };
 
+    const handleResume = () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      retryCount = 0;
+      connect();
+    };
+
     connect();
+    window.addEventListener('online', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
 
     return () => {
       active = false;
+      window.removeEventListener('online', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
       if (retryTimer) clearTimeout(retryTimer);
-      wsRef.current?.close();
+      try {
+        wsRef.current?.close();
+      } catch {
+        // ignore
+      }
       wsRef.current = null;
     };
   }, [role, token]);

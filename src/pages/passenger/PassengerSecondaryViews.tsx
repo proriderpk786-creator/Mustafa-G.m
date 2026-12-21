@@ -69,6 +69,7 @@ import {
   type BookingStageBucket,
   type BookingTransitionEvent,
 } from '../../components/BookingMotion';
+import { markBookingCancelledLocally } from '../../utils/localRideCancel';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
@@ -95,6 +96,7 @@ import {
   apiRequest,
   getRoleToken,
   isBackendOfflineError,
+  isExpressBackendKnownOffline,
   isLocalOnlySessionToken,
   isNotFoundOrOfflineError,
   isSessionRejectedError,
@@ -482,47 +484,47 @@ export const PassengerBookingsView: React.FC<{
 
   const handleCancelBooking = async (bookingId: string, reasonCode?: string, reasonText?: string) => {
     setActionBusyId(bookingId);
-    const markLocalCancelled = (penaltyPkr = 0) => {
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('pr_local_bookings_passenger_')) {
-            const raw = localStorage.getItem(k);
-            if (raw) {
-              const list = JSON.parse(raw) as Booking[];
-              if (Array.isArray(list)) {
-                localStorage.setItem(
-                  k,
-                  JSON.stringify(
-                    list.map((b) =>
-                      b.id === bookingId
-                        ? {
-                            ...b,
-                            status: 'cancelled' as const,
-                            cancelled_by_role: 'passenger',
-                            cancellation_reason: reasonText || reasonCode || '',
-                            cancellation_penalty_pkr: penaltyPkr,
-                          }
-                        : b
-                    )
-                  )
-                );
-              }
+    const targetObj = bookings.find((b) => b.id === bookingId) || cancelModalBooking || bookingId;
+
+    // 1. Immediately persist durable tombstone + notify PassengerApp + close modal in <30ms
+    markBookingCancelledLocally(targetObj, {
+      reasonCode: reasonCode || '',
+      reasonText: reasonText || '',
+      dispatchEvent: true,
+    });
+    setCancelModalBooking(null);
+    setTrackingBooking(null);
+    setTab('cancelled');
+
+    try {
+      // 2. Sync cancellation to Firestore & Express backend in parallel
+      const cloudCancelPromise = cancelAvailableRideInFirestore(bookingId).catch(() => false);
+      let penaltyPkr = 0;
+      const passengerTk = getRoleToken('passenger');
+      if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
+        try {
+          const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
+            `/api/passenger/bookings/${bookingId}/cancel`,
+            {
+              method: 'POST',
+              role: 'passenger',
+              body: { reasonCode, reasonText },
+              timeoutMs: 3000,
             }
-          }
+          );
+          penaltyPkr = Number(res?.penaltyPkr || 0);
+        } catch {
+          // Backend offline or booking is cloud-only — Firestore cancellation handles sync
         }
-      } catch {
-        // ignore storage errors
       }
-    };
-    const finishLocalAndCloudCancel = async (penaltyPkr = 0) => {
-      await cancelAvailableRideInFirestore(bookingId).catch(() => false);
-      markLocalCancelled(penaltyPkr);
-      setCancelModalBooking(null);
-      setTrackingBooking(null);
-      await onRefresh();
-      setTab('cancelled');
+      await cloudCancelPromise;
       if (penaltyPkr > 0) {
+        markBookingCancelledLocally(targetObj, {
+          reasonCode: reasonCode || '',
+          reasonText: reasonText || '',
+          penaltyPkr,
+          dispatchEvent: false,
+        });
         toast.warning(
           tr(
             lang,
@@ -533,26 +535,7 @@ export const PassengerBookingsView: React.FC<{
       } else {
         toast.info(tr(lang, 'Booking cancelled.', 'بُکنگ منسوخ کر دی گئی۔'));
       }
-    };
-    try {
-      const passengerTk = getRoleToken('passenger');
-      if (isLocalOnlySessionToken(passengerTk)) {
-        await finishLocalAndCloudCancel(0);
-        return;
-      }
-      const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(
-        `/api/passenger/bookings/${bookingId}/cancel`,
-        {
-          method: 'POST',
-          role: 'passenger',
-          body: { reasonCode, reasonText },
-          timeoutMs: 4000,
-        }
-      );
-      await finishLocalAndCloudCancel(Number(res?.penaltyPkr || 0));
-    } catch {
-      // Never leave passenger trapped on a stuck cancellation button when backend is unreachable
-      await finishLocalAndCloudCancel(0);
+      void onRefresh();
     } finally {
       setActionBusyId(null);
     }

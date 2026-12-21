@@ -9,9 +9,11 @@ import {
 } from '@vis.gl/react-google-maps';
 import {
   AlertTriangle,
+  Box,
   CarFront,
   Crosshair,
   Flame,
+  Globe,
   Layers,
   Map as MapIcon,
   Maximize2,
@@ -21,9 +23,16 @@ import {
   Satellite,
   X,
 } from 'lucide-react';
+import {
+  PAKISTAN_EXPRESS_AREA_LABELS,
+  PAKISTAN_TRAFFIC_SIGNALS,
+  estimateSignalLightState,
+  sanitizePakistanAreaLabel,
+} from '../utils/pakistanExpressMapData';
 import { D3DemandLayer } from './D3DemandLayer';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LeafletStreetMap } from './LeafletStreetMap';
+import { MapLibre3DExpressMap } from './MapLibre3DExpressMap';
 import type {
   DemandHotspot,
   DemandMapData,
@@ -192,6 +201,12 @@ interface StreetMapProps {
   fitPadding?: { top?: number; bottom?: number; left?: number; right?: number } | null;
   /** When set during live ride search, starts zoomed close on pickup and progressively zooms out smoothly */
   searchingRadarPickup?: { lat: number; lng: number } | null;
+  /** Strictly enabled ONLY inside Passenger Express Map Mode */
+  expressMapEnhanced?: boolean;
+  /** Positioning classes for Express Map right-side tools rail */
+  expressRailPositionClass?: string;
+  /** Active UI language for bilingual Express Map area labels */
+  lang?: 'en' | 'ur';
 }
 
 type VehicleMarkerKind = 'bike' | 'rickshaw' | 'van' | 'coaster' | 'car';
@@ -452,6 +467,9 @@ const MapController: React.FC<{
     zoomOut: () => void;
     locateMe: () => void;
   } | null>;
+  expressMapEnhanced?: boolean;
+  express3D?: boolean;
+  expressTrafficSignals?: boolean;
 }> = ({
   center,
   pickup,
@@ -481,6 +499,9 @@ const MapController: React.FC<{
   onNavMetrics,
   onGlidePinPhaseChange,
   mapActionsRef,
+  expressMapEnhanced = false,
+  express3D = false,
+  expressTrafficSignals = false,
 }) => {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
@@ -565,10 +586,14 @@ const MapController: React.FC<{
       ? `${liveRouteTarget}:${activeNavTargetLat.toFixed(5)},${activeNavTargetLng.toFixed(5)}`
       : '';
 
-  // TrafficLayer when actively navigating or tracking a live ride
+  // TrafficLayer when actively navigating, tracking a live ride, or Express Map Traffic toggle is ON
   useEffect(() => {
     if (!map || !mapsLib || !(mapsLib as any).TrafficLayer) return;
-    const showTraffic = Boolean(liveRouteTarget || fitFocusMode === 'passenger_driver');
+    const showTraffic = Boolean(
+      liveRouteTarget ||
+        fitFocusMode === 'passenger_driver' ||
+        (expressMapEnhanced && expressTrafficSignals)
+    );
     if (showTraffic) {
       if (!trafficLayerRef.current) {
         trafficLayerRef.current = new (mapsLib as any).TrafficLayer({ map });
@@ -583,7 +608,22 @@ const MapController: React.FC<{
         trafficLayerRef.current.setMap(null);
       }
     };
-  }, [map, mapsLib, liveRouteTarget, fitFocusMode]);
+  }, [map, mapsLib, liveRouteTarget, fitFocusMode, expressMapEnhanced, expressTrafficSignals]);
+
+  // Google Maps 3D perspective tilt & subtle architectural heading strictly when Express Map 3D is active
+  useEffect(() => {
+    if (!map || !expressMapEnhanced) return;
+    try {
+      if (typeof (map as any).setTilt === 'function') {
+        (map as any).setTilt(express3D ? 45 : 0);
+      }
+      if (typeof (map as any).setHeading === 'function') {
+        (map as any).setHeading(express3D ? 12 : 0);
+      }
+    } catch {
+      // ignore vector/raster map tilt fallback
+    }
+  }, [map, expressMapEnhanced, express3D]);
 
   const radarUserTouchedRef = useRef(false);
 
@@ -1647,6 +1687,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   cinematicIntro = false,
   fitPadding = null,
   searchingRadarPickup = null,
+  expressMapEnhanced = false,
+  expressRailPositionClass = 'right-3 bottom-48',
+  lang = 'en',
 }) => {
   const [hasGoogleKey, setHasGoogleKey] = useState<boolean>(() => isGoogleMapsEnabled());
   const [mapAuthError, setMapAuthError] = useState<boolean>(() => isGoogleClientMapsBlocked());
@@ -1667,6 +1710,82 @@ export const StreetMap: React.FC<StreetMapProps> = ({
       return 'street';
     }
   });
+  const [express3DMode, setExpress3DMode] = useState<'fast3d' | 'real3d' | 'off'>(() => {
+    try {
+      const saved = localStorage.getItem('pr_express_3d_mode');
+      if (saved === 'fast3d' || saved === 'real3d' || saved === 'off') return saved;
+      return localStorage.getItem('pr_express_3d') === '0' ? 'off' : 'fast3d';
+    } catch {
+      return 'fast3d';
+    }
+  });
+  const express3D = express3DMode !== 'off';
+  const [expressTrafficSignals, setExpressTrafficSignals] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pr_express_traffic') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [expressAreaNames, setExpressAreaNames] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pr_express_areas') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [expressSignalTick, setExpressSignalTick] = useState<number>(0);
+
+  useEffect(() => {
+    if (!expressMapEnhanced || !expressTrafficSignals) return;
+    const t = window.setInterval(() => setExpressSignalTick((s) => (s + 1) % 60), 6000);
+    return () => window.clearInterval(t);
+  }, [expressMapEnhanced, expressTrafficSignals]);
+
+  const selectExpress3DMode = (mode: 'fast3d' | 'real3d') => {
+    setExpress3DMode((prev) => {
+      const next: 'fast3d' | 'real3d' | 'off' = prev === mode ? 'off' : mode;
+      try {
+        localStorage.setItem('pr_express_3d_mode', next);
+        localStorage.setItem('pr_express_3d', next === 'off' ? '0' : '1');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    if (mapStyleMode === 'satellite') {
+      setMapStyleMode('street');
+      try {
+        localStorage.setItem('pr_map_display_mode', 'street');
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const toggleExpressTrafficSignals = () => {
+    setExpressTrafficSignals((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pr_express_traffic', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleExpressAreaNames = () => {
+    setExpressAreaNames((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pr_express_areas', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [navMetrics, setNavMetrics] = useState<{
     distanceKm: number;
     durationMin: number;
@@ -1960,35 +2079,118 @@ export const StreetMap: React.FC<StreetMapProps> = ({
 
       <div ref={mapContainerRef} className={`relative flex-1 min-h-0 w-full h-full ${pickMode ? 'cursor-crosshair' : ''}`}>
         {!hasGoogleKey || mapAuthError ? (
-          <LeafletStreetMap
-            center={safeCenter}
-            zoom={zoom}
-            pickup={hideMarkers || centerPinMode ? null : safePickup}
-            dropoff={hideMarkers || centerPinMode ? null : safeDropoff}
-            routeStops={safeRouteStops}
-            route={route}
-            partnerMarkers={safePartnerMarkers}
-            partnerDisplayMode={partnerDisplayMode}
-            onPartnerSelect={partnerDisplayMode === 'admin_full' ? (pm) => setSelectedPartnerMarker(pm) : undefined}
-            livePartner={safeLivePartner}
-            passengerLive={safePassengerLive}
-            searchingRadarPickup={searchingRadarPickup}
-            centerPinMode={centerPinMode}
-            zones={zones}
-            hotspots={resolvedHotspots}
-            pickMode={pickMode}
-            focusTarget={safeFocusTarget}
-            cinematicIntro={cinematicIntro}
-            onMapPick={onMapPick}
-            onCenterChange={onCenterChange}
-            onMoveStateChange={onMoveStateChange}
-            onLocateUser={onLocateUser}
-            mapStyleMode={mapStyleMode}
-            fitFocusMode={fitFocusMode}
-            liveRouteTarget={liveRouteTarget}
-            fitPadding={fitPadding}
-            actionsRef={mapActionsRef}
-          />
+          expressMapEnhanced && express3DMode === 'real3d' && mapStyleMode !== 'satellite' ? (
+            <ErrorBoundary
+              fallback={
+                <LeafletStreetMap
+                  center={safeCenter}
+                  zoom={zoom}
+                  pickup={hideMarkers || centerPinMode ? null : safePickup}
+                  dropoff={hideMarkers || centerPinMode ? null : safeDropoff}
+                  routeStops={safeRouteStops}
+                  route={route}
+                  partnerMarkers={safePartnerMarkers}
+                  partnerDisplayMode={partnerDisplayMode}
+                  livePartner={safeLivePartner}
+                  passengerLive={safePassengerLive}
+                  searchingRadarPickup={searchingRadarPickup}
+                  centerPinMode={centerPinMode}
+                  zones={zones}
+                  hotspots={resolvedHotspots}
+                  pickMode={pickMode}
+                  focusTarget={safeFocusTarget}
+                  cinematicIntro={cinematicIntro}
+                  onMapPick={onMapPick}
+                  onCenterChange={onCenterChange}
+                  onMoveStateChange={onMoveStateChange}
+                  onLocateUser={onLocateUser}
+                  mapStyleMode={mapStyleMode}
+                  fitFocusMode={fitFocusMode}
+                  liveRouteTarget={liveRouteTarget}
+                  fitPadding={fitPadding}
+                  actionsRef={mapActionsRef}
+                  expressMapEnhanced={expressMapEnhanced}
+                  express3DMode={true}
+                  showTrafficLayer={expressTrafficSignals}
+                  showSignalsLayer={expressTrafficSignals}
+                  showAreaLabelsLayer={expressAreaNames}
+                  lang={lang}
+                />
+              }
+            >
+              <MapLibre3DExpressMap
+                center={safeCenter}
+                zoom={zoom}
+                pickup={hideMarkers || centerPinMode ? null : safePickup}
+                dropoff={hideMarkers || centerPinMode ? null : safeDropoff}
+                routeStops={safeRouteStops}
+                route={route}
+                partnerMarkers={safePartnerMarkers}
+                partnerDisplayMode={partnerDisplayMode}
+                livePartner={safeLivePartner}
+                passengerLive={safePassengerLive}
+                hotspots={resolvedHotspots}
+                pickMode={pickMode}
+                centerPinMode={centerPinMode}
+                focusTarget={safeFocusTarget}
+                fitPadding={fitPadding}
+                searchingRadarPickup={searchingRadarPickup}
+                onMapPick={onMapPick}
+                onCenterChange={onCenterChange}
+                onMoveStateChange={onMoveStateChange}
+                onLocateUser={onLocateUser}
+                actionsRef={mapActionsRef}
+                showTrafficLayer={expressTrafficSignals}
+                showSignalsLayer={expressTrafficSignals}
+                showAreaLabelsLayer={expressAreaNames}
+                lang={lang}
+                onFallbackToFast3D={() => {
+                  setExpress3DMode('fast3d');
+                  try {
+                    localStorage.setItem('pr_express_3d_mode', 'fast3d');
+                  } catch {
+                    // ignore
+                  }
+                }}
+              />
+            </ErrorBoundary>
+          ) : (
+            <LeafletStreetMap
+              center={safeCenter}
+              zoom={zoom}
+              pickup={hideMarkers || centerPinMode ? null : safePickup}
+              dropoff={hideMarkers || centerPinMode ? null : safeDropoff}
+              routeStops={safeRouteStops}
+              route={route}
+              partnerMarkers={safePartnerMarkers}
+              partnerDisplayMode={partnerDisplayMode}
+              onPartnerSelect={partnerDisplayMode === 'admin_full' ? (pm) => setSelectedPartnerMarker(pm) : undefined}
+              livePartner={safeLivePartner}
+              passengerLive={safePassengerLive}
+              searchingRadarPickup={searchingRadarPickup}
+              centerPinMode={centerPinMode}
+              zones={zones}
+              hotspots={resolvedHotspots}
+              pickMode={pickMode}
+              focusTarget={safeFocusTarget}
+              cinematicIntro={cinematicIntro}
+              onMapPick={onMapPick}
+              onCenterChange={onCenterChange}
+              onMoveStateChange={onMoveStateChange}
+              onLocateUser={onLocateUser}
+              mapStyleMode={mapStyleMode}
+              fitFocusMode={fitFocusMode}
+              liveRouteTarget={liveRouteTarget}
+              fitPadding={fitPadding}
+              actionsRef={mapActionsRef}
+              expressMapEnhanced={expressMapEnhanced}
+              express3DMode={express3DMode === 'fast3d'}
+              showTrafficLayer={expressTrafficSignals}
+              showSignalsLayer={expressTrafficSignals}
+              showAreaLabelsLayer={expressAreaNames}
+              lang={lang}
+            />
+          )
         ) : (
           <ErrorBoundary
             fallback={
@@ -2048,6 +2250,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               onNavMetrics={handleNavMetrics}
               onGlidePinPhaseChange={setGlidePinPhase}
               mapActionsRef={mapActionsRef}
+              expressMapEnhanced={expressMapEnhanced}
+              express3D={express3D}
+              expressTrafficSignals={expressTrafficSignals}
             />
 
             <D3DemandLayer
@@ -2315,6 +2520,94 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               );
             })}
 
+            {/* Express Map Mode Only: Pakistani Traffic Signals & Bilingual Pakistani Area Name Badges on Google Maps */}
+            {expressMapEnhanced &&
+              expressTrafficSignals &&
+              PAKISTAN_TRAFFIC_SIGNALS.filter(
+                (s) => Math.hypot(s.lat - safeCenter[0], s.lng - safeCenter[1]) < 0.25
+              )
+                .slice(0, 14)
+                .map((sig) => {
+                  const sigState = estimateSignalLightState(sig.phaseOffset, expressSignalTick);
+                  return (
+                    <AdvancedMarker
+                      key={sig.id}
+                      position={{ lat: sig.lat, lng: sig.lng }}
+                      title={`${sig.name} · ${sig.urduName}`}
+                      zIndex={32}
+                      onClick={() =>
+                        setActiveInfo({
+                          title: `🚦 ${sig.name}`,
+                          subtitle: `${sig.urduName} · ${
+                            sigState === 'red' ? 'Red Signal' : sigState === 'amber' ? 'Caution' : 'Smooth Flow'
+                          }`,
+                          lat: sig.lat,
+                          lng: sig.lng,
+                        })
+                      }
+                    >
+                      <div className="pr-no-recolor flex flex-col items-center">
+                        <div className="bg-[#0D0D10] border border-white/80 rounded-full px-1 py-0.5 flex flex-col gap-0.5 shadow-md">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              sigState === 'red' ? 'bg-red-500' : 'bg-red-500/20'
+                            }`}
+                          />
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              sigState === 'amber' ? 'bg-amber-400' : 'bg-amber-400/20'
+                            }`}
+                          />
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              sigState === 'green' ? 'bg-emerald-400' : 'bg-emerald-400/20'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </AdvancedMarker>
+                  );
+                })}
+
+            {expressMapEnhanced &&
+              expressAreaNames &&
+              PAKISTAN_EXPRESS_AREA_LABELS.filter(
+                (ar) => Math.hypot(ar.lat - safeCenter[0], ar.lng - safeCenter[1]) < 0.25
+              )
+                .slice(0, 14)
+                .map((ar) => {
+                  const cleanEn = sanitizePakistanAreaLabel(ar.en);
+                  const cleanUr = sanitizePakistanAreaLabel(ar.ur);
+                  return (
+                    <AdvancedMarker
+                      key={ar.id}
+                      position={{ lat: ar.lat, lng: ar.lng }}
+                      title={`${cleanEn} ${cleanUr}`}
+                      zIndex={18}
+                    >
+                      <div className="pr-no-recolor pointer-events-none rounded-lg bg-[#0D0D10]/82 backdrop-blur-xs border border-[#F4C430]/40 px-1.5 py-0.5 text-[9.5px] font-bold text-white whitespace-nowrap shadow-md">
+                        {lang === 'ur' && cleanUr ? (
+                          <>
+                            <span className="text-[#F4C430] font-extrabold">{cleanUr}</span>
+                            <span className="opacity-70 mx-1">·</span>
+                            <span>{cleanEn}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{cleanEn}</span>
+                            {cleanUr && (
+                              <>
+                                <span className="opacity-70 mx-1">·</span>
+                                <span className="text-[#F4C430]">{cleanUr}</span>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </AdvancedMarker>
+                  );
+                })}
+
             {activeInfo && (
               <InfoWindow
                 position={{ lat: activeInfo.lat, lng: activeInfo.lng }}
@@ -2572,8 +2865,102 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
+        {/* Express Map Floating Controls Rail (Strictly ONLY when expressMapEnhanced === true) */}
+        {expressMapEnhanced && !pickMode && (
+          <div
+            role="group"
+            aria-label={lang === 'ur' ? 'ایکسپریس میپ ٹولز' : 'Express Map Tools'}
+            className={`pr-no-recolor pr-no-3d absolute ${expressRailPositionClass} z-30 flex flex-col gap-1.5`}
+          >
+            <div className="flex flex-col rounded-2xl bg-[#0D0D10]/92 dark:bg-[#11141E]/95 backdrop-blur-md border border-[#F4C430]/40 shadow-[0_10px_28px_rgba(0,0,0,0.32)] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => selectExpress3DMode('fast3d')}
+                aria-pressed={express3DMode === 'fast3d' && mapStyleMode !== 'satellite'}
+                title={lang === 'ur' ? 'تیز 3D ایکسپریس میپ (بغیر API)' : 'Fast 3D Express Street Map'}
+                className={`w-[3.25rem] py-1.5 px-1 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors cursor-pointer ${
+                  express3DMode === 'fast3d' && mapStyleMode !== 'satellite'
+                    ? 'bg-[#F4C430] text-[#0D0D10]'
+                    : 'text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>{lang === 'ur' ? 'تیز 3D' : 'Fast 3D'}</span>
+              </button>
+              <div className="h-px bg-white/12" />
+              <button
+                type="button"
+                onClick={() => selectExpress3DMode('real3d')}
+                aria-pressed={express3DMode === 'real3d' && mapStyleMode !== 'satellite'}
+                title={lang === 'ur' ? 'اصلی 3D عمارتوں والا میپ (مفت)' : 'Real 3D Extruded Buildings Map'}
+                className={`w-[3.25rem] py-1.5 px-1 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors cursor-pointer ${
+                  express3DMode === 'real3d' && mapStyleMode !== 'satellite'
+                    ? 'bg-gradient-to-b from-[#F5D061] to-[#D4A017] text-[#0D0D10]'
+                    : 'text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>{lang === 'ur' ? 'اصلی 3D' : 'Real 3D'}</span>
+              </button>
+              <div className="h-px bg-white/12" />
+              <button
+                type="button"
+                onClick={toggleExpressTrafficSignals}
+                aria-pressed={expressTrafficSignals}
+                title={lang === 'ur' ? 'لائیو ٹریفک اور سگنلز' : 'Live Traffic & Signals'}
+                className={`w-[3.25rem] py-1.5 px-1 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors cursor-pointer ${
+                  expressTrafficSignals
+                    ? 'bg-emerald-500 text-white'
+                    : 'text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 border border-white/60" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 border border-white/60" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 border border-white/60" />
+                </span>
+                <span>{lang === 'ur' ? 'سگنل' : 'Traffic'}</span>
+              </button>
+              <div className="h-px bg-white/12" />
+              <button
+                type="button"
+                onClick={toggleExpressAreaNames}
+                aria-pressed={expressAreaNames}
+                title={lang === 'ur' ? 'پاکستانی علاقوں کے نام' : 'Pakistani Area Names'}
+                className={`w-[3.25rem] py-1.5 px-1 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors cursor-pointer ${
+                  expressAreaNames
+                    ? 'bg-white text-[#0D0D10]'
+                    : 'text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{lang === 'ur' ? 'علاقے' : 'Areas'}</span>
+              </button>
+              <div className="h-px bg-white/12" />
+              <button
+                type="button"
+                onClick={toggleMapStyle}
+                aria-pressed={mapStyleMode === 'satellite'}
+                title={mapStyleMode === 'satellite' ? 'Switch to Street' : 'Switch to Satellite'}
+                className={`w-[3.25rem] py-1.5 px-1 flex flex-col items-center gap-0.5 text-[8.5px] font-extrabold transition-colors cursor-pointer ${
+                  mapStyleMode === 'satellite'
+                    ? 'bg-sky-500 text-white'
+                    : 'text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                {mapStyleMode === 'satellite' ? (
+                  <Satellite className="w-3.5 h-3.5" />
+                ) : (
+                  <MapIcon className="w-3.5 h-3.5" />
+                )}
+                <span>{mapStyleMode === 'satellite' ? 'Sat' : 'Street'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Dual Map Switcher (Street Map vs Satellite View) — always directly reachable on interactive maps */}
-        {showMapTypeSwitcher && controlsLayout !== 'review-zoom' && hideMapControls && (
+        {showMapTypeSwitcher && !expressMapEnhanced && controlsLayout !== 'review-zoom' && hideMapControls && (
           <div
             role="group"
             aria-label="Map layer type"
