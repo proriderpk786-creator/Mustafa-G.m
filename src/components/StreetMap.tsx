@@ -879,26 +879,16 @@ const MapController: React.FC<{
     };
   }, [map, centerPinMode]);
 
-  // Keep map centered when centerPinMode center prop updates externally (skip drag-originated updates)
+  // In centerPinMode, the user owns 100% of map dragging — intentional camera jumps use focusTarget only.
+  // Keeping syncedCenterRef aligned prevents any snap-back or lag after dragging.
   useEffect(() => {
     if (!map || !centerPinMode || isDraggingRef.current) return;
-    const targetLat = center[0];
-    const targetLng = center[1];
-    const prev = syncedCenterRef.current;
+    if (Date.now() < programmaticMoveUntilRef.current) return;
     const current = map.getCenter();
-    const matchesSynced =
-      Math.abs(prev.lat - targetLat) < 0.00018 && Math.abs(prev.lng - targetLng) < 0.00018;
-    const matchesMap =
-      current &&
-      Math.abs(current.lat() - targetLat) < 0.00018 &&
-      Math.abs(current.lng() - targetLng) < 0.00018;
-    if (matchesSynced || matchesMap) return;
-    userGestureActiveRef.current = false;
-    runCinematicFlyTo(targetLat, targetLng, Math.max(15, map.getZoom() ?? 15), {
-      aerialStart: false,
-      durationMs: 360,
-    });
-  }, [map, center[0], center[1], centerPinMode, runCinematicFlyTo]);
+    if (current) {
+      syncedCenterRef.current = { lat: current.lat(), lng: current.lng() };
+    }
+  }, [map, centerPinMode]);
 
   // Map toolbar actions (zoom in/out, locate GPS)
   useEffect(() => {
@@ -919,25 +909,37 @@ const MapController: React.FC<{
           setGpsNotice('GPS geolocation is not supported by this browser.');
           return;
         }
+        const handleSuccess = (pos: GeolocationPosition) => {
+          const { latitude, longitude } = pos.coords;
+          userGestureActiveRef.current = false;
+          (runCinematicFlyTo as any)(latitude, longitude, 16.2, {
+            aerialStart: false,
+            pinLockGlide: true,
+            durationMs: 720,
+          });
+          onLocateUser?.(latitude, longitude);
+        };
         navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            const { latitude, longitude } = pos.coords;
-            userGestureActiveRef.current = false;
-            (runCinematicFlyTo as any)(latitude, longitude, 16.2, {
-              aerialStart: false,
-              pinLockGlide: true,
-              durationMs: 720,
-            });
-            onLocateUser?.(latitude, longitude);
-          },
+          handleSuccess,
           (err) => {
-            setGpsNotice(
-              err.code === err.PERMISSION_DENIED
-                ? 'Location permission denied. Enable GPS access or search address manually.'
-                : 'Unable to determine current GPS coordinates.'
+            if (err.code === err.PERMISSION_DENIED) {
+              setGpsNotice('Location permission denied. Enable GPS access or search address manually.');
+              return;
+            }
+            // Retry with network/Wi-Fi accuracy for indoor rooms where high-accuracy GPS times out
+            navigator.geolocation.getCurrentPosition(
+              handleSuccess,
+              (retryErr) => {
+                setGpsNotice(
+                  retryErr.code === retryErr.PERMISSION_DENIED
+                    ? 'Location permission denied. Enable GPS access or search address manually.'
+                    : 'Unable to lock GPS indoors. Drag the map or search your sector manually.'
+                );
+              },
+              { enableHighAccuracy: false, timeout: 10000, maximumAge: 180000 }
             );
           },
-          { enableHighAccuracy: true, timeout: 8000 }
+          { enableHighAccuracy: true, timeout: 7500, maximumAge: 15000 }
         );
       },
     };
@@ -1318,22 +1320,16 @@ const MapController: React.FC<{
                 'travelAdvisory.speedReadingIntervals',
               ],
             });
-          } catch (routeErr) {
-            if (isLikelyGoogleBillingOrAuthError(routeErr)) {
-              markGoogleClientMapsBlocked('routes_nav');
-            } else {
-              try {
-                res = await (routesLib as any).Route.computeRoutes({
-                  origin,
-                  destination,
-                  travelMode: 'DRIVING',
-                  fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-                });
-              } catch (retryErr) {
-                if (isLikelyGoogleBillingOrAuthError(retryErr)) {
-                  markGoogleClientMapsBlocked('routes_nav_retry');
-                }
-              }
+          } catch {
+            try {
+              res = await (routesLib as any).Route.computeRoutes({
+                origin,
+                destination,
+                travelMode: 'DRIVING',
+                fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+              });
+            } catch {
+              // Routes API unavailable on this key; fall back silently to OSRM while keeping Google Map active
             }
           }
           if (cancelled) return;
@@ -1640,19 +1636,20 @@ export const StreetMap: React.FC<StreetMapProps> = ({
   searchingRadarPickup = null,
 }) => {
   const [hasGoogleKey, setHasGoogleKey] = useState<boolean>(() => isGoogleMapsEnabled());
+  const [mapAuthError, setMapAuthError] = useState<boolean>(() => isGoogleClientMapsBlocked());
   useEffect(() => {
     setHasGoogleKey(isGoogleMapsEnabled());
+    if (isGoogleClientMapsBlocked()) setMapAuthError(true);
     return subscribeGoogleMapsKey(() => {
       setHasGoogleKey(isGoogleMapsEnabled());
+      if (isGoogleClientMapsBlocked()) setMapAuthError(true);
     });
   }, []);
-  const [mapAuthError, setMapAuthError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [mapStyleMode, setMapStyleMode] = useState<'street' | 'satellite'>(() => {
     try {
-      localStorage.setItem('pr_map_display_mode', 'street');
-      return 'street';
+      return localStorage.getItem('pr_map_display_mode') === 'satellite' ? 'satellite' : 'street';
     } catch {
       return 'street';
     }
@@ -1782,7 +1779,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
     };
   }, []);
 
-  // Listen for Google Maps authentication failures
+  // Listen for Google Maps authentication failures, .gm-err-container, or silent load timeouts
   useEffect(() => {
     const onAuthFailure = () => {
       markGoogleClientMapsBlocked('gm_authFailure');
@@ -1793,10 +1790,38 @@ export const StreetMap: React.FC<StreetMapProps> = ({
       markGoogleClientMapsBlocked('gm_authFailure');
       window.dispatchEvent(new CustomEvent('gmp-auth-failure'));
     };
+
+    let errObs: MutationObserver | null = null;
+    let loadTimer: number | null = null;
+    if (hasGoogleKey && !mapAuthError && mapContainerRef.current && typeof MutationObserver !== 'undefined') {
+      const checkGoogleErrorDom = () => {
+        const container = mapContainerRef.current;
+        if (!container) return;
+        if (container.querySelector('.gm-err-container, .gm-err-content')) {
+          markGoogleClientMapsBlocked('gm_err_container');
+          setMapAuthError(true);
+        }
+      };
+      checkGoogleErrorDom();
+      errObs = new MutationObserver(checkGoogleErrorDom);
+      errObs.observe(mapContainerRef.current, { childList: true, subtree: true });
+
+      if (!(window as any).google?.maps?.Map) {
+        loadTimer = window.setTimeout(() => {
+          if (!(window as any).google?.maps?.Map) {
+            markGoogleClientMapsBlocked('gmaps_timeout');
+            setMapAuthError(true);
+          }
+        }, 7500);
+      }
+    }
+
     return () => {
       window.removeEventListener('gmp-auth-failure', onAuthFailure);
+      errObs?.disconnect();
+      if (loadTimer !== null) window.clearTimeout(loadTimer);
     };
-  }, []);
+  }, [hasGoogleKey, mapAuthError]);
 
   // Fullscreen scroll lock & Escape close
   useEffect(() => {
@@ -1887,7 +1912,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
             <span className="font-display text-xs sm:text-sm font-bold truncate">
-              PRO RIDER · Google Maps {peakHotspot ? `· ${peakHotspot.areaName.split('/')[0].trim()}` : ''}
+              PRO RIDER · {!hasGoogleKey || mapAuthError ? 'Street Map' : 'Google Maps'}{' '}
+              {peakHotspot ? `· ${peakHotspot.areaName.split('/')[0].trim()}` : ''}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1943,6 +1969,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             onMapPick={onMapPick}
             onCenterChange={onCenterChange}
             onMoveStateChange={onMoveStateChange}
+            onLocateUser={onLocateUser}
+            mapStyleMode={mapStyleMode}
+            actionsRef={mapActionsRef}
           />
         ) : (
           <ErrorBoundary
@@ -1962,8 +1991,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             disableDefaultUI
             style={{ width: '100%', height: '100%' }}
             onClick={(ev) => {
-              if (centerPinMode && onCenterChange && ev.detail.latLng) {
-                onCenterChange(ev.detail.latLng.lat, ev.detail.latLng.lng);
+              if (centerPinMode) {
+                // Keep map dragging 100% finger-controlled in centerPinMode without accidental click jumps
+                return;
               } else if (pickMode && onMapPick && ev.detail.latLng) {
                 onMapPick(ev.detail.latLng.lat, ev.detail.latLng.lng);
               } else {
@@ -2473,9 +2503,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
-        {hasGoogleKey &&
-          !mapAuthError &&
-          !hideDistanceOverlay &&
+        {!hideDistanceOverlay &&
           route &&
           !(liveRouteTarget && navMetrics) &&
           controlsLayout === 'default' &&
@@ -2485,9 +2513,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             </div>
           )}
 
-        {hasGoogleKey &&
-          !mapAuthError &&
-          Array.isArray(routeSeatsOverlay) &&
+        {Array.isArray(routeSeatsOverlay) &&
           routeSeatsOverlay.length > 0 &&
           !pickMode &&
           !centerPinMode && (
@@ -2516,7 +2542,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             </div>
           )}
 
-        {hasGoogleKey && !mapAuthError && pickMode && (
+        {pickMode && (
           <div className="pr-no-recolor absolute top-3 left-1/2 -translate-x-1/2 z-20 bg-ds-obsidian text-ds-gold-bright px-4 py-2 rounded-xl text-xs font-bold shadow-lg border border-ds-gold">
             {pickMode === 'stop'
               ? 'Tap anywhere on the map to pin Intermediate Stop'
@@ -2531,9 +2557,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
         )}
 
         {/* Map Controls */}
-        {hasGoogleKey &&
-          !mapAuthError &&
-          !hideMapControls &&
+        {!hideMapControls &&
           (controlsLayout === 'side-rail' ? (
             <div className={`absolute ${sideRailClass} z-20 flex flex-col gap-1.5`}>
               <button

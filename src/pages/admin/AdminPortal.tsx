@@ -3299,10 +3299,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   phone: matchPt?.phone || undefined,
                   city: cp.city || matchPt?.operating_city || undefined,
                   plate: matchPt?.vehicle_number || undefined,
+                  isBusy: Boolean(cp.isBusy),
+                  statusLabel: cp.isBusy
+                    ? tr(lang, 'On Active Trip', 'جاری ٹرپ پر')
+                    : tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
+                },
+                [matchPt?.user_id, matchPt?.id].filter(Boolean)
+              );
+            }
+
+            // 3. Fallback: include partners marked is_online in loaded partner directory if coordinates exist
+            for (const pt of partners || []) {
+              if (!pt?.is_online) continue;
+              const pLat = Number(pt.current_lat);
+              const pLng = Number(pt.current_lng);
+              if (!Number.isFinite(pLat) || !Number.isFinite(pLng) || (Math.abs(pLat) < 0.01 && Math.abs(pLng) < 0.01)) {
+                continue;
+              }
+              tryUpsert(
+                {
+                  id: String(pt.cloud_uid || pt.user_id || pt.id),
+                  name: pt.full_name || 'Captain',
+                  lat: pLat,
+                  lng: pLng,
+                  vehicle: pt.vehicle_name || 'Pro Partner',
+                  vehicleCategoryId: pt.vehicle_category_id,
+                  phone: pt.phone || undefined,
+                  city: pt.operating_city || undefined,
+                  plate: pt.vehicle_number || undefined,
                   isBusy: false,
                   statusLabel: tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
                 },
-                [matchPt?.user_id, matchPt?.id].filter(Boolean)
+                [pt.cloud_uid, pt.user_id, pt.id].filter(Boolean)
               );
             }
 
@@ -3534,13 +3562,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-base font-bold">
                   {tr(lang, 'Live Operational Street Map (Demand Zones & Active Partners)', 'لائیو آپریشنل اسٹریٹ میپ (ڈیمانڈ زونز اور فعال پارٹنرز)')}
                 </h2>
-                <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
-                  {mergedOnlineMapMarkers.length} {tr(lang, 'Online', 'آن لائن')}
-                </span>
+                <div className="flex items-center gap-2">
+                  {!firebaseUser?.emailVerified && (
+                    <button
+                      type="button"
+                      onClick={() => void signInAdminWithGooglePopup().catch(() => null)}
+                      className="text-xs font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-md hover:bg-amber-200"
+                    >
+                      {tr(lang, 'Connect Live Cloud', 'لائیو کلاؤڈ جوڑیں')}
+                    </button>
+                  )}
+                  <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+                    {mergedOnlineMapMarkers.length} {tr(lang, 'Online', 'آن لائن')}
+                  </span>
+                </div>
               </div>
               <StreetMap
                 zones={zones}

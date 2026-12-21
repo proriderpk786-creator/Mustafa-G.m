@@ -584,7 +584,18 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               return [...prev.slice(-14), { id: `a_${Date.now()}`, speaker: 'PRO RIDER AI', text: cleanText }];
             });
           } else if (msg.type === 'error') {
-            setVoiceError(msg.message || 'Voice stream interrupted.');
+            clearVoiceConnectTimer();
+            const rawErr = String(msg.message || '');
+            const isKeyErr = /api_key|api key|403|permission|unauthenticated|missing/i.test(rawErr);
+            setVoiceError(
+              isKeyErr
+                ? tr(
+                    lang,
+                    'AI Voice requires a valid server GEMINI_API_KEY. Please verify your Railway environment variables.',
+                    'لائیو وائس کے لیے سرور پر درست GEMINI_API_KEY ضروری ہے۔ براہِ کرم Railway سیٹنگ چیک کریں۔'
+                  )
+                : rawErr || 'Voice stream interrupted.'
+            );
             setVoiceState('error');
           } else if (msg.type === 'closed') {
             stopLiveVoice();
@@ -606,6 +617,17 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       };
 
       ws.onclose = () => {
+        clearVoiceConnectTimer();
+        stopPlaybackQueue();
+        processorRef.current?.disconnect();
+        processorRef.current = null;
+        micStreamRef.current?.getTracks().forEach((t) => t.stop());
+        micStreamRef.current = null;
+        if (micCtxRef.current && micCtxRef.current.state !== 'closed') {
+          void micCtxRef.current.close();
+        }
+        micCtxRef.current = null;
+        liveWsRef.current = null;
         setVoiceState((prev) => (prev === 'error' ? 'error' : 'idle'));
       };
 

@@ -91,7 +91,17 @@ export class ApiRequestError extends Error {
 
 export function isBackendOfflineError(err: unknown): boolean {
   if (err instanceof ApiRequestError) {
-    return err.isBackendUnavailable || err.status === 0 || err.status === 405;
+    return (
+      err.isBackendUnavailable ||
+      err.status === 0 ||
+      err.status === 402 ||
+      err.status === 405 ||
+      err.status === 500 ||
+      err.status === 501 ||
+      err.status === 502 ||
+      err.status === 503 ||
+      err.status === 504
+    );
   }
   const msg = String((err as any)?.message || err || '').toLowerCase();
   return (
@@ -99,7 +109,18 @@ export function isBackendOfflineError(err: unknown): boolean {
     msg.includes('networkerror') ||
     msg.includes('backend api unavailable') ||
     msg.includes('html received') ||
-    msg.includes('(405)')
+    msg.includes('timed out') ||
+    msg.includes('application not found') ||
+    msg.includes('plan limit') ||
+    msg.includes('trial') ||
+    msg.includes('payment required') ||
+    msg.includes('(402)') ||
+    msg.includes('(405)') ||
+    msg.includes('(500)') ||
+    msg.includes('(501)') ||
+    msg.includes('(502)') ||
+    msg.includes('(503)') ||
+    msg.includes('(504)')
   );
 }
 
@@ -331,9 +352,19 @@ export function buildApiUrl(path: string): string {
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
+const EXPRESS_OFFLINE_TTL_MS = 180_000;
+let expressBackendOfflineUntil = 0;
+
+export function isExpressBackendKnownOffline(): boolean {
+  return Date.now() < expressBackendOfflineUntil;
+}
+
 const inFlightSessionRefresh: Partial<Record<UserRole, Promise<string | null>>> = {};
 
 export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<string | null> {
+  if (Date.now() < expressBackendOfflineUntil) {
+    return null;
+  }
   if (inFlightSessionRefresh[role]) {
     return inFlightSessionRefresh[role]!;
   }
@@ -341,7 +372,7 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
     try {
       const fbUser = auth.currentUser;
       if (!fbUser) return null;
-      const idToken = await fbUser.getIdToken(true);
+      const idToken = await fbUser.getIdToken(false);
       if (!idToken) return null;
       const storedUser = getStoredRoleUser<any>(role, fbUser.uid);
       const res = await fetch(buildApiUrl('/api/auth/google/firebase'), {
@@ -355,9 +386,14 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
         }),
         signal:
           typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-            ? AbortSignal.timeout(9000)
+            ? AbortSignal.timeout(3000)
             : undefined,
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json') || res.status === 404 || res.status >= 500) {
+        expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+        return null;
+      }
       if (!res.ok) return null;
       const data = (await res.json().catch(() => null)) as {
         token?: string;
@@ -387,6 +423,7 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
       }
       return data.token;
     } catch {
+      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
       return null;
     } finally {
       delete inFlightSessionRefresh[role];
@@ -394,6 +431,10 @@ export async function refreshSessionTokenFromFirebase(role: UserRole): Promise<s
   })();
   inFlightSessionRefresh[role] = run;
   return run;
+}
+
+function isServerlessAiPath(path: string): boolean {
+  return path.startsWith('/api/ai/') || path.includes('/api/ai/');
 }
 
 export async function apiRequest<T = any>(
@@ -406,8 +447,14 @@ export async function apiRequest<T = any>(
     timeoutMs?: number;
   } = {}
 ): Promise<T> {
+  const isAiRoute = isServerlessAiPath(path);
+  if (!isAiRoute && Date.now() < expressBackendOfflineUntil) {
+    throw new ApiRequestError('Backend API unavailable (Firebase cloud mode active).', 503, true);
+  }
+
   const fullUrl = buildApiUrl(path);
   const canAutoRefresh =
+    !isAiRoute &&
     !options.token &&
     Boolean(options.role) &&
     !path.includes('/api/auth/google/firebase') &&
@@ -430,7 +477,7 @@ export async function apiRequest<T = any>(
     if (activeToken) {
       headers.Authorization = `Bearer ${activeToken}`;
     }
-    const timeoutMs = Math.max(2000, Number(options.timeoutMs || 20000));
+    const timeoutMs = Math.max(1500, Number(options.timeoutMs || (isAiRoute ? 25000 : 4000)));
     const signal =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
         ? AbortSignal.timeout(timeoutMs)
@@ -448,10 +495,13 @@ export async function apiRequest<T = any>(
     res = await executeFetch(bearerToken);
   } catch (networkErr: any) {
     const isTimeout = networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError';
+    if (!isAiRoute) {
+      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+    }
     throw new ApiRequestError(
       isTimeout ? 'Request timed out. Please try again.' : networkErr?.message || 'Backend server unreachable',
       isTimeout ? 504 : 0,
-      !isTimeout
+      true
     );
   }
 
@@ -483,6 +533,9 @@ export async function apiRequest<T = any>(
     trimmed.startsWith('<html');
 
   if (isHtml) {
+    if (!isAiRoute) {
+      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+    }
     throw new ApiRequestError('Backend API unavailable (HTML received instead of JSON).', res.status || 502, true);
   }
 
@@ -498,10 +551,24 @@ export async function apiRequest<T = any>(
   }
 
   if (!res.ok) {
+    const rawMsg = String(data?.error || data?.message || trimmed || '').toLowerCase();
+    const isRailwayDownMessage =
+      rawMsg.includes('application not found') ||
+      rawMsg.includes('plan limit') ||
+      rawMsg.includes('payment required') ||
+      rawMsg.includes('service unavailable') ||
+      rawMsg.includes('bad gateway') ||
+      rawMsg.includes('railway');
     const missingBackend =
-      !data?.error && [404, 405, 501, 502, 503, 504].includes(res.status);
+      res.status === 402 ||
+      res.status >= 500 ||
+      isRailwayDownMessage ||
+      (!data?.error && [404, 405, 501, 502, 503, 504].includes(res.status));
+    if (missingBackend && !isAiRoute) {
+      expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
+    }
     throw new ApiRequestError(
-      data?.error || `Request failed (${res.status})`,
+      data?.error || data?.message || `Request failed (${res.status})`,
       res.status,
       missingBackend
     );

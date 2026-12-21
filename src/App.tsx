@@ -151,6 +151,7 @@ function resolveCurrentRoute(): string {
 
 export default function App() {
   const [path, setPath] = useState<string>(() => resolveCurrentRoute());
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [lang, setLang] = useState<Language>(() => {
     try {
       return localStorage.getItem('pr_lang') === 'ur' ? 'ur' : 'en';
@@ -158,6 +159,12 @@ export default function App() {
       return 'en';
     }
   });
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
   const [config, setConfig] = useState<PublicConfig>(() => {
     try {
       const raw = localStorage.getItem('pr_cached_public_config');
@@ -507,6 +514,33 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <ThemeProvider config={config}>
         <ToastProvider lang={lang}>
+          {quotaExceeded && (
+            <div
+              role="alert"
+              className="sticky top-0 z-50 flex items-center justify-between gap-3 bg-amber-50 border-b border-amber-300 px-4 py-2 text-xs text-amber-950 shadow-sm"
+            >
+              <span>
+                The free demo Google Maps key has reached its daily quota. Switch to your own Google Cloud project for higher limits —{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline hover:text-amber-800"
+                >
+                  Learn how to upgrade
+                </a>
+                .
+              </span>
+              <button
+                type="button"
+                onClick={() => setQuotaExceeded(false)}
+                aria-label="Dismiss quota notice"
+                className="shrink-0 rounded px-2 py-0.5 text-amber-900 hover:bg-amber-200/70 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
           <FirebaseProviderOrChildren
             lang={lang}
             path={path}

@@ -337,6 +337,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   const [expressVehiclePicked, setExpressVehiclePicked] = useState<boolean>(true);
   const [liteMapOpen, setLiteMapOpen] = useState<boolean>(false);
   const [liteMapTarget, setLiteMapTarget] = useState<'dropoff' | 'pickup'>('dropoff');
+  const [proLiteStep, setProLiteStep] = useState<'pickup' | 'dropoff' | 'confirm'>('pickup');
+  const [proLiteDropoffDraft, setProLiteDropoffDraft] = useState<MapPoint | null>(null);
   const [liteSearchFocused, setLiteSearchFocused] = useState<boolean>(false);
   const [liteVoiceQuery, setLiteVoiceQuery] = useState<string | null>(null);
   const [classicStepMode, setClassicStepMode] = useState<'vehicles' | 'bento'>('vehicles');
@@ -347,6 +349,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   );
   const searchGeocodeSeqRef = useRef<number>(0);
   const liteGeocodeSeqRef = useRef<number>(0);
+  const gpsProgrammaticFlyUntilRef = useRef<number>(0);
+  const proLiteGeocodeTimerRef = useRef<number | null>(null);
   const searchOpenedAtRef = useRef<number>(0);
   const stepVoiceRecRef = useRef<any>(null);
   const expressPullStartYRef = useRef<number | null>(null);
@@ -501,20 +505,19 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     };
   }, []);
 
-  const orderedFleet = useMemo(() => {
-    if (passengerHomeStyle === 'map_express' && !expressVehiclePicked) {
-      return displayedFleet;
-    }
-    const selectedIdx = displayedFleet.findIndex((v) => v.id === selectedVehicleId);
-    if (selectedIdx < 0) return displayedFleet;
-    return [...displayedFleet.slice(selectedIdx), ...displayedFleet.slice(0, selectedIdx)];
-  }, [displayedFleet, selectedVehicleId, passengerHomeStyle, expressVehiclePicked]);
+  const vehicleCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Keep vehicle list in its natural stable order so tapping any vehicle expands calmly in place (no dizzying list jump)
+  const orderedFleet = useMemo(() => displayedFleet, [displayedFleet]);
 
   const handleSelectVehicleWithPop = useCallback((vehId: string) => {
     setSelectedVehicleId(vehId);
     setExpressVehiclePicked(true);
     window.requestAnimationFrame(() => {
-      vehicleListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      const cardEl = vehicleCardRefs.current[vehId];
+      if (cardEl) {
+        cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     });
   }, []);
 
@@ -750,6 +753,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         if (allowOverwriteManual) {
           userManuallyPickedPickupRef.current = false;
         }
+        gpsProgrammaticFlyUntilRef.current = Date.now() + 1800;
         setFocusTarget({ lat, lng, zoom: 16, ts: Date.now() });
       }
       if (updateSearchPin) {
@@ -862,17 +866,33 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       };
 
       setLocating(true);
+      // Fast-first GPS lock: coarse/network location locks in <1s indoors & outdoors, then refines with high accuracy
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           void handleSuccess(pos);
+          if (Number(pos.coords.accuracy || 0) > 65) {
+            navigator.geolocation.getCurrentPosition(
+              (precisePos) => {
+                if (!userManuallyPickedPickupRef.current) {
+                  void applyLiveGpsFix(
+                    precisePos.coords.latitude,
+                    precisePos.coords.longitude,
+                    false,
+                    forSearchOverlay,
+                    false
+                  );
+                }
+              },
+              () => {},
+              { enableHighAccuracy: true, timeout: 7000, maximumAge: 10000 }
+            );
+          }
         },
         (firstErr) => {
-          // If permission explicitly denied, don't waste time retrying
           if (firstErr?.code === 1) {
             handleFinalFailure(firstErr);
             return;
           }
-          // Automatic indoor fallback: Wi-Fi / 4G tower network location (locks in <1s indoors)
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               void handleSuccess(pos);
@@ -880,10 +900,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             (secondErr) => {
               handleFinalFailure(secondErr || firstErr);
             },
-            { enableHighAccuracy: false, timeout: 12000, maximumAge: userTriggered ? 15000 : 180000 }
+            { enableHighAccuracy: true, timeout: 7500, maximumAge: 60000 }
           );
         },
-        { enableHighAccuracy: true, timeout: 6500, maximumAge: userTriggered ? 4000 : 20000 }
+        { enableHighAccuracy: false, timeout: 4500, maximumAge: userTriggered ? 30000 : 180000 }
       );
     },
     [pickup, applyLiveGpsFix, passengerLiveLocation, lang, toast]
@@ -2035,18 +2055,19 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             <div className="absolute top-14 sm:top-16 left-3 right-3 z-20 max-w-2xl mx-auto flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  setVehicleSheetFull(false);
-                  setVehicleStripOpen(false);
-                }}
-                className={`pr-no-3d pr-pop-btn w-11 h-11 rounded-full border shadow-lg flex items-center justify-center shrink-0 cursor-pointer ${
+                onClick={() => handleScheduleRideClick()}
+                className={`pr-no-3d pr-pop-btn px-2.5 py-2 rounded-2xl border shadow-lg flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors ${
                   passengerHomeStyle === 'map_express'
-                    ? 'bg-[#12151C]/94 border-[#D4A017]/50 text-[#F5D061]'
-                    : 'bg-white/95 dark:bg-[#141720]/95 border-black/10 dark:border-white/15 text-ds-text'
+                    ? 'bg-[#12151C]/95 border-[#D4A017]/55 text-[#F5D061] hover:bg-[#1A1E28]'
+                    : 'bg-white/95 dark:bg-[#141720]/95 border-black/10 dark:border-white/15 text-ds-text hover:border-ds-gold/60'
                 }`}
-                aria-label={tr(lang, 'Back', 'واپس')}
+                aria-label={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
+                title={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
               >
-                <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
+                <CalendarDays className="w-4.5 h-4.5 shrink-0" />
+                <span className="text-[10px] font-bold leading-none whitespace-nowrap">
+                  {tr(lang, 'Schedule', 'شیڈول')}
+                </span>
               </button>
 
               <div
@@ -2163,7 +2184,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 }}
                 className="px-4 pt-2 pb-1.5 shrink-0 touch-none select-none cursor-grab active:cursor-grabbing"
               >
-                <div className="flex items-center justify-center">
+                <div className="flex flex-col items-center justify-center gap-1">
                   <button
                     type="button"
                     onClick={() => setVehicleSheetFull((v) => !v)}
@@ -2172,9 +2193,22 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                         ? tr(lang, 'Collapse to map view', 'نقشہ دکھائیں')
                         : tr(lang, 'Expand to full screen', 'پوری اسکرین کھولیں')
                     }
-                    className="pr-no-3d px-8 py-1 flex items-center justify-center cursor-pointer"
+                    className="pr-no-3d inline-flex flex-col items-center justify-center gap-1 px-4 py-0.5 rounded-xl hover:bg-zinc-100/80 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                   >
                     <span className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/25 block" />
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-ds-text-muted">
+                      {vehicleSheetFull ? (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5 text-ds-gold-deep dark:text-ds-gold-bright" />
+                          <span>{tr(lang, 'Show Map', 'میپ دیکھیں')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5 text-ds-gold-deep dark:text-ds-gold-bright" />
+                          <span>{tr(lang, 'All Vehicles', 'تمام گاڑیاں دیکھیں')}</span>
+                        </>
+                      )}
+                    </span>
                   </button>
                 </div>
 
@@ -2262,48 +2296,53 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
                   if (!isSelected) {
                     return (
-                      <button
-                        type="button"
+                      <div
                         key={veh.id}
-                        onClick={() => handleSelectVehicleWithPop(veh.id)}
-                        className="pr-no-3d pr-tap cursor-pointer w-full rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#171A23] hover:border-ds-gold/60 px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                        ref={(el) => {
+                          vehicleCardRefs.current[veh.id] = el;
+                        }}
                       >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-15 h-10 rounded-xl bg-zinc-50 dark:bg-black/40 flex items-center justify-center shrink-0 p-1 overflow-hidden">
-                            <VehicleImage
-                              src={veh.image_url}
-                              alt={veh.name}
-                              categorySlug={veh.slug || veh.id}
-                              className="w-full h-full object-contain !rounded"
-                            />
+                        <button
+                          type="button"
+                          onClick={() => handleSelectVehicleWithPop(veh.id)}
+                          className="pr-no-3d pr-tap cursor-pointer w-full rounded-2xl border border-zinc-200/85 dark:border-white/10 bg-white dark:bg-[#171A23] hover:border-ds-gold/60 px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="w-15 h-10 rounded-xl bg-zinc-50 dark:bg-black/40 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                              <VehicleImage
+                                src={veh.image_url}
+                                alt={veh.name}
+                                categorySlug={veh.slug || veh.id}
+                                className="w-full h-full object-contain !rounded"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1 text-start">
+                              <span className="block font-display text-[14.5px] font-bold leading-tight truncate text-ds-text">
+                                {cleanVehicleTitle}
+                              </span>
+                              <span className="flex items-center gap-1 text-[11.5px] font-medium text-ds-text-muted tabular-nums truncate mt-0.5">
+                                <Users className="w-3 h-3 shrink-0" />
+                                <span>{seats} · {etaMin} {tr(lang, 'min', 'منٹ')}</span>
+                              </span>
+                            </div>
                           </div>
-                          <div className="min-w-0 flex-1 text-start">
-                            <span className="block font-display text-[14.5px] font-bold leading-tight truncate text-ds-text">
-                              {cleanVehicleTitle}
-                            </span>
-                            <span className="flex items-center gap-1 text-[11.5px] font-medium text-ds-text-muted tabular-nums truncate mt-0.5">
-                              <Users className="w-3 h-3 shrink-0" />
-                              <span>{seats} · {etaMin} {tr(lang, 'min', 'منٹ')}</span>
-                            </span>
-                          </div>
-                        </div>
 
-                        <span className="font-display font-bold text-[14.5px] text-ds-text tabular-nums shrink-0">
-                          PKR {vehFare.toLocaleString()}
-                        </span>
-                      </button>
+                          <span className="font-display font-bold text-[14.5px] text-ds-text tabular-nums shrink-0">
+                            PKR {vehFare.toLocaleString()}
+                          </span>
+                        </button>
+                      </div>
                     );
                   }
 
                   return (
                     <motion.div
-                      layout
-                      transition={{
-                        type: 'spring',
-                        stiffness: 440,
-                        damping: 34,
-                        mass: 0.8,
+                      ref={(el) => {
+                        vehicleCardRefs.current[veh.id] = el;
                       }}
+                      initial={{ opacity: 0.94, scale: 0.99 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.18, ease: 'easeOut' }}
                       key={veh.id}
                       className="pr-no-3d w-full rounded-[1.35rem] border-2 border-ds-gold bg-white dark:bg-[#171922] shadow-[0_10px_28px_-12px_rgba(212,160,23,0.34)] relative z-10 p-3 space-y-2.5"
                     >
@@ -2394,64 +2433,77 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 16 }}
-                    className="px-4 py-3 border-t border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#11131A] shrink-0 pb-[max(0.9rem,env(safe-area-inset-bottom))] text-center"
+                    className="px-4 py-2.5 border-t border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#11131A] shrink-0 pb-[max(0.85rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-2"
                   >
                     <span className="text-xs font-bold text-ds-text-muted">
                       {tr(lang, 'Tap any vehicle above to open fare & confirm', 'کرایہ دیکھنے اور کنفرم کرنے کے لیے اوپر کسی گاڑی پر کلک کریں')}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVehicleSheetFull(false);
+                        setVehicleStripOpen(false);
+                      }}
+                      className="pr-no-3d w-full h-9 rounded-xl bg-zinc-100 dark:bg-white/[0.07] hover:bg-zinc-200/80 dark:hover:bg-white/[0.12] text-ds-text text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                      <span>{tr(lang, 'Back to Map', 'واپس میپ پر جائیں')}</span>
+                    </button>
                   </motion.div>
                 ) : (
                   <motion.div
                     key="confirm-ride-cta"
-                    initial={{ opacity: 0, y: 32 }}
+                    initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 24 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="px-3.5 sm:px-4 py-2.5 border-t border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#11131A] shrink-0 pb-[max(0.85rem,env(safe-area-inset-bottom))] flex items-center gap-2.5"
+                    exit={{ opacity: 0, y: 16 }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    className="px-3.5 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#11131A] shrink-0 flex flex-col gap-2"
                   >
-                    <div className="h-12 px-3 rounded-2xl bg-zinc-100 dark:bg-white/[0.07] text-ds-text text-xs font-semibold flex items-center gap-1.5 shrink-0">
-                      <Sparkles className="w-3.5 h-3.5 text-ds-gold-deep dark:text-ds-gold-bright" />
-                      <span>{tr(lang, 'Cash', 'کیش')}</span>
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-12 px-3 rounded-2xl bg-zinc-100 dark:bg-white/[0.07] text-ds-text text-xs font-semibold flex items-center gap-1.5 shrink-0">
+                        <Sparkles className="w-3.5 h-3.5 text-ds-gold-deep dark:text-ds-gold-bright" />
+                        <span>{tr(lang, 'Cash', 'کیش')}</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={submittingInstant}
+                        onClick={handleLaunchInstantSearchNow}
+                        className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink font-bold text-[14.5px] flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55 cursor-pointer"
+                      >
+                        {submittingInstant ? (
+                          <>
+                            <Loader2 className="w-4.5 h-4.5 animate-spin shrink-0" />
+                            <span>{tr(lang, 'Finding Driver...', 'ڈرائیور تلاش ہو رہا ہے...')}</span>
+                          </>
+                        ) : (
+                          <span className="truncate">
+                            {courierMode
+                              ? tr(
+                                  lang,
+                                  `Send Parcel · PKR ${activeOfferFare.toLocaleString()}`,
+                                  `پارسل بھیجیں · PKR ${activeOfferFare.toLocaleString()}`
+                                )
+                              : tr(
+                                  lang,
+                                  `Confirm & Find Driver · PKR ${activeOfferFare.toLocaleString()}`,
+                                  `کنفرم کریں اور ڈرائیور تلاش کریں · PKR ${activeOfferFare.toLocaleString()}`
+                                )}
+                          </span>
+                        )}
+                      </button>
                     </div>
 
                     <button
                       type="button"
-                      disabled={submittingInstant}
-                      onClick={handleLaunchInstantSearchNow}
-                      className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink font-bold text-[14.5px] flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.98] disabled:opacity-55 cursor-pointer"
+                      onClick={() => {
+                        setVehicleSheetFull(false);
+                        setVehicleStripOpen(false);
+                      }}
+                      className="pr-no-3d w-full h-9 rounded-xl bg-zinc-100/90 dark:bg-white/[0.06] hover:bg-zinc-200/80 dark:hover:bg-white/[0.11] text-ds-text text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      {submittingInstant ? (
-                        <>
-                          <Loader2 className="w-4.5 h-4.5 animate-spin shrink-0" />
-                          <span>{tr(lang, 'Finding Driver...', 'ڈرائیور تلاش ہو رہا ہے...')}</span>
-                        </>
-                      ) : (
-                        <span className="truncate">
-                          {courierMode
-                            ? tr(
-                                lang,
-                                `Send Parcel · PKR ${activeOfferFare.toLocaleString()}`,
-                                `پارسل بھیجیں · PKR ${activeOfferFare.toLocaleString()}`
-                              )
-                            : tr(
-                                lang,
-                                `Confirm & Find Driver · PKR ${activeOfferFare.toLocaleString()}`,
-                                `کنفرم کریں اور ڈرائیور تلاش کریں · PKR ${activeOfferFare.toLocaleString()}`
-                              )}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleScheduleRideClick()}
-                      aria-label={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
-                      className="pr-no-3d h-12 px-3 rounded-2xl bg-zinc-100 dark:bg-white/[0.08] hover:bg-ds-surface-gold/50 text-ds-text flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-                    >
-                      <CalendarDays className="w-4 h-4 text-ds-gold-deep dark:text-ds-gold-bright shrink-0" />
-                      <span className="text-[11.5px] font-extrabold hidden xs:inline sm:inline">
-                        {tr(lang, 'Schedule', 'شیڈول')}
-                      </span>
+                      <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                      <span>{tr(lang, 'Back', 'واپس جائیں')}</span>
                     </button>
                   </motion.div>
                 )}
@@ -2468,9 +2520,475 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       {/* =================================================================== */}
       {!fullSearchStep && !vehicleStripOpen && (
         <>
-        {/* SHARED STEP 2 FOR CLASSIC & PRO LITE: INTERACTIVE MAP + PRE-PINNED PICKUP + VEHICLE STRIP + SEARCH + HISTORY */}
+        {/* DEDICATED PRO LITE FULL-SCREEN 3-STEP MAP FLOW (ONLY: TYPE, SPEAK, OR DRAG MAP PIN -> PICKUP -> DROP-OFF -> CONFIRM) */}
         <AnimatePresence>
-        {(passengerHomeStyle === 'classic' || passengerHomeStyle === 'lite') && liteMapOpen && (() => {
+        {passengerHomeStyle === 'lite' && liteMapOpen && (() => {
+          const activeStepVeh = selectedVehicle || displayedFleet[0];
+          const activeStepName = activeStepVeh
+            ? (lang === 'ur' ? activeStepVeh.name : activeStepVeh.name.split('·')[0].trim())
+            : tr(lang, 'Economy', 'اکانومی');
+          const activeStepPickupPoint: MapPoint = pickup || {
+            label: liveGpsCoords ? tr(lang, 'Current Location', 'موجودہ لوکیشن') : 'Islamabad / Rawalpindi',
+            lat: liveGpsCoords?.lat ?? DEFAULT_PAKISTAN_CENTER[0],
+            lng: liveGpsCoords?.lng ?? DEFAULT_PAKISTAN_CENTER[1],
+          };
+          const activeDropoffCandidate = proLiteStep === 'confirm' ? dropoff : (proLiteDropoffDraft || dropoff);
+          const isPinStep = proLiteStep === 'pickup' || proLiteStep === 'dropoff';
+
+          const moveProLiteToDropoff = (confirmedPickup: MapPoint) => {
+            setPickup(confirmedPickup);
+            setLiteSearchFocused(false);
+            setLiteVoiceQuery(null);
+            // Never auto-lock drop-off onto pickup — user drags freely or searches & presses Confirm Drop-off
+            setProLiteDropoffDraft(dropoff);
+            setProLiteStep('dropoff');
+            gpsProgrammaticFlyUntilRef.current = Date.now() + 900;
+            setFocusTarget({
+              lat: dropoff ? dropoff.lat : confirmedPickup.lat,
+              lng: dropoff ? dropoff.lng : confirmedPickup.lng,
+              zoom: 15,
+              ts: Date.now(),
+            });
+          };
+
+          const moveProLiteToConfirm = (confirmedDropoff: MapPoint) => {
+            setDropoff(confirmedDropoff);
+            setProLiteDropoffDraft(confirmedDropoff);
+            setLiteSearchFocused(false);
+            setLiteVoiceQuery(null);
+            setProLiteStep('confirm');
+          };
+
+          const handleProLiteBack = () => {
+            setLiteSearchFocused(false);
+            if (proLiteStep === 'confirm') {
+              setProLiteStep('dropoff');
+              if (dropoff) {
+                setFocusTarget({ lat: dropoff.lat, lng: dropoff.lng, zoom: 15, ts: Date.now() });
+              }
+              return;
+            }
+            if (proLiteStep === 'dropoff') {
+              setProLiteStep('pickup');
+              setFocusTarget({
+                lat: activeStepPickupPoint.lat,
+                lng: activeStepPickupPoint.lng,
+                zoom: 16,
+                ts: Date.now(),
+              });
+              return;
+            }
+            setLiteMapOpen(false);
+          };
+
+          return (
+            <motion.div
+              key="pro-lite-fullscreen-map-flow"
+              initial={{ opacity: 0.94, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed inset-0 md:left-64 z-50 w-full md:w-[calc(100%-16rem)] h-[100dvh] bg-ds-surface-alt overflow-hidden select-none"
+            >
+              {/* FULL-SCREEN INTERACTIVE MAP (100% VIEWPORT — CONTINUOUS SMOOTH DRAGGING) */}
+              <div className="absolute inset-0 w-full h-full">
+                <StreetMap
+                  center={
+                    proLiteStep === 'pickup'
+                      ? [activeStepPickupPoint.lat, activeStepPickupPoint.lng]
+                      : activeDropoffCandidate
+                      ? [activeDropoffCandidate.lat, activeDropoffCandidate.lng]
+                      : [activeStepPickupPoint.lat, activeStepPickupPoint.lng]
+                  }
+                  zoom={proLiteStep === 'pickup' ? 16 : 15}
+                  cinematicIntro={false}
+                  centerPinMode={isPinStep}
+                  hideMarkers={isPinStep}
+                  pickup={activeStepPickupPoint}
+                  dropoff={proLiteStep === 'confirm' ? dropoff : null}
+                  route={proLiteStep === 'confirm' ? routeResult : null}
+                  onRouteComputed={setRouteResult}
+                  fitPadding={
+                    proLiteStep === 'confirm' && dropoff
+                      ? { top: 48, bottom: 250, left: 32, right: 32 }
+                      : null
+                  }
+                  passengerLive={
+                    liveGpsCoords
+                      ? {
+                          lat: liveGpsCoords.lat,
+                          lng: liveGpsCoords.lng,
+                          label: tr(lang, 'YOU', 'آپ'),
+                        }
+                      : null
+                  }
+                  partnerMarkers={partnerMarkers}
+                  partnerDisplayMode="public_minimal"
+                  focusTarget={focusTarget}
+                  fullBleed
+                  heightClass="h-full w-full"
+                  hideMapControls
+                  onCenterChange={
+                    isPinStep
+                      ? (lat, lng) => {
+                          if (Date.now() < gpsProgrammaticFlyUntilRef.current) {
+                            return;
+                          }
+                          if (proLiteGeocodeTimerRef.current !== null) {
+                            window.clearTimeout(proLiteGeocodeTimerRef.current);
+                          }
+                          const seq = ++liteGeocodeSeqRef.current;
+                          const stepSnapshot = proLiteStep;
+                          // Debounce 280ms so continuous multi-swipe dragging stays 60fps with ZERO lag or snap-back
+                          proLiteGeocodeTimerRef.current = window.setTimeout(async () => {
+                            proLiteGeocodeTimerRef.current = null;
+                            if (seq !== liteGeocodeSeqRef.current) return;
+                            const fallbackLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+                            if (stepSnapshot === 'pickup') {
+                              userManuallyPickedPickupRef.current = true;
+                              setPickup({ label: fallbackLabel, lat, lng });
+                              try {
+                                const resolved = await reverseGeocodePakistan(lat, lng);
+                                if (seq === liteGeocodeSeqRef.current && resolved) {
+                                  setPickup({ label: resolved, lat, lng });
+                                }
+                              } catch {
+                                // keep coordinate fallback
+                              }
+                            } else {
+                              setProLiteDropoffDraft({ label: fallbackLabel, lat, lng });
+                              try {
+                                const resolved = await reverseGeocodePakistan(lat, lng);
+                                if (seq === liteGeocodeSeqRef.current && resolved) {
+                                  setProLiteDropoffDraft({ label: resolved, lat, lng });
+                                }
+                              } catch {
+                                // keep coordinate fallback
+                              }
+                            }
+                          }, 280);
+                        }
+                      : undefined
+                  }
+                />
+
+                {/* CENTER STATIONARY PIN (CONVERTS SEAMLESSLY FROM PICKUP A TO DROP-OFF B) */}
+                {proLiteStep === 'pickup' && (
+                  <StationaryMapPin
+                    variant="pickup"
+                    glyph="A"
+                    label={tr(lang, 'Pickup', 'پک اپ')}
+                  />
+                )}
+                {proLiteStep === 'dropoff' && (
+                  <StationaryMapPin
+                    variant="dropoff"
+                    glyph="B"
+                    label={tr(lang, 'Drop-off', 'منزل')}
+                  />
+                )}
+              </div>
+
+              {/* TOP FLOATING CONTROLS: CLEAN SEARCH BAR (TYPE) + SEPARATE STANDALONE MIC BUTTON (SPEAK) */}
+              {isPinStep && (
+                <div className="absolute inset-x-0 top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))] px-3 pointer-events-none">
+                  <div className="max-w-xl mx-auto flex items-start gap-2">
+                    <div className="pointer-events-auto flex-1 min-w-0 rounded-2xl bg-white/98 dark:bg-[#141722]/98 border border-black/10 dark:border-white/15 shadow-xl">
+                      {proLiteStep === 'pickup' ? (
+                        <LocationAutocomplete
+                          key="pro-lite-step-pickup-input"
+                          lang={lang}
+                          compactBar
+                          searchBarLg
+                          clearResetsValue
+                          hideInlineMapPick
+                          hideVoiceButton
+                          pinColor="green"
+                          voiceSearchQuery={liteVoiceQuery}
+                          placeholder={tr(lang, 'Type pickup address...', 'پک اپ کا پتہ لکھیں...')}
+                          value={pickup}
+                          recentPlaces={recentPlacesForStep}
+                          recentHeaderLabel={tr(lang, 'Recent Locations', 'حالیہ مقامات')}
+                          onFocusChange={setLiteSearchFocused}
+                          dropdownMaxHeightPx={260}
+                          onSelect={(pt) => {
+                            if (pt) {
+                              userManuallyPickedPickupRef.current = true;
+                              setPickup(pt);
+                              setLiteVoiceQuery(null);
+                              setLiteSearchFocused(false);
+                              gpsProgrammaticFlyUntilRef.current = Date.now() + 1000;
+                              setFocusTarget({ lat: pt.lat, lng: pt.lng, zoom: 16, ts: Date.now() });
+                            }
+                          }}
+                        />
+                      ) : (
+                        <LocationAutocomplete
+                          key="pro-lite-step-dropoff-input"
+                          lang={lang}
+                          compactBar
+                          searchBarLg
+                          clearResetsValue
+                          hideInlineMapPick
+                          hideVoiceButton
+                          pinColor="red"
+                          voiceSearchQuery={liteVoiceQuery}
+                          placeholder={tr(lang, 'Type drop-off address...', 'منزل کا پتہ لکھیں...')}
+                          value={proLiteDropoffDraft}
+                          recentPlaces={recentPlacesForStep}
+                          recentHeaderLabel={tr(lang, 'Recent & Popular Places', 'حالیہ اور مشہور مقامات')}
+                          onFocusChange={setLiteSearchFocused}
+                          dropdownMaxHeightPx={260}
+                          onSelect={(pt) => {
+                            if (pt) {
+                              setProLiteDropoffDraft(pt);
+                              setLiteVoiceQuery(null);
+                              setLiteSearchFocused(false);
+                              gpsProgrammaticFlyUntilRef.current = Date.now() + 1000;
+                              setFocusTarget({ lat: pt.lat, lng: pt.lng, zoom: 16, ts: Date.now() });
+                            } else {
+                              setProLiteDropoffDraft(null);
+                              setDropoff(null);
+                              setRouteResult(null);
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
+
+                    {/* SEPARATE STANDALONE VOICE MIC BUTTON OUTSIDE SEARCH BAR */}
+                    <div className="pointer-events-auto h-[48px] w-[48px] rounded-2xl bg-ds-obsidian dark:bg-gradient-to-br dark:from-[#F4C430] dark:to-[#D4A017] border border-ds-gold/60 shadow-xl flex items-center justify-center shrink-0">
+                      <VoiceTranscribeButton
+                        lang={lang}
+                        variant={isDark ? 'on-light' : 'on-dark'}
+                        title={
+                          proLiteStep === 'pickup'
+                            ? tr(lang, 'Speak pickup location', 'پک اپ لوکیشن بولیں')
+                            : tr(lang, 'Speak drop-off location', 'منزل بولیں')
+                        }
+                        onInterimTranscript={(interim) => {
+                          if (interim.trim()) {
+                            setLiteVoiceQuery(interim.trim());
+                            setLiteSearchFocused(true);
+                          }
+                        }}
+                        onTranscript={(text) => {
+                          const clean = text.trim();
+                          if (clean) {
+                            setLiteVoiceQuery(clean);
+                            setLiteSearchFocused(true);
+                          }
+                        }}
+                        onError={(msg) => toast.warning(msg)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* BOTTOM FLOATING ACTION CARD (COMPACT — BACK ARROW ON LEFT BESIDE CONFIRM BUTTON) */}
+              {!liteSearchFocused && (
+                <div className="absolute inset-x-0 bottom-0 z-30 px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] pointer-events-none">
+                  <div className="max-w-xl mx-auto space-y-2.5">
+                    {/* Floating GPS Recenter Button on Pickup & Drop-off steps */}
+                    {isPinStep && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (proLiteStep === 'dropoff' && liveGpsCoords) {
+                              setFocusTarget({ lat: liveGpsCoords.lat, lng: liveGpsCoords.lng, zoom: 16, ts: Date.now() });
+                              return;
+                            }
+                            locateCurrentUser(true, false, true);
+                          }}
+                          aria-label={tr(lang, 'My GPS Location', 'میری لوکیشن')}
+                          className="pr-no-3d pr-pop-btn pointer-events-auto w-11 h-11 rounded-full bg-white/95 dark:bg-[#141722]/95 border border-black/10 dark:border-white/15 shadow-lg text-blue-600 dark:text-sky-400 flex items-center justify-center cursor-pointer"
+                        >
+                          {locating ? (
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                          ) : (
+                            <Crosshair className="w-5 h-5" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Clean Compact Card */}
+                    <div className="pointer-events-auto rounded-3xl bg-white/98 dark:bg-[#11131B]/98 backdrop-blur-md border border-black/10 dark:border-white/12 shadow-[0_14px_40px_rgba(0,0,0,0.22)] p-4 space-y-3">
+                      {proLiteStep === 'pickup' && (
+                        <>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              <span>{tr(lang, 'Pickup Location', 'پک اپ لوکیشن')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-ds-text-muted">{activeStepName}</span>
+                            </div>
+                            <p className="font-display text-[15px] font-extrabold text-ds-text truncate">
+                              {activeStepPickupPoint.label}
+                            </p>
+                            <p className="text-xs text-ds-text-muted">
+                              {tr(lang, 'Drag map freely, type above, or tap mic to speak', 'میپ گھسیٹیں، اوپر لکھیں یا مائیک دبا کر بولیں')}
+                            </p>
+                          </div>
+
+                          <div dir="ltr" className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleProLiteBack}
+                              aria-label={tr(lang, 'Back', 'واپس')}
+                              className="pr-no-3d pr-pop-btn w-12 h-[50px] rounded-2xl bg-zinc-100 dark:bg-white/10 border border-black/10 dark:border-white/15 text-ds-text flex items-center justify-center shrink-0 active:scale-95 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveProLiteToDropoff(activeStepPickupPoint)}
+                              className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[50px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[15px] flex items-center justify-center gap-2 shadow-md active:scale-[0.98] cursor-pointer"
+                            >
+                              <span>{tr(lang, 'Confirm Pickup', 'پک اپ کنفرم کریں')}</span>
+                              <ArrowRight className={`w-4.5 h-4.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {proLiteStep === 'dropoff' && (
+                        <>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                              <span>{tr(lang, 'Drop-off Location', 'منزل (ڈراپ آف)')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-ds-text-muted truncate">{pickupShort}</span>
+                            </div>
+                            <p className="font-display text-[15px] font-extrabold text-ds-text truncate">
+                              {proLiteDropoffDraft
+                                ? proLiteDropoffDraft.label
+                                : tr(lang, 'Drag map freely, type above, or tap mic to speak', 'میپ گھسیٹیں، اوپر لکھیں یا مائیک دبا کر منزل بولیں')}
+                            </p>
+                          </div>
+
+                          <div dir="ltr" className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleProLiteBack}
+                              aria-label={tr(lang, 'Back to Pickup', 'پک اپ پر واپس')}
+                              className="pr-no-3d pr-pop-btn w-12 h-[50px] rounded-2xl bg-zinc-100 dark:bg-white/10 border border-black/10 dark:border-white/15 text-ds-text flex items-center justify-center shrink-0 active:scale-95 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!proLiteDropoffDraft}
+                              onClick={() => {
+                                if (proLiteDropoffDraft) {
+                                  moveProLiteToConfirm(proLiteDropoffDraft);
+                                }
+                              }}
+                              className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[50px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[15px] flex items-center justify-center gap-2 shadow-md active:scale-[0.98] disabled:opacity-45 cursor-pointer"
+                            >
+                              <span>{tr(lang, 'Confirm Drop-off', 'منزل کنفرم کریں')}</span>
+                              <ArrowRight className={`w-4.5 h-4.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {proLiteStep === 'confirm' && dropoff && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-ds-text-muted tabular-nums">
+                                <span className="font-extrabold text-ds-text">{activeStepName}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{estimatedDistanceKm} km</span>
+                                <span aria-hidden="true">·</span>
+                                <span>~{routeResult?.durationMin || Math.max(5, Math.round(estimatedDistanceKm * 1.8))} {tr(lang, 'min', 'منٹ')}</span>
+                              </div>
+                              <p className="text-[13px] font-bold text-ds-text truncate mt-0.5">
+                                {pickupShort} → {dropoffShort}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setProLiteStep('dropoff')}
+                              className="pr-no-3d px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-white/10 text-xs font-bold text-ds-text shrink-0 cursor-pointer"
+                            >
+                              {tr(lang, 'Edit', 'بدلیں')}
+                            </button>
+                          </div>
+
+                          <div className="rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] px-3 py-2 flex items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              disabled={activeOfferFare <= minAllowedFare || submittingInstant}
+                              onClick={() => setCustomOfferFare(Math.max(minAllowedFare, activeOfferFare - 50))}
+                              aria-label={tr(lang, 'Decrease fare', 'کرایہ کم کریں')}
+                              className="pr-no-3d w-10 h-10 rounded-full bg-white dark:bg-[#232734] border border-black/8 dark:border-white/12 text-ds-text flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                            >
+                              <Minus className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                            <div className="text-center">
+                              <span className="block font-display text-[20px] font-black text-ds-text tabular-nums leading-tight">
+                                PKR {activeOfferFare.toLocaleString()}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={activeOfferFare >= maxAllowedFare || submittingInstant}
+                              onClick={() => setCustomOfferFare(Math.min(maxAllowedFare, activeOfferFare + 50))}
+                              aria-label={tr(lang, 'Increase fare', 'کرایہ بڑھائیں')}
+                              className="pr-no-3d w-10 h-10 rounded-full bg-white dark:bg-[#232734] border border-black/8 dark:border-white/12 text-ds-text flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                          </div>
+
+                          <div dir="ltr" className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleProLiteBack}
+                              aria-label={tr(lang, 'Back to Drop-off', 'منزل پر واپس')}
+                              className="pr-no-3d pr-pop-btn w-12 h-[52px] rounded-2xl bg-zinc-100 dark:bg-white/10 border border-black/10 dark:border-white/15 text-ds-text flex items-center justify-center shrink-0 active:scale-95 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingInstant}
+                              onClick={() => {
+                                setLiteMapOpen(false);
+                                handleLaunchInstantSearchNow();
+                              }}
+                              className="pr-no-3d pr-no-recolor pr-on-accent flex-1 min-h-[52px] px-4 rounded-2xl bg-gradient-to-r from-[#EAB92E] via-[#DDA91E] to-[#C89412] text-[#0D0D10] font-display font-black text-[15.5px] flex items-center justify-center gap-2 shadow-[0_10px_24px_-10px_rgba(212,160,23,0.65)] active:scale-[0.98] disabled:opacity-55 cursor-pointer"
+                            >
+                              {submittingInstant ? (
+                                <>
+                                  <Loader2 className="w-4.5 h-4.5 animate-spin shrink-0" />
+                                  <span>{tr(lang, 'Sending Ride...', 'رائیڈ بھیجی جا رہی ہے...')}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-5 h-5 stroke-[3] shrink-0" />
+                                  <span>{tr(lang, 'Confirm Ride', 'رائیڈ کنفرم کریں')}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          );
+        })()}
+        </AnimatePresence>
+
+        {/* CLASSIC MODE STEP 2: INTERACTIVE MAP + PRE-PINNED PICKUP + VEHICLE STRIP + SEARCH + HISTORY */}
+        <AnimatePresence>
+        {passengerHomeStyle === 'classic' && liteMapOpen && (() => {
           const activeStepVeh = selectedVehicle || displayedFleet[0];
           const activeStepName = activeStepVeh
             ? (lang === 'ur' ? activeStepVeh.name : activeStepVeh.name.split('·')[0].trim())
@@ -4505,11 +5023,24 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           onClick={() => {
                             setSelectedVehicleId(veh.id);
                             setCourierMode(false);
-                            if (!pickup) {
-                              setPickup(activePickupPoint);
-                            }
-                            setLiteMapTarget('dropoff');
+                            setPickup(activePickupPoint);
+                            setDropoff(null);
+                            setProLiteDropoffDraft(null);
+                            setRouteResult(null);
+                            setCustomOfferFare(null);
+                            setLiteSearchFocused(false);
+                            setProLiteStep('pickup');
+                            setLiteMapTarget('pickup');
+                            setFocusTarget({
+                              lat: activePickupPoint.lat,
+                              lng: activePickupPoint.lng,
+                              zoom: 16,
+                              ts: Date.now(),
+                            });
                             setLiteMapOpen(true);
+                            if (!pickup || isPlaceholderFaizabad(pickup) || !liveGpsCoords) {
+                              locateCurrentUser(true, false, false);
+                            }
                           }}
                           className={`pr-no-3d pr-pop-btn rounded-2xl border p-2 flex flex-col justify-between text-start transition-all cursor-pointer relative overflow-hidden ${
                             isSelected
@@ -4574,14 +5105,22 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     tabIndex={0}
                     onClick={() => {
                       setCourierMode(false);
+                      setPickup(activePickupPoint);
+                      setProLiteDropoffDraft(dropoff);
+                      setProLiteStep(dropoff ? 'confirm' : 'pickup');
                       setLiteMapTarget('pickup');
+                      setLiteSearchFocused(false);
                       setLiteMapOpen(true);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         setCourierMode(false);
+                        setPickup(activePickupPoint);
+                        setProLiteDropoffDraft(dropoff);
+                        setProLiteStep(dropoff ? 'confirm' : 'pickup');
                         setLiteMapTarget('pickup');
+                        setLiteSearchFocused(false);
                         setLiteMapOpen(true);
                       }
                     }}

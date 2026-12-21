@@ -316,8 +316,13 @@ export async function runAiChat(params: {
       throw err;
     }
     await new Promise((r) => setTimeout(r, 200));
-    const fallbackModel = primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-    return await withTimeout(sendWithModel(fallbackModel), 7500, 'fallback model latency');
+    const secondaryModel = primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+    try {
+      return await withTimeout(sendWithModel(secondaryModel), 7500, 'fallback model latency');
+    } catch (err2: any) {
+      if (!isTransientDemandError(err2)) throw err2;
+      return await withTimeout(sendWithModel('gemini-2.5-flash'), 8000, 'tertiary model latency');
+    }
   }
 }
 
@@ -352,16 +357,20 @@ export async function runMapsGrounding(params: {
       config,
     });
   } catch (err: any) {
-    const raw = String(err?.message || '').toLowerCase();
-    const shouldRetry = raw.includes('503') || raw.includes('unavailable') || raw.includes('overloaded') || raw.includes('404');
-    if (shouldRetry) {
+    if (!isTransientDemandError(err)) throw err;
+    try {
       response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: params.query,
         config,
       });
-    } else {
-      throw err;
+    } catch (err2: any) {
+      if (!isTransientDemandError(err2)) throw err2;
+      response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: params.query,
+        config,
+      });
     }
   }
 
@@ -398,6 +407,7 @@ export async function runSearchGrounding(params: {
   lang?: 'en' | 'ur';
 }) {
   const ai = getGeminiClient('v1beta');
+  const searchSys = `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Pakistani Urdu script اردو or English ONLY — use معلومات not جانکاری, NEVER output Devanagari/Hindi script' : 'English or Pakistani Urdu script اردو ONLY, NEVER Devanagari'}).`;
   let response;
   try {
     response = await ai.models.generateContent({
@@ -405,23 +415,30 @@ export async function runSearchGrounding(params: {
       contents: params.query,
       config: {
         tools: [{ googleSearch: {} }],
-        systemInstruction: `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Pakistani Urdu script اردو or English ONLY — use معلومات not جانکاری, NEVER output Devanagari/Hindi script' : 'English or Pakistani Urdu script اردو ONLY, NEVER Devanagari'}).`,
+        systemInstruction: searchSys,
       },
     });
   } catch (err: any) {
-    const raw = String(err?.message || '').toLowerCase();
-    const shouldRetry = raw.includes('503') || raw.includes('unavailable') || raw.includes('overloaded') || raw.includes('404');
-    if (shouldRetry) {
+    if (!isTransientDemandError(err)) throw err;
+    try {
       response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: params.query,
         config: {
           tools: [{ googleSearch: {} }],
-          systemInstruction: `You are PRO RIDER AI Live Travel & Fuel Analyst. Use Google Search grounding to answer with current real-world Pakistan fuel rates, road closures, traffic updates, weather, and commute insights. Be concise (${params.lang === 'ur' ? 'Pakistani Urdu script اردو or English ONLY — use معلومات not جانکاری, NEVER output Devanagari/Hindi script' : 'English or Pakistani Urdu script اردو ONLY, NEVER Devanagari'}).`,
+          systemInstruction: searchSys,
         },
       });
-    } else {
-      throw err;
+    } catch (err2: any) {
+      if (!isTransientDemandError(err2)) throw err2;
+      response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: params.query,
+        config: {
+          tools: [{ googleSearch: {} }],
+          systemInstruction: searchSys,
+        },
+      });
     }
   }
 
@@ -957,67 +974,132 @@ CRITICAL EXECUTION RULES:
       ? [{ functionDeclarations: stripLiveOnlyBehavior(PARTNER_LIVE_TOOLS) }]
       : undefined;
 
-  const session = await liveAi.live.connect({
-    model: 'gemini-4-live',
-    config: {
-      responseModalities: [Modality.AUDIO],
-      ...(toolsList ? { tools: toolsList } : {}),
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: 'Kore' },
-        },
-      },
-      systemInstruction,
-      inputAudioTranscription: {},
-      outputAudioTranscription: {},
-    },
-    callbacks: {
-      onopen: () => {},
-      onmessage: (message: LiveServerMessage) => {
-        const calls = message.toolCall?.functionCalls ?? [];
-        if (calls.length > 0 && params.onToolCall) {
-          params.onToolCall(
-            calls.map((c) => ({
-              id: c.id,
-              name: c.name,
-              args: (c.args || {}) as Record<string, any>,
-            }))
-          );
-        }
+  const connectLiveWithModel = (modelName: string, allowEarlyHandshakeFallback: boolean) =>
+    new Promise<any>((resolve, reject) => {
+      let opened = false;
+      let settled = false;
+      let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+      let sessionRef: any = null;
 
-        const sc = message?.serverContent;
-        if (!sc) return;
+      const finishResolve = (s: any) => {
+        if (settled) return;
+        settled = true;
+        if (handshakeTimer) clearTimeout(handshakeTimer);
+        resolve(s);
+      };
+      const finishReject = (reason: any) => {
+        if (settled) return;
+        settled = true;
+        if (handshakeTimer) clearTimeout(handshakeTimer);
+        try {
+          sessionRef?.close();
+        } catch {
+          // ignore
+        }
+        reject(reason instanceof Error ? reason : new Error(String(reason || 'Live connect error')));
+      };
 
-        if (sc.interactionStatus && params.onInteractionStatus) {
-          params.onInteractionStatus(String(sc.interactionStatus));
-        }
-        if (sc.interrupted) {
-          params.onInterrupted();
-        }
-        if (sc.inputTranscription?.text) {
-          params.onInputTranscript(sc.inputTranscription.text);
-        }
-        if (sc.outputTranscription?.text) {
-          params.onOutputTranscript(sc.outputTranscription.text);
-        }
-        const parts = sc.modelTurn?.parts || [];
-        for (const part of parts) {
-          if (part?.inlineData?.data && part?.inlineData?.mimeType?.includes('audio')) {
-            params.onAudio(part.inlineData.data);
+      liveAi.live
+        .connect({
+          model: modelName,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            ...(toolsList ? { tools: toolsList } : {}),
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: 'Kore' },
+              },
+            },
+            systemInstruction,
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+          },
+          callbacks: {
+            onopen: () => {
+              opened = true;
+              if (allowEarlyHandshakeFallback && sessionRef) {
+                handshakeTimer = setTimeout(() => finishResolve(sessionRef), 420);
+              }
+            },
+            onmessage: (message: LiveServerMessage) => {
+              if (!settled && sessionRef) finishResolve(sessionRef);
+              const calls = message.toolCall?.functionCalls ?? [];
+              if (calls.length > 0 && params.onToolCall) {
+                params.onToolCall(
+                  calls.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    args: (c.args || {}) as Record<string, any>,
+                  }))
+                );
+              }
+
+              const sc = message?.serverContent;
+              if (!sc) return;
+
+              if (sc.interactionStatus && params.onInteractionStatus) {
+                params.onInteractionStatus(String(sc.interactionStatus));
+              }
+              if (sc.interrupted) {
+                params.onInterrupted();
+              }
+              if (sc.inputTranscription?.text) {
+                params.onInputTranscript(sc.inputTranscription.text);
+              }
+              if (sc.outputTranscription?.text) {
+                params.onOutputTranscript(sc.outputTranscription.text);
+              }
+              const parts = sc.modelTurn?.parts || [];
+              for (const part of parts) {
+                if (part?.inlineData?.data && part?.inlineData?.mimeType?.includes('audio')) {
+                  params.onAudio(part.inlineData.data);
+                }
+              }
+              if (sc.turnComplete) {
+                params.onTurnComplete();
+              }
+            },
+            onerror: (err: any) => {
+              const msg = err?.message || 'Live voice session error';
+              if (!settled && allowEarlyHandshakeFallback) {
+                finishReject(new Error(msg));
+                return;
+              }
+              params.onError(msg);
+            },
+            onclose: (ev: any) => {
+              const reason = String(ev?.reason || '');
+              const code = Number(ev?.code || 0);
+              if (!settled && allowEarlyHandshakeFallback) {
+                finishReject(new Error(`WebSocket closed (${code || 'early'}${reason ? `: ${reason}` : ''})`));
+                return;
+              }
+              if (settled) {
+                params.onClose();
+              }
+            },
+          },
+        })
+        .then((s) => {
+          sessionRef = s;
+          if (!allowEarlyHandshakeFallback) {
+            finishResolve(s);
+          } else if (opened && !handshakeTimer) {
+            handshakeTimer = setTimeout(() => finishResolve(s), 420);
           }
-        }
-        if (sc.turnComplete) {
-          params.onTurnComplete();
-        }
-      },
-      onerror: (err: any) => {
-        params.onError(err?.message || 'Live voice session error');
-      },
-      onclose: () => {
-        params.onClose();
-      },
-    },
-  });
+        })
+        .catch(finishReject);
+    });
+
+  let session: any;
+  try {
+    session = await connectLiveWithModel('gemini-4-live', true);
+  } catch (err: any) {
+    if (!isTransientDemandError(err) && !String(err?.message || '').toLowerCase().includes('closed')) {
+      throw err;
+    }
+    session = await connectLiveWithModel('gemini-2.5-flash-native-audio-preview-12-2025', false);
+  }
 
   return { session, baseSystemInstruction: systemInstruction };
 }
@@ -1064,7 +1146,12 @@ async function runStructuredJsonPrompt<T>(params: {
     ]);
   } catch (err: any) {
     if (!isTransientDemandError(err)) throw err;
-    return await execWithModel('gemini-3.1-flash-lite');
+    try {
+      return await execWithModel('gemini-3.1-flash-lite');
+    } catch (err2: any) {
+      if (!isTransientDemandError(err2)) throw err2;
+      return await execWithModel('gemini-2.5-flash');
+    }
   }
 }
 
@@ -1425,7 +1512,7 @@ ${params.prompt}`;
     ],
   };
 
-  const callInteraction = async (model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite') => {
+  const callInteraction = async (model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite' | 'gemini-2.5-flash') => {
     const interaction = await ai.interactions.create({
       model,
       input: inputPrompt,
@@ -1467,6 +1554,11 @@ ${params.prompt}`;
     return await callInteraction('gemini-4-hydrogen');
   } catch (err: any) {
     if (!isTransientDemandError(err)) throw err;
-    return await callInteraction('gemini-3.1-flash-lite');
+    try {
+      return await callInteraction('gemini-3.1-flash-lite');
+    } catch (err2: any) {
+      if (!isTransientDemandError(err2)) throw err2;
+      return await callInteraction('gemini-2.5-flash');
+    }
   }
 }

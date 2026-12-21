@@ -112,7 +112,6 @@ export default defineConfig(({mode}) => {
         '@capacitor/camera',
         '@capacitor/geolocation',
         '@capacitor/local-notifications',
-        '@vercel/analytics/react',
         'workbox-core',
         'workbox-precaching',
         'workbox-routing',
