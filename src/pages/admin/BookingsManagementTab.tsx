@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
 import { MonthlyAttendanceCalendar } from '../../components/MonthlyAttendanceCalendar';
+import { MonthlyAutoMatchHub } from '../../components/MonthlyAutoMatchHub';
 import { TableWindowRows, VirtualWindowList } from '../../components/VirtualList';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import type { ToastType } from '../../contexts/ToastContext';
@@ -40,6 +41,11 @@ import {
   purgeAllLocalRidesCache,
 } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
+import {
+  computeGlobalMonthlyAutoMatches,
+  type MonthlyAutoMatchPair,
+  type MonthlyRouteMatch,
+} from '../../utils/monthlyAutoMatcher';
 import type { Booking, BookingApplication, Language } from '../../types';
 
 interface BookingsManagementTabProps {
@@ -61,7 +67,8 @@ type CategoryFilter =
   | 'pick_and_drop'
   | 'ride_sharing'
   | 'fuel_sharing'
-  | 'monthly_applicants';
+  | 'monthly_applicants'
+  | 'auto_match';
 
 export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   bookings,
@@ -76,6 +83,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   onShowToast,
 }) => {
   const {
+    driverRoutes,
     adminUpdateRideInFirestore,
     adminApproveMonthlyPartnerInFirestore,
     adminRejectMonthlyApplicationInFirestore,
@@ -316,6 +324,11 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
     ? visibleBookings.find((b) => b.id === selectedBooking.id) || selectedBooking
     : null;
 
+  const autoMatchSummary = React.useMemo(
+    () => computeGlobalMonthlyAutoMatches(visibleBookings, driverRoutes || [], partners || []),
+    [visibleBookings, driverRoutes, partners]
+  );
+
   const categoryCounts = {
     all: visibleBookings.length,
     go_now: visibleBookings.filter((b) => b.booking_mode === 'go_now').length,
@@ -331,6 +344,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         ((b.total_applicants_count || 0) > 0 ||
           (b.applications || []).some((a) => a.status === 'pending'))
     ).length,
+    auto_match: autoMatchSummary.pairs.length,
   };
 
   const liveOnTripCount = visibleBookings.filter((b) =>
@@ -761,6 +775,138 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
     }
   };
 
+  const handleAutoConnectPair = async (
+    b: Booking,
+    match: MonthlyRouteMatch,
+    silent = false
+  ): Promise<boolean> => {
+    const agreedFare = match.proposedFarePkr || b.proposed_fare_pkr || b.total_bill_pkr;
+    const partnerRec = findPartnerRecord(match.partnerId, match.partnerName, match.partnerPhone);
+    const resolvedPartnerId = String(
+      match.partnerId || partnerRec?.user_id || partnerRec?.cloud_uid || ''
+    ).trim();
+    if (!resolvedPartnerId) return false;
+
+    let apiOk = false;
+    try {
+      if (match.applicationId) {
+        await apiRequest(`/api/admin/bookings/${b.id}/approve-partner`, {
+          method: 'POST',
+          role: 'admin',
+          body: {
+            applicationId: match.applicationId,
+            partnerId: resolvedPartnerId,
+            agreedFarePkr: agreedFare,
+          },
+        });
+      } else {
+        await apiRequest(`/api/admin/bookings/${b.id}`, {
+          method: 'PATCH',
+          role: 'admin',
+          body: {
+            partner_id: resolvedPartnerId,
+            partner_name: match.partnerName,
+            status: 'confirmed',
+          },
+        });
+      }
+      apiOk = true;
+    } catch (err: any) {
+      if (!isNotFoundOrOfflineError(err)) {
+        if (!silent) {
+          onShowToast(
+            tr(lang, `Auto-match connect failed: ${err?.message || 'Error'}`, `آٹو میچ کنیکٹ میں خرابی: ${err?.message || 'Error'}`),
+            'error'
+          );
+        }
+        return false;
+      }
+    }
+
+    const cloudOk = match.applicationId
+      ? await adminApproveMonthlyPartnerInFirestore(
+          b.id,
+          {
+            id: match.applicationId,
+            partner_id: resolvedPartnerId,
+            partner_name: match.partnerName,
+            partner_phone: match.partnerPhone || partnerRec?.phone || undefined,
+            partner_vehicle_name: match.partnerVehicleName,
+            partner_vehicle_number: match.partnerVehicleNumber,
+            proposed_fare_pkr: agreedFare,
+          },
+          agreedFare
+        ).catch(() => false)
+      : await adminUpdateRideInFirestore(b.id, {
+          status: 'confirmed',
+          partnerId: resolvedPartnerId,
+          partnerName: match.partnerName,
+          partnerPhone: match.partnerPhone || partnerRec?.phone || null,
+          partnerVehicleName: match.partnerVehicleName,
+          partnerVehicleNumber: match.partnerVehicleNumber || null,
+        }).catch(() => false);
+
+    if (!apiOk && !cloudOk) {
+      if (!silent) {
+        onShowToast(
+          tr(
+            lang,
+            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to save Auto-Matches in Cloud mode.',
+            'آٹو میچ محفوظ کرنے کے لیے اوپر Google Cloud Sync کنیکٹ کریں۔'
+          ),
+          'warning'
+        );
+      }
+      return false;
+    }
+
+    if (!silent) {
+      onShowToast(
+        tr(
+          lang,
+          `Auto-Matched ${b.passenger_name || b.id} with ${match.partnerName} (${match.score}% match)!`,
+          `${b.passenger_name || b.id} کو ${match.partnerName} کے ساتھ خودکار جوڑ دیا گیا (${match.score}% میچ)!`
+        ),
+        'success'
+      );
+      await onReload();
+    }
+    return true;
+  };
+
+  const handleBatchAutoConnect = async (
+    pairsToConnect: MonthlyAutoMatchPair[]
+  ): Promise<{ connected: number; failed: number }> => {
+    let connected = 0;
+    let failed = 0;
+    for (const pair of pairsToConnect) {
+      const ok = await handleAutoConnectPair(pair.booking, pair.bestMatch, true);
+      if (ok) connected += 1;
+      else failed += 1;
+    }
+    if (connected > 0) {
+      onShowToast(
+        tr(
+          lang,
+          `Auto-Matched & connected ${connected} monthly passenger(s) with drivers!${failed > 0 ? ` (${failed} skipped)` : ''}`,
+          `${connected} ماہانہ مسافر ڈرائیورز کے ساتھ خودکار جُڑ گئے!${failed > 0 ? ` (${failed} رہ گئے)` : ''}`
+        ),
+        'success'
+      );
+      await onReload();
+    } else if (failed > 0) {
+      onShowToast(
+        tr(
+          lang,
+          'Could not auto-connect pairs. Ensure Google Cloud Sync or backend is online.',
+          'آٹو میچ کنیکٹ نہیں ہو سکا۔ گوگل کلاؤڈ سنک چیک کریں۔'
+        ),
+        'warning'
+      );
+    }
+    return { connected, failed };
+  };
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'completed':
@@ -995,6 +1141,12 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
               count: categoryCounts.monthly_applicants,
               highlight: true,
             },
+            {
+              id: 'auto_match',
+              label: tr(lang, 'Auto-Match Pick & Drop', 'آٹو میچنگ (پک اینڈ ڈراپ)'),
+              count: categoryCounts.auto_match,
+              highlight: true,
+            },
           ] as Array<{ id: CategoryFilter; label: string; count: number; highlight?: boolean }>
         ).map((cat) => {
           const active = categoryFilter === cat.id;
@@ -1028,6 +1180,23 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         })}
       </div>
 
+      {/* Auto-Matching Algorithm Hub for Monthly Pick & Drop */}
+      {categoryFilter === 'auto_match' ? (
+        <MonthlyAutoMatchHub
+          bookings={visibleBookings}
+          driverRoutes={driverRoutes || []}
+          partners={partners || []}
+          lang={lang}
+          adminPhone={settings?.support_phone || settings?.whatsapp_number}
+          onConnectPair={(b, m) => handleAutoConnectPair(b, m, false)}
+          onBatchConnectAll={handleBatchAutoConnect}
+          onOpenBookingDetails={(b) => {
+            setSelectedBooking(b);
+            setReassignPartnerId(b.partner_id || '');
+          }}
+        />
+      ) : (
+        <>
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="relative w-full sm:w-80">
@@ -1725,6 +1894,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
           </table>
         </div>
       </div>
+      )}
+        </>
       )}
 
       {/* Booking Details, Driver Applicants Approval & Fare Breakdown Modal */}

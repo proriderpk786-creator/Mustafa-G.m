@@ -101,7 +101,14 @@ import {
   isFemaleBooking,
   isInstantBookingExpired,
   isRidePurged,
+  triggerExternalUrl,
 } from '../../utils/bookingExpiry';
+import {
+  findBestRouteMatchForDriver,
+  formatMatchScoreBadgeText,
+  getAdminContactInfo,
+  type MonthlyRouteMatch,
+} from '../../utils/monthlyAutoMatcher';
 import {
   getFleetCategoryShortLabel,
   isRideEligibleForPartner,
@@ -576,6 +583,7 @@ export const PartnerRequestsView: React.FC<{
   });
   const {
     firebaseUser,
+    driverRoutes,
     acceptAvailableRideInFirestore,
     applyToMonthlyRideInFirestore,
     submitInstantOfferInFirestore,
@@ -583,6 +591,14 @@ export const PartnerRequestsView: React.FC<{
     cancelAvailableRideInFirestore,
     updateOnlinePartnerLocationInFirestore,
   } = useFirebase();
+  const adminContact = React.useMemo(() => getAdminContactInfo(), []);
+  const myPublishedRoutes = React.useMemo(() => {
+    const uid = firebaseUser?.uid || '';
+    const pid = profile?.user_id || '';
+    return (driverRoutes || []).filter(
+      (rt) => rt?.is_active !== false && (rt.partner_id === uid || rt.partner_id === pid)
+    );
+  }, [driverRoutes, firebaseUser?.uid, profile?.user_id]);
   const [offerDrafts, setOfferDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelModalInstantRide, setCancelModalInstantRide] = useState<Booking | null>(null);
@@ -767,12 +783,35 @@ export const PartnerRequestsView: React.FC<{
     return counts;
   }, [visibleRequests]);
 
+  const autoMatchByRideId = React.useMemo(() => {
+    const map = new Map<string, MonthlyRouteMatch>();
+    if (myPublishedRoutes.length === 0) return map;
+    for (const r of visibleRequests) {
+      if (r.booking_mode !== 'schedule') continue;
+      const m = findBestRouteMatchForDriver(r, myPublishedRoutes);
+      if (m) map.set(r.id, m);
+    }
+    return map;
+  }, [visibleRequests, myPublishedRoutes]);
+
   const filteredRequests = React.useMemo(() => {
-    if (feedScope === 'instant_only') return visibleRequests;
-    if (categoryFilter === 'all') return visibleRequests;
-    if (categoryFilter === 'instant') return visibleRequests.filter((r) => r.booking_mode === 'go_now');
-    return visibleRequests.filter((r) => r.booking_mode === 'schedule' && r.service_type === categoryFilter);
-  }, [visibleRequests, categoryFilter, feedScope]);
+    let base: Booking[];
+    if (feedScope === 'instant_only') base = visibleRequests;
+    else if (categoryFilter === 'all') base = visibleRequests;
+    else if (categoryFilter === 'instant') base = visibleRequests.filter((r) => r.booking_mode === 'go_now');
+    else base = visibleRequests.filter((r) => r.booking_mode === 'schedule' && r.service_type === categoryFilter);
+
+    if (autoMatchByRideId.size === 0 || categoryFilter === 'instant') return base;
+    return [...base].sort((a, b) => {
+      if (Boolean(a.is_priority_for_me) !== Boolean(b.is_priority_for_me)) {
+        return a.is_priority_for_me ? -1 : 1;
+      }
+      const sa = autoMatchByRideId.get(a.id)?.score ?? 0;
+      const sb = autoMatchByRideId.get(b.id)?.score ?? 0;
+      if (sb !== sa) return sb - sa;
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
+  }, [visibleRequests, categoryFilter, feedScope, autoMatchByRideId]);
 
   const handleAccept = async (bookingId: string, overrideFarePkr?: number) => {
     stopRideBell();
@@ -2562,6 +2601,21 @@ export const PartnerRequestsView: React.FC<{
                               {dropoffShort}
                             </p>
                           </div>
+
+                          {isMonthly && autoMatchByRideId.get(ride.id) && (() => {
+                            const rm = autoMatchByRideId.get(ride.id)!;
+                            return (
+                              <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black">
+                                  <Sparkles className="w-3 h-3 shrink-0" />
+                                  {formatMatchScoreBadgeText(rm, lang)}
+                                </span>
+                                <span className={`text-[10px] font-bold truncate ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
+                                  {rm.routeTitle}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Sculpted Obsidian-Gold Pro Fare & Action Dock */}
@@ -2872,6 +2926,40 @@ export const PartnerRequestsView: React.FC<{
                         </div>
                       </div>
 
+                      {isMonthly && (
+                        <div className="px-3.5 pb-2.5 flex items-center justify-between gap-2">
+                          <span className={`text-[10.5px] font-bold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                            {tr(lang, `Admin Phone: ${adminContact.displayPhone}`, `ایڈمن نمبر: ${adminContact.displayPhone}`)}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <a
+                              href={adminContact.telHref}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-extrabold"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>{tr(lang, 'Call Admin', 'ایڈمن کال')}</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerExternalUrl(
+                                  adminContact.buildWhatsappUrl(
+                                    `Assalam-o-Alaikum Admin, I am Pro Partner (${profile.vehicle_name || 'Captain'}) inquiring about Monthly Pick & Drop ${ride.id} (${ride.pickup_address} -> ${ride.dropoff_address}, Time: ${ride.pickup_time || ''}).`
+                                  )
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-extrabold ${
+                                isDark
+                                  ? 'bg-zinc-900 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       {statusBanner && <div className="px-3.5 pb-3 pt-1">{statusBanner}</div>}
                     </div>
                   );
@@ -5313,6 +5401,15 @@ export const PartnerTripsView: React.FC<{
                               <MessageSquare className="w-2.5 h-2.5" />
                               {tr(lang, 'Chat / Voice', 'چیٹ / وائس')}
                             </button>
+                            {trip.booking_mode === 'schedule' && (
+                              <a
+                                href={getAdminContactInfo().telHref}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-ds-2xs font-bold border-b-2 border-blue-800"
+                              >
+                                <Phone className="w-2.5 h-2.5" />
+                                {tr(lang, `Call Admin (${getAdminContactInfo().displayPhone})`, `ایڈمن کال (${getAdminContactInfo().displayPhone})`)}
+                              </a>
+                            )}
                           </div>
                         )}
 

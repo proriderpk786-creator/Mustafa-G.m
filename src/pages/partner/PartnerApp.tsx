@@ -1775,7 +1775,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         (b) =>
           ['searching', 'negotiating'].includes(b.status) &&
           !b.partner_id &&
-          !isScheduledPendingExpired(b) &&
+          !isRidePurged(b) &&
           matchesMyCategory(b)
       );
     const cloudOpenIds = new Set(cloudOpenBookings.map((cb) => cb.id));
@@ -1796,7 +1796,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           r?.id &&
           ['searching', 'negotiating'].includes(r.status) &&
           !r.partner_id &&
-          !isScheduledPendingExpired(r) &&
+          !isRidePurged(r) &&
           matchesMyCategory(r)
         ) {
           // Remove any ride that was synced via Firestore and is no longer open in Firestore
@@ -2540,11 +2540,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (Array.isArray(parsed)) persistedSeen = parsed.map(String);
       } catch {}
       const nowMs = Date.now();
-      // Only treat rides older than 25s as historical on startup so a brand-new incoming ride booked right now still rings
+      // Treat rides older than 2 min (instant) or 25s (scheduled) as historical on startup so active instant rides still ring even across phone clock skew
       const historicalIds = requests
         .filter((r) => {
           const createdMs = parseBookingCreatedMs(r.created_at);
-          return !Number.isFinite(createdMs) || nowMs - createdMs > 25000;
+          const freshWindowMs = r.booking_mode === 'go_now' ? 120000 : 25000;
+          return !Number.isFinite(createdMs) || nowMs - createdMs > freshWindowMs;
         })
         .map((r) => r.id);
       seenRequestIdsRef.current = new Set([...persistedSeen, ...historicalIds]);
@@ -2576,13 +2577,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
         );
       } catch {}
-      const hasActiveTripNow = (tripsRef.current || []).some((tItem) =>
-        ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
-      );
+      const nowTripCheckMs = Date.now();
+      const hasActiveTripNow = (tripsRef.current || []).some((tItem) => {
+        const st = String(tItem.status || '').toLowerCase();
+        if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+        // Ignore stale forgotten instant test trips older than 6 hours so they never permanently mute bells
+        if (tItem.booking_mode === 'go_now') {
+          const refMs = parseBookingCreatedMs(tItem.created_at);
+          if (Number.isFinite(refMs) && nowTripCheckMs - refMs > 6 * 60 * 60 * 1000) return false;
+        }
+        return true;
+      });
       if (hasActiveTripNow) {
         return;
       }
-      const latest = newlyArrived[0];
+      const latest = newlyArrived.find((r) => r.booking_mode === 'go_now') || newlyArrived[0];
       const instantAllowed = profileRef.current?.instant_booking_enabled !== 0;
       const isInstant = latest.booking_mode === 'go_now';
       const isPnD = isMonthlyPickAndDropRide(latest.booking_mode, latest.service_type);
@@ -2620,9 +2629,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   }, [requests, token, ridesSyncReady]);
 
   const wsRef = useRoleWebSocket('partner', token, (event, data) => {
-    const hasActiveTripNow = (tripsRef.current || []).some((tItem) =>
-      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
-    );
+    const nowWsMs = Date.now();
+    const hasActiveTripNow = (tripsRef.current || []).some((tItem) => {
+      const st = String(tItem.status || '').toLowerCase();
+      if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+      if (tItem.booking_mode === 'go_now') {
+        const refMs = parseBookingCreatedMs(tItem.created_at);
+        if (Number.isFinite(refMs) && nowWsMs - refMs > 6 * 60 * 60 * 1000) return false;
+      }
+      return true;
+    });
     const canRingInstant =
       !hasActiveTripNow &&
       profileRef.current?.is_online === 1 &&
@@ -2681,10 +2697,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
     } else if (event === 'booking:priority') {
       if (canRingInstant && matchesWsCategory) {
+        if (data?.id && data?.pickup_address && !isRidePurged(data as Booking)) {
+          setRequests((prev) => {
+            if (prev.some((r) => r.id === data.id)) return prev;
+            return [data as Booking, ...prev];
+          });
+          if (seenRequestIdsRef.current) seenRequestIdsRef.current.add(String(data.id));
+        }
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address && (data?.booking_mode ?? 'go_now') === 'go_now') {
             setIncomingRideNotice(data as Booking);
-          } else if (bellSoundRef.current !== 'muted') {
+          }
+          if (bellSoundRef.current !== 'muted') {
             playRideBell('urgent_dispatch', adminRingMsRef.current);
           }
           setTab('requests');
@@ -2697,11 +2721,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
     } else if (event === 'booking:created') {
+      if (data?.id && data?.pickup_address && matchesWsCategory && !isRidePurged(data as Booking)) {
+        setRequests((prev) => {
+          if (prev.some((r) => r.id === data.id)) return prev;
+          return [data as Booking, ...prev];
+        });
+      }
       if (canRingInstant && matchesWsCategory && (data?.booking_mode ?? data?.bookingMode) === 'go_now') {
+        if (data?.id && seenRequestIdsRef.current) seenRequestIdsRef.current.add(String(data.id));
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address) {
             setIncomingRideNotice(data as Booking);
-          } else if (bellSoundRef.current !== 'muted') {
+          }
+          if (bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
           }
           setTab('requests');
@@ -2763,9 +2795,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         lastCloudLocPushRef.current = now;
         const prof = profileRef.current;
         const usr = userRef.current;
-        const hasActiveTrip = (tripsRef.current || []).some((tItem) =>
-          ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
-        );
+        const nowPresMs = Date.now();
+        const hasActiveTrip = (tripsRef.current || []).some((tItem) => {
+          const st = String(tItem.status || '').toLowerCase();
+          if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+          if (tItem.booking_mode === 'go_now') {
+            const refMs = parseBookingCreatedMs(tItem.created_at);
+            if (Number.isFinite(refMs) && nowPresMs - refMs > 6 * 60 * 60 * 1000) return false;
+          }
+          return true;
+        });
         void syncWebPushDeviceState({
           role: 'partner',
           userId: usr?.id || prof?.user_id || firebaseUser?.uid || null,

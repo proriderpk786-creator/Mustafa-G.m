@@ -55,7 +55,7 @@ import type {
   SeatGender,
   UiControlsConfig,
 } from '../types';
-import { isPassengerRideRetentionExpired, isRidePurged } from '../utils/bookingExpiry';
+import { isPassengerRideRetentionExpired, isRidePurged, parseBookingCreatedMs } from '../utils/bookingExpiry';
 import {
   decodeShiftNote,
   encodeShiftNote,
@@ -904,6 +904,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
   const publishingRideIdsRef = React.useRef<Set<string>>(new Set());
+  const cleanedStaleRideIdsRef = React.useRef<Set<string>>(new Set());
 
   const onlinePartnersMap = React.useMemo(() => {
     const map: Record<string, OnlinePartnerCloud> = {};
@@ -1298,7 +1299,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const openRidesQuery = query(
       collection(db, 'available_rides'),
       where('status', 'in', ['searching', 'negotiating']),
-      limit(60)
+      limit(250)
     );
     const unsubOpen = onSnapshot(
       openRidesQuery,
@@ -1474,6 +1475,49 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }, 25_000);
     return () => window.clearInterval(timer);
   }, [firestoreOnline]);
+
+  // Auto-close expired instant (go_now) zombie searching rides owned by this user (or any if super admin)
+  // Runs outside onSnapshot and is strictly bounded per session to keep available_rides clean & fast.
+  const staleCloseKey = availableRidesRaw
+    .filter(
+      (r) =>
+        r.bookingMode === 'go_now' &&
+        ['searching', 'negotiating'].includes(r.status) &&
+        !r.partnerId &&
+        !isCloudRideValid(r) &&
+        !cleanedStaleRideIdsRef.current.has(r.id)
+    )
+    .slice(0, 15)
+    .map((r) => r.id)
+    .join(',');
+
+  useEffect(() => {
+    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified || !staleCloseKey) return;
+    const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+    const candidates = availableRidesRaw
+      .filter(
+        (r) =>
+          r.bookingMode === 'go_now' &&
+          ['searching', 'negotiating'].includes(r.status) &&
+          !r.partnerId &&
+          !isCloudRideValid(r) &&
+          !cleanedStaleRideIdsRef.current.has(r.id) &&
+          (isSuperAdmin || r.passengerId === firebaseUser.uid)
+      )
+      .slice(0, 15);
+    if (candidates.length === 0) return;
+    candidates.forEach((r) => cleanedStaleRideIdsRef.current.add(r.id));
+    void Promise.all(
+      candidates.map((r) =>
+        updateDoc(doc(db, 'available_rides', r.id), {
+          status: 'cancelled',
+          updatedAt: serverTimestamp(),
+        }).catch(() => {
+          // Ignore permission or already-updated races
+        })
+      )
+    );
+  }, [authReady, firestoreOnline, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified, staleCloseKey, isCloudRideValid]);
 
   // Hydrate Partner's own Monthly application status + Passenger's Monthly applicant counts (quota-safe, event-driven)
   const scheduleOpenKey = availableRidesRaw
@@ -1653,11 +1697,27 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     const unsubOnlinePartners = onSnapshot(
-      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(30)),
+      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(100)),
       (snap) => {
+        const FRESH_ONLINE_MS = 45 * 60 * 1000;
+        const nowMs = Date.now();
         const list = snap.docs
           .map((d) => ({ ...(d.data() as OnlinePartnerCloud), uid: d.data().uid || d.id }))
-          .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+          .filter((p) => {
+            if (!Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) return false;
+            const rawUpdated = (p as any).updatedAt;
+            const updatedMs =
+              typeof rawUpdated?.toDate === 'function'
+                ? rawUpdated.toDate().getTime()
+                : typeof rawUpdated === 'string'
+                ? Date.parse(rawUpdated)
+                : NaN;
+            // Exclude stale ghost drivers whose browser closed hours/days ago without toggling offline
+            if (Number.isFinite(updatedMs) && nowMs - updatedMs > FRESH_ONLINE_MS) {
+              return false;
+            }
+            return true;
+          });
         setOnlinePartners(list);
       },
       (err) => {
@@ -2711,10 +2771,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 .map((d: any) => String(d || '').trim().slice(0, 24))
                 .filter(Boolean)
             : [];
-        const rawCreatedAt =
-          typeof booking?.created_at === 'string' && booking.created_at.trim()
-            ? booking.created_at.trim().slice(0, 64)
-            : new Date().toISOString();
+        const parsedCreatedMs = parseBookingCreatedMs(booking?.created_at);
+        const rawCreatedAt = Number.isFinite(parsedCreatedMs)
+          ? new Date(parsedCreatedMs).toISOString()
+          : new Date().toISOString();
 
         await setDoc(rideRef, {
           id: cleanId,

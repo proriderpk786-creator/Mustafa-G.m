@@ -118,6 +118,11 @@ import {
   OFFICIAL_WHATSAPP_DISPLAY,
   triggerExternalUrl,
 } from '../../utils/bookingExpiry';
+import {
+  findBestMatchesForBooking,
+  formatMatchScoreBadgeText,
+  getAdminContactInfo,
+} from '../../utils/monthlyAutoMatcher';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import { downloadWalletStatementPdf } from '../../utils/pdfGenerator';
 import {
@@ -181,7 +186,12 @@ export const PassengerBookingsView: React.FC<{
     return 'pending';
   });
   const toast = useToast();
-  const { cancelAvailableRideInFirestore, submitAvailableRideRatingInFirestore } = useFirebase();
+  const {
+    driverRoutes,
+    cancelAvailableRideInFirestore,
+    submitAvailableRideRatingInFirestore,
+  } = useFirebase();
+  const adminContact = React.useMemo(() => getAdminContactInfo(), []);
   const manualTabSelectedRef = useRef(Boolean(initialTab));
   const [refreshing, setRefreshing] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
@@ -983,6 +993,82 @@ export const PassengerBookingsView: React.FC<{
                       </div>
                     ) : null}
 
+                    {/* Monthly Pick & Drop Auto-Matched Route Preview + Direct Admin Phone Contact */}
+                    {isMonthly && (() => {
+                      const autoMatched = isPending
+                        ? findBestMatchesForBooking(b, driverRoutes || [])
+                        : [];
+                      const topMatch = autoMatched[0] || null;
+                      return (
+                        <div className="space-y-1.5 pt-0.5">
+                          {topMatch && (
+                            <div
+                              className={`rounded-xl border px-2.5 py-2 space-y-1 ${
+                                isDark
+                                  ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                                  : 'bg-emerald-50/85 border-emerald-300 text-emerald-950'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
+                                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 truncate">
+                                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">{formatMatchScoreBadgeText(topMatch, lang)}</span>
+                                </span>
+                                <span className="font-mono text-[10px] shrink-0">
+                                  {topMatch.seatsAvailable} {tr(lang, 'seats', 'سیٹ')}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-bold truncate">
+                                {topMatch.partnerName} · {topMatch.partnerVehicleName}
+                                {autoMatched.length > 1
+                                  ? ` (+${autoMatched.length - 1} ${tr(lang, 'more', 'مزید')})`
+                                  : ''}
+                              </div>
+                            </div>
+                          )}
+
+                          <div
+                            className={`rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 ${
+                              isDark
+                                ? 'bg-white/[0.04] border-white/15'
+                                : 'bg-amber-50/70 border-amber-200/90'
+                            }`}
+                          >
+                            <span className={`text-[10.5px] font-bold truncate ${isDark ? 'text-amber-200' : 'text-amber-950'}`}>
+                              {tr(lang, `Admin Helpline: ${adminContact.displayPhone}`, `ایڈمن رابطہ: ${adminContact.displayPhone}`)}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={adminContact.telHref}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-extrabold"
+                              >
+                                <Phone className="w-3 h-3" />
+                                <span>{tr(lang, 'Call Admin', 'ایڈمن کال')}</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  triggerExternalUrl(
+                                    adminContact.buildWhatsappUrl(
+                                      `Assalam-o-Alaikum Admin, I need help with my Monthly Pick & Drop booking ${b.id} (${b.pickup_address} -> ${b.dropoff_address}, Time: ${b.pickup_time || ''}).`
+                                    )
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-extrabold ${
+                                  isDark
+                                    ? 'bg-zinc-900 border-emerald-500/40 text-emerald-300'
+                                    : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                                }`}
+                              >
+                                <MessageSquare className="w-3 h-3" />
+                                <span>WhatsApp</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {/* Compact Action Footer */}
                     <div className="flex items-center gap-2 pt-0.5">
                       {isActive && ['on_the_way', 'arrived', 'started'].includes(b.status) && (
@@ -1764,6 +1850,35 @@ export const PassengerBookingsView: React.FC<{
                         </span>
                       </button>
                     )}
+
+                    {/* Direct Admin Phone Call & WhatsApp inside Monthly Details */}
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <a
+                        href={adminContact.telHref}
+                        className="min-h-ds-touch px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{tr(lang, `Call Admin (${adminContact.displayPhone})`, `ایڈمن کال (${adminContact.displayPhone})`)}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerExternalUrl(
+                            adminContact.buildWhatsappUrl(
+                              `Assalam-o-Alaikum Admin, Monthly Pick & Drop Booking ${dbBooking.id}\nRoute: ${dbBooking.pickup_address} -> ${dbBooking.dropoff_address}\nTime: ${dbBooking.pickup_time || ''}`
+                            )
+                          )
+                        }
+                        className={`min-h-ds-touch px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                          isDark
+                            ? 'bg-zinc-900 border-emerald-500/40 text-emerald-300'
+                            : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                        }`}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{tr(lang, 'WhatsApp Admin', 'واٹس ایپ ایڈمن')}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 

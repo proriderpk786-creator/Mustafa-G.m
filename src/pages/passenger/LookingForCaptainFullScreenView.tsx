@@ -28,7 +28,7 @@ import { tr } from '../../i18n/translations';
 import type { Booking, Language, MapPoint, PublicConfig, RouteResult } from '../../types';
 import { apiRequest, getRoleToken, isExpressBackendKnownOffline, isLocalOnlySessionToken } from '../../utils/api';
 import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
-import { getFleetCategoryShortLabel, normalizeFleetCategoryId } from '../../utils/fleetCategory';
+import { getFleetCategoryShortLabel, isRideEligibleForPartner, normalizeFleetCategoryId } from '../../utils/fleetCategory';
 import { formatShortCaptainName } from '../../utils/mapVehicleSvg';
 
 interface NearbyDriver {
@@ -450,8 +450,17 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       .sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
 
     const matching = requestedCategory
-      ? enriched.filter(
-          (pm) => normalizeFleetCategoryId(pm.vehicleCategoryId, pm.vehicle) === requestedCategory
+      ? enriched.filter((pm) =>
+          isRideEligibleForPartner({
+            bookingMode: booking.booking_mode,
+            serviceType: booking.service_type,
+            rideCategoryId: booking.vehicle_category_id,
+            rideCategoryName: booking.vehicle_category_name,
+            partnerCategoryId: pm.vehicleCategoryId,
+            partnerVehicleName: pm.vehicle,
+            allowUncategorizedForOpenPickAndDrop: true,
+            partnerAcceptLowerCategories: true,
+          })
         )
       : enriched;
 
@@ -459,7 +468,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       matchingCaptains: matching,
       allNearbyCaptains: enriched,
     };
-  }, [onlinePartners, partnerMarkers, requestedCategory, pickup.lat, pickup.lng]);
+  }, [onlinePartners, partnerMarkers, requestedCategory, booking.booking_mode, booking.service_type, booking.vehicle_category_id, booking.vehicle_category_name, pickup.lat, pickup.lng]);
 
   // Drivers shown on map & live radar (prefer exact category matches; fall back to nearby online so passenger sees live activity)
   const displayedCaptains = matchingCaptains.length > 0 ? matchingCaptains : allNearbyCaptains;
@@ -490,9 +499,18 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           dispatchState: 'notified' as const,
         };
       }
-      const phase = (idx + cycle) % 3;
-      const state: 'calling' | 'viewing' | 'notified' =
-        phase === 0 ? 'calling' : phase === 1 ? 'viewing' : 'notified';
+      const totalVisible = Math.min(displayedCaptains.length, 8);
+      const activeCallIdx = totalVisible > 0 ? cycle % totalVisible : 0;
+      let state: 'calling' | 'viewing' | 'notified';
+      if (totalVisible === 1) {
+        // Keep the sole online captain in active calling state most of the time so passenger never thinks calling stopped
+        state = cycle % 3 === 2 ? 'viewing' : 'calling';
+      } else if (idx === activeCallIdx) {
+        state = 'calling';
+      } else {
+        const phase = (idx + cycle) % 3;
+        state = phase === 0 ? 'calling' : phase === 1 ? 'viewing' : 'notified';
+      }
       return {
         ...cap,
         dispatchState: state,

@@ -19,3 +19,7 @@ android/local.properties
 *.mp4
 *.m4v
 *.mov
+# Keep standalone React Native (Expo) app separate from Web App GitHub pushes
+native_app/
+https:/
+
