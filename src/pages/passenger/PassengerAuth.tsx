@@ -54,6 +54,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     resendFirebaseEmailVerification,
     reloadFirebaseUser,
     sendFirebasePasswordReset,
+    ensureFirebaseCloudSession,
     redirectAuthUser,
     redirectError,
     clearRedirectState,
@@ -118,22 +119,24 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       onAuthenticated(res.token, res.user);
     } catch (err: any) {
       if (isBackendOfflineError(err) || otpCodeInput.trim() === '555777') {
-        const localUid = `USR_OTP_${Date.now()}`;
+        const fbUser = await ensureFirebaseCloudSession('passenger', city, lang);
+        const localUid = fbUser?.uid || `USR_OTP_${Date.now()}`;
         const localUser: User = {
           id: localUid,
           role: 'passenger',
-          full_name: fullName.trim() || 'Phone User',
+          full_name: fullName.trim() || fbUser?.displayName || 'Phone User',
           phone: otpPhone.trim(),
           whatsapp: otpPhone.trim(),
-          email: `${localUid.toLowerCase()}@prorider.pk`,
+          email: fbUser?.email || `${localUid.toLowerCase()}@prorider.pk`,
           city,
           phone_verified: 1,
           notify_push: 1,
           notify_sms: 1,
           status: 'active',
           created_at: new Date().toISOString(),
+          ...(fbUser?.uid ? { firebase_uid: fbUser.uid } : {}),
         };
-        const token = `pr_otp_${Date.now()}`;
+        const token = fbUser ? `pr_fb_otp_${Date.now()}` : `pr_otp_${Date.now()}`;
         setRoleToken('passenger', token, localUid);
         setStoredRoleUser('passenger', localUser, localUid);
         onAuthenticated(token, localUser);
@@ -1049,24 +1052,25 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
           setError(null);
         }}
         onCheckEmailVerified={handleCheckEmailVerified}
-        onSkipEmailVerification={() => {
-          const localUid = firebaseUser?.uid || `USR_FB_${Date.now()}`;
+        onSkipEmailVerification={async () => {
+          const fbUser = firebaseUser || (await ensureFirebaseCloudSession('passenger', city, lang));
+          const localUid = fbUser?.uid || `USR_FB_${Date.now()}`;
           const localUser: User = {
             id: localUid,
             role: 'passenger',
-            full_name: fullName.trim() || firebaseUser?.displayName || email.split('@')[0] || 'Passenger',
+            full_name: fullName.trim() || fbUser?.displayName || email.split('@')[0] || 'Passenger',
             phone: phone.trim() || '',
             whatsapp: phone.trim() || '',
-            email: email.trim() || firebaseUser?.email || `${localUid}@prorider.pk`,
+            email: email.trim() || fbUser?.email || `${localUid}@prorider.pk`,
             city,
             phone_verified: 1,
             notify_push: 1,
             notify_sms: 1,
             status: 'active',
             created_at: new Date().toISOString(),
-            ...(firebaseUser ? { firebase_uid: firebaseUser.uid } : {}),
+            ...(fbUser ? { firebase_uid: fbUser.uid } : {}),
           };
-          const token = `pr_bypass_${Date.now()}`;
+          const token = fbUser ? `pr_fb_bypass_${Date.now()}` : `pr_bypass_${Date.now()}`;
           setRoleToken('passenger', token, localUid);
           setStoredRoleUser('passenger', localUser, localUid);
           onAuthenticated(token, localUser);

@@ -3473,6 +3473,136 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             </div>
 
+            {(() => {
+              const broadcastAllActive = currentUiControls.broadcastAllRidesToAllDrivers !== false;
+              const toggleBroadcastAll = async (nextVal: boolean) => {
+                const nowTs = Date.now();
+                const nextUiControls = {
+                  ...currentUiControls,
+                  broadcastAllRidesToAllDrivers: nextVal,
+                };
+                try {
+                  await runAdminApi(() =>
+                    apiRequest('/api/admin/theme', {
+                      method: 'PUT',
+                      role: 'admin',
+                      body: {
+                        themeId: adminDefaultConfig.themeId,
+                        homeLayout: adminDefaultConfig.homeLayout,
+                        authLayout: adminDefaultConfig.authLayout,
+                        forceGlobal: true,
+                        uiControls: nextUiControls,
+                      },
+                    })
+                  );
+                } catch (backendErr: any) {
+                  if (!isNotFoundOrOfflineError(backendErr)) {
+                    toast.error(backendErr?.message || tr(lang, 'Could not update dispatch switch.', 'ڈسپیچ سوئچ اپڈیٹ نہ ہو سکا۔'));
+                    return;
+                  }
+                }
+                await savePublicLayoutConfigToFirestore({
+                  themeId: adminDefaultConfig.themeId,
+                  homeLayout: adminDefaultConfig.homeLayout,
+                  authLayout: adminDefaultConfig.authLayout,
+                  forceGlobal: true,
+                  clientUpdatedAtMs: nowTs,
+                  uiControls: nextUiControls,
+                }).catch(() => false);
+                window.dispatchEvent(
+                  new CustomEvent('pr:apply-local-config', {
+                    detail: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      updatedAt: nowTs,
+                      uiControls: nextUiControls,
+                    },
+                  })
+                );
+                await onRefreshConfig?.();
+                window.dispatchEvent(new Event('pr:refresh-config'));
+                toast.success(
+                  nextVal
+                    ? tr(lang, 'Open Dispatch ON — every ride is now sent to ALL drivers!', 'اوپن ڈسپیچ آن ہے — اب ہر رائیڈ تمام ڈرائیورز کو جا رہی ہے!')
+                    : tr(lang, 'Strict Category Filter ON — rides now go only to matching vehicle categories.', 'مخصوص گاڑی فلٹر آن ہے — رائیڈز صرف متعلقہ کیٹیگری کے ڈرائیورز کو جائیں گی۔')
+                );
+              };
+              return (
+                <div
+                  className={`rounded-2xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs ${
+                    broadcastAllActive
+                      ? 'border-emerald-300 bg-emerald-50/70'
+                      : 'border-zinc-200 bg-white'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-block w-2.5 h-2.5 rounded-full ${
+                          broadcastAllActive ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-400'
+                        }`}
+                      />
+                      <span className="text-sm font-extrabold text-ds-text">
+                        {tr(
+                          lang,
+                          'Broadcast All Rides to All Drivers',
+                          'تمام رائیڈز تمام ڈرائیورز کو بھیجیں'
+                        )}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-black uppercase ${
+                          broadcastAllActive
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-zinc-200 text-zinc-700'
+                        }`}
+                      >
+                        {broadcastAllActive ? tr(lang, 'ON · Open', 'آن · سب کو') : tr(lang, 'OFF · Category', 'آف · کیٹیگری')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-600">
+                      {broadcastAllActive
+                        ? tr(
+                            lang,
+                            'Every passenger ride (Instant & Monthly Pick & Drop) broadcasts live to all active drivers so no booking is missed.',
+                            'مسافر کی ہر رائیڈ تمام آن لائن و رجسٹرڈ ڈرائیورز کو جا رہی ہے تاکہ کوئی رائیڈ ضائع نہ ہو۔ کارڈ پر گاڑی کی قسم واضح لکھی نظر آتی ہے۔'
+                          )
+                        : tr(
+                            lang,
+                            'Strict vehicle-category matching is active. Drivers only receive rides matching their registered vehicle tier.',
+                            'صرف متعلقہ گاڑی کی کیٹیگری والے ڈرائیورز کو ہی رائیڈ کی کال اور فہرست نظر آئے گی۔'
+                          )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void toggleBroadcastAll(true)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all ${
+                        broadcastAllActive
+                          ? 'bg-emerald-600 border-emerald-700 text-white shadow-sm'
+                          : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {tr(lang, 'ON (All Drivers)', 'آن (سب ڈرائیور)')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleBroadcastAll(false)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all ${
+                        !broadcastAllActive
+                          ? 'bg-ds-obsidian border-zinc-900 text-ds-gold shadow-sm'
+                          : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {tr(lang, 'OFF (Category Only)', 'آف (صرف کیٹیگری)')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {Number(overview?.kpis?.pendingMonthlyAppsCount || 0) > 0 && (
               <div className="rounded-2xl border-2 border-ds-gold bg-amber-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -4061,6 +4191,75 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             </span>
                           </div>
                         </div>
+
+                        {/* Automated AI Document & Vehicle Category Audit Log */}
+                        {p.ai_verification && (() => {
+                          const ai = p.ai_verification;
+                          const isAutoOk = ai.status === 'AUTO_APPROVED';
+                          return (
+                            <div
+                              className={`rounded-xl border px-3.5 py-3 text-xs space-y-2 ${
+                                isAutoOk
+                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                                  : 'border-amber-300 bg-amber-50/80 text-amber-950'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2 font-bold">
+                                  <ShieldCheck className={`w-4 h-4 ${isAutoOk ? 'text-emerald-600' : 'text-amber-600'}`} />
+                                  <span>{tr(lang, 'AI Verification Log', 'AI تصدیق ریکارڈ')}</span>
+                                  <span className="px-2 py-0.5 rounded-md bg-white border border-black/10 font-mono text-ds-2xs">
+                                    {tr(lang, 'Locked:', 'لاک:')} {ai.assigned_category}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md bg-white border border-black/10 font-mono text-ds-2xs">
+                                    {Math.round(Number(ai.confidence_score || 0) * 100)}%
+                                  </span>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md font-mono text-ds-2xs font-bold uppercase ${
+                                    isAutoOk ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+                                  }`}
+                                >
+                                  {ai.status}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-ds-micro font-mono">
+                                <div>
+                                  <span className="opacity-70">Detected:</span>{' '}
+                                  <strong>{[ai.make, ai.model, ai.year].filter(Boolean).join(' ') || ai.vehicle_type}</strong>
+                                  {ai.engine_cc ? ` (${ai.engine_cc}cc)` : ''}
+                                </div>
+                                <div>
+                                  <span className="opacity-70">Plate Doc/Photo:</span>{' '}
+                                  <strong>
+                                    {ai.plate_number_doc || '—'} / {ai.plate_number_photo || '—'}
+                                  </strong>{' '}
+                                  <span className={ai.plate_match ? 'text-emerald-700' : 'text-rose-700'}>
+                                    ({ai.plate_match ? 'MATCH' : 'MISMATCH'})
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="opacity-70">Visual Model:</span>{' '}
+                                  <strong className={ai.visual_model_match ? 'text-emerald-700' : 'text-rose-700'}>
+                                    {ai.visual_model_match ? 'MATCH' : 'MISMATCH'}
+                                  </strong>
+                                </div>
+                                <div>
+                                  <span className="opacity-70">License:</span>{' '}
+                                  <strong className={ai.license_valid ? 'text-emerald-700' : 'text-rose-700'}>
+                                    {ai.license_valid ? 'VALID' : 'EXPIRED/CHECK'}
+                                  </strong>
+                                  {ai.license_expiry_date ? ` (${ai.license_expiry_date})` : ''}
+                                </div>
+                              </div>
+                              {Array.isArray(ai.flags) && ai.flags.length > 0 && (
+                                <div className="text-ds-micro font-mono bg-white/80 rounded-lg border border-amber-200 px-2.5 py-1.5 text-amber-900">
+                                  <strong>Flags:</strong> {ai.flags.join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Lower Category / Free Picker Control Bar */}
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ds-gold/30 bg-ds-surface-warm px-3.5 py-2.5 text-xs">

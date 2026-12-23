@@ -437,6 +437,25 @@ export function initDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_push_subs_role_user ON push_subscriptions(role, user_id);
 
+    CREATE TABLE IF NOT EXISTS dispatch_queue_logs (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT NOT NULL,
+      partner_id TEXT NOT NULL,
+      attempt_number INTEGER NOT NULL DEFAULT 1,
+      channel TEXT NOT NULL DEFAULT 'ws',
+      status TEXT NOT NULL DEFAULT 'sent' CHECK(status IN ('sent', 'acked', 'timeout', 'offline_push', 'cancelled', 'accepted')),
+      latency_ms INTEGER,
+      ack_source TEXT DEFAULT '',
+      distance_km REAL,
+      sent_at_ms INTEGER NOT NULL,
+      resolved_at_ms INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_dispatch_logs_booking ON dispatch_queue_logs(booking_id);
+    CREATE INDEX IF NOT EXISTS idx_dispatch_logs_partner_status ON dispatch_queue_logs(partner_id, status);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_dispatch_unique_pair ON dispatch_queue_logs(booking_id, partner_id);
+
     CREATE TABLE IF NOT EXISTS account_deletion_requests (
       id TEXT PRIMARY KEY,
       user_id TEXT DEFAULT '',
@@ -540,6 +559,41 @@ export function initDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_admin_ai_records_kind ON admin_ai_records(kind, created_at);
 
+    CREATE TABLE IF NOT EXISTS partner_ai_verification_logs (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK(status IN ('AUTO_APPROVED', 'PENDING_MANUAL_REVIEW')),
+      assigned_category_id TEXT NOT NULL,
+      assigned_category_label TEXT NOT NULL,
+      vehicle_type TEXT NOT NULL DEFAULT 'Car',
+      make TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      model_year INTEGER,
+      engine_cc INTEGER,
+      plate_number_doc TEXT NOT NULL DEFAULT '',
+      plate_number_photo TEXT NOT NULL DEFAULT '',
+      plate_match INTEGER NOT NULL DEFAULT 0,
+      visual_model_match INTEGER NOT NULL DEFAULT 0,
+      owner_name TEXT NOT NULL DEFAULT '',
+      full_name_cnic TEXT NOT NULL DEFAULT '',
+      full_name_license TEXT NOT NULL DEFAULT '',
+      name_match INTEGER NOT NULL DEFAULT 0,
+      cnic_number TEXT NOT NULL DEFAULT '',
+      license_number TEXT NOT NULL DEFAULT '',
+      license_expiry_date TEXT NOT NULL DEFAULT '',
+      license_vehicle_class TEXT NOT NULL DEFAULT '',
+      license_valid INTEGER NOT NULL DEFAULT 0,
+      confidence_score REAL NOT NULL DEFAULT 0,
+      flags_json TEXT NOT NULL DEFAULT '[]',
+      result_json TEXT NOT NULL DEFAULT '{}',
+      images_checked_json TEXT NOT NULL DEFAULT '[]',
+      category_locked INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_partner_ai_logs_partner ON partner_ai_verification_logs(partner_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_partner_ai_logs_status ON partner_ai_verification_logs(status, created_at DESC);
+
     -- High-concurrency composite indexes for 5,000-10,000+ concurrent users
     CREATE INDEX IF NOT EXISTS idx_bookings_partner_status ON bookings(partner_id, status);
     CREATE INDEX IF NOT EXISTS idx_bookings_passenger_created ON bookings(passenger_id, created_at);
@@ -619,6 +673,24 @@ export function initDatabase() {
   );
   if (!driverRouteCols.has('vehicle_amenities_json')) {
     db.exec(`ALTER TABLE driver_routes ADD COLUMN vehicle_amenities_json TEXT NOT NULL DEFAULT '{}'`);
+  }
+  if (!driverRouteCols.has('per_passenger_fare_pkr')) {
+    db.exec(`ALTER TABLE driver_routes ADD COLUMN per_passenger_fare_pkr REAL NOT NULL DEFAULT 0`);
+  }
+  const routeSeatBookingCols = new Set(
+    (db.prepare(`PRAGMA table_info(route_seat_bookings)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!routeSeatBookingCols.has('trip_direction')) {
+    db.exec(`ALTER TABLE route_seat_bookings ADD COLUMN trip_direction TEXT NOT NULL DEFAULT 'both'`);
+  }
+  if (!routeSeatBookingCols.has('booking_package_type')) {
+    db.exec(`ALTER TABLE route_seat_bookings ADD COLUMN booking_package_type TEXT NOT NULL DEFAULT 'monthly'`);
+  }
+  if (!routeSeatBookingCols.has('package_days')) {
+    db.exec(`ALTER TABLE route_seat_bookings ADD COLUMN package_days INTEGER NOT NULL DEFAULT 22`);
+  }
+  if (!routeSeatBookingCols.has('cancelled_at')) {
+    db.exec(`ALTER TABLE route_seat_bookings ADD COLUMN cancelled_at TEXT DEFAULT NULL`);
   }
   for (const [col, sql] of dutyMigrations) {
     if (!dutyCols.has(col)) db.exec(sql);

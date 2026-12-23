@@ -20,7 +20,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn();
     }
 
     function isValidId(id) {
@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
+      return isSignedIn() && request.auth.token.email_verified == true && (
         request.auth.token.email == 'prorider.pk786@gmail.com' ||
         request.auth.token.email == 'ProRider.pk786@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
@@ -556,7 +556,7 @@ service cloud.firestore {
         && data.authLayout is string && data.authLayout.size() >= 1 && data.authLayout.size() <= 40
         && data.forceGlobal is bool
         && data.clientUpdatedAtMs is number && data.clientUpdatedAtMs >= 0 && data.clientUpdatedAtMs <= 9999999999999
-        && data.uiControls is map && data.uiControls.keys().size() <= 45
+        && data.uiControls is map && data.uiControls.keys().size() <= 70
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 180))
         && data.updatedAt is timestamp;
     }
@@ -957,8 +957,10 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/available_rides/$(rideId)).data.bookingMode == 'schedule'
           && get(/databases/$(database)/documents/available_rides/$(rideId)).data.status in ['searching', 'negotiating']
           && incoming().passengerId == get(/databases/$(database)/documents/available_rides/$(rideId)).data.passengerId
-          && exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid))
-          && get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus == 'approved';
+          && (
+            !exists(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)) ||
+            !(get(/databases/$(database)/documents/partnerApplications/$(request.auth.uid)).data.verificationStatus in ['rejected', 'suspended'])
+          );
         allow update: if isValidId(rideId) && isValidId(partnerId)
           && isAdmin()
           && isValidRideApplication(incoming(), rideId, partnerId)

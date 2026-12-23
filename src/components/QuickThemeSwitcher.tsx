@@ -17,9 +17,29 @@ interface FlagshipThemeOption {
 
 const FLAGSHIP_THEMES: FlagshipThemeOption[] = [
   {
+    id: 'classic-ivory',
+    nameEn: 'Full Light',
+    nameUr: 'لائٹ موڈ',
+    subEn: 'Pure White · Crisp',
+    subUr: 'سفید · صاف',
+    bgHex: '#FFFFFF',
+    accentHex: '#0D0D10',
+    ringHex: '#A1A1AA',
+  },
+  {
+    id: 'pearl-marble',
+    nameEn: 'Golden',
+    nameUr: 'گولڈن',
+    subEn: 'Pearl · Royal Gold',
+    subUr: 'سنہری · گولڈن',
+    bgHex: '#F6F1E5',
+    accentHex: '#C8941D',
+    ringHex: '#E5BC46',
+  },
+  {
     id: 'obsidian-gold',
-    nameEn: 'Dark Gold',
-    nameUr: 'ڈارک گولڈ',
+    nameEn: 'Dark Mode',
+    nameUr: 'ڈارک موڈ',
     subEn: 'Pitch Black · Gold',
     subUr: 'بلیک · گولڈ',
     bgHex: '#07080B',
@@ -144,7 +164,7 @@ export const QuickThemeSwitcher: React.FC<QuickThemeSwitcherProps> = ({ lang, fl
               {tr(lang, 'App Theme', 'ایپ تھیم')}
             </span>
             <span className="text-[10px] font-bold opacity-60">
-              {tr(lang, '4 Styles', '4 اسٹائلز')}
+              {tr(lang, '6 Styles', '6 اسٹائلز')}
             </span>
           </div>
 

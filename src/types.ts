@@ -57,6 +57,38 @@ export interface CaptainTierInfo {
   progressPct: number;
 }
 
+export interface PartnerAiVerificationSummary {
+  id?: string;
+  status: 'AUTO_APPROVED' | 'PENDING_MANUAL_REVIEW';
+  vehicle_type: 'Bike' | 'Rickshaw' | 'Car' | 'Van' | 'Coaster' | string;
+  make: string;
+  model: string;
+  year: number | null;
+  engine_cc: number | null;
+  plate_number_doc: string;
+  plate_number_photo: string;
+  plate_match: boolean;
+  visual_model_match: boolean;
+  assigned_category: string;
+  assigned_category_id?: string;
+  license_valid: boolean;
+  confidence_score: number;
+  flags: string[];
+  owner_name?: string;
+  full_name_cnic?: string;
+  full_name_license?: string;
+  name_match?: boolean;
+  cnic_number?: string;
+  license_number?: string;
+  license_expiry_date?: string;
+  license_vehicle_class?: string;
+  seating_capacity?: number;
+  doc_summary?: string;
+  images_checked?: string[];
+  category_locked?: boolean;
+  created_at?: string;
+}
+
 export interface PartnerProfile {
   user_id: string;
   verification_status: VerificationStatus;
@@ -98,6 +130,7 @@ export interface PartnerProfile {
   avg_rating?: number | null;
   rating_count?: number;
   captain_tier?: CaptainTierInfo;
+  ai_verification?: PartnerAiVerificationSummary | null;
 }
 
 export interface PublicDriverQrBio {
@@ -291,6 +324,7 @@ export interface UiControlsConfig {
   enabledPassengerHomeStyles?: PassengerHomeStyleId[];
   classicNavBarTone?: ClassicNavBarToneId;
   driverHomeStyle?: DriverHomeStyleId;
+  enabledDriverHomeStyles?: DriverHomeStyleId[];
   fleetStepLayout?: FleetStepLayoutId;
   timePickerLayout?: TimePickerLayoutId;
   calendarLayout?: CalendarLayoutId;
@@ -299,6 +333,7 @@ export interface UiControlsConfig {
   profileHeaderStyle?: 'midnight_banner' | 'classic';
   driverCallAlertEnabled?: boolean;
   driverRingDurationSec?: number;
+  broadcastAllRidesToAllDrivers?: boolean;
   disabledFleetIdsCsv?: string;
   monthlyPickDropMinLocks?: Record<string, number>;
   instantCommissionEnabled?: boolean;
@@ -701,6 +736,12 @@ export interface DriverRouteSeat {
   booking_id?: string | null;
   seat_booking_id?: string | null;
   manual_override?: boolean;
+  morning_status?: 'available' | 'booked';
+  morning_gender?: SeatGender | null;
+  morning_booking_id?: string | null;
+  return_status?: 'available' | 'booked';
+  return_gender?: SeatGender | null;
+  return_booking_id?: string | null;
 }
 
 export interface DriverRouteAmenities {
@@ -749,6 +790,7 @@ export interface DriverRoute {
   vehicle_amenities?: DriverRouteAmenities;
   total_seats: number;
   rate_per_km_pkr: number;
+  per_passenger_fare_pkr?: number;
   route_polyline: Array<[number, number]>;
   stops: DriverRouteStop[];
   seats: DriverRouteSeat[];
@@ -800,6 +842,10 @@ export interface RouteSeatBooking {
   payment_ref: string;
   payment_status: 'DEPOSIT_10PCT_PAID' | 'FULL_PAID';
   status: 'confirmed' | 'cancelled';
+  trip_direction?: 'morning' | 'return' | 'both';
+  booking_package_type?: 'daily' | 'monthly';
+  package_days?: number;
+  cancelled_at?: string | null;
   partner_name?: string;
   partner_phone?: string;
   partner_whatsapp?: string;

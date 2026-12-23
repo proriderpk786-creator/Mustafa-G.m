@@ -637,6 +637,8 @@ export async function apiRequest<T = any>(
   return runRequest();
 }
 
+export type WsConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'offline';
+
 export function useRoleWebSocket(
   role: UserRole,
   token: string | null,
@@ -653,28 +655,111 @@ export function useRoleWebSocket(
       return;
     }
 
+    const HEARTBEAT_INTERVAL_MS = 25_000;
+    const HEARTBEAT_TIMEOUT_MS = 10_000;
+    const RESUME_STALE_THRESHOLD_MS = 28_000;
+    const RESUME_PROBE_TIMEOUT_MS = 3_500;
+
     let active = true;
     let retryTimer: number | undefined;
+    let heartbeatTimer: number | undefined;
+    let pongTimeoutTimer: number | undefined;
     let retryCount = 0;
+    let everConnected = false;
+    let lastPongAt = 0;
+
+    const emitStatus = (status: WsConnectionStatus, reconnected = false) => {
+      if (typeof window === 'undefined') return;
+      try {
+        window.dispatchEvent(
+          new CustomEvent('pr:ws-status', {
+            detail: { role, status, reconnected, ts: Date.now() },
+          })
+        );
+      } catch {
+        // ignore
+      }
+    };
+
+    const clearHeartbeat = () => {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = undefined;
+      }
+      if (pongTimeoutTimer) {
+        clearTimeout(pongTimeoutTimer);
+        pongTimeoutTimer = undefined;
+      }
+    };
+
+    const sendPing = (ws: WebSocket, timeoutMs = HEARTBEAT_TIMEOUT_MS) => {
+      if (!active || ws.readyState !== WebSocket.OPEN) return;
+      if (pongTimeoutTimer) clearTimeout(pongTimeoutTimer);
+      try {
+        ws.send(JSON.stringify({ event: 'ws:ping', data: { ts: Date.now() } }));
+      } catch {
+        try {
+          ws.close(4009, 'Ping send failed');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      pongTimeoutTimer = window.setTimeout(() => {
+        if (!active || wsRef.current !== ws) return;
+        // Dead silent mobile socket detected (NAT drop / background freeze) — force recycle
+        try {
+          ws.close(4009, 'Heartbeat timeout');
+        } catch {
+          // ignore
+        }
+      }, timeoutMs);
+    };
+
+    const startHeartbeat = (ws: WebSocket) => {
+      clearHeartbeat();
+      lastPongAt = Date.now();
+      heartbeatTimer = window.setInterval(() => {
+        if (!active || wsRef.current !== ws) {
+          clearHeartbeat();
+          return;
+        }
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          return;
+        }
+        sendPing(ws, HEARTBEAT_TIMEOUT_MS);
+      }, HEARTBEAT_INTERVAL_MS);
+    };
 
     const scheduleReconnect = () => {
       if (!active) return;
+      clearHeartbeat();
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = undefined;
       }
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        emitStatus('offline');
+        return;
+      }
       retryCount += 1;
-      // Exponential backoff with random jitter (2s -> 30s cap) so 10k devices never reconnect simultaneously
-      const baseDelay = Math.min(30_000, 2000 * Math.pow(1.6, Math.min(retryCount - 1, 6)));
-      const jitter = Math.floor(Math.random() * 1200);
+      emitStatus('reconnecting');
+      // Exponential backoff with random jitter (1s -> 2s -> 4s -> 8s -> 16s -> 30s cap)
+      const baseDelay = Math.min(30_000, 1000 * Math.pow(2, Math.min(retryCount - 1, 5)));
+      const jitter = Math.floor(Math.random() * 900);
       retryTimer = window.setTimeout(connect, baseDelay + jitter);
     };
 
     const connect = () => {
       if (!active) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        emitStatus('offline');
+        return;
+      }
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
         return;
       }
       let wsHost = window.location.host;
@@ -689,17 +774,35 @@ export function useRoleWebSocket(
         }
       }
       const url = `${proto}//${wsHost}/ws?token=${encodeURIComponent(token)}`;
+      emitStatus(everConnected ? 'reconnecting' : 'connecting');
       try {
         const ws = new WebSocket(url);
         wsRef.current = ws;
 
         ws.onopen = () => {
+          const wasReconnect = everConnected;
+          everConnected = true;
           retryCount = 0;
+          lastPongAt = Date.now();
+          startHeartbeat(ws);
+          emitStatus('connected', wasReconnect);
         };
 
         ws.onmessage = (msg) => {
+          lastPongAt = Date.now();
+          if (pongTimeoutTimer) {
+            clearTimeout(pongTimeoutTimer);
+            pongTimeoutTimer = undefined;
+          }
           try {
             const parsed = JSON.parse(msg.data) as { event: string; data: any };
+            if (parsed.event === 'ws:pong' || parsed.event === 'dispatch:ack_ok') {
+              return;
+            }
+            if (parsed.event === 'ws:connected') {
+              lastPongAt = Date.now();
+              return;
+            }
             if (parsed.event) {
               handlerRef.current(parsed.event, parsed.data);
             }
@@ -713,12 +816,15 @@ export function useRoleWebSocket(
         };
 
         ws.onclose = (ev) => {
+          clearHeartbeat();
           if (wsRef.current === ws) {
             wsRef.current = null;
           }
           // Do not reconnect endlessly if token was explicitly unauthorized (4001) or replaced (4008)
           if (active && ev.code !== 4001 && ev.code !== 4008) {
             scheduleReconnect();
+          } else if (active) {
+            emitStatus('offline');
           }
         };
       } catch {
@@ -729,17 +835,40 @@ export function useRoleWebSocket(
     const handleResume = () => {
       if (!active) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      retryCount = 0;
-      connect();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        emitStatus('offline');
+        return;
+      }
+      const existing = wsRef.current;
+      if (!existing || existing.readyState === WebSocket.CLOSED || existing.readyState === WebSocket.CLOSING) {
+        retryCount = 0;
+        connect();
+        return;
+      }
+      if (existing.readyState === WebSocket.OPEN && Date.now() - lastPongAt > RESUME_STALE_THRESHOLD_MS) {
+        // Probe immediately after background sleep so zombie 4G sockets reconnect within ~3.5s
+        sendPing(existing, RESUME_PROBE_TIMEOUT_MS);
+      }
+    };
+
+    const handleOffline = () => {
+      if (!active) return;
+      clearHeartbeat();
+      emitStatus('offline');
     };
 
     connect();
     window.addEventListener('online', handleResume);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('pageshow', handleResume);
     document.addEventListener('visibilitychange', handleResume);
 
     return () => {
       active = false;
+      clearHeartbeat();
       window.removeEventListener('online', handleResume);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('pageshow', handleResume);
       document.removeEventListener('visibilitychange', handleResume);
       if (retryTimer) clearTimeout(retryTimer);
       try {

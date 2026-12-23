@@ -121,6 +121,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 }) => {
   const {
     firebaseUser,
+    ensureFirebaseCloudSession,
     onlinePartners: firestoreOnlinePartners,
     syncBookingSummary,
     publishAvailableRide,
@@ -689,6 +690,9 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
     let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
     try {
+      if (!firebaseUser) {
+        await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
+      }
       cloudPublish = await publishAvailableRide(resolvedBooking);
     } catch {
       cloudPublish = { ok: false };

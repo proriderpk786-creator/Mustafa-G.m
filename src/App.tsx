@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { MotionConfig } from 'motion/react';
+import { RefreshCw, X } from 'lucide-react';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { OfflineIndicator, PWAInstallBanner } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -220,6 +221,8 @@ function resolveCurrentRoute(): string {
 export default function App() {
   const [path, setPath] = useState<string>(() => resolveCurrentRoute());
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [updateAvailableVer, setUpdateAvailableVer] = useState<string | null>(null);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [lang, setLang] = useState<Language>(() => {
     try {
       return localStorage.getItem('pr_lang') === 'ur' ? 'ur' : 'en';
@@ -521,29 +524,12 @@ export default function App() {
             } else if (initialServerBuildRef.current !== incomingServerVer) {
               initialServerBuildRef.current = incomingServerVer;
               try {
-                const lastReload = Number(sessionStorage.getItem('pr_sw_auto_reload_ts') || '0');
-                if (Date.now() - lastReload >= 20000) {
-                  sessionStorage.setItem('pr_sw_auto_reload_ts', String(Date.now()));
-                  localStorage.setItem('pr_pending_update_bell', '1');
-                  localStorage.removeItem('pr_cached_public_config');
-                  if ('caches' in window && typeof window.caches?.keys === 'function') {
-                    void window.caches
-                      .keys()
-                      .then((names) => Promise.all(names.filter((n) => !/fonts/i.test(n)).map((n) => window.caches.delete(n))))
-                      .catch(() => {});
-                  }
-                  if ('serviceWorker' in navigator && typeof navigator.serviceWorker?.getRegistrations === 'function') {
-                    void navigator.serviceWorker
-                      .getRegistrations()
-                      .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
-                      .finally(() => window.location.reload());
-                  } else {
-                    window.location.reload();
-                  }
-                  return;
+                const reloadedVer = sessionStorage.getItem('pr_sw_reloaded_ver') || '';
+                if (reloadedVer !== incomingServerVer) {
+                  setUpdateAvailableVer(incomingServerVer);
                 }
               } catch {
-                // ignore auto-refresh failure
+                setUpdateAvailableVer(incomingServerVer);
               }
             }
           }
@@ -645,6 +631,66 @@ export default function App() {
     };
   }, [fetchConfig, buildConfigSig]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const localBuildVer = String(import.meta.env.VITE_APP_BUILD_VERSION || '').trim();
+    let lastVersionCheckAt = 0;
+
+    const onUpdateEvent = (ev: Event) => {
+      const ver = String((ev as CustomEvent<{ version?: string }>)?.detail?.version || 'new').trim();
+      setUpdateAvailableVer(ver || 'new');
+    };
+
+    const checkStaticVersionJson = async (force = false) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastVersionCheckAt < 25_000) return;
+      lastVersionCheckAt = now;
+      try {
+        const resp = await fetch(`/version.json?t=${now}`, { cache: 'no-store' });
+        if (!resp.ok) return;
+        const ctype = resp.headers.get('content-type') || '';
+        if (!ctype.includes('application/json') && !ctype.includes('text/json')) return;
+        const data = (await resp.json().catch(() => null)) as { version?: string } | null;
+        const remoteVer = String(data?.version || '').trim();
+        if (!remoteVer || !localBuildVer) return;
+        if (remoteVer !== localBuildVer) {
+          const reloadedVer = sessionStorage.getItem('pr_sw_reloaded_ver') || '';
+          const dismissedVer = sessionStorage.getItem('pr_dismissed_update_ver') || '';
+          if (reloadedVer !== remoteVer && dismissedVer !== remoteVer) {
+            setUpdateAvailableVer(remoteVer);
+          }
+        }
+      } catch {
+        // ignore offline or dev-server missing version.json
+      }
+    };
+
+    window.addEventListener('pr:app-update-available', onUpdateEvent);
+    const initialTimer = window.setTimeout(() => {
+      void checkStaticVersionJson(true);
+    }, 4500);
+    const onFocusVer = () => {
+      void checkStaticVersionJson(false);
+    };
+    const onOnlineVer = () => {
+      void checkStaticVersionJson(true);
+    };
+    window.addEventListener('focus', onFocusVer);
+    window.addEventListener('online', onOnlineVer);
+    const verInterval = window.setInterval(() => {
+      void checkStaticVersionJson(false);
+    }, 180_000);
+
+    return () => {
+      window.removeEventListener('pr:app-update-available', onUpdateEvent);
+      window.clearTimeout(initialTimer);
+      window.removeEventListener('focus', onFocusVer);
+      window.removeEventListener('online', onOnlineVer);
+      window.clearInterval(verInterval);
+    };
+  }, []);
+
   const handleLanguageChange = (nextLang: Language) => {
     setLang(nextLang);
     try {
@@ -685,6 +731,63 @@ export default function App() {
               >
                 ✕
               </button>
+            </div>
+          )}
+          {updateAvailableVer && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="sticky top-0 z-[9990] flex items-center justify-between gap-2.5 bg-[#0D0D10] border-b border-[#F4C430]/45 px-3.5 py-2.5 text-xs text-white shadow-[0_6px_24px_rgba(0,0,0,0.55)]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F4C430]/15 text-[#F4C430]">
+                  <RefreshCw className={`h-3.5 w-3.5 ${applyingUpdate ? 'animate-spin' : ''}`} />
+                </span>
+                <span className="truncate font-medium text-[#FAF7EE]">
+                  {lang === 'ur' ? 'ایپ کا نیا اپڈیٹ دستیاب ہے' : 'New App Update Available'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={applyingUpdate}
+                  onClick={() => {
+                    setApplyingUpdate(true);
+                    const applyFn = (window as unknown as { __prApplyAppUpdate?: (v?: string) => Promise<void> }).__prApplyAppUpdate;
+                    if (typeof applyFn === 'function') {
+                      void applyFn(updateAvailableVer);
+                    } else {
+                      window.location.reload();
+                    }
+                  }}
+                  className="rounded-lg bg-[#F4C430] px-3 py-1 text-[11px] font-bold text-[#0D0D10] shadow-sm hover:bg-[#f7d054] active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                >
+                  {applyingUpdate
+                    ? lang === 'ur'
+                      ? 'اپڈیٹ ہو رہا ہے...'
+                      : 'Updating...'
+                    : lang === 'ur'
+                      ? 'ابھی اپڈیٹ کریں'
+                      : 'Update Now'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      if (updateAvailableVer) {
+                        sessionStorage.setItem('pr_dismissed_update_ver', updateAvailableVer);
+                      }
+                    } catch {
+                      // ignore storage error
+                    }
+                    setUpdateAvailableVer(null);
+                  }}
+                  aria-label={lang === 'ur' ? 'بند کریں' : 'Dismiss update notice'}
+                  className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
           <FirebaseProviderOrChildren

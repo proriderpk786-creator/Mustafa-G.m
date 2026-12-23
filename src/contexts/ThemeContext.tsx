@@ -44,10 +44,10 @@ export interface LayoutMeta<T extends string> {
 export const APP_THEMES: ThemeMeta[] = [
   {
     id: 'classic-ivory',
-    nameEn: '#1 Pure White & Black',
-    nameUr: '#1 خالص سفید اور سیاہ',
-    descEn: 'Pure white screen & raised white cards with crisp black buttons',
-    descUr: 'خالص سفید اسکرین، سفید کارڈز اور سیاہ بٹن',
+    nameEn: 'Full Light',
+    nameUr: 'لائٹ موڈ',
+    descEn: 'Pure white screen & crisp cards with clean black buttons',
+    descUr: 'خالص سفید اسکرین، صاف کارڈز اور سیاہ بٹن',
     isDark: false,
     bgHex: '#FFFFFF',
     surfaceHex: '#FFFFFF',
@@ -55,59 +55,11 @@ export const APP_THEMES: ThemeMeta[] = [
     textHex: '#0D0D10',
   },
   {
-    id: 'obsidian-gold',
-    nameEn: '#2 Obsidian & Royal Gold',
-    nameUr: '#2 اوبسیڈین بلیک گولڈ',
-    descEn: 'Pitch-black luxury dark mode with radiant metallic gold edges & CTAs',
-    descUr: 'گہرا سیاہ لگژری ڈارک موڈ، سنہری بارڈرز اور چمکتے گولڈ بٹن',
-    isDark: true,
-    bgHex: '#07080B',
-    surfaceHex: '#111318',
-    accentHex: '#E5BC46',
-    textHex: '#FFFFFF',
-  },
-  {
-    id: 'emerald-noir',
-    nameEn: '#3 Emerald Noir & Gold',
-    nameUr: '#3 ایمرالڈ نوائر اور گولڈ',
-    descEn: 'Deep forest emerald obsidian with vivid green CTAs & champagne gold fares',
-    descUr: 'گہرا زمرد سبز نائٹ تھیم، سبز بٹن اور سنہری کرایہ ہائی لائٹ',
-    isDark: true,
-    bgHex: '#06130D',
-    surfaceHex: '#0C1D15',
-    accentHex: '#18C964',
-    textHex: '#F4FAF6',
-  },
-  {
-    id: 'frosted-glass',
-    nameEn: '#4 Frosted Pearl Glass',
-    nameUr: '#4 فروسٹڈ پرل گلاس',
-    descEn: 'Airy translucent frosted silver glass cards with warm gold action buttons',
-    descUr: 'شفاف شیشے جیسے سلور گلاس کارڈز اور سنہری ایکشن بٹن',
-    isDark: false,
-    bgHex: '#E4E9F0',
-    surfaceHex: '#F8FAFC',
-    accentHex: '#E5B83B',
-    textHex: '#12161D',
-  },
-  {
-    id: 'royal-navy',
-    nameEn: '#5 Blue Dark (Premium)',
-    nameUr: '#5 بلیو ڈارک (پریمیم)',
-    descEn: 'Deep midnight sapphire with vivid electric blue highlights & glows',
-    descUr: 'گہرا نیوی بلیو ڈارک تھیم، چمکتے الیکٹرک بلیو بٹن اور بارڈرز',
-    isDark: true,
-    bgHex: '#040B1B',
-    surfaceHex: '#091836',
-    accentHex: '#2563EB',
-    textHex: '#F8FAFC',
-  },
-  {
     id: 'pearl-marble',
-    nameEn: '#6 Pearl Marble Champagne',
-    nameUr: '#6 پرل ماربل شیمپین',
-    descEn: 'Warm pearl-cream marble palette with brushed gold ribbons',
-    descUr: 'نرم موتی کریم ماربل اور برشڈ گولڈ اسٹائل',
+    nameEn: 'Golden',
+    nameUr: 'گولڈن موڈ',
+    descEn: 'Warm pearl-gold luxury palette with royal brushed gold accents',
+    descUr: 'خوبصورت سنہری اور کریم لگژری تھیم',
     isDark: false,
     bgHex: '#F6F1E5',
     surfaceHex: '#FFFDF8',
@@ -115,23 +67,35 @@ export const APP_THEMES: ThemeMeta[] = [
     textHex: '#1A1610',
   },
   {
-    id: 'sovereign-noir',
-    nameEn: '#7 Sovereign Velvet Noir',
-    nameUr: '#7 ساورین ویلوٹ نوائر',
-    descEn: 'Warm velvet obsidian with radiant sovereign amber glow',
-    descUr: 'ویلوٹ سیاہ تھیم چمکتے سنہری گلو کے ساتھ',
+    id: 'obsidian-gold',
+    nameEn: 'Dark Mode',
+    nameUr: 'ڈارک موڈ',
+    descEn: 'Pitch-black luxury dark mode with metallic gold edges & buttons',
+    descUr: 'گہرا سیاہ لگژری ڈارک موڈ اور سنہری بٹن',
     isDark: true,
-    bgHex: '#080705',
-    surfaceHex: '#14110C',
-    accentHex: '#F4C430',
-    textHex: '#FFF9EB',
+    bgHex: '#07080B',
+    surfaceHex: '#111318',
+    accentHex: '#E5BC46',
+    textHex: '#FFFFFF',
+  },
+  {
+    id: 'royal-navy',
+    nameEn: 'Blue Dark',
+    nameUr: 'بلیو ڈارک',
+    descEn: 'Deep midnight sapphire with vivid electric blue highlights',
+    descUr: 'گہرا نیوی بلیو ڈارک تھیم اور چمکتے بلیو بٹن',
+    isDark: true,
+    bgHex: '#040B1B',
+    surfaceHex: '#091836',
+    accentHex: '#2563EB',
+    textHex: '#F8FAFC',
   },
   {
     id: 'light-blue',
-    nameEn: '#8 Light Blue (Modern)',
-    nameUr: '#8 لائٹ بلیو (ماڈرن)',
+    nameEn: 'Light Blue',
+    nameUr: 'لائٹ بلیو',
     descEn: 'Crisp pure white canvas with clean royal blue buttons & accents',
-    descUr: 'صاف سفید اسکرین اور جدید رائل بلیو بٹن و آئیکنز',
+    descUr: 'صاف سفید اسکرین اور جدید رائل بلیو بٹن',
     isDark: false,
     bgHex: '#F5F9FF',
     surfaceHex: '#FFFFFF',
@@ -140,17 +104,61 @@ export const APP_THEMES: ThemeMeta[] = [
   },
   {
     id: 'green-fresh',
-    nameEn: '#9 Green Fresh (Clean)',
-    nameUr: '#9 گرین فریش (صاف سفید)',
-    descEn: 'Fresh pure white layout with clean emerald green buttons & highlights',
-    descUr: 'تازہ صاف سفید اسکرین اور خوبصورت سبز بٹن و ہائی لائٹس',
+    nameEn: 'Green Fresh',
+    nameUr: 'گرین فریش',
+    descEn: 'Fresh pure white layout with clean emerald green highlights',
+    descUr: 'تازہ صاف سفید اسکرین اور خوبصورت سبز بٹن',
     isDark: false,
     bgHex: '#F6FBF7',
     surfaceHex: '#FFFFFF',
     accentHex: '#16A34A',
     textHex: '#0F1F15',
   },
+  {
+    id: 'emerald-noir',
+    nameEn: 'Emerald Noir',
+    nameUr: 'ایمرالڈ نوائر',
+    descEn: 'Deep forest emerald obsidian with vivid green CTAs',
+    descUr: 'گہرا زمرد سبز نائٹ تھیم اور سبز بٹن',
+    isDark: true,
+    bgHex: '#06130D',
+    surfaceHex: '#0C1D15',
+    accentHex: '#18C964',
+    textHex: '#F4FAF6',
+  },
+  {
+    id: 'frosted-glass',
+    nameEn: 'Frosted Glass',
+    nameUr: 'فروسٹڈ گلاس',
+    descEn: 'Airy translucent silver glass cards with warm gold buttons',
+    descUr: 'شفاف سلور گلاس کارڈز اور سنہری بٹن',
+    isDark: false,
+    bgHex: '#E4E9F0',
+    surfaceHex: '#F8FAFC',
+    accentHex: '#E5B83B',
+    textHex: '#12161D',
+  },
+  {
+    id: 'sovereign-noir',
+    nameEn: 'Sovereign Noir',
+    nameUr: 'ساورین نوائر',
+    descEn: 'Warm velvet obsidian with radiant sovereign amber glow',
+    descUr: 'ویلوٹ سیاہ تھیم چمکتے سنہری گلو کے ساتھ',
+    isDark: true,
+    bgHex: '#080705',
+    surfaceHex: '#14110C',
+    accentHex: '#F4C430',
+    textHex: '#FFF9EB',
+  },
 ];
+
+export const CORE_THEME_IDS: AppThemeId[] = ['classic-ivory', 'pearl-marble', 'obsidian-gold'];
+export const COLOR_THEME_IDS: AppThemeId[] = ['royal-navy', 'light-blue', 'green-fresh'];
+export const USER_VISIBLE_THEME_IDS: AppThemeId[] = [...CORE_THEME_IDS, ...COLOR_THEME_IDS];
+
+export const USER_VISIBLE_THEMES: ThemeMeta[] = USER_VISIBLE_THEME_IDS.map((id) =>
+  APP_THEMES.find((t) => t.id === id)
+).filter((t): t is ThemeMeta => Boolean(t));
 
 export const HOME_LAYOUTS: LayoutMeta<HomeLayoutId>[] = [
   {
@@ -327,6 +335,7 @@ interface ThemeContextValue {
   classicNavBarTone: ClassicNavBarToneId;
   hasLocalClassicNavBarToneOverride: boolean;
   driverHomeStyle: DriverHomeStyleId;
+  enabledDriverHomeStyles: DriverHomeStyleId[];
   hasLocalDriverHomeStyleOverride: boolean;
   uiControls: UiControlsConfig;
   layoutConfig: ResolvedLayoutConfig;
@@ -366,6 +375,8 @@ const LS_DRIVER_HOME_STYLE = 'pr_user_driver_home_style';
 const LS_DRIVER_HOME_STYLE_TS = 'pr_user_driver_home_style_ts';
 const LS_DRIVER_HOME_STYLE_ADMIN_ACK = 'pr_user_driver_home_style_admin_ack';
 const LS_SYNC_TS = 'pr_user_theme_sync_ts';
+const LS_THEME_ADMIN_ACK = 'pr_user_theme_admin_ack';
+const LS_THEME_ADMIN_LAST_ID = 'pr_user_theme_admin_last_id';
 export const LS_UI_SCALE = 'prorider_ui_scale_v3';
 
 export type { AppUiScale };
@@ -430,6 +441,8 @@ export const ThemeProvider: React.FC<{
 
   const [themeId, setThemeState] = useState<AppThemeId>(() => {
     try {
+      const ss = sessionStorage.getItem(LS_THEME);
+      if (isValidTheme(ss)) return ss;
       const saved = localStorage.getItem(LS_THEME);
       return isValidTheme(saved) ? saved : adminDefault.themeId;
     } catch {
@@ -506,17 +519,29 @@ export const ThemeProvider: React.FC<{
     () => readSavedClassicNavTone() !== null
   );
 
+  const enabledDriverHomeStyles = useMemo<DriverHomeStyleId[]>(() => {
+    const valid: DriverHomeStyleId[] = ['general', 'lite', 'pro_express'];
+    const rawList = config.uiControls?.enabledDriverHomeStyles;
+    if (!Array.isArray(rawList) || rawList.length === 0) return valid;
+    const filtered = Array.from(
+      new Set(rawList.filter((s): s is DriverHomeStyleId => isValidDriverHomeStyle(s)))
+    );
+    return filtered.length > 0 ? filtered : valid;
+  }, [config.uiControls?.enabledDriverHomeStyles]);
+
   const adminDriverHomeStyleRaw = config.uiControls?.driverHomeStyle;
-  const adminDriverHomeStyle: DriverHomeStyleId = isValidDriverHomeStyle(adminDriverHomeStyleRaw)
-    ? adminDriverHomeStyleRaw
-    : 'general';
+  const adminDriverHomeStyle: DriverHomeStyleId =
+    isValidDriverHomeStyle(adminDriverHomeStyleRaw) &&
+    enabledDriverHomeStyles.includes(adminDriverHomeStyleRaw)
+      ? adminDriverHomeStyleRaw
+      : enabledDriverHomeStyles[0] || 'general';
 
   const readSavedDriverStyle = (): DriverHomeStyleId | null => {
     try {
       const ss = sessionStorage.getItem(LS_DRIVER_HOME_STYLE);
-      if (isValidDriverHomeStyle(ss)) return ss;
+      if (isValidDriverHomeStyle(ss) && enabledDriverHomeStyles.includes(ss)) return ss;
       const ls = localStorage.getItem(LS_DRIVER_HOME_STYLE);
-      if (isValidDriverHomeStyle(ls)) return ls;
+      if (isValidDriverHomeStyle(ls) && enabledDriverHomeStyles.includes(ls)) return ls;
     } catch {
       // ignore
     }
@@ -562,20 +587,41 @@ export const ThemeProvider: React.FC<{
     try {
       localStorage.removeItem(LS_HOME);
       localStorage.removeItem(LS_AUTH);
-      const savedTheme = localStorage.getItem(LS_THEME);
+      const savedTheme = sessionStorage.getItem(LS_THEME) || localStorage.getItem(LS_THEME);
       const hasUserThemeChoice = isValidTheme(savedTheme);
       const localSyncTs = Number(localStorage.getItem(LS_SYNC_TS) || '0');
-      const shouldForceTheme =
-        adminDefault.forceGlobal && adminDefault.updatedAt > localSyncTs;
-      if (!hasUserThemeChoice || shouldForceTheme) {
-        if (shouldForceTheme) {
-          localStorage.removeItem(LS_THEME);
-        }
+      const lastAckRaw = localStorage.getItem(LS_THEME_ADMIN_ACK);
+      const lastAdminThemeId = localStorage.getItem(LS_THEME_ADMIN_LAST_ID) || '';
+      const lastAckTs = Number(lastAckRaw || '0');
+
+      if (!hasUserThemeChoice) {
         setThemeState(adminDefault.themeId);
         setHasLocalOverride(false);
         if (adminDefault.updatedAt) {
           localStorage.setItem(LS_SYNC_TS, String(adminDefault.updatedAt));
+          localStorage.setItem(LS_THEME_ADMIN_ACK, String(adminDefault.updatedAt));
         }
+        localStorage.setItem(LS_THEME_ADMIN_LAST_ID, adminDefault.themeId);
+      } else {
+        // Keep user's chosen theme locked unless Admin explicitly changed the global theme to a different theme with a strictly newer timestamp
+        const adminChangedTheme =
+          Boolean(lastAdminThemeId) && lastAdminThemeId !== adminDefault.themeId;
+        const shouldForceTheme =
+          adminDefault.forceGlobal &&
+          adminDefault.updatedAt > 0 &&
+          adminDefault.updatedAt > Math.max(localSyncTs, lastAckTs) &&
+          adminChangedTheme;
+        if (shouldForceTheme) {
+          localStorage.removeItem(LS_THEME);
+          sessionStorage.removeItem(LS_THEME);
+          setThemeState(adminDefault.themeId);
+          setHasLocalOverride(false);
+          localStorage.setItem(LS_SYNC_TS, String(adminDefault.updatedAt));
+          localStorage.setItem(LS_THEME_ADMIN_ACK, String(adminDefault.updatedAt));
+        } else if (lastAckRaw === null) {
+          localStorage.setItem(LS_THEME_ADMIN_ACK, String(adminDefault.updatedAt || 0));
+        }
+        localStorage.setItem(LS_THEME_ADMIN_LAST_ID, adminDefault.themeId);
       }
     } catch {
       // ignore storage errors
@@ -596,6 +642,21 @@ export const ThemeProvider: React.FC<{
       }
     }
   }, [enabledPassengerHomeStyles, passengerHomeStyle, adminHomeStyle]);
+
+  // Enforce Admin ON/OFF driver home layout toggles immediately if current driver layout is turned OFF
+  useEffect(() => {
+    if (!enabledDriverHomeStyles.includes(driverHomeStyle)) {
+      setDriverHomeStyleState(adminDriverHomeStyle);
+      setHasLocalDriverHomeStyleOverride(false);
+      try {
+        localStorage.removeItem(LS_DRIVER_HOME_STYLE);
+        localStorage.removeItem(LS_DRIVER_HOME_STYLE_TS);
+        sessionStorage.removeItem(LS_DRIVER_HOME_STYLE);
+      } catch {
+        // ignore
+      }
+    }
+  }, [enabledDriverHomeStyles, driverHomeStyle, adminDriverHomeStyle]);
 
   // Sync Admin global Passenger Home Layout Mode ONLY if user has no saved mode OR Admin publishes a genuinely new forced update after ack
   useEffect(() => {
@@ -646,12 +707,12 @@ export const ThemeProvider: React.FC<{
 
   // Sync Admin global Driver Home Layout Mode ONLY if user has no saved mode OR Admin publishes a genuinely new forced update after ack
   useEffect(() => {
-    const sig = `${adminDriverHomeStyle}|${adminDefault.updatedAt}|${adminDefault.forceGlobal ? '1' : '0'}`;
+    const sig = `${adminDriverHomeStyle}|${enabledDriverHomeStyles.join(',')}|${adminDefault.updatedAt}|${adminDefault.forceGlobal ? '1' : '0'}`;
     if (sig === lastAppliedAdminDriverStyleRef.current) return;
     lastAppliedAdminDriverStyleRef.current = sig;
     try {
       const savedStyle = readSavedDriverStyle();
-      if (!savedStyle) {
+      if (!savedStyle || !enabledDriverHomeStyles.includes(savedStyle)) {
         setDriverHomeStyleState(adminDriverHomeStyle);
         setHasLocalDriverHomeStyleOverride(false);
         return;
@@ -687,20 +748,27 @@ export const ThemeProvider: React.FC<{
     } catch {
       // Keep current state safely
     }
-  }, [adminDriverHomeStyle, adminDefault.updatedAt, adminDefault.forceGlobal]);
+  }, [adminDriverHomeStyle, enabledDriverHomeStyles, adminDefault.updatedAt, adminDefault.forceGlobal]);
 
   // Apply theme CSS effect moved below uiControls declaration
 
-  const setThemeId = useCallback((id: AppThemeId) => {
-    setThemeState(id);
-    setHasLocalOverride(true);
-    try {
-      localStorage.setItem(LS_THEME, id);
-      localStorage.setItem(LS_SYNC_TS, String(Date.now()));
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setThemeId = useCallback(
+    (id: AppThemeId) => {
+      setThemeState(id);
+      setHasLocalOverride(true);
+      try {
+        const lockTs = Math.max(Date.now(), (adminDefault.updatedAt || 0) + 1000);
+        localStorage.setItem(LS_THEME, id);
+        sessionStorage.setItem(LS_THEME, id);
+        localStorage.setItem(LS_SYNC_TS, String(lockTs));
+        localStorage.setItem(LS_THEME_ADMIN_ACK, String(lockTs));
+        localStorage.setItem(LS_THEME_ADMIN_LAST_ID, adminDefault.themeId);
+      } catch {
+        // ignore
+      }
+    },
+    [adminDefault.updatedAt, adminDefault.themeId]
+  );
 
   const setUiScale = useCallback((scale: AppUiScale) => {
     setUiScaleState(scale);
@@ -777,19 +845,23 @@ export const ThemeProvider: React.FC<{
     }
   }, [adminClassicNavTone]);
 
-  const setDriverHomeStyle = useCallback((id: DriverHomeStyleId) => {
-    setDriverHomeStyleState(id);
-    setHasLocalDriverHomeStyleOverride(true);
-    try {
-      const lockTs = Math.max(Date.now(), (adminDefault.updatedAt || 0) + 1000);
-      localStorage.setItem(LS_DRIVER_HOME_STYLE, id);
-      localStorage.setItem(LS_DRIVER_HOME_STYLE_TS, String(lockTs));
-      localStorage.setItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
-      sessionStorage.setItem(LS_DRIVER_HOME_STYLE, id);
-    } catch {
-      // ignore
-    }
-  }, [adminDefault.updatedAt]);
+  const setDriverHomeStyle = useCallback(
+    (id: DriverHomeStyleId) => {
+      const safeId = enabledDriverHomeStyles.includes(id) ? id : adminDriverHomeStyle;
+      setDriverHomeStyleState(safeId);
+      setHasLocalDriverHomeStyleOverride(true);
+      try {
+        const lockTs = Math.max(Date.now(), (adminDefault.updatedAt || 0) + 1000);
+        localStorage.setItem(LS_DRIVER_HOME_STYLE, safeId);
+        localStorage.setItem(LS_DRIVER_HOME_STYLE_TS, String(lockTs));
+        localStorage.setItem(LS_DRIVER_HOME_STYLE_ADMIN_ACK, String(adminDefault.updatedAt || 0));
+        sessionStorage.setItem(LS_DRIVER_HOME_STYLE, safeId);
+      } catch {
+        // ignore
+      }
+    },
+    [adminDefault.updatedAt, enabledDriverHomeStyles, adminDriverHomeStyle]
+  );
 
   const resetDriverHomeStyleToAdmin = useCallback(() => {
     setDriverHomeStyleState(adminDriverHomeStyle);
@@ -805,8 +877,8 @@ export const ThemeProvider: React.FC<{
   }, [adminDriverHomeStyle]);
 
   const cycleTheme = useCallback(() => {
-    const idx = APP_THEMES.findIndex((t) => t.id === themeId);
-    const next = APP_THEMES[(idx + 1) % APP_THEMES.length];
+    const idx = USER_VISIBLE_THEMES.findIndex((t) => t.id === themeId);
+    const next = USER_VISIBLE_THEMES[(idx + 1) % USER_VISIBLE_THEMES.length];
     setThemeId(next.id);
   }, [themeId, setThemeId]);
 
@@ -821,6 +893,8 @@ export const ThemeProvider: React.FC<{
     setHasLocalDriverHomeStyleOverride(false);
     try {
       localStorage.removeItem(LS_THEME);
+      sessionStorage.removeItem(LS_THEME);
+      localStorage.removeItem(LS_THEME_ADMIN_ACK);
       localStorage.removeItem(LS_HOME);
       localStorage.removeItem(LS_AUTH);
       localStorage.removeItem(LS_HOME_STYLE);
@@ -888,9 +962,8 @@ export const ThemeProvider: React.FC<{
       passengerHomeStyle: adminHomeStyle,
       enabledPassengerHomeStyles,
       classicNavBarTone: adminClassicNavTone,
-      driverHomeStyle: isValidDriverHomeStyle(raw.driverHomeStyle)
-        ? raw.driverHomeStyle
-        : 'general',
+      driverHomeStyle: adminDriverHomeStyle,
+      enabledDriverHomeStyles,
       fleetStepLayout:
         raw.fleetStepLayout === 'carousel_arc' ||
         raw.fleetStepLayout === 'studio_lineup' ||
@@ -912,6 +985,7 @@ export const ThemeProvider: React.FC<{
       driverRingDurationSec: [5, 10, 15, 20].includes(Number(raw.driverRingDurationSec))
         ? Number(raw.driverRingDurationSec)
         : 10,
+      broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
       disabledFleetIdsCsv:
         typeof raw.disabledFleetIdsCsv === 'string'
           ? raw.disabledFleetIdsCsv
@@ -1086,6 +1160,7 @@ export const ThemeProvider: React.FC<{
     classicNavBarTone,
     hasLocalClassicNavBarToneOverride,
     driverHomeStyle,
+    enabledDriverHomeStyles,
     hasLocalDriverHomeStyleOverride,
     uiControls,
     layoutConfig,

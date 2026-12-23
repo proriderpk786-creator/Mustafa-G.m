@@ -267,6 +267,45 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
   const penaltyEnabled = String(settings.cancellation_penalty_enabled ?? '1') !== '0';
   const graceSec = Number(settings.cancellation_grace_sec || 10) || 10;
   const penaltyPkr = Number(settings.min_cancellation_fee_pkr || 100) || 100;
+  const monthlyExpiryHours = (() => {
+    const raw = Number(settings.monthly_request_expiry_hours || 24);
+    if (!Number.isFinite(raw) || raw < 1) return 24;
+    return Math.min(168, Math.max(1, Math.round(raw)));
+  })();
+  const [expiryHoursInput, setExpiryHoursInput] = useState<string>(String(monthlyExpiryHours));
+  React.useEffect(() => {
+    setExpiryHoursInput(String(monthlyExpiryHours));
+  }, [monthlyExpiryHours]);
+
+  const handleSaveMonthlyExpiry = async (nextHoursInput: number | string) => {
+    const parsed = Math.min(168, Math.max(1, Math.round(Number(nextHoursInput) || 24)));
+    setExpiryHoursInput(String(parsed));
+    setSavingPolicyKey('monthly_request_expiry_hours');
+    try {
+      if (onUpdatePolicySettings) {
+        await onUpdatePolicySettings({ monthly_request_expiry_hours: String(parsed) });
+      } else {
+        await apiRequest('/api/admin/settings', {
+          method: 'PUT',
+          role: 'admin',
+          body: { monthly_request_expiry_hours: String(parsed) },
+        });
+        await onReload();
+      }
+      onShowToast(
+        tr(
+          lang,
+          `Monthly ride auto-expiry updated to ${parsed} hours. Live countdowns synced across Driver & Passenger apps.`,
+          `ماہانہ رائیڈ ختم ہونے کی مدت ${parsed} گھنٹے مقرر کر دی گئی ہے۔ ڈرائیور اور پیسنجر ایپس میں ٹائم اپ ڈیٹ ہو گیا۔`
+        ),
+        'success'
+      );
+    } catch (err: any) {
+      onShowToast(err?.message || tr(lang, 'Could not update expiry hours.', 'مدت محفوظ نہیں ہو سکی۔'), 'error');
+    } finally {
+      setSavingPolicyKey(null);
+    }
+  };
 
   const handleTogglePolicy = async (key: 'driver_cancel_enabled' | 'cancellation_penalty_enabled', nextVal: '0' | '1') => {
     setSavingPolicyKey(key);
@@ -340,7 +379,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         b.booking_mode === 'schedule' &&
         !b.partner_id &&
         ['searching', 'negotiating'].includes(b.status) &&
-        !isScheduledPendingExpired(b, nowMs) &&
+        !isScheduledPendingExpired(b, nowMs, monthlyExpiryHours) &&
         ((b.total_applicants_count || 0) > 0 ||
           (b.applications || []).some((a) => a.status === 'pending'))
     ).length,
@@ -393,7 +432,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         ? b.booking_mode === 'schedule' &&
           !b.partner_id &&
           ['searching', 'negotiating'].includes(b.status) &&
-          !isScheduledPendingExpired(b) &&
+          !isScheduledPendingExpired(b, nowMs, monthlyExpiryHours) &&
           ((b.total_applicants_count || 0) > 0 ||
             (b.applications || []).some((a) => a.status === 'pending'))
         : true;
@@ -1124,6 +1163,64 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
               : tr(lang, 'Enable', 'لاگو کریں')}
           </button>
         </div>
+
+        {/* Manual Monthly Ride Request Expiry Hours Control (24h / 48h / 60h / Custom 1-168h) */}
+        <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3.5 py-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Clock className="w-3.5 h-3.5 text-ds-gold-dark shrink-0" />
+              <span className="text-xs font-bold text-ds-text">
+                {tr(lang, 'Monthly Ride Expiry Countdown', 'ماہانہ رائیڈ ختم ہونے کی مدت')}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-ds-2xs font-extrabold uppercase bg-amber-100 text-ds-gold-dark tabular-nums">
+                {monthlyExpiryHours}h {tr(lang, 'Active', 'فعال')}
+              </span>
+            </div>
+            <p className="text-ds-micro text-zinc-500 mt-0.5">
+              {tr(
+                lang,
+                'Unassigned monthly pick & drop requests count down and auto-expire after this duration on both Driver & Passenger apps.',
+                'جن ماہانہ رائیڈز پر ڈرائیور کنفرم نہ ہو وہ اس مدت کے بعد ڈرائیور اور پیسنجر دونوں کی اسکرین سے خودکار ختم ہو جائیں گی۔'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {[24, 48, 60].map((hrs) => (
+              <button
+                key={hrs}
+                type="button"
+                disabled={savingPolicyKey === 'monthly_request_expiry_hours'}
+                onClick={() => void handleSaveMonthlyExpiry(hrs)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold border tabular-nums transition-colors disabled:opacity-50 ${
+                  monthlyExpiryHours === hrs
+                    ? 'bg-ds-obsidian text-ds-gold-bright border-ds-obsidian'
+                    : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-ds-gold'
+                }`}
+              >
+                {hrs}h
+              </button>
+            ))}
+            <div className="inline-flex items-center gap-1">
+              <input
+                type="number"
+                min={1}
+                max={168}
+                value={expiryHoursInput}
+                onChange={(e) => setExpiryHoursInput(e.target.value)}
+                aria-label={tr(lang, 'Custom expiry hours', 'مخصوص گھنٹے')}
+                className="w-16 px-2 py-1.5 rounded-lg border border-zinc-300 bg-white font-mono text-xs font-bold text-center tabular-nums"
+              />
+              <button
+                type="button"
+                disabled={savingPolicyKey === 'monthly_request_expiry_hours'}
+                onClick={() => void handleSaveMonthlyExpiry(expiryHoursInput)}
+                className="px-3 py-1.5 rounded-lg bg-ds-gold hover:bg-ds-gold-soft text-ds-ink text-xs font-extrabold disabled:opacity-50"
+              >
+                {savingPolicyKey === 'monthly_request_expiry_hours' ? '...' : tr(lang, 'Save', 'محفوظ')}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Category Filter Strip with Live Counters */}
@@ -1690,14 +1787,14 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                               {getInstantWindowInfo(b, lang, nowMs).label}
                             </span>
                           )}
-                          {getScheduledWindowInfo(b, lang, nowMs).active && (
+                          {getScheduledWindowInfo(b, lang, nowMs, monthlyExpiryHours).active && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold text-ds-3xs">
-                              {getScheduledWindowInfo(b, lang, nowMs).label}
+                              {getScheduledWindowInfo(b, lang, nowMs, monthlyExpiryHours).label}
                             </span>
                           )}
-                          {isScheduledPendingExpired(b, nowMs) && (
+                          {isScheduledPendingExpired(b, nowMs, monthlyExpiryHours) && (
                             <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-bold text-ds-3xs">
-                              {tr(lang, 'EXPIRED (24H)', 'مدت ختم (24h)')}
+                              {tr(lang, `EXPIRED (${monthlyExpiryHours}H)`, `مدت ختم (${monthlyExpiryHours}h)`)}
                             </span>
                           )}
                         </div>

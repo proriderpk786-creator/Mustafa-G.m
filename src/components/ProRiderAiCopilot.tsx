@@ -708,7 +708,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
     try {
       let threadId = activeThreadId;
-      if (firebaseUser?.emailVerified && !threadId) {
+      if (firebaseUser && !threadId) {
         threadId = await createAiThread(persona === 'admin' ? 'general' : persona, depth, prompt);
         if (threadId) setActiveThreadId(threadId);
       }

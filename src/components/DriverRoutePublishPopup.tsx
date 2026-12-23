@@ -71,6 +71,8 @@ export interface DriverRoutePublishPopupProps {
   onToggleDaysDropdown: () => void;
   totalSeats: number;
   onChangeTotalSeats: (nextCap: number) => void;
+  perPassengerFarePkr?: number;
+  onChangePerPassengerFarePkr?: (fare: number) => void;
   waypoints: PopupWaypointDraft[];
   onAddWaypoint: () => void;
   onRemoveWaypoint: (id: string) => void;
@@ -126,6 +128,8 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
   onToggleDaysDropdown,
   totalSeats,
   onChangeTotalSeats,
+  perPassengerFarePkr = 0,
+  onChangePerPassengerFarePkr,
   waypoints,
   onAddWaypoint,
   onRemoveWaypoint,
@@ -661,6 +665,48 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
                   </button>
                 </div>
               </div>
+
+              {/* Per Passenger Fare (PKR) — Editable Before Publishing */}
+              {onChangePerPassengerFarePkr && (
+                <div
+                  className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${
+                    isDark ? 'bg-[#14161B] border-white/12' : 'bg-white border-[#ECE5D5]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="block text-xs sm:text-sm font-black leading-tight">
+                      {tr(lang, 'Per Passenger Fare (PKR)', 'فی مسافر کرایہ (روپے)')}
+                    </span>
+                    <span className="block text-[11px] text-ds-text-muted mt-0.5">
+                      {tr(
+                        lang,
+                        'Package rate per seat (leave 0 for auto km-based rate)',
+                        'فی سیٹ پیکج کرایہ (خودکار ریٹ کے لیے 0 رہنے دیں)'
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-extrabold text-ds-text-muted">Rs.</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      step={100}
+                      value={perPassengerFarePkr > 0 ? perPassengerFarePkr : ''}
+                      onChange={(e) => {
+                        const v = Math.max(0, Math.round(Number(e.target.value) || 0));
+                        onChangePerPassengerFarePkr(v);
+                      }}
+                      placeholder="Auto"
+                      className={`w-24 px-2.5 py-2 rounded-xl border text-right font-mono text-sm font-black tabular-nums focus:outline-none focus:border-[#D4A017] ${
+                        isDark
+                          ? 'bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-500'
+                          : 'bg-[#FAF9F5] border-zinc-300 text-[#0D0D10] placeholder:text-zinc-400'
+                      }`}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* PROMINENT + ADD STOP BUTTON & INLINE STOP LIST */}
               <div

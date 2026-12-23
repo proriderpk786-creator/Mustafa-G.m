@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
-import { DrawerSubPageContent, type DrawerPageId } from '../../components/DrawerSubScreens';
+import { DrawerBellPicker, DrawerSubPageContent, type DrawerPageId } from '../../components/DrawerSubScreens';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
 import {
@@ -53,7 +53,6 @@ import {
   PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
 } from '../../utils/scheduledFarePricing';
 import { resolveInstantVehicleCommissionPct } from '../../utils/fleetCategory';
-import { QuickThemeSwitcher } from '../../components/QuickThemeSwitcher';
 import { getThemeVisualPalette } from '../../utils/themePalette';
 import { useInAppBackHandler } from '../../utils/inAppHistory';
 import {
@@ -490,6 +489,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const lastPassengerLocPushRef = useRef<number>(0);
   const [bellSound, setBellSound] = useState<RideBellSoundId>(() => getSavedRideBellSound('passenger'));
   const [drawerPage, setDrawerPage] = useState<DrawerPageId>('main');
+  const [guestProfilePage, setGuestProfilePage] = useState<DrawerPageId>('main');
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [qrDriverBio, setQrDriverBio] = useState<PublicDriverQrBio | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
@@ -1772,7 +1772,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     const cloudIds = new Set(cloudMapped.map((cb) => cb.id));
     const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
     const nowMs = Date.now();
-    const isVerifiedCloud = Boolean(firebaseUser?.emailVerified);
+    const isVerifiedCloud = Boolean(firebaseUser);
 
     for (const cb of cloudMapped) {
       if (isBookingCancelledLocally(cb.id) && cb.status !== 'cancelled' && cb.status !== 'completed') {
@@ -1872,7 +1872,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   // Real-time cloud sync for Passenger Wallet balance & top-up request statuses
   useEffect(() => {
-    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!token || !authReady || !firebaseUser) return;
     setWallet((prev) => {
       const cloudBal =
         myWalletCloud && myWalletCloud.role === 'passenger' ? Number(myWalletCloud.balancePkr || 0) : null;
@@ -1888,7 +1888,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         transactions: mergePassengerWalletTransactions(prev.transactions, myTopupRequestsCloud),
       };
     });
-  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myWalletCloud, myTopupRequestsCloud]);
+  }, [token, authReady, firebaseUser?.uid, myWalletCloud, myTopupRequestsCloud]);
 
   // Automatic 10s prune ticker: removes >5m expired instant rides and >60h scheduled rides cleanly
   useEffect(() => {
@@ -1908,7 +1908,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
             // ignore storage errors
           }
         }
-        if (firebaseUser?.emailVerified) {
+        if (firebaseUser) {
           for (const exp of expiredItems) {
             if (!purgedCloudIdsRef.current.has(exp.id)) {
               purgedCloudIdsRef.current.add(exp.id);
@@ -1924,7 +1924,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       pruneExpired();
     }, 15000);
     return () => window.clearInterval(pruneTimer);
-  }, [token, firebaseUser?.uid, firebaseUser?.emailVerified, user?.firebase_uid, user?.id, deleteAvailableRideInFirestore]);
+  }, [token, firebaseUser?.uid, user?.firebase_uid, user?.id, deleteAvailableRideInFirestore]);
 
   useEffect(() => {
     if (!token) return;
@@ -2009,6 +2009,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const wsRef = useRoleWebSocket('passenger', token, (event, data) => {
     if (event === 'config:updated') {
       window.dispatchEvent(new Event('pr:refresh-config'));
+    } else if (event === 'route:seat_updated' || event === 'route:seat_booked') {
+      window.dispatchEvent(new CustomEvent('pr:route-seat-updated', { detail: data }));
     } else if (event === 'call:offer' && data?.bookingId && data?.sdp) {
       playRideBell(bellSoundRef.current, 20000);
       window.dispatchEvent(new CustomEvent('pr:incoming-ride-call', { detail: data }));
@@ -2493,9 +2495,6 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
             </div>
 
-            {/* 1-Tap 4-Theme Quick Switcher right beside Scan QR (visible on mobile & desktop) */}
-            <QuickThemeSwitcher lang={lang} />
-
             {/* Always-accessible Clean QR Scanner Quick Action */}
             <button
               type="button"
@@ -2601,8 +2600,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         </header>
         )}
 
-        {/* Mobile Floating Bottom-Left 3-Line Menu Trigger (Hidden on Home because all 3 Home layouts integrate ≡ cleanly) */}
-        {!hideChrome && !quickMenuOpen && tab !== 'home' && (
+        {/* Mobile Floating Bottom-Left 3-Line Menu Trigger (Hidden on Home and in Pro Lite mode, where Profile holds all controls) */}
+        {!hideChrome && !quickMenuOpen && tab !== 'home' && passengerHomeStyle !== 'lite' && (
           <button
             type="button"
             onClick={() => {
@@ -3435,10 +3434,39 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 initialSection={profileSection}
                 unreadNotifications={unreadCount}
                 bellSound={bellSound}
+                walletBalancePkr={wallet.balancePkr}
+                activeRidesCount={openBookingsCount}
+                aiEnabled={Boolean(uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled)}
                 onChangeBellSound={handleChangeBellSound}
                 onChangeLang={onChangeLang}
                 onOpenNotifications={() => setTab('notifications')}
                 onOpenRides={() => setTab('bookings')}
+                onOpenWallet={() => setTab('wallet')}
+                onOpenQrScanner={() => setQrScannerOpen(true)}
+                onOpenScheduleRide={() => {
+                  try {
+                    sessionStorage.setItem('pr_pending_schedule_ride', '1');
+                  } catch {
+                    // ignore
+                  }
+                  setTab('home');
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('pr:open-monthly-schedule'));
+                  }, 60);
+                }}
+                onOpenCouriers={() => {
+                  setTab('home');
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('pr:open-courier-booking'));
+                  }, 60);
+                }}
+                onOpenCityToCity={() => {
+                  setTab('home');
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('pr:open-driver-routes'));
+                  }, 60);
+                }}
+                onOpenSafety={() => setSafetyModalOpen(true)}
                 onOpenRideHistory={() => setProfileSection('ride_history')}
                 onBackToOverview={() => setProfileSection('overview')}
                 onRefreshBookings={loadAll}
@@ -3446,12 +3474,252 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   setSupportBookingId(bkId);
                   setTab('support');
                 }}
+                onNavigateRoute={onNavigate}
+                installButtonSlot={<PWAInstallButton dark={isDark} lang={lang} fullWidth />}
                 onUpdated={(updated) => {
                   setUser(updated);
                   setStoredRoleUser('passenger', updated);
                 }}
+                onSwitchToDriver={() => onNavigate('/partner')}
                 onLogout={handleLogout}
               />
+            ) : passengerHomeStyle === 'lite' ? (
+              <div className="max-w-2xl mx-auto pb-24 md:pb-8">
+                {guestProfilePage !== 'main' ? (
+                  <div
+                    className={`rounded-[2rem] border overflow-hidden shadow-[0_18px_48px_rgba(0,0,0,0.16)] ${
+                      isDark
+                        ? 'bg-gradient-to-b from-[#13151E] via-[#0F1118] to-[#0A0B10] border-ds-gold/25 text-white'
+                        : 'bg-gradient-to-b from-[#FFFFFF] via-[#FDFBF7] to-[#F7F3EA] border-zinc-200/85 text-ds-text'
+                    }`}
+                  >
+                    {guestProfilePage === 'bell' ? (
+                      <DrawerBellPicker
+                        embedded
+                        lang={lang}
+                        bellSound={bellSound}
+                        onChangeBellSound={handleChangeBellSound}
+                        onBack={() => setGuestProfilePage('settings')}
+                      />
+                    ) : (
+                      <DrawerSubPageContent
+                        embedded
+                        role="passenger"
+                        lang={lang}
+                        page={guestProfilePage}
+                        bellSound={bellSound}
+                        aiEnabled={Boolean(uiControls.aiAssistantEnabled && uiControls.aiPassengerEnabled)}
+                        onChangePage={setGuestProfilePage}
+                        onCloseDrawer={() => setGuestProfilePage('main')}
+                        onChangeLang={onChangeLang}
+                        onOpenWallet={() => setTab('wallet')}
+                        onOpenSupport={() => setTab('support')}
+                        onNavigateRoute={onNavigate}
+                        installButtonSlot={<PWAInstallButton dark={isDark} lang={lang} fullWidth />}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    key="guest-prolite-profile-main"
+                    className={`pr-step-slide rounded-[2rem] border overflow-hidden shadow-[0_18px_48px_rgba(0,0,0,0.16)] ${
+                      isDark
+                        ? 'bg-gradient-to-b from-[#13151E] via-[#0F1118] to-[#0A0B10] border-ds-gold/25 text-white'
+                        : 'bg-gradient-to-b from-[#FFFFFF] via-[#FDFBF7] to-[#F7F3EA] border-zinc-200/85 text-ds-text'
+                    }`}
+                  >
+                    <div
+                      className={`px-6 pt-6 pb-5 border-b flex items-center justify-between gap-3 ${
+                        isDark
+                          ? 'bg-gradient-to-br from-[#1C1F2B]/80 to-transparent border-white/10'
+                          : 'bg-gradient-to-br from-[#FFF9E8] to-transparent border-zinc-200/75'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <LuxuryMonogram size="md" />
+                        <div className="min-w-0">
+                          <div className="font-display text-lg font-extrabold leading-snug truncate">
+                            {tr(lang, 'Guest Passenger', 'مہمان مسافر')}
+                          </div>
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400 font-medium truncate">
+                            {tr(lang, 'Sign in for rides, wallet & bookings', 'رائیڈز، والیٹ اور بکنگز کے لیے سائن ان کریں')}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAuthPrompt()}
+                        className="pr-pop-btn px-3.5 py-2 rounded-full bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-xs font-extrabold shrink-0 cursor-pointer shadow-xs"
+                      >
+                        {tr(lang, 'Sign In', 'لاگ اِن')}
+                      </button>
+                    </div>
+
+                    <nav className="px-4 py-3 space-y-1">
+                      <span className="block px-3 pb-1 text-[11px] font-bold tracking-wide text-zinc-400 dark:text-zinc-500">
+                        {tr(lang, 'Services & Settings', 'سروسز اور سیٹنگز')}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('home');
+                          window.setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('pr:open-courier-booking'));
+                          }, 60);
+                        }}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-zinc-300' : 'bg-[#F3F4F6] text-zinc-700'}`}>
+                            <Package className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'Couriers', 'کوریئر اور پارسل')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('home');
+                          window.setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('pr:open-driver-routes'));
+                          }, 60);
+                        }}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-zinc-300' : 'bg-[#F3F4F6] text-zinc-700'}`}>
+                            <RouteIcon className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'City to City', 'دوسرے شہر کا سفر')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            sessionStorage.setItem('pr_pending_schedule_ride', '1');
+                          } catch {
+                            // ignore
+                          }
+                          setTab('home');
+                          window.setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('pr:open-monthly-schedule'));
+                          }, 60);
+                        }}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-ds-gold-bright' : 'bg-[#FFF5D6] text-ds-gold-deep'}`}>
+                            <CalendarCheck className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'Schedule Ride · Pick & Drop', 'رائیڈ شیڈول کریں · پک اینڈ ڈراپ')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setQrScannerOpen(true)}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-ds-gold-bright' : 'bg-[#FFF8E1] text-ds-gold-deep'}`}>
+                            <ScanQrCode className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'QR Scanner', 'کیو آر سکینر')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSafetyModalOpen(true)}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-50 text-emerald-600'}`}>
+                            <ShieldCheck className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'Safety', 'سیفٹی سینٹر')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setGuestProfilePage('settings')}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5 min-w-0">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-ds-gold-bright' : 'bg-[#FFF8E1] text-ds-gold-deep'}`}>
+                            <Settings className="w-[18px] h-[18px]" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block leading-tight truncate">{tr(lang, 'App settings', 'ایپ سیٹنگز')}</span>
+                            <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                              {tr(lang, 'Themes, App Layout, Font Size, Bell & Language', 'تھیمز، لے آؤٹ، فونٹ سائز، بیل اور زبان')}
+                            </span>
+                          </span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setGuestProfilePage('help')}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-zinc-300' : 'bg-[#F3F4F6] text-zinc-700'}`}>
+                            <HelpCircle className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'Help & FAQs', 'مدد اور عام سوالات')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setGuestProfilePage('about')}
+                        className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3.5">
+                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-ds-gold-bright' : 'bg-[#FFF8E1] text-ds-gold-deep'}`}>
+                            <Info className="w-[18px] h-[18px]" />
+                          </span>
+                          <span>{tr(lang, 'About PRO RIDER AI', 'پرو رائڈر اے آئی کے بارے میں')}</span>
+                        </span>
+                        <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                      </button>
+                    </nav>
+
+                    <div className="px-6 pt-3.5 pb-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/partner')}
+                        className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[50px] px-4 py-3 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                      >
+                        <span>{tr(lang, 'Driver mode', 'ڈرائیور موڈ')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAuthPrompt()}
+                        className={`w-full min-h-[42px] py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer ${
+                          isDark ? 'border-zinc-700 text-zinc-200 hover:border-ds-gold' : 'border-zinc-300 text-zinc-800 hover:border-ds-gold'
+                        }`}
+                      >
+                        <UserIcon className="w-4 h-4 text-ds-gold" />
+                        <span>{tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className={`max-w-md mx-auto my-8 rounded-3xl border p-6 sm:p-8 text-center space-y-4 ${isDark ? 'bg-ds-obsidian-soft border-ds-gold/35 text-white' : 'bg-white border-zinc-200 text-ds-text shadow-sm'}`}>
                 <UserIcon className="w-10 h-10 text-ds-gold mx-auto" />
@@ -3467,6 +3735,13 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   className="pr-theme-btn w-full min-h-[44px] py-2.5 px-4 rounded-2xl text-xs font-extrabold"
                 >
                   {tr(lang, 'Sign In / Register', 'سائن ان / رجسٹر')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/partner')}
+                  className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-xs sm:text-sm font-extrabold flex items-center justify-center shadow-sm cursor-pointer"
+                >
+                  <span>{tr(lang, 'Driver mode', 'ڈرائیور موڈ')}</span>
                 </button>
               </div>
             )

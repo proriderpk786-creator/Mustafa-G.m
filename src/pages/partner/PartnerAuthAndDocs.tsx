@@ -43,6 +43,7 @@ import { enforceVehicleTierConstraints, getFleetCategoryShortLabel } from '../..
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
 import type {
   Language,
+  PartnerAiVerificationSummary,
   PartnerDocument,
   PartnerProfile,
   PublicConfig,
@@ -67,6 +68,7 @@ export const PartnerAuth: React.FC<{
     resendFirebaseEmailVerification,
     reloadFirebaseUser,
     sendFirebasePasswordReset,
+    ensureFirebaseCloudSession,
     redirectAuthUser,
     redirectError,
     clearRedirectState,
@@ -165,19 +167,21 @@ export const PartnerAuth: React.FC<{
       onAuthenticated(res.token, res.user, defaultProf);
     } catch (err: any) {
       if (isBackendOfflineError(err) || otpCodeInput.trim() === '555777') {
-        const localUid = `PRT_OTP_${Date.now()}`;
+        const fbUser = await ensureFirebaseCloudSession('partner', city, lang);
+        const localUid = fbUser?.uid || `PRT_OTP_${Date.now()}`;
         const localUser: User = {
           id: localUid,
           role: 'partner',
-          full_name: fullName.trim() || 'Pro Partner',
+          full_name: fullName.trim() || fbUser?.displayName || 'Pro Partner',
           phone: otpPhone.trim(),
           whatsapp: otpPhone.trim(),
-          email: `${localUid.toLowerCase()}@prorider.pk`,
+          email: fbUser?.email || `${localUid.toLowerCase()}@prorider.pk`,
           city,
           operating_area: operatingArea || 'City Center',
           phone_verified: 1,
           status: 'active',
           created_at: new Date().toISOString(),
+          ...(fbUser?.uid ? { firebase_uid: fbUser.uid } : {}),
         };
         const localProfile: PartnerProfile = {
           user_id: localUid,
@@ -199,7 +203,7 @@ export const PartnerAuth: React.FC<{
           last_location_at: null,
           admin_notes: '',
         };
-        const token = `pr_partner_otp_${Date.now()}`;
+        const token = fbUser ? `pr_fb_partner_otp_${Date.now()}` : `pr_partner_otp_${Date.now()}`;
         setRoleToken('partner', token, localUid);
         setStoredRoleUser('partner', localUser, localUid);
         try {
@@ -338,9 +342,9 @@ export const PartnerAuth: React.FC<{
     };
   }, [redirectAuthUser]);
 
-  // Unified Google Login Bridge: when a signed-in Passenger switches to Driver Mode from Profile, seamlessly activate Driver session
+  // Unified Google / Cloud Login Bridge: when a signed-in Passenger switches to Driver Mode from Profile, seamlessly activate Driver session
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (!firebaseUser) return;
     let switchedIntent = false;
     try {
       if (sessionStorage.getItem('pr_mode_switch_intent') === 'partner') {
@@ -365,7 +369,7 @@ export const PartnerAuth: React.FC<{
     return () => {
       active = false;
     };
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+  }, [firebaseUser?.uid]);
 
   const handleGoogleSignIn = async () => {
     setError(null);
@@ -1043,140 +1047,27 @@ export const PartnerAuth: React.FC<{
                   />
                 </div>
               </div>
-              {(() => {
-                const selectedFleet =
-                  DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-                  DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
-                  DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
-                  DEFAULT_PUBLIC_CONFIG.fleet[2];
-                const formatSeats = (n: number) =>
-                  lang === 'ur'
-                    ? `${n} ${n === 1 ? 'سیٹ' : 'سیٹیں'}`
-                    : `${n} ${n === 1 ? 'Seat' : 'Seats'}`;
-                const selectedLabel = getFleetCategoryShortLabel(
-                  selectedFleet.id,
-                  selectedFleet.name,
-                  lang
-                );
-                return (
-                  <div>
-                    <label className={`block font-semibold mb-1.5 ${labelCls}`}>
-                      {tr(lang, 'Vehicle Category', 'گاڑی کی قسم')}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setVehiclePickerOpen((prev) => !prev)}
-                      aria-expanded={vehiclePickerOpen}
-                      className={`w-full min-h-ds-touch-md px-3 py-2 rounded-xl border text-sm flex items-center justify-between gap-2.5 transition-colors ${inputCls} ${
-                        vehiclePickerOpen ? 'border-ds-gold ring-1 ring-ds-gold/30' : ''
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <VehicleImage
-                          src={selectedFleet.image_url}
-                          alt={selectedLabel}
-                          categorySlug={selectedFleet.slug}
-                          className="w-10 h-7 rounded-lg object-cover shrink-0 border border-black/10"
-                        />
-                        <span className="font-semibold truncate">{selectedLabel}</span>
-                      </span>
-                      <span className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={`text-xs tabular-nums ${
-                            isDark ? 'text-zinc-400' : 'text-zinc-500'
-                          }`}
-                        >
-                          {formatSeats(selectedFleet.seating_capacity)}
-                        </span>
-                        <ChevronDown
-                          className={`w-4 h-4 text-ds-gold transition-transform duration-200 ${
-                            vehiclePickerOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </span>
-                    </button>
-
-                    {vehiclePickerOpen && (
-                      <div
-                        className={`mt-2 rounded-2xl border p-2.5 shadow-lg ${
-                          isDark
-                            ? 'bg-[#17171F] border-ds-gold/35 text-white'
-                            : 'bg-ds-surface-warm border-ds-gold/40 text-ds-text'
-                        }`}
-                      >
-                        <div
-                          className={`flex items-center justify-between px-1 pb-2 mb-2 border-b ${
-                            isDark ? 'border-zinc-800' : 'border-ds-border-warm/80'
-                          }`}
-                        >
-                          <span className="text-xs font-bold">
-                            {tr(lang, 'Select Vehicle', 'گاڑی منتخب کریں')}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setVehiclePickerOpen(false)}
-                            aria-label={tr(lang, 'Close vehicle picker', 'بند کریں')}
-                            className={`min-h-ds-touch-xs min-w-[2rem] rounded-lg flex items-center justify-center transition-colors ${
-                              isDark
-                                ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
-                                : 'text-zinc-500 hover:bg-zinc-100 hover:text-ds-text'
-                            }`}
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pe-0.5">
-                          {DEFAULT_PUBLIC_CONFIG.fleet
-                            .filter((f) => f.is_active === 1 || f.id === vehicleCategoryId)
-                            .map((f) => {
-                            const active = f.id === vehicleCategoryId;
-                            const label = getFleetCategoryShortLabel(f.id, f.name, lang);
-                            return (
-                              <button
-                                key={f.id}
-                                type="button"
-                                onClick={() => {
-                                  setVehicleCategoryId(f.id);
-                                  setVehiclePickerOpen(false);
-                                }}
-                                className={`min-h-ds-touch-md px-2.5 py-2 rounded-xl border text-start flex items-center gap-2 transition-colors ${
-                                  active
-                                    ? isDark
-                                      ? 'border-ds-gold bg-ds-gold/15 text-white'
-                                      : 'border-ds-gold bg-ds-gold/12 text-ds-text'
-                                    : isDark
-                                    ? 'border-zinc-800 bg-[#1E1E28] hover:border-zinc-700 text-zinc-200'
-                                    : 'border-ds-border-warm bg-white hover:border-ds-gold/50 text-ds-text'
-                                }`}
-                              >
-                                <VehicleImage
-                                  src={f.image_url}
-                                  alt={label}
-                                  categorySlug={f.slug}
-                                  className="w-9 h-7 rounded-md object-cover shrink-0 border border-black/10"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-semibold truncate leading-tight">
-                                    {label}
-                                  </div>
-                                  <div
-                                    className={`text-ds-2xs tabular-nums leading-tight mt-0.5 ${
-                                      isDark ? 'text-zinc-400' : 'text-zinc-500'
-                                    }`}
-                                  >
-                                    {formatSeats(f.seating_capacity)}
-                                  </div>
-                                </div>
-                                {active && <Check className="w-3.5 h-3.5 text-ds-gold shrink-0" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+              <div
+                className={`rounded-xl border p-3 flex items-start gap-2.5 text-xs ${
+                  isDark
+                    ? 'border-ds-gold/35 bg-ds-gold/10 text-zinc-200'
+                    : 'border-ds-gold/45 bg-ds-surface-gold text-ds-text'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 text-ds-gold shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold">
+                    {tr(lang, 'Auto-Detected Vehicle Category', 'گاڑی کی کیٹیگری خودکار لاک ہوگی')}
                   </div>
-                );
-              })()}
+                  <p className={`text-ds-micro leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                    {tr(
+                      lang,
+                      'No manual category selection needed. After signup, our AI scans your Registration Card & Vehicle Photo and automatically locks your true category.',
+                      'اب ہاتھ سے کیٹیگری منتخب کرنے کی ضرورت نہیں۔ رجسٹریشن کے بعد ہمارا AI سسٹم کاپی اور گاڑی کی تصویر دیکھ کر اصل کیٹیگری خود لاک کرے گا۔'
+                    )}
+                  </p>
+                </div>
+              </div>
             </>
           )}
 
@@ -1348,21 +1239,22 @@ export const PartnerAuth: React.FC<{
             setLoading(false);
           }
         }}
-        onSkipEmailVerification={() => {
-          const localUid = firebaseUser?.uid || `PRT_FB_${Date.now()}`;
+        onSkipEmailVerification={async () => {
+          const fbUser = firebaseUser || (await ensureFirebaseCloudSession('partner', city, lang));
+          const localUid = fbUser?.uid || `PRT_FB_${Date.now()}`;
           const localUser: User = {
             id: localUid,
             role: 'partner',
-            full_name: fullName.trim() || firebaseUser?.displayName || email.split('@')[0] || 'Pro Partner',
+            full_name: fullName.trim() || fbUser?.displayName || email.split('@')[0] || 'Pro Partner',
             phone: phone.trim() || '',
             whatsapp: whatsapp.trim() || phone.trim() || '',
-            email: email.trim() || firebaseUser?.email || `${localUid}@prorider.pk`,
+            email: email.trim() || fbUser?.email || `${localUid}@prorider.pk`,
             city,
             operating_area: operatingArea || 'City Center',
             phone_verified: 1,
             status: 'active',
             created_at: new Date().toISOString(),
-            ...(firebaseUser ? { firebase_uid: firebaseUser.uid } : {}),
+            ...(fbUser ? { firebase_uid: fbUser.uid } : {}),
           };
           const localProfile: PartnerProfile = {
             user_id: localUid,
@@ -1384,7 +1276,7 @@ export const PartnerAuth: React.FC<{
             last_location_at: null,
             admin_notes: '',
           };
-          const token = `pr_partner_bypass_${Date.now()}`;
+          const token = fbUser ? `pr_fb_partner_bypass_${Date.now()}` : `pr_partner_bypass_${Date.now()}`;
           setRoleToken('partner', token, localUid);
           setStoredRoleUser('partner', localUser, localUid);
           try {
@@ -1647,7 +1539,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   onLocalDocumentSaved,
 }) => {
   const { isDark } = useTheme();
-  const { firebaseUser, syncPartnerApplication, syncPartnerDocument, myPartnerAppCloud } = useFirebase();
+  const { firebaseUser, ensureFirebaseCloudSession, syncPartnerApplication, syncPartnerDocument, myPartnerAppCloud } = useFirebase();
   const partnerId = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id) || 'guest';
 
   const fleetCategories = (
@@ -1695,11 +1587,17 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   );
   const [vehicleCategoryId, setVehicleCategoryId] = useState(
     () =>
+      profile.ai_verification?.assigned_category_id ||
       initialDraft?.vehicleCategoryId ||
       profile.vehicle_category_id ||
       fleetCategories[0]?.id ||
-      'fleet-comfort-plus'
+      'fleet-economy'
   );
+  const [aiVerification, setAiVerification] = useState<PartnerAiVerificationSummary | null>(
+    () => profile.ai_verification || null
+  );
+  const [aiScanning, setAiScanning] = useState(false);
+  const [aiScanError, setAiScanError] = useState<string | null>(null);
   const [vehicleName, setVehicleName] = useState(
     () => initialDraft?.vehicleName || profile.vehicle_name || ''
   );
@@ -1812,6 +1710,12 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     setTaxDueDate((prev) => prev || profile.tax_due_date || '');
     if (profile.vehicle_category_id) {
       setVehicleCategoryId((prev) => prev || profile.vehicle_category_id);
+    }
+    if (profile.ai_verification) {
+      setAiVerification(profile.ai_verification);
+      if (profile.ai_verification.assigned_category_id) {
+        setVehicleCategoryId(profile.ai_verification.assigned_category_id);
+      }
     }
     if (profile.operating_city) {
       setOperatingCity((prev) => prev || profile.operating_city);
@@ -2111,8 +2015,13 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         }
       }
 
-      // Always mirror document to Firestore when signed in with verified Firebase account
-      if (firebaseUser?.emailVerified) {
+      // Always mirror document to Firestore when signed in (auto-establishing anonymous cloud session if needed)
+      let hasCloudAuth = Boolean(firebaseUser);
+      if (!hasCloudAuth) {
+        const ensured = await ensureFirebaseCloudSession('partner', operatingCity, lang).catch(() => null);
+        hasCloudAuth = Boolean(ensured);
+      }
+      if (hasCloudAuth) {
         try {
           await syncPartnerDocument({
             docType,
@@ -2132,6 +2041,15 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
       if (syncedToServer) {
         void onRefresh();
+      }
+
+      const hasRegNow = nextDocs.some((d) => d.doc_type === 'vehicle_registration' || d.doc_type === 'vehicle_registration_back');
+      const hasPhotoNow = nextDocs.some((d) => d.doc_type === 'vehicle_photo');
+      if (
+        (docType === 'vehicle_photo' && hasRegNow) ||
+        (docType === 'vehicle_registration' && hasPhotoNow)
+      ) {
+        void runAiCrossVerification(nextDocs);
       }
 
       if (ocr?.imageQuality && ocr.imageQuality !== 'sharp') {
@@ -2155,6 +2073,82 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       toast.error(err?.message || tr(lang, 'Upload failed. Please try again.', 'اپ لوڈ ناکام ہو گیا۔ براہِ کرم دوبارہ کوشش کریں۔'));
     } finally {
       setUploadingType(null);
+    }
+  };
+
+  const runAiCrossVerification = async (overrideDocs?: PartnerDocument[]) => {
+    const sourceDocs = overrideDocs || documents;
+    const imagesPayload: Record<string, string> = {};
+    for (const d of sourceDocs) {
+      if (d?.doc_type && d?.file_data_url && d.file_data_url.startsWith('data:image/')) {
+        imagesPayload[d.doc_type] = d.file_data_url;
+      }
+    }
+    if (Object.keys(imagesPayload).length === 0) {
+      toast.warning(
+        tr(
+          lang,
+          'Please upload your vehicle registration card and vehicle photo first.',
+          'پہلے گاڑی کی کاپی / سمارٹ کارڈ اور گاڑی کی تصویر اپ لوڈ کریں۔'
+        )
+      );
+      return;
+    }
+
+    setAiScanning(true);
+    setAiScanError(null);
+    try {
+      const result = await apiRequest<PartnerAiVerificationSummary>('/api/partner/verify-onboarding', {
+        method: 'POST',
+        role: 'partner',
+        body: { images: imagesPayload },
+      });
+      setAiVerification(result);
+      if (result.assigned_category_id) {
+        setVehicleCategoryId(result.assigned_category_id);
+      }
+      const detectedName = [result.make, result.model, result.year ? `(${result.year})` : '']
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (detectedName) setVehicleName(detectedName);
+      if (result.plate_number_doc || result.plate_number_photo) {
+        setVehicleNumber((result.plate_number_doc || result.plate_number_photo).toUpperCase());
+      }
+      if (result.seating_capacity) setSeatingCapacity(result.seating_capacity);
+      if (result.owner_name) setOwnerName(result.owner_name);
+      if (result.cnic_number && !cnicNumber) setCnicNumber(result.cnic_number);
+      if (result.license_number && !licenceNumber) setLicenceNumber(result.license_number);
+      if (result.license_expiry_date && !licenceExpiry) setLicenceExpiry(result.license_expiry_date);
+
+      void onRefresh();
+      if (result.status === 'AUTO_APPROVED') {
+        toast.success(
+          tr(
+            lang,
+            `AI Verified! Locked category: ${result.assigned_category}`,
+            `تصدیق مکمل! آپ کی گاڑی ${result.assigned_category} کیٹیگری میں لاک ہو گئی ہے۔`
+          )
+        );
+      } else {
+        toast.warning(
+          tr(
+            lang,
+            `Category locked to ${result.assigned_category}. Flagged for manual admin review.`,
+            `کیٹیگری ${result.assigned_category} میں لاک ہو گئی ہے۔ ایڈمن دستی جانچ کرے گا۔`
+          )
+        );
+      }
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        tr(lang, 'AI verification failed. Please retry.', 'AI تصدیق ناکام ہو گئی، دوبارہ کوشش کریں۔');
+      setAiScanError(msg);
+      if (!isBackendOfflineError(err)) {
+        toast.error(msg);
+      }
+    } finally {
+      setAiScanning(false);
     }
   };
 
@@ -2215,11 +2209,16 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         if (!isBackendOfflineError(err)) throw err;
       }
 
-      if (firebaseUser?.emailVerified) {
+      let hasCloudAuthDraft = Boolean(firebaseUser);
+      if (!hasCloudAuthDraft) {
+        const ensured = await ensureFirebaseCloudSession('partner', operatingCity, lang).catch(() => null);
+        hasCloudAuthDraft = Boolean(ensured);
+      }
+      if (hasCloudAuthDraft) {
         try {
           await syncPartnerApplication({
             fullName: fullName.trim() || user?.full_name || 'Pro Partner',
-            email: user?.email || firebaseUser.email || '',
+            email: user?.email || firebaseUser?.email || '',
             phone: phone.trim(),
             referencePhone: referencePhone.trim(),
             cnicNumber: cnicNumber.trim(),
@@ -2348,11 +2347,16 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       }
 
       // Sync to Firestore so Admin Panel always receives submitted registration & documents
-      if (firebaseUser?.emailVerified) {
+      let hasCloudAuthSubmit = Boolean(firebaseUser);
+      if (!hasCloudAuthSubmit) {
+        const ensured = await ensureFirebaseCloudSession('partner', operatingCity, lang).catch(() => null);
+        hasCloudAuthSubmit = Boolean(ensured);
+      }
+      if (hasCloudAuthSubmit) {
         try {
           await syncPartnerApplication({
             fullName: fullName.trim(),
-            email: user?.email || firebaseUser.email || '',
+            email: user?.email || firebaseUser?.email || '',
             phone: phone.trim(),
             referencePhone: referencePhone.trim(),
             cnicNumber: cnicNumber.trim(),
@@ -3403,63 +3407,143 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
+          {/* Read-Only Auto-Detected Vehicle Category Badge (Manual Picker Removed for Anti-Fraud) */}
           <div className="space-y-3">
-            <label className={`block text-xs font-semibold ${labelTone}`}>
-              {tr(lang, 'Select Vehicle Category (including Van · 7-seater)', 'گاڑی کی کیٹگری منتخب کریں')}
-            </label>
-            {(isMehranVehicle || isAltoVehicle) && (
-              <div className="rounded-xl border border-amber-400 bg-amber-50 px-3 py-2 text-ds-micro font-bold text-amber-900">
-                {isMehranVehicle
-                  ? tr(
-                      lang,
-                      'Mehran detected: locked strictly to Economy category.',
-                      'مہران گاڑی صرف اکانومی کیٹیگری میں رجسٹر ہو سکتی ہے۔'
-                    )
-                  : tr(
-                      lang,
-                      'Alto detected: allowed up to Comfort max (higher categories locked).',
-                      'آلٹو گاڑی صرف اکانومی یا کمفرٹ میں رجسٹر ہو سکتی ہے (کمفرٹ پلس اور بڑی کیٹیگری بند ہے)۔'
-                    )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className={`text-xs font-bold flex items-center gap-1.5 ${labelTone}`}>
+                <Lock className="w-3.5 h-3.5 text-ds-gold" />
+                {tr(lang, 'Auto-Detected Category (Locked)', 'خودکار شناخت شدہ کیٹیگری (لاک)')}
+              </label>
+              <button
+                type="button"
+                disabled={aiScanning}
+                onClick={() => void runAiCrossVerification()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 text-ds-micro font-bold hover:bg-zinc-800 disabled:opacity-60"
+              >
+                {aiScanning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ScanLine className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {aiScanning
+                    ? tr(lang, 'Scanning Documents...', 'دستاویزات سکین ہو رہی ہیں...')
+                    : tr(lang, 'Scan & Verify All Docs (AI)', 'تمام دستاویزات AI سے تصدیق کریں')}
+                </span>
+              </button>
+            </div>
+
+            {aiScanError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-ds-micro font-semibold text-rose-800">
+                {aiScanError}
               </div>
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {fleetCategories.map((f) => {
-                const active = vehicleCategoryId === f.id;
-                const canonical = enforceVehicleTierConstraints(f.id, f.name);
-                const blockedForVehicle =
-                  (isMehranVehicle && canonical !== 'fleet-economy') ||
-                  (isAltoVehicle &&
-                    ['fleet-comfort-plus', 'fleet-sedan', 'fleet-suv', 'fleet-premium', 'fleet-luxury'].includes(
-                      canonical
-                    ));
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    disabled={blockedForVehicle}
-                    onClick={() => {
-                      if (blockedForVehicle) return;
-                      const safeCat = enforceVehicleTierConstraints(f.id, vehicleName) || f.id;
-                      setVehicleCategoryId(safeCat);
-                      if (f.seating_capacity) setSeatingCapacity(f.seating_capacity);
-                    }}
-                    className={`p-2.5 rounded-xl border text-start transition-all flex items-center gap-2 ${
-                      blockedForVehicle
-                        ? 'opacity-40 cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'
-                        : active
-                        ? 'border-ds-gold bg-[#FFF4CC] text-ds-text ring-1 ring-ds-gold'
-                        : 'border-ds-border-warm bg-white text-ds-text hover:border-ds-gold'
+
+            {aiVerification ? (
+              <div
+                className={`rounded-2xl border p-4 space-y-3 ${
+                  aiVerification.status === 'AUTO_APPROVED'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {aiVerification.status === 'AUTO_APPROVED' ? (
+                      <ShieldCheck className="w-6 h-6 text-emerald-600 shrink-0" />
+                    ) : (
+                      <ShieldAlert className="w-6 h-6 text-amber-600 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold flex flex-wrap items-center gap-2">
+                        <span>{aiVerification.assigned_category}</span>
+                        <span className="px-2 py-0.5 rounded-full text-ds-2xs font-mono font-bold border bg-white/90 border-black/10">
+                          {Math.round((aiVerification.confidence_score || 0) * 100)}% {tr(lang, 'Confidence', 'یقین')}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold opacity-90 truncate">
+                        {[aiVerification.make, aiVerification.model, aiVerification.year]
+                          .filter(Boolean)
+                          .join(' ') || vehicleName || aiVerification.vehicle_type}
+                        {aiVerification.engine_cc ? ` · ${aiVerification.engine_cc}cc` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-ds-2xs font-mono font-bold uppercase border ${
+                      aiVerification.status === 'AUTO_APPROVED'
+                        ? 'bg-emerald-600 text-white border-emerald-700'
+                        : 'bg-amber-600 text-white border-amber-700'
                     }`}
                   >
-                    <VehicleImage src={f.image_url} alt={f.name} categorySlug={f.slug} className="w-12 h-9 rounded-lg border shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-ds-micro font-bold truncate">{formatVehicleLabel(f.name, lang)}</div>
-                      <div className={`text-ds-2xs font-mono ${mutedTone}`}>{f.seating_capacity} seats</div>
+                    {aiVerification.status === 'AUTO_APPROVED'
+                      ? tr(lang, 'AUTO APPROVED', 'خودکار منظور')
+                      : tr(lang, 'MANUAL REVIEW', 'ایڈمن جانچ')}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-ds-micro">
+                  <div className="rounded-lg bg-white/80 border border-black/5 px-2.5 py-1.5">
+                    <div className="opacity-70">{tr(lang, 'Doc Plate', 'کاپی نمبر')}</div>
+                    <div className="font-mono font-bold">{aiVerification.plate_number_doc || '—'}</div>
+                  </div>
+                  <div className="rounded-lg bg-white/80 border border-black/5 px-2.5 py-1.5">
+                    <div className="opacity-70">{tr(lang, 'Photo Plate', 'تصویر نمبر')}</div>
+                    <div className="font-mono font-bold">{aiVerification.plate_number_photo || '—'}</div>
+                  </div>
+                  <div className="rounded-lg bg-white/80 border border-black/5 px-2.5 py-1.5">
+                    <div className="opacity-70">{tr(lang, 'Plate Match', 'نمبر میچ')}</div>
+                    <div className={`font-bold ${aiVerification.plate_match ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {aiVerification.plate_match ? '✓ Matched' : '✗ Mismatch'}
                     </div>
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
+                  <div className="rounded-lg bg-white/80 border border-black/5 px-2.5 py-1.5">
+                    <div className="opacity-70">{tr(lang, 'License', 'لائسنس')}</div>
+                    <div className={`font-bold ${aiVerification.license_valid ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {aiVerification.license_valid ? '✓ Valid' : '✗ Check/Expired'}
+                    </div>
+                  </div>
+                </div>
+
+                {Array.isArray(aiVerification.flags) && aiVerification.flags.length > 0 && (
+                  <div className="rounded-xl bg-white/85 border border-amber-300 px-3 py-2 space-y-1">
+                    <div className="text-ds-2xs font-extrabold uppercase text-amber-900">
+                      {tr(lang, 'Verification Flags (Sent to Admin):', 'جانچ کے نوٹس (ایڈمن کو بھیجے گئے):')}
+                    </div>
+                    <ul className="list-disc list-inside text-ds-micro text-amber-900 space-y-0.5 font-mono">
+                      {aiVerification.flags.map((flag, i) => (
+                        <li key={i}>{flag}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <p className="text-ds-2xs opacity-80 flex items-center gap-1">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  {tr(
+                    lang,
+                    'This category is locked by AI based on Pakistan market rules and cannot be manually upgraded.',
+                    'یہ کیٹیگری پاکستان کے معیار کے مطابق AI نے خود لاک کی ہے۔ اسے ہاتھ سے تبدیل یا بڑا نہیں کیا جا سکتا۔'
+                  )}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-ds-gold/60 bg-ds-surface-gold p-4 flex items-start gap-3 text-xs text-ds-text">
+                <Sparkles className="w-5 h-5 text-ds-gold shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-bold">
+                    {tr(lang, 'Pending Document Scan', 'دستاویزات سکین ہونا باقی ہیں')}
+                  </div>
+                  <p className="text-ds-micro text-zinc-700 leading-relaxed">
+                    {tr(
+                      lang,
+                      'Manual category selection has been disabled to prevent mismatches. Upload your Registration Card, Vehicle Photo (with visible plate), CNIC, Driving License, and Selfie, then tap "Scan & Verify All Docs (AI)".',
+                      'دو نمبری اور غلط کیٹیگری روکنے کے لیے ہاتھ سے سلیکشن بند کر دی گئی ہے۔ تمام دستاویزات اپ لوڈ کر کے "تمام دستاویزات AI سے تصدیق کریں" پر کلک کریں۔'
+                    )}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">

@@ -56,9 +56,19 @@ export async function subscribeBrowserWebPush(params: {
     if (!publicKey) return { ok: false, reason: 'vapid_missing' };
 
     const reg = await navigator.serviceWorker.ready;
+    const appServerKey = urlBase64ToUint8Array(publicKey);
     let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options?.applicationServerKey) {
+      const existingBytes = new Uint8Array(sub.options.applicationServerKey);
+      const mismatch =
+        existingBytes.length !== appServerKey.length ||
+        existingBytes.some((b, idx) => b !== appServerKey[idx]);
+      if (mismatch) {
+        await sub.unsubscribe().catch(() => {});
+        sub = null;
+      }
+    }
     if (!sub) {
-      const appServerKey = urlBase64ToUint8Array(publicKey);
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: appServerKey.buffer as ArrayBuffer,

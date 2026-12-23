@@ -1328,7 +1328,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={72}
+                    max={168}
                     value={localSettings.monthly_request_expiry_hours}
                     onChange={(e) =>
                       setLocalSettings((s) => ({ ...s, monthly_request_expiry_hours: e.target.value }))

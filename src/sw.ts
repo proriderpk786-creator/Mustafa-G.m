@@ -23,6 +23,7 @@ interface SWNotificationAction {
 interface SWNotificationOptions extends NotificationOptions {
   renotify?: boolean;
   requireInteraction?: boolean;
+  timestamp?: number;
   vibrate?: number[];
   actions?: SWNotificationAction[];
 }
@@ -61,7 +62,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261221-v5';
+const SW_PURGE_VERSION = 'pr-sw-20261223-v10';
 
 sw.skipWaiting();
 clientsClaim();
@@ -177,6 +178,7 @@ sw.addEventListener('push', (event: SWPushEvent) => {
     renotify: true,
     silent: false,
     requireInteraction: urgent || isInAppCall,
+    timestamp: Date.now(),
     vibrate: isInAppCall
       ? [800, 220, 800, 220, 800, 220, 800, 220, 800]
       : urgent

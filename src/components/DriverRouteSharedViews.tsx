@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import {
   AlertTriangle,
@@ -128,6 +128,14 @@ export function getRouteEstimatedPerRideFare(
   const km = Math.max(3, Number(route.total_distance_km || 8));
   const normalRate = getRouteNormalPerKmRate(route, effectiveService);
   const normalPerRide = Math.max(120, Math.round((km * normalRate) / 10) * 10);
+
+  // If driver explicitly published a monthly/package per-passenger fare, derive sensible per-ride estimate
+  if (Number(route.per_passenger_fare_pkr || 0) > 0) {
+    const baseDays = [22, 26, 30].includes(Number(route.package_days)) ? Number(route.package_days) : 22;
+    const tripsPerDay = route.is_round_trip ? 2 : 1;
+    const derivedPerRide = Math.round(Number(route.per_passenger_fare_pkr) / Math.max(1, baseDays * tripsPerDay));
+    if (derivedPerRide >= 50) return Math.round(derivedPerRide / 10) * 10;
+  }
 
   // Only honor saved auto_fare_pkr if it is a sensible single-ride per-seat figure (never an inflated monthly package total)
   if (
@@ -638,6 +646,9 @@ export interface DriverRouteDetailModalProps {
     gender: SeatGender;
     serviceType: ServiceType;
     proposedFarePerRidePkr?: number;
+    tripDirection?: 'morning' | 'return' | 'both';
+    bookingPackageType?: 'daily' | 'monthly';
+    packageDays?: number;
   }) => void;
   /** Driver mode: fired when driver taps a seat to toggle Open/Ladies/Gents */
   onDriverToggleSeat?: (route: DriverRoute, seatNumber: number) => void;
@@ -672,6 +683,9 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [customOfferPerSeat, setCustomOfferPerSeat] = useState<number | null>(null);
+  const [tripDirection, setTripDirection] = useState<'morning' | 'return' | 'both'>('both');
+  const [bookingPackageType, setBookingPackageType] = useState<'daily' | 'monthly'>('monthly');
+  const [selectedPkgDays, setSelectedPkgDays] = useState<22 | 26 | 30>(22);
   const [adminDispatchDialog, setAdminDispatchDialog] = useState<{
     open: boolean;
     ticketRef: string;
@@ -680,29 +694,47 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
 
   useEffect(() => {
     setCustomOfferPerSeat(null);
-  }, [route?.id, chosenService]);
+  }, [route?.id, chosenService, tripDirection, bookingPackageType, selectedPkgDays]);
 
   useEffect(() => {
     setSelectedSeats([]);
     setAgreementOpen(false);
     setAgreedTerms(false);
     setAdminDispatchDialog(null);
-  }, [route?.id]);
+    if (route) {
+      setTripDirection(route.is_round_trip ? 'both' : 'morning');
+      setBookingPackageType('monthly');
+      setSelectedPkgDays(route.package_days === 30 ? 30 : route.package_days === 26 ? 26 : 22);
+    }
+  }, [route?.id, route?.is_round_trip, route?.package_days]);
 
   const normalizedSeats = useMemo(
     () => (route ? normalizeSeatGrid(route.seats || [], route.total_seats || 4) : []),
     [route]
   );
 
+  const isSeatOpenForTripDir = useCallback(
+    (s: DriverRouteSeat, dir: 'morning' | 'return' | 'both'): boolean => {
+      const mBooked = s.morning_status ? s.morning_status === 'booked' : s.status === 'booked';
+      const rBooked = s.return_status ? s.return_status === 'booked' : s.status === 'booked';
+      if (dir === 'morning') return !mBooked;
+      if (dir === 'return') return !rBooked;
+      return !mBooked && !rBooked;
+    },
+    []
+  );
+
   useEffect(() => {
     const openSet = new Set(
-      normalizedSeats.filter((s) => s.status === 'available').map((s) => s.seat_number)
+      normalizedSeats
+        .filter((s) => isSeatOpenForTripDir(s, mode === 'passenger' ? tripDirection : 'both'))
+        .map((s) => s.seat_number)
     );
     setSelectedSeats((prev) => {
       const next = prev.filter((n) => openSet.has(n));
       return next.length === prev.length ? prev : next;
     });
-  }, [normalizedSeats]);
+  }, [normalizedSeats, tripDirection, mode, isSeatOpenForTripDir]);
 
   const stopsManifest = useMemo(
     () => (route ? getRouteStopsManifest(route, lang) : []),
@@ -732,7 +764,10 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
   if (!route) return null;
 
   const isLive = route.is_active !== false;
-  const openSeats = normalizedSeats.filter((s) => s.status === 'available');
+  const effectiveDir: 'morning' | 'return' | 'both' = route.is_round_trip ? tripDirection : 'morning';
+  const openSeats = normalizedSeats.filter((s) =>
+    mode === 'passenger' ? isSeatOpenForTripDir(s, effectiveDir) : s.status === 'available'
+  );
   const totalSeats = normalizedSeats.length || route.total_seats || 4;
   const bookedLadies = normalizedSeats.filter((s) => s.status === 'booked' && s.gender === 'ladies').length;
   const bookedGents = normalizedSeats.filter((s) => s.status === 'booked' && s.gender === 'gents').length;
@@ -751,7 +786,33 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
   const minSeatOffer = Math.max(100, Math.round((estFarePerSeat * 0.8) / 10) * 10);
   const maxSeatOffer = Math.round((estFarePerSeat * 1.35) / 10) * 10;
   const activeOfferPerSeat = customOfferPerSeat ?? estFarePerSeat;
-  const totalSelectedFare = activeOfferPerSeat * Math.max(1, selectedSeats.length);
+  const activePackageDays = bookingPackageType === 'daily' ? 1 : selectedPkgDays;
+  const activeTripsPerDay = effectiveDir === 'both' ? 2 : 1;
+  const packageMultiplier = effectiveDir === 'both' ? 1 : 0.55;
+  const driverCustomFare = Number(route.per_passenger_fare_pkr || 0);
+  const routeBaseDays = [22, 26, 30].includes(Number(route.package_days)) ? Number(route.package_days) : 22;
+  const singleSeatPackageFare =
+    driverCustomFare > 0 && customOfferPerSeat === null
+      ? Math.max(
+          150,
+          Math.round(
+            driverCustomFare *
+              packageMultiplier *
+              (bookingPackageType === 'daily' ? 1 / routeBaseDays : selectedPkgDays / routeBaseDays)
+          )
+        )
+      : Math.max(150, Math.round(activeOfferPerSeat * activeTripsPerDay * activePackageDays));
+  const totalSelectedFare = singleSeatPackageFare * Math.max(1, selectedSeats.length);
+  const tripDirLabel =
+    effectiveDir === 'morning'
+      ? tr(lang, 'Morning Only', 'صرف صبح')
+      : effectiveDir === 'return'
+      ? tr(lang, 'Return Only', 'صرف واپسی')
+      : tr(lang, 'Morning + Return', 'صبح + واپسی');
+  const pkgLabel =
+    bookingPackageType === 'daily'
+      ? tr(lang, 'Daily (1 Day)', 'روزانہ (1 دن)')
+      : tr(lang, `${selectedPkgDays} Days`, `${selectedPkgDays} دن`);
 
   const driverName = route.partner_name || tr(lang, 'Verified Captain', 'تصدیق شدہ کیپٹن');
   const driverInitials = driverName
@@ -775,7 +836,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
       onDriverToggleSeat?.(route, seat.seat_number);
       return;
     }
-    if (seat.status !== 'available') return;
+    if (!isSeatOpenForTripDir(seat, effectiveDir)) return;
     setSelectedSeats((prev) => {
       const openSet = new Set(openSeats.map((s) => s.seat_number));
       const cleanPrev = prev.filter((n) => openSet.has(n));
@@ -872,6 +933,9 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
       gender: passengerGender,
       serviceType: activeService,
       proposedFarePerRidePkr: activeOfferPerSeat,
+      tripDirection: effectiveDir,
+      bookingPackageType,
+      packageDays: activePackageDays,
     });
   };
 
@@ -1352,10 +1416,93 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
               </div>
             )}
 
+            {/* Trip Direction & Package Selectors (Morning / Return / Both + Daily / 22 / 26 / 30 Days) */}
+            {mode === 'passenger' && (
+              <div className="space-y-2">
+                {route.is_round_trip && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'morning', en: 'Morning Only', ur: 'صرف صبح' },
+                        { id: 'return', en: 'Return Only', ur: 'صرف واپسی' },
+                        { id: 'both', en: 'Morning + Return', ur: 'صبح + واپسی' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = effectiveDir === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setTripDirection(opt.id)}
+                          className={`px-2 py-2 rounded-xl border text-[10.5px] font-black transition-all cursor-pointer truncate ${
+                            active
+                              ? isDark
+                                ? 'bg-ds-gold text-ds-obsidian border-ds-gold shadow-xs'
+                                : 'bg-[#141519] text-[#F5D680] border-[#141519] shadow-xs'
+                              : isDark
+                              ? 'border-white/15 bg-white/5 text-zinc-300'
+                              : 'border-zinc-200 bg-[#F8F6F0] text-zinc-700'
+                          }`}
+                        >
+                          {tr(lang, opt.en, opt.ur)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { key: 'daily', type: 'daily' as const, days: 22 as const, en: 'Daily (1d)', ur: 'روزانہ' },
+                      { key: '22', type: 'monthly' as const, days: 22 as const, en: '22 Days', ur: '22 دن' },
+                      { key: '26', type: 'monthly' as const, days: 26 as const, en: '26 Days', ur: '26 دن' },
+                      { key: '30', type: 'monthly' as const, days: 30 as const, en: '30 Days', ur: '30 دن' },
+                    ]
+                  ).map((pkg) => {
+                    const active =
+                      pkg.type === 'daily'
+                        ? bookingPackageType === 'daily'
+                        : bookingPackageType === 'monthly' && selectedPkgDays === pkg.days;
+                    return (
+                      <button
+                        key={pkg.key}
+                        type="button"
+                        onClick={() => {
+                          setBookingPackageType(pkg.type);
+                          if (pkg.type === 'monthly') setSelectedPkgDays(pkg.days);
+                        }}
+                        className={`px-1.5 py-1.5 rounded-lg border text-[10.5px] font-extrabold transition-colors cursor-pointer truncate tabular-nums ${
+                          active
+                            ? isDark
+                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                              : 'bg-emerald-50 border-emerald-600 text-emerald-900'
+                            : isDark
+                            ? 'border-white/15 bg-white/5 text-zinc-300'
+                            : 'border-zinc-200 bg-white text-zinc-600'
+                        }`}
+                      >
+                        {tr(lang, pkg.en, pkg.ur)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Seat Cards Row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {normalizedSeats.map((seat) => {
-                const isBooked = seat.status === 'booked';
+                const mBooked = seat.morning_status ? seat.morning_status === 'booked' : seat.status === 'booked';
+                const rBooked = seat.return_status ? seat.return_status === 'booked' : seat.status === 'booked';
+                const isBooked =
+                  mode === 'passenger' ? !isSeatOpenForTripDir(seat, effectiveDir) : seat.status === 'booked';
+                const partialHint =
+                  mode === 'passenger' && route.is_round_trip && mBooked !== rBooked
+                    ? mBooked
+                      ? tr(lang, 'Return Open', 'واپسی خالی')
+                      : tr(lang, 'Morning Open', 'صبح خالی')
+                    : null;
                 const isSelected = mode === 'passenger' && selectedSeats.includes(seat.seat_number);
                 const posLabel = getSeatPositionLabel(seat, totalSeats, lang);
 
@@ -1403,7 +1550,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                           : seat.gender === 'gents'
                           ? tr(lang, '(Gents)', '(مرد)')
                           : tr(lang, '(Booked)', '(بک شدہ)')
-                        : tr(lang, 'Open', 'خالی')}
+                        : partialHint || tr(lang, 'Open', 'خالی')}
                     </span>
                   </button>
                 );
@@ -1473,13 +1620,13 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                     <span className="font-black text-[#111216] dark:text-white">
                       {tr(lang, 'Selected:', 'منتخب:')}
                     </span>{' '}
-                    {selectedSeatLabels} · PKR {totalSelectedFare.toLocaleString()} / {tr(lang, 'ride', 'رائیڈ')}
+                    {selectedSeatLabels} · {tripDirLabel} · {pkgLabel} · PKR {totalSelectedFare.toLocaleString()}
                   </>
                 ) : (
                   tr(
                     lang,
-                    `Tap any open seat above · PKR ${activeOfferPerSeat.toLocaleString()} / ride`,
-                    `اوپر کوئی بھی خالی سیٹ منتخب کریں · PKR ${activeOfferPerSeat.toLocaleString()} / رائیڈ`
+                    `Tap any open seat above · ${tripDirLabel} · ${pkgLabel} · PKR ${singleSeatPackageFare.toLocaleString()}`,
+                    `اوپر کوئی بھی خالی سیٹ منتخب کریں · ${tripDirLabel} · ${pkgLabel} · PKR ${singleSeatPackageFare.toLocaleString()}`
                   )
                 )
               ) : (
@@ -1662,7 +1809,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                         (openSeats[0]
                           ? `Seat ${openSeats[0].seat_number} (${getSeatPositionLabel(openSeats[0], totalSeats, lang)})`
                           : '1 Seat')}{' '}
-                      · PKR {totalSelectedFare.toLocaleString()}
+                      · {tripDirLabel} · {pkgLabel} · PKR {totalSelectedFare.toLocaleString()}
                     </p>
                   </div>
                 </div>

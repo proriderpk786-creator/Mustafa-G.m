@@ -23,6 +23,7 @@ import {
   DRIVER_HOME_STYLES,
   HOME_LAYOUTS,
   PASSENGER_HOME_STYLES,
+  USER_VISIBLE_THEMES,
   useTheme,
 } from '../../contexts/ThemeContext';
 import { DEFAULT_UI_CONTROLS } from '../../config/defaultConfig';
@@ -182,6 +183,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
       enabledPassengerHomeStyles: uiControls.enabledPassengerHomeStyles || ['classic', 'map_express', 'lite'],
       classicNavBarTone: uiControls.classicNavBarTone || 'glass',
       driverHomeStyle: uiControls.driverHomeStyle || 'general',
+      enabledDriverHomeStyles: uiControls.enabledDriverHomeStyles || ['general', 'lite', 'pro_express'],
       fleetStepLayout: uiControls.fleetStepLayout,
       timePickerLayout: uiControls.timePickerLayout,
       calendarLayout: uiControls.calendarLayout,
@@ -258,6 +260,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
         passengerHomeStyle: mergedControls.passengerHomeStyle || 'lite',
         enabledPassengerHomeStyles: mergedControls.enabledPassengerHomeStyles || ['classic', 'map_express', 'lite'],
         driverHomeStyle: mergedControls.driverHomeStyle || 'general',
+        enabledDriverHomeStyles: mergedControls.enabledDriverHomeStyles || ['general', 'lite', 'pro_express'],
         fleetStepLayout: mergedControls.fleetStepLayout,
         timePickerLayout: mergedControls.timePickerLayout,
         calendarLayout: mergedControls.calendarLayout,
@@ -631,16 +634,59 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           {DRIVER_HOME_STYLES.map((style) => {
+            const enabledList = Array.isArray(draftControls.enabledDriverHomeStyles) && draftControls.enabledDriverHomeStyles.length > 0
+              ? draftControls.enabledDriverHomeStyles
+              : (['general', 'lite', 'pro_express'] as const);
+            const isOn = enabledList.includes(style.id);
+            const isLastOn = isOn && enabledList.length <= 1;
             const active = (draftControls.driverHomeStyle || 'general') === style.id;
             return (
               <div
                 key={style.id}
                 className={`rounded-2xl border-2 p-4 transition-all flex flex-col justify-between gap-3 ${
-                  active
+                  !isOn
+                    ? 'border-zinc-200 bg-zinc-50/70 opacity-80'
+                    : active
                     ? 'border-ds-gold bg-amber-50/75 ring-2 ring-ds-gold/25'
                     : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-400'
                 }`}
               >
+                <div className="flex items-center justify-between gap-2 pb-1 border-b border-zinc-200/70">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wide text-amber-800">
+                    {tr(lang, style.badgeEn, style.badgeUr)}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isOn}
+                    disabled={saving || isLastOn}
+                    onClick={async () => {
+                      if (isLastOn) return;
+                      const nextEnabled = isOn
+                        ? enabledList.filter((id) => id !== style.id)
+                        : [...enabledList, style.id];
+                      const nextDefault = nextEnabled.includes(draftControls.driverHomeStyle || 'general')
+                        ? draftControls.driverHomeStyle || 'general'
+                        : nextEnabled[0];
+                      const nextControls: UiControlsConfig = {
+                        ...draftControls,
+                        enabledDriverHomeStyles: nextEnabled,
+                        driverHomeStyle: nextDefault,
+                      };
+                      setDraftControls(nextControls);
+                      await handleSaveAndApply(undefined, nextControls);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-colors cursor-pointer disabled:opacity-50 ${
+                      isOn
+                        ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
+                        : 'bg-zinc-200 border-zinc-300 text-zinc-700 hover:bg-zinc-300'
+                    }`}
+                  >
+                    <Power className="w-3 h-3" />
+                    <span>{isOn ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}</span>
+                  </button>
+                </div>
+
                 <div
                   onClick={() => updateField('driverHomeStyle', style.id)}
                   className="cursor-pointer space-y-3"
@@ -708,8 +754,8 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                       <span className="font-display font-extrabold text-sm text-ds-text">
                         {tr(lang, style.nameEn, style.nameUr)}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
-                        {tr(lang, style.badgeEn, style.badgeUr)}
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isOn ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-800'}`}>
+                        {isOn ? tr(lang, 'Visible', 'ظاہر') : tr(lang, 'Hidden', 'بند')}
                       </span>
                     </div>
                     <p className="text-[11.5px] text-zinc-600 leading-snug">
@@ -723,8 +769,12 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                     type="button"
                     disabled={saving}
                     onClick={async () => {
+                      const nextEnabled = enabledList.includes(style.id)
+                        ? [...enabledList]
+                        : [...enabledList, style.id];
                       const nextControls: UiControlsConfig = {
                         ...draftControls,
+                        enabledDriverHomeStyles: nextEnabled,
                         driverHomeStyle: style.id,
                       };
                       setDraftControls(nextControls);
@@ -740,7 +790,9 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                     <span>
                       {active
                         ? tr(lang, 'Active Globally · Re-Apply', 'پوری ایپ پر فعال · دوبارہ لاگو کریں')
-                        : tr(lang, 'Apply Globally Now', 'پوری ایپ پر ابھی لاگو کریں')}
+                        : isOn
+                        ? tr(lang, 'Apply Globally Now', 'پوری ایپ پر ابھی لاگو کریں')
+                        : tr(lang, 'Turn ON & Apply Now', 'آن کر کے ابھی لاگو کریں')}
                     </span>
                   </button>
                 </div>
@@ -750,7 +802,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
         </div>
       </div>
 
-      {/* 0. Global App Visual Themes (#1 - #7) with Live Preview Before Confirm */}
+      {/* 0. Global App Visual Themes (3 Core + 3 Colors) with Live Preview Before Confirm */}
       <div className="rounded-3xl border border-zinc-200 bg-white p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -758,8 +810,8 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
               <Palette className="w-5 h-5 text-ds-gold" />
               {tr(
                 lang,
-                '0. Global App Themes (#1–#7 · Passenger & Driver Modes)',
-                '0. گلوبل ایپ تھیمز (#1 تا #7 · پیسنجر اور ڈرائیور دونوں موڈز)'
+                '0. Global App Themes (Light, Golden, Dark + 3 Colors)',
+                '0. گلوبل ایپ تھیمز (لائٹ، گولڈن، ڈارک + 3 کلرز)'
               )}
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
@@ -775,8 +827,8 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {APP_THEMES.map((theme, idx) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {USER_VISIBLE_THEMES.map((theme, idx) => {
             const active = draftTheme === theme.id;
             return (
               <div

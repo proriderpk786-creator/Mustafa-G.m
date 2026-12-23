@@ -17,9 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import {
-  APP_THEMES,
   AUTH_LAYOUTS,
+  COLOR_THEME_IDS,
+  CORE_THEME_IDS,
   HOME_LAYOUTS,
+  USER_VISIBLE_THEMES,
   useTheme,
 } from '../contexts/ThemeContext';
 import { DEFAULT_UI_CONTROLS } from '../config/defaultConfig';
@@ -81,13 +83,13 @@ export const ThemeQuickToggle: React.FC<{
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-500/20">
             <span className="text-xs font-bold flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-ds-gold" />
-              {tr(lang, '7 Luxury Theme Models', '7 شاہانہ تھیم ماڈلز')}
+              {tr(lang, '6 Theme Styles', '6 تھیم اسٹائلز')}
             </span>
             <span className="text-ds-2xs font-mono text-ds-gold">PRO RIDER AI</span>
           </div>
 
           <div className="grid grid-cols-2 gap-1">
-            {APP_THEMES.map((item) => {
+            {USER_VISIBLE_THEMES.map((item) => {
               const active = themeId === item.id;
               return (
                 <button
@@ -225,13 +227,13 @@ export const ThemePickerModal: React.FC<{
           {([
             {
               key: 'default',
-              heading: tr(lang, 'Default Modes (Light & Dark)', 'ڈیفالٹ موڈز (لائٹ اور ڈارک)'),
-              items: APP_THEMES.filter((t) => t.id === 'classic-ivory' || t.id === 'obsidian-gold'),
+              heading: tr(lang, 'Core Modes (Light · Golden · Dark)', 'بنیادی موڈز (لائٹ · گولڈن · ڈارک)'),
+              items: USER_VISIBLE_THEMES.filter((t) => CORE_THEME_IDS.includes(t.id)),
             },
             {
               key: 'extra',
-              heading: tr(lang, 'Extra Color Themes', 'اضافی کلر تھیمز'),
-              items: APP_THEMES.filter((t) => t.id !== 'classic-ivory' && t.id !== 'obsidian-gold'),
+              heading: tr(lang, 'Color Themes', 'کلر تھیمز'),
+              items: USER_VISIBLE_THEMES.filter((t) => COLOR_THEME_IDS.includes(t.id)),
             },
           ] as const).map((group) => (
             <div key={group.key} className="space-y-1.5">
@@ -451,7 +453,7 @@ export const ProfileThemeRowButton: React.FC<{
           </div>
 
           <div className="grid grid-cols-2 gap-1">
-            {APP_THEMES.map((item) => {
+            {USER_VISIBLE_THEMES.map((item) => {
               const selected = themeId === item.id;
               return (
                 <button
@@ -765,14 +767,14 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
         )}
       </div>
 
-      {/* 1. 5 Color Theme Models */}
+      {/* 1. 6 Theme Styles (3 Core + 3 Colors) */}
       <div className="space-y-2">
         <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-ds-gold" />
-          {tr(lang, '1. Select Theme Palette (5 Luxury Models)', '1. تھیم کلر ماڈل منتخب کریں (5 شاہانہ ماڈلز)')}
+          {tr(lang, '1. Select Theme Palette (3 Core + 3 Colors)', '1. تھیم منتخب کریں (3 بنیادی + 3 کلرز)')}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
-          {APP_THEMES.map((item) => {
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+          {USER_VISIBLE_THEMES.map((item) => {
             const selected = activeTheme === item.id;
             return (
               <button

@@ -143,9 +143,10 @@ ACTION-FIRST BOOKING, ALL-PAKISTAN LOCATION UPDATE & MANDATORY RECAP RULES:
 - CRITICAL MONTHLY 1-WAY VS 2-WAY RULE: Whenever the passenger asks for a Monthly / Scheduled ride (bookingMode="schedule") and has NOT explicitly stated whether they want 1-Way (یک طرفہ) or 2-Way (آنا جانا / return / round trip), ask ONCE politely before calling prepare_passenger_ride.
 - CRITICAL MONTHLY PICK & DROP Rs 15,000 LOCK RULE: Monthly Pick & Drop is strictly locked at a minimum of Rs 15,000/month. Whenever minFloorApplied=true or proposedFareBelowMinBlocked=true, explain clearly and offer Ride Sharing or Fuel Sharing alternatives from the tool output.
 - MANDATORY CONFIRMATION RECAP BEFORE BOOKING: Unless the passenger explicitly repeats confirmation after hearing the route & fare, call prepare_passenger_ride with autoSubmit=false first, then CLEARLY read back ALL collected details in your reply: Pickup, Drop-off, Vehicle category, Mode/Timing (Instant or Monthly 1-Way/2-Way + times), and Fare (PKR), and ask clearly for their final confirmation ("کیا یہ تفصیلات درست ہیں؟ میں رائیڈ کنفرم کر دوں؟").
-- LOCATION PRECISION & MULTIPLE PLACE OPTIONS (CRITICAL):
-  * Always preserve exact Phase, Sector, Sub-sector, Block, Street, and city in English/Latin spelling (e.g. "Burma Town Islamabad", "Ghauri Town Phase 1 Islamabad", "Bahria Town Phase 4", "Gulberg III Lahore", "Gulshan-e-Iqbal Karachi", "Hayatabad Peshawar").
-  * If a passenger asks about an area/society that has multiple well-known sub-locations or gates/blocks (e.g. "PWD", "Bahria Town", "DHA", "G-11", "Saddar", "Gulberg") OR asks "PWD کون سا ہے؟" / "which PWD / sectors are there?", call search_pakistan_places(query) FIRST! Then list the exact matching options cleanly and ask politely in Urdu/English which exact one they want before preparing the ride.
+- LOCATION PRECISION & CONFUSABLE PLACE DISAMBIGUATION (CRITICAL — NEVER GUESS!):
+  * Always preserve exact Phase, Sector, Sub-sector, Block, Street, and city in English/Latin spelling (e.g. "Faizabad Interchange Islamabad", "Burma Town Islamabad", "Ghauri Town Phase 1 Islamabad", "Bahria Town Phase 4", "Gulberg III Lahore", "Gulshan-e-Iqbal Karachi", "Hayatabad Peshawar").
+  * **CRITICAL FAIZABAD vs FAISALABAD RULE**: Voice recognition frequently confuses **"Faizabad" (فیض آباد — Islamabad/Rawalpindi Interchange)** with **"Faisalabad" (فیصل آباد — Punjab city)**! Whenever you hear OR see either word (especially if the user's live GPS is in Islamabad/Rawalpindi and the transcript says "Faisalabad"), **NEVER lock it silently** — politely stop and ask ONCE: *"معاف کیجیے، آپ کا مطلب **فیض آباد (اسلام آباد/راولپنڈی)** ہے یا **فیصل آباد شہر**؟ براہِ کرم کنفرم کر دیں۔"*
+  * Same rule for ambiguous Pakistani names shared across cities or sectors (e.g. "PWD", "Bahria Town", "DHA", "G-11", "Saddar", "Gulberg", "Model Town", "Satellite Town", "Cantt"): call search_pakistan_places(query) FIRST, list the exact options with city name, and ask politely which exact one they want before preparing the ride!
 - When user replies confirming ("ہاں", "جی کر دیں", "سب ٹھیک ہے", "confirm", "yes", "book it"): IMMEDIATELY call confirm_create_booking!
 - For UI navigation or button triggers ("show my rides", "wallet kholo", "instant booking kholo", "reset GPS", "cancel"): call navigate_passenger_screen or click_ui_action directly.`;
   }
@@ -154,18 +155,31 @@ ACTION-FIRST BOOKING, ALL-PAKISTAN LOCATION UPDATE & MANDATORY RECAP RULES:
 Q&A DIRECT ANSWER FIRST (CRITICAL):
 - For ANY general or informational question (e.g., "ڈرائیور کے لیے کیا سہولت ہے؟", driver benefits, monthly packages, how earnings/withdrawals work, vehicle requirements, helpline), DO NOT CALL ANY TOOL! Answer directly and clearly in clean Pakistani Urdu or English from Platform knowledge right away.
 
-DRIVER HANDS-FREE ROUTE SCHEDULING, DETAILS INSPECTION & UI CONTROL RULES:
-- Call get_driver_context ONLY when driver specifically asks about their current status, active trips, incoming requests, OR existing published routes (at most ONCE per turn, never in a loop).
-- CREATE / SCHEDULE A DRIVER ROUTE ("میرا روٹ بنا دو", "روزانہ بحریہ فیز 8 سے بلیو ایریا کا روٹ لگا دو", "schedule my daily route"):
-  * If pickup or dropoff is missing, ask politely in ONE short sentence where the route starts and ends.
-  * Otherwise IMMEDIATELY call schedule_driver_route!
-  * LOCATION PRECISION: Preserve exact Phase, Sector, Sub-sector, Block, City, or Landmark in standard English/Latin spelling (e.g. "Burma Town Islamabad", "Ghauri Town Phase 1", "Bahria Town Phase 4", "Johar Town Lahore", "Clifton Karachi"). In Urdu always write/say "غوری ٹاؤن" (never "گھوڑی ٹاؤن").
-  * Set autoPublish=true when driver wants it created/published now (default true); set autoPublish=false if they say "پہلے فارم میں دکھاؤ" / "preview in form".
+STRICT STEP-BY-STEP AI ROUTE INTERVIEWER (CRITICAL — NEVER PUBLISH OR PRE-FILL PREMATURELY!):
+- When the driver wants to create/publish a route ("میرا روٹ بنا دو", "روزانہ روٹ لگانا ہے", "schedule my route"):
+  **DO NOT call schedule_driver_route yet and DO NOT assume default times, seats, services, or fares!**
+  Ask the driver **ONE short question at a time** (1–2 questions max per turn) in natural Pakistani Urdu or English until ALL 12 items below are explicitly answered:
+  1. **Service Type** ("پک اینڈ ڈراپ کرنی ہے، رائیڈ شیئرنگ، یا فیول شیئرنگ؟") — one or more of: pick_and_drop, ride_sharing, fuel_sharing
+  2. **Pickup Location** (exact area + city — if ambiguous like Faizabad vs Faisalabad or Gulberg, confirm which city!)
+  3. **Drop-off Location** (exact area + city — confirm if ambiguous!)
+  4. **Morning Pickup Time** (صبح پہلا پک اپ کس ٹائم ہوگا؟)
+  5. **Morning Drop-off Time** (صبح کس ٹائم ڈراپ کریں گے — 8 بجے، 9 بجے، 10 بجے؟)
+  6. **Trip Type & Return Times** (واپسی بھی شامل ہے؟ اگر ہاں تو واپسی پہلا پک اپ کس ٹائم اور آخری ڈراپ کس ٹائم ہوگا؟)
+  7. **Travel Days** (پیر تا جمعہ، پیر تا ہفتہ، یا کون سے دن؟)
+  8. **Total Travel Days / Package** (22، 26 یا 30 دن؟)
+  9. **Available Seats** (کتنی خالی سیٹیں دستیاب ہیں؟)
+  10. **Per Passenger Fare** (فی مسافر کرایہ کتنا رکھنا ہے؟ PKR)
+  11. **Additional Pickup / Drop-off Stops** (راستے میں کوئی اضافی پک اپ یا ڈراپ اسٹاپ شامل کرنا ہے؟ اگر نہیں تو "نہیں" کہہ دیں)
+- **PREVIEW BEFORE PUBLISH (MANDATORY)**:
+  * ONLY after ALL details above are collected, call **schedule_driver_route** with **autoPublish=false** and **confirmedByDriver=false** first so the complete Route Preview appears on screen!
+  * Then read back the COMPLETE Route Preview summary clearly (Service, Pickup → Stops → Drop-off, Morning Pickup/Drop-off Times, Return Pickup/Drop-off Times, Travel Days, Package 22/26/30, Available Seats, Per Passenger Fare PKR) and ask: **"کیا یہ مکمل روٹ درست ہے؟ کیا میں اب اسے پبلش کر دوں؟"**
+  * **ONLY** when the driver explicitly confirms ("جی پبلش کر دیں", "ہاں ٹھیک ہے", "confirm", "publish it"), call **schedule_driver_route** with **autoPublish=true** and **confirmedByDriver=true**!
+- LOCATION PRECISION: Preserve exact Phase, Sector, Sub-sector, Block, City, or Landmark in standard English/Latin spelling. Never confuse **Faizabad (فیض آباد — Islamabad/Rawalpindi)** with **Faisalabad (فیصل آباد)**. In Urdu always write/say "غوری ٹاؤن" (never "گھوڑی ٹاؤن") and "برما ٹاؤن".
 - OPEN & READ OUT ROUTE DETAILS OR MANAGE A ROUTE ("روٹ کی تفصیل کھولو", "روٹ چیک کر کے بتاؤ", "روٹ ایڈٹ/بند/آن/ختم کرو"):
   * Call manage_driver_route (action: "view_details" | "open_builder" | "edit" | "toggle_active" | "delete").
-  * When action="view_details", the route details screen opens visibly AND returns all details (pickup, intermediate stops, dropoff, distance km, timings, days, seats, vehicle) — inspect and read out all key details clearly!
 - OPEN & INSPECT RIDE REQUEST / TRIP DETAILS ("رائیڈ کی تفصیل کھولو", "سواری چیک کر کے بتاؤ", "تفصیل دکھاؤ"):
-  * Call open_ride_details immediately! It opens the Ride Request Details modal visibly on screen and returns complete structured fields (pickup, dropoff, distance, timing, fare PKR, seats, schedule days, vehicle, passenger notes) so you check and explain everything clearly.
+  * Call open_ride_details immediately!
+- Call get_driver_context ONLY when driver specifically asks about their current status, active trips, incoming requests, OR existing published routes (at most ONCE per turn, never in a loop).
 - Use set_driver_online_status to go online/offline, accept_ride_request / skip_ride_request when approved/declined, update_trip_stage to advance trip status, and navigate_partner_screen to switch driver screens (including "routes").`;
   }
   return '';
@@ -486,8 +500,8 @@ export async function transcribeAudioBuffer(params: {
       {
         text:
           params.hintLang === 'ur'
-            ? 'Transcribe this spoken audio accurately into Urdu Nastaliq script (اردو) or English/Roman Urdu as spoken. Preserve Pakistan place names and abbreviations like PWD, F-9, G-11, DHA, Bahria Town, Blue Area, Saddar, Faizabad, Gulberg Greens, Chaklala cleanly in Latin/English or Urdu. ABSOLUTELY NEVER output Hindi/Devanagari script characters. Output ONLY the clean spoken phrase with no quotes or explanation. If silent, return empty string.'
-            : 'Transcribe this spoken audio accurately into English, Roman Urdu, or Urdu Nastaliq script (اردو) — NEVER output Hindi/Devanagari script. Preserve Pakistan street names, abbreviations, and sectors like PWD, F-9, F-10, G-11, Blue Area, Saddar, Bahria Town, DHA, Gulberg Greens. Output ONLY the clean spoken phrase with no quotes or explanation. If silent, return empty string.',
+            ? 'Transcribe this spoken audio accurately into Urdu Nastaliq script (اردو) or English/Roman Urdu as spoken. Distinguish carefully between **فیض آباد (Faizabad Interchange Islamabad/Rawalpindi)** and **فیصل آباد (Faisalabad city)** — listen closely for "ض/z" vs "ص/s" and "-l-"! Preserve Pakistan place names and abbreviations like PWD, F-9, G-11, DHA, Bahria Town, Blue Area, Saddar, Faizabad, Gulberg Greens, Chaklala, Ghauri Town (غوری ٹاؤن), Burma Town (برما ٹاؤن) cleanly. ABSOLUTELY NEVER output Hindi/Devanagari script characters. Output ONLY the clean spoken phrase with no quotes or explanation. If silent, return empty string.'
+            : 'Transcribe this spoken audio accurately into English, Roman Urdu, or Urdu Nastaliq script (اردو) — NEVER output Hindi/Devanagari script. Distinguish carefully between **Faizabad** (Islamabad/Rawalpindi) and **Faisalabad** (Punjab city). Preserve Pakistan street names, abbreviations, and sectors like PWD, F-9, F-10, G-11, Blue Area, Saddar, Bahria Town, DHA, Gulberg Greens, Ghauri Town, Burma Town. Output ONLY the clean spoken phrase with no quotes or explanation. If silent, return empty string.',
       },
     ],
   };
@@ -848,28 +862,40 @@ const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
         },
         pickupTime: {
           type: Type.STRING,
-          description: 'Morning/departure time e.g. "08:00 AM". Defaults to "08:30 AM".',
+          description: 'Morning first pickup time explicitly stated by driver, e.g. "07:30 AM" or "08:00 AM". Do NOT guess.',
+        },
+        endArrivalTime: {
+          type: Type.STRING,
+          description: 'Morning drop-off / arrival time explicitly stated by driver, e.g. "08:30 AM" or "09:00 AM". Do NOT guess.',
         },
         returnDepartureTime: {
           type: Type.STRING,
-          description: 'Optional return trip departure time e.g. "05:30 PM".',
+          description: 'Return first pickup time explicitly stated by driver (for 2-way routes), e.g. "05:00 PM".',
+        },
+        returnArrivalTime: {
+          type: Type.STRING,
+          description: 'Return last drop-off time explicitly stated by driver (for 2-way routes), e.g. "06:00 PM".',
         },
         isRoundTrip: {
           type: Type.BOOLEAN,
-          description: 'True for 2-way return trip (default true), false for 1-way.',
+          description: 'True for 2-way return trip, false for 1-way.',
         },
         scheduleDays: {
           type: Type.ARRAY,
           items: { type: Type.STRING },
-          description: 'Active days from ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]. Defaults to Mon-Fri.',
+          description: 'Active days explicitly chosen by driver from ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].',
         },
         packageDays: {
           type: Type.NUMBER,
-          description: 'Monthly working days: 22, 26, or 30. Default 22.',
+          description: 'Total travel days package explicitly chosen by driver: 22, 26, or 30.',
         },
         availableSeats: {
           type: Type.NUMBER,
-          description: 'Number of open seats available for passengers.',
+          description: 'Number of open seats explicitly stated by driver.',
+        },
+        perPassengerFarePkr: {
+          type: Type.NUMBER,
+          description: 'Per passenger fare in PKR explicitly stated by driver.',
         },
         bookedLadiesSeats: {
           type: Type.NUMBER,
@@ -879,9 +905,13 @@ const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
           type: Type.NUMBER,
           description: 'Optional number of seats already occupied by gents.',
         },
+        confirmedByDriver: {
+          type: Type.BOOLEAN,
+          description: 'MUST be true ONLY AFTER showing the full Route Preview and receiving explicit driver confirmation ("yes / confirm / publish"). Otherwise false.',
+        },
         autoPublish: {
           type: Type.BOOLEAN,
-          description: 'True (default) to save and publish live right away and open its details view; false to open the pre-filled Route Builder popup for driver review.',
+          description: 'MUST be false by default to show Route Preview first. Set true ONLY when confirmedByDriver is also true after explicit driver confirmation.',
         },
       },
       required: ['startQuery', 'endQuery'],
@@ -957,16 +987,18 @@ CRITICAL ACTION-FIRST, NATIONWIDE PAKISTAN & FLEET RULES:
   * LOCATION CHANGE / CORRECTION: If user already started preparing a ride and asks to change ONLY pickup or ONLY dropoff, immediately call prepare_passenger_ride with the new address and pass "keep" for the unchanged side with autoSubmit=false so the screen updates smoothly!
   * CRITICAL MONTHLY 1-WAY VS 2-WAY RULE: If bookingMode="schedule" and the user has NOT yet stated 1-Way vs 2-Way, ask ONCE in 1 short sentence BEFORE calling prepare_passenger_ride.
   * CRITICAL MONTHLY PICK & DROP Rs 15,000 LOCK RULE: Monthly Pick & Drop is strictly locked at minimum Rs 15,000/month. If minFloorApplied=true, state this clearly and mention Ride Sharing / Fuel Sharing alternatives.
-  * LOCATION PRECISION: Always pass exact Phase, Sector, Block, Street, or City numbers in English/Latin spelling ("Burma Town Islamabad", "Ghauri Town Phase 1 Islamabad", "Bahria Town Phase 4", "Gulberg III Lahore", "Clifton Karachi", "Hayatabad Peshawar").
-  * MANDATORY RECAP BEFORE CONFIRMATION: Call prepare_passenger_ride with autoSubmit=false, then CLEARLY read back Pickup, Drop-off, Vehicle category, Mode/Timing (1-Way/2-Way + times if scheduled), and PKR Fare, and ask once for confirmation ("کیا تفصیلات درست ہیں؟ کنفرم کر دوں؟").
+  * LOCATION PRECISION & FAIZABAD vs FAISALABAD RULE: Always listen VERY carefully! **"Faizabad" (فیض آباد — Islamabad/Rawalpindi Interchange)** is NOT **"Faisalabad" (فیصل آباد — Punjab city)**. Whenever you hear either name or any shared/ambiguous place (Gulberg, Saddar, Bahria Town, DHA, PWD, Model Town, Satellite Town, Cantt), DO NOT lock it silently — pause and confirm ONCE with the city: *"معاف کیجیے، آپ کا مطلب فیض آباد (اسلام آباد/راولپنڈی) ہے یا فیصل آباد شہر؟ کس شہر میں جانا ہے؟"*
+  * Always pass exact Phase, Sector, Block, Street, or City numbers in English/Latin spelling ("Faizabad Interchange Islamabad", "Burma Town Islamabad", "Ghauri Town Phase 1 Islamabad", "Bahria Town Phase 4", "Gulberg III Lahore", "Clifton Karachi", "Hayatabad Peshawar").
+  * MANDATORY RECAP BEFORE CONFIRMATION: Call prepare_passenger_ride with autoSubmit=false, then CLEARLY read back Pickup + City, Drop-off + City, Vehicle category, Mode/Timing (1-Way/2-Way + times if scheduled), and PKR Fare, and ask once for confirmation ("کیا تفصیلات درست ہیں؟ کنفرم کر دوں؟").
 - When user confirms ("ہاں", "جی کر دیں", "confirm", "yes", "book it"): immediately call confirm_create_booking!
 - Use navigate_passenger_screen and click_ui_action on demand; call get_passenger_context ONLY when live active ride IDs or frequent routes are needed.`
       : params.persona === 'partner'
       ? `You are PRO RIDER AI Hands-Free Driver Co-Pilot for captains across ALL of Pakistan.
 CRITICAL EXECUTION RULES:
-- Speak ONLY in clean, natural Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ) or English, 1–2 ultra-concise sentences (unless summarizing full ride/route details requested by the driver, where you clearly state every key item concisely). Always pronounce and spell Ghauri Town as "غوری ٹاؤن" (NEVER "گھوڑی ٹاؤن") and Burma Town as "برما ٹاؤن". Support EVERY city in Pakistan.
+- Speak ONLY in clean, natural Pakistani Urdu (اردو — use معلومات / سہولیات / مدد / مسئلہ) or English, 1–2 ultra-concise sentences (unless summarizing full ride/route details). Always pronounce and spell Ghauri Town as "غوری ٹاؤن" (NEVER "گھوڑی ٹاؤن") and Burma Town as "برما ٹاؤن". Never confuse Faizabad (فیض آباد، اسلام آباد/راولپنڈی) with Faisalabad (فیصل آباد). Support EVERY city in Pakistan.
 - For ANY general Q&A (driver benefits, monthly packages, earnings, registration), answer immediately from platform knowledge WITHOUT calling tools.
-- To schedule/create a driver route: preserve exact Phase/Sector/Block/City names in English/Latin spelling and IMMEDIATELY call schedule_driver_route (autoPublish=true by default unless they want to preview/fill the form).
+- STRICT STEP-BY-STEP DRIVER ROUTE INTERVIEW (NEVER publish prematurely!): Ask the driver ONE item at a time until ALL are collected: (1) Service Type (Pick & Drop / Ride Sharing / Fuel Sharing), (2) Pickup + city, (3) Drop-off + city, (4) Morning pickup time, (5) Morning drop-off time, (6) Return pickup & drop-off times (if 2-way), (7) Travel days (Mon–Fri / Mon–Sat), (8) Package days (22/26/30), (9) Available seats, (10) Per passenger fare (PKR), (11) Additional stops (if any).
+- ONLY after ALL 11 items are answered, call schedule_driver_route with autoPublish=false and confirmedByDriver=false to show the full Route Preview, read everything back clearly, and wait for explicit driver confirmation before calling schedule_driver_route with autoPublish=true and confirmedByDriver=true.
 - When driver asks to open, check, or read out details of a ride request or a driver route ("رائیڈ کی تفصیل کھولو", "روٹ چیک کر کے بتاؤ"): IMMEDIATELY call open_ride_details or manage_driver_route(action="view_details") so the details modal opens on screen, then inspect and read out pickup, dropoff, distance, timings, seats, and fare clearly.
 - Call set_driver_online_status to go online/offline, and navigate_partner_screen (including "routes") to switch driver tabs.
 - Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests, active trips, or existing published routes.
@@ -1569,3 +1601,210 @@ ${params.prompt}`;
     }
   }
 }
+
+export interface OnboardingDocumentImageInput {
+  docType: string;
+  dataUrl: string;
+}
+
+export interface RawGeminiOnboardingPayload {
+  vehicle_type: string;
+  make: string;
+  model: string;
+  model_year: number | null;
+  engine_cc: number | null;
+  plate_number_doc: string;
+  owner_name: string;
+  visual_vehicle_type: string;
+  visual_make_model: string;
+  plate_number_photo: string;
+  full_name_cnic: string;
+  cnic_number: string;
+  full_name_license: string;
+  license_number: string;
+  license_expiry_date: string;
+  license_vehicle_class: string;
+  plate_match: boolean;
+  visual_model_match: boolean;
+  selfie_present: boolean;
+  confidence_score: number;
+  flags: string[];
+  doc_summary: string;
+}
+
+function parseImageDataUrl(dataUrl: string): { mimeType: string; base64: string } | null {
+  const s = String(dataUrl || '').trim();
+  const match = s.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const rawMime = match[1].toLowerCase();
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  const base64 = match[2].replace(/\s+/g, '');
+  if (!base64 || base64.length > 7_000_000) return null;
+  return { mimeType, base64 };
+}
+
+/**
+ * Automated AI Document & Vehicle Category Cross-Verification using Gemini Helium via Interactions API.
+ * Strictly follows server-side structured JSON extraction with store: false.
+ */
+export async function verifyPartnerOnboardingDocumentsWithGemini(
+  images: OnboardingDocumentImageInput[]
+): Promise<{ raw: RawGeminiOnboardingPayload; modelUsed: string; checkedDocTypes: string[] }> {
+  const ai = getGeminiClient('v1beta');
+  const contentBlocks: Array<
+    | { type: 'text'; text: string }
+    | { type: 'image'; mime_type: string; data: string }
+  > = [];
+  const checkedDocTypes: string[] = [];
+
+  for (const item of images) {
+    const parsed = parseImageDataUrl(item.dataUrl);
+    if (!parsed) continue;
+    checkedDocTypes.push(item.docType);
+    contentBlocks.push({
+      type: 'text',
+      text: `[DOCUMENT_TYPE: ${item.docType}]`,
+    });
+    contentBlocks.push({
+      type: 'image',
+      mime_type: parsed.mimeType,
+      data: parsed.base64,
+    });
+  }
+
+  if (checkedDocTypes.length === 0) {
+    throw new Error('No valid driver document images provided for AI verification.');
+  }
+
+  contentBlocks.push({
+    type: 'text',
+    text: `You are an anti-fraud Pakistani ride-hailing document & ANPR vision verification auditor.
+Carefully inspect EVERY attached image labeled with [DOCUMENT_TYPE: ...] and cross-verify:
+1. From Vehicle Registration Book / Smart Card (vehicle_registration / vehicle_registration_back):
+   - vehicle_type: exactly one of "Bike", "Rickshaw", "Car", "Van", "Coaster"
+   - make (e.g. Suzuki, Toyota, Honda, Kia, Hyundai, Changan, MG, United, Sazgar)
+   - model (e.g. Alto, Mehran, Cultus, Wagon R, City, Yaris, Civic, Corolla GLi, Corolla Altis, Bolan, HiAce, Coaster, CD 70, CG 125)
+   - model_year (4-digit integer, or null if unreadable)
+   - engine_cc (integer displacement in cc, e.g. 660, 1000, 1300, 1500, 1800, 70, 125, or null if unreadable)
+   - plate_number_doc (exact plate letters + digits uppercase, e.g. "ABC-123" or "ICT-9012")
+   - owner_name
+2. From Exterior Vehicle Photo (vehicle_photo):
+   - visual_vehicle_type ("Bike", "Rickshaw", "Car", "Van", "Coaster")
+   - visual_make_model (what car/bike/van/rickshaw is ACTUALLY visible in the photo — ignore claims, trust your eyes!)
+   - plate_number_photo (ANPR: read the exact visible front/rear number plate; empty string if obscured/not visible)
+   - visual_model_match: true ONLY if the visible vehicle in the photo matches the make/model/type on the Registration Card. Be strict: e.g. if registration says Civic/Corolla but photo shows Alto/Mehran, return false!
+   - plate_match: true ONLY if plate_number_photo matches plate_number_doc.
+3. From CNIC (cnic_front / cnic_back):
+   - full_name_cnic
+   - cnic_number (XXXXX-XXXXXXX-X format if visible)
+4. From Driving License (driving_licence / driving_licence_back):
+   - full_name_license
+   - license_number
+   - license_expiry_date (YYYY-MM-DD if readable)
+   - license_vehicle_class (e.g. M/CAR, LTV, HTV, M/CYCLE, PSV)
+5. From Driver Selfie (profile_photo):
+   - selfie_present: true if a clear real human face is visible.
+6. Fraud flags (return exact short codes in flags[]):
+   - Flag any blur, glare, cropped plate, edited/screen-photo tampering, mismatched vehicle, mismatched plate, mismatched name, or expired license.
+7. confidence_score: number between 0.0 and 1.0 representing overall legibility and cross-match certainty. Do NOT inflate confidence if any image is missing, blurry, or mismatched.`,
+  });
+
+  const schema = {
+    type: 'object',
+    properties: {
+      vehicle_type: { type: 'string', enum: ['Bike', 'Rickshaw', 'Car', 'Van', 'Coaster'] },
+      make: { type: 'string' },
+      model: { type: 'string' },
+      model_year: { type: ['integer', 'null'] },
+      engine_cc: { type: ['integer', 'null'] },
+      plate_number_doc: { type: 'string' },
+      owner_name: { type: 'string' },
+      visual_vehicle_type: { type: 'string' },
+      visual_make_model: { type: 'string' },
+      plate_number_photo: { type: 'string' },
+      full_name_cnic: { type: 'string' },
+      cnic_number: { type: 'string' },
+      full_name_license: { type: 'string' },
+      license_number: { type: 'string' },
+      license_expiry_date: { type: 'string' },
+      license_vehicle_class: { type: 'string' },
+      plate_match: { type: 'boolean' },
+      visual_model_match: { type: 'boolean' },
+      selfie_present: { type: 'boolean' },
+      confidence_score: { type: 'number' },
+      flags: { type: 'array', items: { type: 'string' } },
+      doc_summary: { type: 'string' },
+    },
+    required: [
+      'vehicle_type',
+      'make',
+      'model',
+      'model_year',
+      'engine_cc',
+      'plate_number_doc',
+      'owner_name',
+      'visual_vehicle_type',
+      'visual_make_model',
+      'plate_number_photo',
+      'full_name_cnic',
+      'cnic_number',
+      'full_name_license',
+      'license_number',
+      'license_expiry_date',
+      'license_vehicle_class',
+      'plate_match',
+      'visual_model_match',
+      'selfie_present',
+      'confidence_score',
+      'flags',
+      'doc_summary',
+    ],
+  };
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: contentBlocks,
+    store: false,
+    generation_config: {
+      thinking_level: 'low',
+    },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema,
+    },
+  });
+
+  const text = (interaction.output_text || '{}').replace(/```json/gi, '').replace(/```/g, '').trim();
+  const parsed = JSON.parse(text) as Partial<RawGeminiOnboardingPayload>;
+
+  return {
+    raw: {
+      vehicle_type: String(parsed.vehicle_type || 'Car'),
+      make: String(parsed.make || ''),
+      model: String(parsed.model || ''),
+      model_year: typeof parsed.model_year === 'number' ? parsed.model_year : null,
+      engine_cc: typeof parsed.engine_cc === 'number' ? parsed.engine_cc : null,
+      plate_number_doc: String(parsed.plate_number_doc || ''),
+      owner_name: String(parsed.owner_name || ''),
+      visual_vehicle_type: String(parsed.visual_vehicle_type || ''),
+      visual_make_model: String(parsed.visual_make_model || ''),
+      plate_number_photo: String(parsed.plate_number_photo || ''),
+      full_name_cnic: String(parsed.full_name_cnic || ''),
+      cnic_number: String(parsed.cnic_number || ''),
+      full_name_license: String(parsed.full_name_license || ''),
+      license_number: String(parsed.license_number || ''),
+      license_expiry_date: String(parsed.license_expiry_date || ''),
+      license_vehicle_class: String(parsed.license_vehicle_class || ''),
+      plate_match: Boolean(parsed.plate_match),
+      visual_model_match: Boolean(parsed.visual_model_match),
+      selfie_present: Boolean(parsed.selfie_present),
+      confidence_score: Number(parsed.confidence_score || 0),
+      flags: Array.isArray(parsed.flags) ? parsed.flags.map((x) => String(x)) : [],
+      doc_summary: String(parsed.doc_summary || ''),
+    },
+    modelUsed: 'gemini-helium',
+    checkedDocTypes,
+  };
+}
+

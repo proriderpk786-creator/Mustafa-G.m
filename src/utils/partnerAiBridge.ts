@@ -14,6 +14,7 @@ export interface PartnerRoutePrefillDraft {
   isRoundTrip: boolean;
   scheduleDays: string[];
   packageDays: number;
+  perPassengerFarePkr?: number;
   serviceTypes: PartnerRouteRideServiceId[];
   totalSeats: number;
   seats: DriverRouteSeat[];

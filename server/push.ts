@@ -79,6 +79,13 @@ export function savePushSubscription(input: PushSubInput): void {
   const p256dh = String(input.keys?.p256dh || '').trim();
   const auth = String(input.keys?.auth || '').trim();
   if (!endpoint || !p256dh || !auth || !input.userId) return;
+  if (endpoint.length > 2048 || p256dh.length > 512 || auth.length > 256) return;
+  try {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol !== 'https:') return;
+  } catch {
+    return;
+  }
 
   const latVal =
     Number.isFinite(Number(input.lat)) && Math.abs(Number(input.lat)) > 0.001
@@ -199,11 +206,21 @@ export interface PushNotificationPayload {
   callType?: 'in_app_call' | 'ride_dispatch';
 }
 
+function sanitizePushTopic(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = String(raw)
+    .replace(/[^A-Za-z0-9\-_]/g, '')
+    .slice(0, 32);
+  return cleaned || undefined;
+}
+
 async function deliverToRow(
   sub: { id: string; endpoint: string; p256dh: string; auth: string },
   payload: PushNotificationPayload
-): Promise<boolean> {
+): Promise<{ ok: boolean; pruned: boolean }> {
   ensureVapidReady();
+  const isUrgent = payload.urgent !== false;
+  const topic = sanitizePushTopic(payload.tag || (payload.bookingId ? `pr-${payload.bookingId}` : undefined));
   try {
     await webpush.sendNotification(
       {
@@ -213,13 +230,25 @@ async function deliverToRow(
           auth: sub.auth,
         },
       },
-      JSON.stringify(payload),
+      JSON.stringify({
+        ...payload,
+        priority: isUrgent ? 'high' : 'normal',
+        androidPriority: isUrgent ? 'high' : 'normal',
+        apnsPriority: isUrgent ? 10 : 5,
+        sentAtMs: Date.now(),
+      }),
       {
-        TTL: payload.urgent === false ? 120 : 45,
-        urgency: payload.urgent === false ? 'normal' : 'high',
+        TTL: isUrgent ? 60 : 300,
+        urgency: isUrgent ? 'high' : 'normal',
+        timeout: 8000,
+        ...(topic ? { topic } : {}),
+        headers: {
+          Urgency: isUrgent ? 'high' : 'normal',
+          ...(topic ? { Topic: topic } : {}),
+        },
       }
     );
-    return true;
+    return { ok: true, pruned: false };
   } catch (err: any) {
     const statusCode = Number(err?.statusCode || 0);
     if (statusCode === 404 || statusCode === 410) {
@@ -228,9 +257,22 @@ async function deliverToRow(
       } catch {
         // ignore
       }
+      return { ok: false, pruned: true };
     }
-    return false;
+    return { ok: false, pruned: false };
   }
+}
+
+const PUSH_BATCH_CONCURRENCY = 20;
+
+async function runInBatches<T, R>(items: T[], batchSize: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    const settled = await Promise.all(chunk.map(worker));
+    results.push(...settled);
+  }
+  return results;
 }
 
 export async function sendPushToUser(
@@ -247,8 +289,83 @@ export async function sendPushToUser(
     .all(userId, role) as Array<{ id: string; endpoint: string; p256dh: string; auth: string }>;
 
   if (rows.length === 0) return 0;
-  const results = await Promise.all(rows.map((r) => deliverToRow(r, payload)));
-  return results.filter(Boolean).length;
+  const results = await runInBatches(rows, PUSH_BATCH_CONCURRENCY, (r) => deliverToRow(r, payload));
+  return results.filter((r) => r.ok).length;
+}
+
+export function getPushSubscriptionStats() {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT role, COUNT(*) AS total, SUM(CASE WHEN is_online = 1 AND is_logged_in = 1 THEN 1 ELSE 0 END) AS online_count
+         FROM push_subscriptions
+         WHERE notify_push = 1
+         GROUP BY role`
+      )
+      .all() as Array<{ role: string; total: number; online_count: number }>;
+    const byRole: Record<string, { total: number; online: number }> = {
+      partner: { total: 0, online: 0 },
+      passenger: { total: 0, online: 0 },
+      admin: { total: 0, online: 0 },
+    };
+    let grandTotal = 0;
+    for (const r of rows) {
+      byRole[r.role] = { total: Number(r.total || 0), online: Number(r.online_count || 0) };
+      grandTotal += Number(r.total || 0);
+    }
+    return { grandTotal, byRole };
+  } catch {
+    return {
+      grandTotal: 0,
+      byRole: {
+        partner: { total: 0, online: 0 },
+        passenger: { total: 0, online: 0 },
+        admin: { total: 0, online: 0 },
+      },
+    };
+  }
+}
+
+export async function sendPushBroadcastAll(params: {
+  title: string;
+  body: string;
+  url?: string;
+  targetRole?: 'all' | 'partner' | 'passenger';
+  urgent?: boolean;
+}): Promise<{ targeted: number; sent: number; failed: number; pruned: number }> {
+  const targetRole = params.targetRole || 'all';
+  const rows = (
+    targetRole === 'all'
+      ? db
+          .prepare(`SELECT id, endpoint, p256dh, auth, role FROM push_subscriptions WHERE notify_push = 1`)
+          .all()
+      : db
+          .prepare(`SELECT id, endpoint, p256dh, auth, role FROM push_subscriptions WHERE notify_push = 1 AND role = ?`)
+          .all(targetRole)
+  ) as Array<{ id: string; endpoint: string; p256dh: string; auth: string; role: string }>;
+
+  if (rows.length === 0) {
+    return { targeted: 0, sent: 0, failed: 0, pruned: 0 };
+  }
+
+  const tag = `prorider-bcast-${Date.now()}`;
+  const results = await runInBatches(rows, PUSH_BATCH_CONCURRENCY, (row) =>
+    deliverToRow(row, {
+      title: params.title,
+      body: params.body,
+      tag,
+      url: params.url || (row.role === 'partner' ? '/?portal=partner' : '/?portal=passenger'),
+      urgent: params.urgent !== false,
+      playSound: true,
+      callAlertEnabled: false,
+    })
+  );
+
+  const sent = results.filter((r) => r.ok).length;
+  const pruned = results.filter((r) => r.pruned).length;
+  const failed = results.length - sent;
+  console.log(`[PUSH] broadcast role=${targetRole} targeted=${rows.length} sent=${sent} failed=${failed} pruned=${pruned}`);
+  return { targeted: rows.length, sent, failed, pruned };
 }
 
 export async function sendPushToPartnerDispatch(
@@ -322,11 +439,25 @@ export async function sendPushToPartnerDispatch(
   const pickupLabel = String(booking.pickup_address || 'Pickup').slice(0, 48);
   const dropoffLabel = String(booking.dropoff_address || 'Dropoff').slice(0, 48);
 
+  let broadcastAllRides = true;
+  try {
+    const uiCtrlRaw = getSetting('ui_controls_json');
+    if (uiCtrlRaw) {
+      const parsedCtrl = JSON.parse(uiCtrlRaw);
+      if (parsedCtrl && parsedCtrl.broadcastAllRidesToAllDrivers === false) {
+        broadcastAllRides = false;
+      }
+    }
+  } catch {
+    // default true
+  }
+
   const rankedEligible = rows
     .filter((row) => {
       if (row.user_status === 'suspended' || ['rejected', 'suspended'].includes(row.verification_status || '')) {
         return false;
       }
+      if (broadcastAllRides) return true;
       const driverCat = row.prof_cat_id || row.sub_cat_id || '';
       const driverVeh = row.prof_veh_name || row.sub_veh_name || '';
       return isRideEligibleForPartner({
@@ -371,14 +502,15 @@ export async function sendPushToPartnerDispatch(
       : 10
     : 0;
 
-  for (const item of rankedEligible) {
+  const startedMs = Date.now();
+  const results = await runInBatches(rankedEligible, PUSH_BATCH_CONCURRENCY, async (item) => {
     const { row, distKm } = item;
     const isOnlineAndLoggedIn =
       row.sub_is_logged_in === 1 && (row.prof_is_online === 1 || row.sub_is_online === 1);
     const distBadge = distKm !== null ? `${distKm} km` : isPickAndDrop ? 'پک اینڈ ڈراپ' : 'نئی رائیڈ';
 
     if (isOnlineAndLoggedIn) {
-      const ok = await deliverToRow(row, {
+      const res = await deliverToRow(row, {
         title: isPickAndDrop
           ? `📅 نئی پک اینڈ ڈراپ رائیڈ (${distBadge}) · Rs. ${fareLabel}`
           : `🔔 نئی رائیڈ (${distBadge}) · Rs. ${fareLabel}`,
@@ -391,28 +523,39 @@ export async function sendPushToPartnerDispatch(
         playSound: callAlertEnabled,
         callAlertEnabled,
         ringDurationSec,
+        callType: 'ride_dispatch',
       });
-      if (ok) sentOnline += 1;
-    } else {
-      const ok = await deliverToRow(row, {
-        title: isPickAndDrop
-          ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${fareLabel}`
-          : distKm !== null
-          ? `🚗 نئی رائیڈز آپ کے ${distKm} km میں دستیاب ہیں`
-          : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${fareLabel}`,
-        body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر قبول کریں`,
-        tag: `prorider-offline-ride-${booking.id}`,
-        url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
-        bookingId: booking.id,
-        urgent: true,
-        isOfflineNotice: true,
-        playSound: callAlertEnabled,
-        callAlertEnabled,
-        ringDurationSec,
-      });
-      if (ok) sentOffline += 1;
+      return { isOnline: true, ok: res.ok };
     }
+
+    const res = await deliverToRow(row, {
+      title: isPickAndDrop
+        ? `📅 پک اینڈ ڈراپ رائیڈ دستیاب ہے · Rs. ${fareLabel}`
+        : distKm !== null
+        ? `🚗 نئی رائیڈز آپ کے ${distKm} km میں دستیاب ہیں`
+        : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${fareLabel}`,
+      body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر قبول کریں`,
+      tag: `prorider-offline-ride-${booking.id}`,
+      url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
+      bookingId: booking.id,
+      urgent: true,
+      isOfflineNotice: true,
+      playSound: callAlertEnabled,
+      callAlertEnabled,
+      ringDurationSec,
+      callType: 'ride_dispatch',
+    });
+    return { isOnline: false, ok: res.ok };
+  });
+
+  for (const r of results) {
+    if (!r.ok) continue;
+    if (r.isOnline) sentOnline += 1;
+    else sentOffline += 1;
   }
 
+  console.log(
+    `[PUSH] dispatch booking=${booking.id} eligible=${eligibleDrivers} sentOnline=${sentOnline} sentOffline=${sentOffline} elapsedMs=${Date.now() - startedMs}`
+  );
   return { sentOnline, sentOffline, eligibleDrivers };
 }

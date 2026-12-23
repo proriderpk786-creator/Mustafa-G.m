@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import { AnimatePresence, motion } from 'motion/react';
 import { VirtualWindowList } from '../../components/VirtualList';
 import {
@@ -74,7 +75,8 @@ import {
   type IncomingCallPayload,
 } from '../../components/SecureCallAndChatModal';
 import { StreetMap, type MapFocusTarget } from '../../components/StreetMap';
-import { useFirebase } from '../../contexts/FirebaseContext';
+import { mapAvailableRideToBooking, useFirebase } from '../../contexts/FirebaseContext';
+import { db } from '../../firebase';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trBookingStatus, trPaymentStatus, trService } from '../../i18n/translations';
@@ -159,7 +161,7 @@ function getPassengerAvatar(seed?: string): string {
   return PASSENGER_AVATARS[idx];
 }
 
-type CategoryFilterKey = 'all' | 'instant' | 'pick_and_drop' | 'ride_sharing' | 'fuel_sharing';
+type CategoryFilterKey = 'all' | 'instant' | 'pick_and_drop';
 
 export const PartnerRequestsView: React.FC<{
   lang?: Language;
@@ -211,6 +213,7 @@ export const PartnerRequestsView: React.FC<{
   onLogout?: () => void;
   onOpenQrScanner?: () => void;
   onSwitchToPassenger?: () => void;
+  suppressLocalIncomingHud?: boolean;
 }> = ({
   lang = 'en',
   config = null,
@@ -256,8 +259,13 @@ export const PartnerRequestsView: React.FC<{
   onLogout,
   onOpenQrScanner,
   onSwitchToPassenger,
+  suppressLocalIncomingHud = false,
 }) => {
-  const effectivelyBusy = Boolean(isBusy || activeInstantTrips.length > 0 || activeMonthlyTrips.length > 0);
+  const { uiControls, isDark, driverHomeStyle } = useTheme();
+  const hasOnRoadMonthlyTrip = activeMonthlyTrips.some((tItem) =>
+    ['on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+  );
+  const effectivelyBusy = Boolean(isBusy || activeInstantTrips.length > 0 || hasOnRoadMonthlyTrip);
   const [detailsRequest, setDetailsRequest] = useState<Booking | null>(null);
   const [detailsCustomOfferOpen, setDetailsCustomOfferOpen] = useState(false);
   useEffect(() => {
@@ -299,6 +307,71 @@ export const PartnerRequestsView: React.FC<{
       window.removeEventListener('prorider-live-voice-state', onVoiceState as EventListener);
       unsubRideDetails();
     };
+  }, []);
+
+  const requestsRef = useRef<Booking[]>(requests);
+  requestsRef.current = requests;
+
+  // Open exact ride details modal when driver taps a notification or deep-link
+  useEffect(() => {
+    const openRideById = async (rawRideId?: string | null) => {
+      const targetId = String(rawRideId || '').trim();
+      if (!targetId) return;
+      try {
+        sessionStorage.removeItem('pr_pending_open_ride_id');
+      } catch {
+        // ignore
+      }
+      const inList = requestsRef.current.find((r) => r.id === targetId);
+      if (inList) {
+        setDetailsRequest(inList);
+        return;
+      }
+      try {
+        const snap = await getDoc(doc(db, 'available_rides', targetId));
+        if (snap.exists()) {
+          const mapped = mapAvailableRideToBooking(snap.data() as any);
+          if (mapped && mapped.id) {
+            setDetailsRequest(mapped);
+            return;
+          }
+        }
+      } catch {
+        // ignore Firestore read fallback error
+      }
+      try {
+        const apiRes = await apiRequest<{ requests?: Booking[] }>('/api/partner/requests', {
+          role: 'partner',
+          timeoutMs: 4500,
+        });
+        const match = Array.isArray(apiRes?.requests)
+          ? apiRes.requests.find((r) => r.id === targetId)
+          : undefined;
+        if (match) {
+          setDetailsRequest(match);
+        }
+      } catch {
+        // ignore API fallback error
+      }
+    };
+
+    try {
+      const pendingId = sessionStorage.getItem('pr_pending_open_ride_id');
+      if (pendingId) {
+        void openRideById(pendingId);
+      }
+    } catch {
+      // ignore
+    }
+
+    const onOpenRideDetails = (ev: Event) => {
+      const rideId = (ev as CustomEvent<{ rideId?: string }>)?.detail?.rideId;
+      if (rideId) {
+        void openRideById(rideId);
+      }
+    };
+    window.addEventListener('pr:open-partner-ride-details', onOpenRideDetails);
+    return () => window.removeEventListener('pr:open-partner-ride-details', onOpenRideDetails);
   }, []);
 
   // Pillar 4 (Intelligent Driver Fatigue Assistant) + Masked In-App Comm in Active Ride Overlay
@@ -414,6 +487,8 @@ export const PartnerRequestsView: React.FC<{
   }, []);
 
   useEffect(() => {
+    if (suppressLocalIncomingHud) return;
+    const broadcastAllRides = uiControls?.broadcastAllRidesToAllDrivers !== false;
     if (
       isCallAlertActive &&
       effectiveRingSec > 0 &&
@@ -422,16 +497,17 @@ export const PartnerRequestsView: React.FC<{
       instantOptIn &&
       incomingRideNotice &&
       incomingRideNotice.booking_mode === 'go_now' &&
-      isRideEligibleForPartner({
-        bookingMode: incomingRideNotice.booking_mode,
-        serviceType: incomingRideNotice.service_type,
-        rideCategoryId: incomingRideNotice.vehicle_category_id,
-        rideCategoryName: incomingRideNotice.vehicle_category_name,
-        partnerCategoryId: profile.vehicle_category_id,
-        partnerVehicleName: profile.vehicle_name,
-        allowUncategorizedForOpenPickAndDrop: true,
-        partnerAcceptLowerCategories: profile.accept_lower_categories !== 0,
-      }) &&
+      (broadcastAllRides ||
+        isRideEligibleForPartner({
+          bookingMode: incomingRideNotice.booking_mode,
+          serviceType: incomingRideNotice.service_type,
+          rideCategoryId: incomingRideNotice.vehicle_category_id,
+          rideCategoryName: incomingRideNotice.vehicle_category_name,
+          partnerCategoryId: profile.vehicle_category_id,
+          partnerVehicleName: profile.vehicle_name,
+          allowUncategorizedForOpenPickAndDrop: true,
+          partnerAcceptLowerCategories: profile.accept_lower_categories !== 0,
+        })) &&
       !isInstantBookingExpired(incomingRideNotice) &&
       !ringedRideIdsRef.current.has(incomingRideNotice.id) &&
       (!negotiationRide || negotiationRide.id !== incomingRideNotice.id)
@@ -450,21 +526,25 @@ export const PartnerRequestsView: React.FC<{
     profile.accept_lower_categories,
     instantOptIn,
     effectiveRingSec,
+    uiControls?.broadcastAllRidesToAllDrivers,
   ]);
 
-  // Dismiss incoming call overlay if expired, taken, busy, or vehicle category mismatches
+  // Dismiss incoming call overlay if expired, taken, busy, or (when broadcast is OFF) vehicle category mismatches
   useEffect(() => {
     if (!negotiationRide) return;
-    const categoryMatches = isRideEligibleForPartner({
-      bookingMode: negotiationRide.booking_mode,
-      serviceType: negotiationRide.service_type,
-      rideCategoryId: negotiationRide.vehicle_category_id,
-      rideCategoryName: negotiationRide.vehicle_category_name,
-      partnerCategoryId: profile.vehicle_category_id,
-      partnerVehicleName: profile.vehicle_name,
-      allowUncategorizedForOpenPickAndDrop: true,
-      partnerAcceptLowerCategories: profile.accept_lower_categories !== 0,
-    });
+    const broadcastAllRides = uiControls?.broadcastAllRidesToAllDrivers !== false;
+    const categoryMatches =
+      broadcastAllRides ||
+      isRideEligibleForPartner({
+        bookingMode: negotiationRide.booking_mode,
+        serviceType: negotiationRide.service_type,
+        rideCategoryId: negotiationRide.vehicle_category_id,
+        rideCategoryName: negotiationRide.vehicle_category_name,
+        partnerCategoryId: profile.vehicle_category_id,
+        partnerVehicleName: profile.vehicle_name,
+        allowUncategorizedForOpenPickAndDrop: true,
+        partnerAcceptLowerCategories: profile.accept_lower_categories !== 0,
+      });
     if (
       !isCallAlertActive ||
       effectivelyBusy ||
@@ -488,11 +568,12 @@ export const PartnerRequestsView: React.FC<{
     nowMs,
     incomingRideNotice,
     onDismissIncomingNotice,
+    uiControls?.broadcastAllRidesToAllDrivers,
   ]);
 
   // Configurable incoming call notification duration (default 10s; admin ON/OFF + 5s/10s/15s/20s)
   useEffect(() => {
-    if (!isCallAlertActive || effectiveRingSec <= 0 || effectivelyBusy || !negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
+    if (suppressLocalIncomingHud || !isCallAlertActive || effectiveRingSec <= 0 || effectivelyBusy || !negotiationRide || profile.is_online !== 1 || !instantOptIn) return;
     const activeRideId = negotiationRide.id;
     const durationSec = effectiveRingSec;
     setRingSecondsLeft(durationSec);
@@ -546,7 +627,6 @@ export const PartnerRequestsView: React.FC<{
   const [previewRoute, setPreviewRoute] = useState<RouteResult | null>(null);
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const toast = useToast();
-  const { uiControls, isDark, driverHomeStyle } = useTheme();
   const proDrawerSwipeYRef = useRef<number | null>(null);
 
   useInAppBackHandler(menuOpen, () => {
@@ -745,40 +825,58 @@ export const PartnerRequestsView: React.FC<{
     });
   }, [requests, feedScope]);
 
+  const broadcastAllRides = uiControls?.broadcastAllRidesToAllDrivers !== false;
   const visibleRequests = React.useMemo(() => {
     const seen = new Set<string>();
     const list: Booking[] = [];
     for (const r of scopeFilteredSource) {
       if (!r?.id || seen.has(r.id) || locallySkippedIds.includes(r.id) || isRidePurged(r, nowMs)) continue;
-      const rCat = normalizeFleetCategoryId(r.vehicle_category_id, r.vehicle_category_name);
-      if (partnerCanonicalCategory && rCat && rCat === partnerCanonicalCategory) {
-        seen.add(r.id);
-        list.push(r);
+      if (!broadcastAllRides) {
+        const eligible = isRideEligibleForPartner({
+          bookingMode: r.booking_mode,
+          serviceType: r.service_type,
+          rideCategoryId: r.vehicle_category_id,
+          rideCategoryName: r.vehicle_category_name,
+          partnerCategoryId: profile.vehicle_category_id,
+          partnerVehicleName: profile.vehicle_name,
+          allowUncategorizedForOpenPickAndDrop: true,
+          partnerAcceptLowerCategories: profile.accept_lower_categories !== 0,
+        });
+        if (!eligible) continue;
       }
-    }
-    if (list.length === 0) {
-      for (const r of scopeFilteredSource) {
-        if (!r?.id || seen.has(r.id) || locallySkippedIds.includes(r.id) || isRidePurged(r, nowMs)) continue;
-        seen.add(r.id);
-        list.push(r);
-      }
+      seen.add(r.id);
+      list.push(r);
     }
     return list.sort((a, b) => {
       if (Boolean(a.is_priority_for_me) !== Boolean(b.is_priority_for_me)) {
         return a.is_priority_for_me ? -1 : 1;
       }
+      if (partnerCanonicalCategory) {
+        const aExact =
+          normalizeFleetCategoryId(a.vehicle_category_id, a.vehicle_category_name) === partnerCanonicalCategory;
+        const bExact =
+          normalizeFleetCategoryId(b.vehicle_category_id, b.vehicle_category_name) === partnerCanonicalCategory;
+        if (aExact !== bExact) return aExact ? -1 : 1;
+      }
       return String(b.created_at || '').localeCompare(String(a.created_at || ''));
     });
-  }, [scopeFilteredSource, locallySkippedIds, nowMs, partnerCanonicalCategory]);
+  }, [
+    scopeFilteredSource,
+    locallySkippedIds,
+    nowMs,
+    partnerCanonicalCategory,
+    broadcastAllRides,
+    profile.vehicle_category_id,
+    profile.vehicle_name,
+    profile.accept_lower_categories,
+  ]);
 
   const categoryCounts = React.useMemo(() => {
-    const counts = { all: 0, instant: 0, pick_and_drop: 0, ride_sharing: 0, fuel_sharing: 0 };
+    const counts = { all: 0, instant: 0, pick_and_drop: 0 };
     for (const r of visibleRequests) {
       counts.all += 1;
       if (r.booking_mode === 'go_now') counts.instant += 1;
-      else if (r.service_type === 'pick_and_drop') counts.pick_and_drop += 1;
-      else if (r.service_type === 'ride_sharing') counts.ride_sharing += 1;
-      else if (r.service_type === 'fuel_sharing') counts.fuel_sharing += 1;
+      else counts.pick_and_drop += 1;
     }
     return counts;
   }, [visibleRequests]);
@@ -799,7 +897,7 @@ export const PartnerRequestsView: React.FC<{
     if (feedScope === 'instant_only') base = visibleRequests;
     else if (categoryFilter === 'all') base = visibleRequests;
     else if (categoryFilter === 'instant') base = visibleRequests.filter((r) => r.booking_mode === 'go_now');
-    else base = visibleRequests.filter((r) => r.booking_mode === 'schedule' && r.service_type === categoryFilter);
+    else base = visibleRequests.filter((r) => r.booking_mode !== 'go_now');
 
     if (autoMatchByRideId.size === 0 || categoryFilter === 'instant') return base;
     return [...base].sort((a, b) => {
@@ -1304,8 +1402,6 @@ export const PartnerRequestsView: React.FC<{
     all: tr(lang, 'All', 'سب'),
     instant: tr(lang, 'Go Now', 'گو ناؤ'),
     pick_and_drop: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ'),
-    ride_sharing: tr(lang, 'Ride Share', 'رائیڈ شیئر'),
-    fuel_sharing: tr(lang, 'Fuel Share', 'فیول شیئر'),
   };
 
   const isProExpress = driverHomeStyle === 'pro_express';
@@ -1455,31 +1551,7 @@ export const PartnerRequestsView: React.FC<{
         )
       )}
 
-      {/* Floating Bottom-Left 3-Line Menu Trigger for All Driver Tools (Cleared above lifted bottom dock) */}
-      {!hideDutyTopBar && !menuOpen && (
-        <button
-          type="button"
-          onClick={() => {
-            setDriverDrawerPage('main');
-            setMenuOpen(true);
-          }}
-          aria-label={tr(lang, 'Open Driver Menu', 'ڈرائیور مینو کھولیں')}
-          className={`md:hidden pr-pop-btn fixed bottom-[calc(5.6rem+env(safe-area-inset-bottom))] left-4 z-40 w-12 h-12 rounded-full border flex items-center justify-center backdrop-blur-md ${
-            isProExpress
-              ? 'pr-no-recolor bg-[#0B0D14]/95 border-[#D4A017]/65 text-[#F5D266] shadow-[0_10px_28px_rgba(0,0,0,0.55)]'
-              : isDark
-              ? 'bg-[#12141C]/95 border-ds-gold/55 text-white shadow-[0_8px_22px_rgba(0,0,0,0.6)]'
-              : 'bg-white/95 border-[#D4A017]/55 text-[#0D0D10] shadow-[0_8px_22px_rgba(13,27,42,0.22)]'
-          }`}
-        >
-          <Menu className="w-5 h-5 stroke-[2.2]" />
-          {unreadNotifications > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-600 ring-2 ring-white dark:ring-[#12141C]" />
-          )}
-        </button>
-      )}
-
-      {/* Open, Spacious Step-by-Step Driver Drawer (Full-Screen Bottom-Up Sheet in Pro Express) */}
+      {/* Open, Spacious Step-by-Step Driver Drawer (retained only for programmatic/legacy triggers) */}
       {menuOpen && (
         <div dir="ltr" className={`fixed inset-0 z-50 flex ${isProExpress ? 'items-end justify-center' : 'justify-start'}`}>
           <div
@@ -2247,37 +2319,39 @@ export const PartnerRequestsView: React.FC<{
           </div>
         </div>
 
-        {/* Clean Single-Line Category Switcher directly inside Home Feed (All = Go Now + Pick & Drop Together) */}
+        {/* Clean 2-Button Split Switcher: Pick & Drop | Go Now */}
         {feedScope === 'all' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pr-hide-scrollbar px-0.5">
+          <div className="grid grid-cols-2 gap-2.5 px-0.5">
             {(
               [
-                { key: 'all' as CategoryFilterKey, count: categoryCounts.all },
-                { key: 'instant' as CategoryFilterKey, count: categoryCounts.instant },
-                { key: 'pick_and_drop' as CategoryFilterKey, count: categoryCounts.pick_and_drop },
-                { key: 'ride_sharing' as CategoryFilterKey, count: categoryCounts.ride_sharing },
-                { key: 'fuel_sharing' as CategoryFilterKey, count: categoryCounts.fuel_sharing },
+                { key: 'pick_and_drop' as CategoryFilterKey, count: categoryCounts.pick_and_drop, Icon: CalendarDays },
+                { key: 'instant' as CategoryFilterKey, count: categoryCounts.instant, Icon: Zap },
               ] as const
             ).map((item) => {
               const active = categoryFilter === item.key;
+              const BtnIcon = item.Icon;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setCategoryFilter(item.key)}
-                  className={`pr-no-3d px-3 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all border ${
+                  onClick={() => setCategoryFilter((prev) => (prev === item.key ? 'all' : item.key))}
+                  aria-pressed={active}
+                  className={`pr-no-3d min-h-[44px] px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all border cursor-pointer ${
                     active
-                      ? 'bg-[#0D0D10] border-[#D4A017] text-[#F5D266] shadow-xs'
+                      ? 'bg-[#0D0D10] border-[#D4A017] text-[#F5D266] shadow-sm'
                       : isDark
-                      ? 'bg-ds-obsidian-soft border-white/10 text-zinc-300 hover:border-ds-gold/40'
-                      : 'bg-white border-zinc-200 text-zinc-700 hover:border-ds-gold'
+                      ? 'bg-ds-obsidian-soft border-white/12 text-zinc-200 hover:border-ds-gold/50'
+                      : 'bg-white border-zinc-200/90 text-zinc-800 shadow-2xs hover:border-ds-gold'
                   }`}
                 >
-                  <span>{filterLabels[item.key]}</span>
+                  <BtnIcon className={`w-4 h-4 shrink-0 ${active ? 'text-[#F4C430]' : 'text-ds-gold-dark dark:text-ds-gold'}`} />
+                  <span className="truncate">{filterLabels[item.key]}</span>
                   {item.count > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] font-black leading-none tabular-nums ${
-                        active ? 'bg-[#F4C430] text-[#0D0D10]' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      className={`px-2 py-0.5 rounded-full font-mono text-[10.5px] font-black leading-none tabular-nums ${
+                        active
+                          ? 'bg-[#F4C430] text-[#0D0D10]'
+                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                       }`}
                     >
                       {item.count}
@@ -2432,9 +2506,14 @@ export const PartnerRequestsView: React.FC<{
                   const myPendingOffer = Array.isArray((ride as any).my_offers)
                     ? (ride as any).my_offers.find((o: any) => o.status === 'pending')
                     : null;
+                  const monthlyExpiryHours = (() => {
+                    const raw = Number(config?.monthlyRequestExpiryHours);
+                    if (Number.isFinite(raw) && raw >= 1) return Math.min(168, Math.round(raw));
+                    return 60;
+                  })();
                   const windowInfo = isInstant
                     ? getInstantWindowInfo(ride, lang, nowMs)
-                    : getScheduledWindowInfo(ride, lang, nowMs);
+                    : getScheduledWindowInfo(ride, lang, nowMs, monthlyExpiryHours);
 
                   const simpleTimeDisplay = isInstant
                     ? tr(lang, 'Immediate', 'فوری')
@@ -3636,7 +3715,7 @@ export const PartnerRequestsView: React.FC<{
       )}
 
       {/* DIGITAL FULL-MAP GLANCEABLE INCOMING RIDE CALL HUD */}
-      {isCallAlertActive && effectiveRingSec > 0 && negotiationRide && profile.is_online === 1 && instantOptIn && (() => {
+      {!suppressLocalIncomingHud && isCallAlertActive && effectiveRingSec > 0 && negotiationRide && profile.is_online === 1 && instantOptIn && (() => {
         const driverPickupKm = driverGps
           ? haversineDistanceKm(driverGps.lat, driverGps.lng, negotiationRide.pickup_lat, negotiationRide.pickup_lng).toFixed(1)
           : '1.2';
@@ -4763,6 +4842,7 @@ export const PartnerTripsView: React.FC<{
   const [cancelModalTrip, setCancelModalTrip] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
+  const [expandedMapTripIds, setExpandedMapTripIds] = useState<Record<string, boolean>>({});
   const [transitionEvent, setTransitionEvent] = useState<BookingTransitionEvent | null>(null);
   const [highlightedTripId, setHighlightedTripId] = useState<string | null>(null);
   const prevTripStatusMapRef = useRef<Map<string, string> | null>(null);
@@ -5448,6 +5528,29 @@ export const PartnerTripsView: React.FC<{
                               {formatShortcutDaysRange(trip.schedule_days, lang)}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedMapTripIds((prev) => ({
+                                ...prev,
+                                [trip.id]: !prev[trip.id],
+                              }))
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold transition-colors ${
+                              expandedMapTripIds[trip.id]
+                                ? 'bg-amber-500 border-amber-600 text-[#0D0D10]'
+                                : isDark
+                                ? 'bg-white/10 border-white/15 text-amber-300 hover:bg-white/15'
+                                : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                            }`}
+                          >
+                            <Route className="w-3 h-3" />
+                            <span>
+                              {expandedMapTripIds[trip.id]
+                                ? tr(lang, 'Hide Live Map', 'لائیو میپ چھپائیں')
+                                : tr(lang, 'Live Route Map', 'لائیو روٹ میپ')}
+                            </span>
+                          </button>
                           <a
                             href={getGoogleMapsRouteUrl(
                               trip.pickup_lat,
@@ -5462,7 +5565,7 @@ export const PartnerTripsView: React.FC<{
                             className="inline-flex items-center gap-1 font-extrabold text-emerald-600 dark:text-emerald-400 hover:underline"
                           >
                             <Navigation className="w-3 h-3" />
-                            <span>{tr(lang, 'Route Map', 'روٹ میپ')}</span>
+                            <span>{tr(lang, 'Google Maps', 'گوگل میپس')}</span>
                           </a>
                           {['confirmed', 'on_the_way', 'arrived', 'started'].includes(trip.status) && !hidePickupNav && (
                             <a
@@ -5613,6 +5716,51 @@ export const PartnerTripsView: React.FC<{
                         </button>
                       )}
                     </div>
+
+                    {expandedMapTripIds[trip.id] && (
+                      <div className="rounded-2xl overflow-hidden border border-ds-gold/45">
+                        <StreetMap
+                          center={[
+                            Number.isFinite(Number(trip.pickup_lat)) ? Number(trip.pickup_lat) : 33.6844,
+                            Number.isFinite(Number(trip.pickup_lng)) ? Number(trip.pickup_lng) : 73.0479,
+                          ]}
+                          zoom={13}
+                          pickup={
+                            Number.isFinite(Number(trip.pickup_lat)) && Number.isFinite(Number(trip.pickup_lng))
+                              ? {
+                                  label: trip.pickup_address || 'Pickup',
+                                  lat: Number(trip.pickup_lat),
+                                  lng: Number(trip.pickup_lng),
+                                }
+                              : null
+                          }
+                          dropoff={
+                            Number.isFinite(Number(trip.dropoff_lat)) && Number.isFinite(Number(trip.dropoff_lng))
+                              ? {
+                                  label: trip.dropoff_address || 'Drop-off',
+                                  lat: Number(trip.dropoff_lat),
+                                  lng: Number(trip.dropoff_lng),
+                                }
+                              : null
+                          }
+                          livePartner={
+                            driverGps
+                              ? {
+                                  lat: driverGps.lat,
+                                  lng: driverGps.lng,
+                                  label: tr(lang, 'Your Location', 'آپ کی لوکیشن'),
+                                }
+                              : null
+                          }
+                          liveRouteTarget={
+                            ['confirmed', 'on_the_way'].includes(trip.status) ? 'pickup' : 'dropoff'
+                          }
+                          fitFocusMode="passenger_driver"
+                          heightClass="h-56 w-full"
+                          lang={lang}
+                        />
+                      </div>
+                    )}
 
                     {smartRouteByTrip[trip.id] && (
                       <div className={`rounded-xl border p-3 text-xs space-y-1 ${

@@ -46,7 +46,7 @@ interface LeafletStreetMapProps {
   onLocateUser?: (lat: number, lng: number) => void;
   mapStyleMode?: 'street' | 'satellite';
   fitFocusMode?: 'route' | 'passenger_driver';
-  liveRouteTarget?: 'pickup' | 'dropoff' | null;
+  liveRouteTarget?: 'pickup' | 'dropoff' | 'none' | null;
   fitPadding?: { top?: number; bottom?: number; left?: number; right?: number } | null;
   actionsRef?: React.MutableRefObject<{
     zoomIn: () => void;
@@ -190,6 +190,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
   const expressEnhancedRef = useRef<boolean>(expressMapEnhanced);
   const [glidePinPhase, setGlidePinPhase] = useState<'idle' | 'gliding' | 'landed'>('idle');
   const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
+  const [resolvedLiveApproachCoords, setResolvedLiveApproachCoords] = useState<Array<[number, number]> | null>(null);
   const [trackingPaused, setTrackingPaused] = useState<boolean>(false);
   const [tilesLoading, setTilesLoading] = useState<boolean>(false);
   const [signalTick, setSignalTick] = useState<number>(0);
@@ -794,6 +795,51 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     centerPinMode,
   ]);
 
+  // Live Driver <-> Pickup / Dropoff approach road route via OSRM
+  const liveApproachTargetPoint =
+    liveRouteTarget === 'pickup'
+      ? pickup
+      : liveRouteTarget === 'dropoff'
+      ? dropoff
+      : null;
+
+  useEffect(() => {
+    if (
+      centerPinMode ||
+      !livePartner ||
+      !Number.isFinite(livePartner.lat) ||
+      !Number.isFinite(livePartner.lng) ||
+      !liveApproachTargetPoint ||
+      !Number.isFinite(liveApproachTargetPoint.lat) ||
+      !Number.isFinite(liveApproachTargetPoint.lng) ||
+      liveRouteTarget === 'none'
+    ) {
+      setResolvedLiveApproachCoords(null);
+      return;
+    }
+    let cancelled = false;
+    fetchRoadRoute(
+      Number(livePartner.lat),
+      Number(livePartner.lng),
+      Number(liveApproachTargetPoint.lat),
+      Number(liveApproachTargetPoint.lng)
+    ).then((res) => {
+      if (!cancelled && res && res.coordinates.length >= 2) {
+        setResolvedLiveApproachCoords(res.coordinates);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    centerPinMode,
+    liveRouteTarget,
+    livePartner?.lat ? Number(livePartner.lat).toFixed(4) : '',
+    livePartner?.lng ? Number(livePartner.lng).toFixed(4) : '',
+    liveApproachTargetPoint?.lat ? Number(liveApproachTargetPoint.lat).toFixed(4) : '',
+    liveApproachTargetPoint?.lng ? Number(liveApproachTargetPoint.lng).toFixed(4) : '',
+  ]);
+
   // Lock camera cleanly onto the REAL pickup point when Searching Radar is active
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -1143,12 +1189,67 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         }
       }
     }
+
+    // Draw live golden-amber Driver <-> Target approach line on top of base route
+    if (
+      !centerPinMode &&
+      liveTrackingActive &&
+      livePartner &&
+      liveApproachTargetPoint &&
+      Number.isFinite(liveApproachTargetPoint.lat) &&
+      Number.isFinite(liveApproachTargetPoint.lng) &&
+      liveRouteTarget !== 'none'
+    ) {
+      const approachPts: Array<[number, number]> =
+        resolvedLiveApproachCoords && resolvedLiveApproachCoords.length >= 2
+          ? resolvedLiveApproachCoords
+          : [
+              [Number(livePartner.lat), Number(livePartner.lng)],
+              [Number(liveApproachTargetPoint.lat), Number(liveApproachTargetPoint.lng)],
+            ];
+      const isStraightFallback = !resolvedLiveApproachCoords || resolvedLiveApproachCoords.length < 2;
+      L.polyline(approachPts, {
+        color: '#0D0D10',
+        weight: 9,
+        opacity: 0.78,
+        lineCap: 'round',
+        lineJoin: 'round',
+        ...(isStraightFallback ? { dashArray: '8, 8' } : {}),
+      }).addTo(polyGroup);
+      L.polyline(approachPts, {
+        color: '#F59E0B',
+        weight: 5.5,
+        opacity: 0.98,
+        lineCap: 'round',
+        lineJoin: 'round',
+        ...(isStraightFallback ? { dashArray: '8, 8' } : {}),
+      }).addTo(polyGroup);
+
+      if (!searchingRadarPickup && !trackingPaused && fitFocusMode === 'passenger_driver') {
+        const liveKey = `${Number(livePartner.lat).toFixed(3)},${Number(livePartner.lng).toFixed(3)}->${Number(liveApproachTargetPoint.lat).toFixed(3)},${Number(liveApproachTargetPoint.lng).toFixed(3)}`;
+        if (lastLiveTrackKeyRef.current !== liveKey) {
+          lastLiveTrackKeyRef.current = liveKey;
+          try {
+            programmaticUntilRef.current = Date.now() + 850;
+            map.fitBounds(L.latLngBounds(approachPts), {
+              paddingTopLeft: [fitPadding?.left ?? 44, fitPadding?.top ?? 80],
+              paddingBottomRight: [fitPadding?.right ?? 44, fitPadding?.bottom ?? 120],
+              maxZoom: 16,
+              animate: true,
+            });
+          } catch {
+            // ignore fitBounds errors
+          }
+        }
+      }
+    }
   }, [
     pickup,
     dropoff,
     routeStops,
     route,
     resolvedRoadCoords,
+    resolvedLiveApproachCoords,
     livePartner,
     passengerLive,
     partnerMarkers,
@@ -1158,6 +1259,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     glidePinPhase,
     fitFocusMode,
     liveRouteTarget,
+    trackingPaused,
     fitPadding?.top,
     fitPadding?.bottom,
     fitPadding?.left,

@@ -87,13 +87,14 @@ export function isScheduledHistoryPurged(
 
 export function isRidePurged(
   booking: Pick<Booking, 'booking_mode' | 'status' | 'partner_id' | 'created_at'> & Partial<Pick<Booking, 'package_id' | 'schedule_days'>> | null | undefined,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  expiryHours: number = SCHEDULED_VALIDITY_HOURS
 ): boolean {
   if (!booking) return true;
   if (!isEffectiveScheduledBooking(booking) && booking.booking_mode === 'go_now') {
     return isInstantBookingExpired(booking, nowMs);
   }
-  return isScheduledPendingExpired(booking, nowMs) || isScheduledHistoryPurged(booking, nowMs);
+  return isScheduledPendingExpired(booking, nowMs, expiryHours) || isScheduledHistoryPurged(booking, nowMs, expiryHours);
 }
 
 export function isBookingCompleted(
@@ -363,7 +364,7 @@ export function purgeAllLocalRidesCache(): void {
 }
 
 export const MOBILE_CACHE_REFRESH_KEY = 'pr_client_cache_version';
-export const MOBILE_CACHE_REFRESH_VERSION = '20261221_v5';
+export const MOBILE_CACHE_REFRESH_VERSION = '20261223_v10';
 
 export function runOneTimeCleanSlatePurge(): boolean {
   if (typeof window === 'undefined') return false;

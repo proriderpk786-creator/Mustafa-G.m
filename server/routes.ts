@@ -25,6 +25,12 @@ import {
   updatePushDeviceState,
 } from './push.ts';
 import {
+  acknowledgeDispatch,
+  cancelRideDispatch,
+  enqueueRideDispatch,
+  type DispatchCandidate,
+} from './dispatchQueue.ts';
+import {
   computeCaptainTier,
   computeRecommendedMapViewport,
   computeSeatFareMultiplier,
@@ -55,9 +61,14 @@ import {
   runSearchGrounding,
   scanPartnerDocumentWithGemini,
   transcribeAudioBuffer,
+  verifyPartnerOnboardingDocumentsWithGemini,
   type AiPersona,
   type ChatDepth,
 } from './gemini.ts';
+import {
+  evaluateOnboardingVerification,
+  isCategoryUpgradeAttempt,
+} from './vehicleCategoryEngine.ts';
 
 function maskPhoneNumber(rawPhone?: string | null, bookingId?: string | null): string {
   const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -127,7 +138,11 @@ function getPartnerActiveTrip(partnerId: string): any | null {
     db
       .prepare(
         `SELECT * FROM bookings
-         WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+         WHERE partner_id = ?
+           AND (
+             (booking_mode = 'go_now' AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') AND datetime(created_at) > datetime('now', '-6 hours'))
+             OR (booking_mode != 'go_now' AND status IN ('on_the_way', 'arrived', 'started'))
+           )
          ORDER BY updated_at DESC LIMIT 1`
       )
       .get(partnerId) || null
@@ -417,7 +432,7 @@ export function resolveMonthlyCommissionRate(): number {
 export function resolveMonthlyExpiryHours(): number {
   const raw = Number(getSetting('monthly_request_expiry_hours', '24'));
   if (!Number.isFinite(raw) || raw < 1) return 24;
-  return Math.min(72, Math.max(1, Math.round(raw)));
+  return Math.min(168, Math.max(1, Math.round(raw)));
 }
 
 export function resolveBookingTotalDays(packageId?: string | null): 22 | 26 {
@@ -880,6 +895,7 @@ export function registerAppRoutes(app: Express) {
           driverRingDurationSec: [5, 10, 15, 20].includes(Number(getSetting('driver_ring_duration_sec', '10')))
             ? Number(getSetting('driver_ring_duration_sec', '10'))
             : 10,
+          broadcastAllRidesToAllDrivers: parsed.broadcastAllRidesToAllDrivers !== false,
           disabledFleetIdsCsv: fleet
             .filter((item: any) => Number(item.is_active) === 0)
             .map((item: any) => item.id)
@@ -3248,6 +3264,8 @@ export function registerAppRoutes(app: Express) {
       }
     }
 
+    const dispatchEnqueuedAtMs = Date.now();
+    let rankedDispatchCandidates: DispatchCandidate[] = [];
     if (bookingMode === 'go_now' && !priorityPartnerId) {
       const onlinePartners = db
         .prepare(`
@@ -3259,11 +3277,13 @@ export function registerAppRoutes(app: Express) {
           JOIN users u ON u.id = pp.user_id
           WHERE COALESCE(u.status, 'active') != 'suspended'
             AND pp.is_online = 1
-            AND COALESCE(pp.is_busy, 0) = 0
             AND NOT EXISTS (
               SELECT 1 FROM bookings b2
               WHERE b2.partner_id = pp.user_id
-                AND b2.status IN ('confirmed', 'on_the_way', 'arrived', 'started')
+                AND (
+                  (b2.booking_mode = 'go_now' AND b2.status IN ('confirmed', 'on_the_way', 'arrived', 'started') AND datetime(b2.created_at) > datetime('now', '-6 hours'))
+                  OR (b2.booking_mode != 'go_now' AND b2.status IN ('on_the_way', 'arrived', 'started'))
+                )
             )
         `)
         .all() as Array<{
@@ -3278,17 +3298,28 @@ export function registerAppRoutes(app: Express) {
           avg_rating: number | null;
         }>;
 
+      let broadcastAllRidesDispatch = true;
+      try {
+        const uiCtrlParsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+        if (uiCtrlParsed && uiCtrlParsed.broadcastAllRidesToAllDrivers === false) {
+          broadcastAllRidesDispatch = false;
+        }
+      } catch {
+        // default true
+      }
       const scored = onlinePartners
-        .filter((p) =>
-          isRideEligibleForPartner({
-            bookingMode,
-            serviceType,
-            rideCategoryId: fleet.id,
-            rideCategoryName: fleet.name,
-            partnerCategoryId: p.vehicle_category_id,
-            partnerVehicleName: p.vehicle_name,
-            partnerAcceptLowerCategories: p.accept_lower_categories !== 0,
-          })
+        .filter(
+          (p) =>
+            broadcastAllRidesDispatch ||
+            isRideEligibleForPartner({
+              bookingMode,
+              serviceType,
+              rideCategoryId: fleet.id,
+              rideCategoryName: fleet.name,
+              partnerCategoryId: p.vehicle_category_id,
+              partnerVehicleName: p.vehicle_name,
+              partnerAcceptLowerCategories: p.accept_lower_categories !== 0,
+            })
         )
         .map((p) => {
           const hasGps = Number.isFinite(Number(p.current_lat)) && Number.isFinite(Number(p.current_lng)) && (Number(p.current_lat) !== 0 || Number(p.current_lng) !== 0);
@@ -3309,7 +3340,20 @@ export function registerAppRoutes(app: Express) {
       if (scored.length > 0) {
         priorityPartnerId = scored[0].userId;
         priorityDistanceKm = scored[0].distKm < 9000 ? scored[0].distKm : null;
+        rankedDispatchCandidates = scored.map((s) => ({
+          partnerId: s.userId,
+          distanceKm: s.distKm < 9000 ? s.distKm : null,
+          priorityRank: s.priorityRank,
+        }));
       }
+    } else if (priorityPartnerId) {
+      rankedDispatchCandidates = [
+        {
+          partnerId: priorityPartnerId,
+          distanceKm: priorityDistanceKm,
+          priorityRank: 4,
+        },
+      ];
     }
 
     db.prepare(`
@@ -3368,15 +3412,15 @@ export function registerAppRoutes(app: Express) {
 
     const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
 
-    if (priorityPartnerId) {
-      createNotification(
-        priorityPartnerId,
-        'partner',
-        bookingMode === 'go_now' ? 'Priority Instant Ride' : 'QR Priority Ride',
-        `Priority Ride Request (${bookingId})`,
-        `${bookingMode === 'go_now' ? `Priority request${priorityDistanceKm !== null ? ` (${priorityDistanceKm} km away)` : ''}. ` : ''}Fare Rs. ${proposed.toLocaleString()} — Tap to respond directly.`,
-        bookingId
-      );
+    // 1. REAL-TIME FIRST: Enqueue serialized priority dispatch with 4s ACK timeout failover + broadcast + parallel push
+    if (bookingMode === 'go_now' && rankedDispatchCandidates.length > 0) {
+      enqueueRideDispatch({
+        booking: created,
+        fleetName: fleet.name,
+        candidates: rankedDispatchCandidates,
+        enqueuedAtMs: dispatchEnqueuedAtMs,
+      });
+    } else if (priorityPartnerId) {
       emitToUser(priorityPartnerId, 'partner', 'booking:priority', {
         ...created,
         vehicle_category_name: fleet.name,
@@ -3385,98 +3429,12 @@ export function registerAppRoutes(app: Express) {
       });
     }
 
-    // Open Dispatch: notify ALL eligible partner phones (ordered by Captain Tier priority)
-    try {
-      const candidatePartners = db
-        .prepare(`
-          SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online,
-                 COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
-                 (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
-                 (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
-          FROM partner_profiles pp
-          JOIN users u ON u.id = pp.user_id
-          WHERE u.status = 'active'
-            AND pp.verification_status NOT IN ('rejected', 'suspended')
-        `)
-        .all() as Array<{
-          user_id: string;
-          current_lat: number | null;
-          current_lng: number | null;
-          vehicle_category_id: string | null;
-          vehicle_name: string | null;
-          is_online: number;
-          accept_lower_categories: number;
-          completed_trips: number;
-          avg_rating: number | null;
-        }>;
-
-      const isMonthlyPnD = isMonthlyPickAndDropRide(bookingMode, serviceType);
-      const rankedCandidates = candidatePartners
-        .filter((p) =>
-          isRideEligibleForPartner({
-            bookingMode,
-            serviceType,
-            rideCategoryId: fleet.id,
-            rideCategoryName: fleet.name,
-            partnerCategoryId: p.vehicle_category_id,
-            partnerVehicleName: p.vehicle_name,
-            allowUncategorizedForOpenPickAndDrop: true,
-            partnerAcceptLowerCategories: p.accept_lower_categories !== 0,
-          })
-        )
-        .map((p) => ({
-          ...p,
-          priorityRank: computeCaptainTier(Number(p.completed_trips || 0), p.avg_rating).priorityRank,
-        }))
-        .sort((a, b) => b.priorityRank - a.priorityRank);
-
-      for (const p of rankedCandidates) {
-        const hasGps =
-          Number.isFinite(Number(p.current_lat)) &&
-          Number.isFinite(Number(p.current_lng)) &&
-          (Math.abs(Number(p.current_lat)) > 0.001 || Math.abs(Number(p.current_lng)) > 0.001);
-        const distKm = hasGps
-          ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(p.current_lat), Number(p.current_lng)) * 10) / 10
-          : null;
-
-        if (p.user_id !== priorityPartnerId) {
-          const distLabel = distKm !== null ? `${distKm} km` : isMonthlyPnD ? 'Pick & Drop' : 'Open';
-          if (p.is_online === 1) {
-            createNotification(
-              p.user_id,
-              'partner',
-              isMonthlyPnD ? 'Pick & Drop Request' : 'New Ride Request',
-              isMonthlyPnD
-                ? `Pick & Drop (${distLabel}) · Rs. ${proposed.toLocaleString()}`
-                : `New Ride (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
-              `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()}`,
-              bookingId
-            );
-          } else {
-            createNotification(
-              p.user_id,
-              'partner',
-              isMonthlyPnD ? 'Pick & Drop Available' : 'Nearby Rides Available',
-              isMonthlyPnD
-                ? `نئی پک اینڈ ڈراپ رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`
-                : `نئی رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
-              `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()} — آن لائن آ کر قبول کریں`,
-              bookingId
-            );
-          }
-        }
-      }
-    } catch {
-      // non-fatal notification dispatch
-    }
-
-    void sendPushToPartnerDispatch(created, fleet.name, dispatchRadiusKm).catch(() => {});
-
-    emitToApprovedOnlinePartners(
+    const wsBroadcastCount = emitToApprovedOnlinePartners(
       'booking:created',
       {
         ...created,
         vehicle_category_name: fleet.name,
+        dispatchedAtMs: Date.now(),
       },
       fleet.id,
       bookingMode === 'go_now',
@@ -3488,6 +3446,120 @@ export function registerAppRoutes(app: Express) {
       }
     );
     emitToRole('admin', 'booking:created', created);
+    console.log(
+      `[DISPATCH] broadcast booking=${bookingId} mode=${bookingMode} wsSent=${wsBroadcastCount} priorityCandidates=${rankedDispatchCandidates.length} prepMs=${Date.now() - dispatchEnqueuedAtMs}`
+    );
+
+    void sendPushToPartnerDispatch(created, fleet.name, dispatchRadiusKm).catch(() => {});
+
+    // 2. DEFERRED DB NOTIFICATION FAN-OUT: Persist inbox notifications asynchronously so live call latency stays <1s even with 500+ drivers
+    setImmediate(() => {
+      try {
+        if (priorityPartnerId) {
+          createNotification(
+            priorityPartnerId,
+            'partner',
+            bookingMode === 'go_now' ? 'Priority Instant Ride' : 'QR Priority Ride',
+            `Priority Ride Request (${bookingId})`,
+            `${bookingMode === 'go_now' ? `Priority request${priorityDistanceKm !== null ? ` (${priorityDistanceKm} km away)` : ''}. ` : ''}Fare Rs. ${proposed.toLocaleString()} — Tap to respond directly.`,
+            bookingId
+          );
+        }
+
+        const candidatePartners = db
+          .prepare(`
+            SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online,
+                   COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
+                   (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
+                   (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
+            FROM partner_profiles pp
+            JOIN users u ON u.id = pp.user_id
+            WHERE u.status = 'active'
+              AND pp.verification_status NOT IN ('rejected', 'suspended')
+          `)
+          .all() as Array<{
+            user_id: string;
+            current_lat: number | null;
+            current_lng: number | null;
+            vehicle_category_id: string | null;
+            vehicle_name: string | null;
+            is_online: number;
+            accept_lower_categories: number;
+            completed_trips: number;
+            avg_rating: number | null;
+          }>;
+
+        const isMonthlyPnD = isMonthlyPickAndDropRide(bookingMode, serviceType);
+        let broadcastAllCandidates = true;
+        try {
+          const uiCtrlParsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+          if (uiCtrlParsed && uiCtrlParsed.broadcastAllRidesToAllDrivers === false) {
+            broadcastAllCandidates = false;
+          }
+        } catch {
+          // default true
+        }
+        const rankedCandidates = candidatePartners
+          .filter(
+            (p) =>
+              broadcastAllCandidates ||
+              isRideEligibleForPartner({
+                bookingMode,
+                serviceType,
+                rideCategoryId: fleet.id,
+                rideCategoryName: fleet.name,
+                partnerCategoryId: p.vehicle_category_id,
+                partnerVehicleName: p.vehicle_name,
+                allowUncategorizedForOpenPickAndDrop: true,
+                partnerAcceptLowerCategories: p.accept_lower_categories !== 0,
+              })
+          )
+          .map((p) => ({
+            ...p,
+            priorityRank: computeCaptainTier(Number(p.completed_trips || 0), p.avg_rating).priorityRank,
+          }))
+          .sort((a, b) => b.priorityRank - a.priorityRank);
+
+        for (const p of rankedCandidates) {
+          const hasGps =
+            Number.isFinite(Number(p.current_lat)) &&
+            Number.isFinite(Number(p.current_lng)) &&
+            (Math.abs(Number(p.current_lat)) > 0.001 || Math.abs(Number(p.current_lng)) > 0.001);
+          const distKm = hasGps
+            ? Math.round(haversineDistanceKm(Number(pickupLat), Number(pickupLng), Number(p.current_lat), Number(p.current_lng)) * 10) / 10
+            : null;
+
+          if (p.user_id !== priorityPartnerId) {
+            const distLabel = distKm !== null ? `${distKm} km` : isMonthlyPnD ? 'Pick & Drop' : 'Open';
+            if (p.is_online === 1) {
+              createNotification(
+                p.user_id,
+                'partner',
+                isMonthlyPnD ? 'Pick & Drop Request' : 'New Ride Request',
+                isMonthlyPnD
+                  ? `Pick & Drop (${distLabel}) · Rs. ${proposed.toLocaleString()}`
+                  : `New Ride (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
+                `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()}`,
+                bookingId
+              );
+            } else {
+              createNotification(
+                p.user_id,
+                'partner',
+                isMonthlyPnD ? 'Pick & Drop Available' : 'Nearby Rides Available',
+                isMonthlyPnD
+                  ? `نئی پک اینڈ ڈراپ رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`
+                  : `نئی رائیڈ دستیاب ہے (${distLabel}) · Rs. ${proposed.toLocaleString()}`,
+                `${String(pickupAddress).trim()} → ${String(dropoffAddress).trim()} — آن لائن آ کر قبول کریں`,
+                bookingId
+              );
+            }
+          }
+        }
+      } catch {
+        // non-fatal notification dispatch
+      }
+    });
 
     let responseBooking = created;
     if (bookingMode === 'go_now' && (!priorityPartnerId || (priorityDistanceKm !== null && priorityDistanceKm > 1.8))) {
@@ -3641,6 +3713,7 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    cancelRideDispatch(bookingId, offer.partner_id);
     refreshPartnerBusyState(offer.partner_id);
 
     createNotification(
@@ -3859,7 +3932,74 @@ export function registerAppRoutes(app: Express) {
           `Late cancellation penalty (Rs. ${penaltyPkr}) after ${elapsedSinceAcceptSec}s of driver acceptance — Reason: ${reason}`
         );
       }
+
+      // Auto-release any linked route seat booking leg(s) atomically
+      const linkedSeatBookings = db
+        .prepare(`SELECT * FROM route_seat_bookings WHERE booking_id = ? AND status != 'cancelled'`)
+        .all(booking.id) as any[];
+      for (const rsb of linkedSeatBookings) {
+        db.prepare(`
+          UPDATE route_seat_bookings
+          SET status = 'cancelled', cancelled_at = datetime('now')
+          WHERE id = ?
+        `).run(rsb.id);
+        const routeRow = db.prepare('SELECT seats_json FROM driver_routes WHERE id = ?').get(rsb.route_id) as any;
+        if (routeRow) {
+          const seatsArr = safeParseJson<any[]>(routeRow.seats_json, []);
+          const seatNums = safeParseJson<number[]>(rsb.seat_numbers_json, []);
+          const tripDir = String(rsb.trip_direction || 'both');
+          for (const num of seatNums) {
+            const seatObj = seatsArr.find((s) => Number(s.seat_number) === Number(num));
+            if (!seatObj) continue;
+            if ((tripDir === 'morning' || tripDir === 'both') && (!seatObj.morning_booking_id || seatObj.morning_booking_id === rsb.id)) {
+              seatObj.morning_status = 'available';
+              seatObj.morning_gender = null;
+              seatObj.morning_booking_id = null;
+            }
+            if ((tripDir === 'return' || tripDir === 'both') && (!seatObj.return_booking_id || seatObj.return_booking_id === rsb.id)) {
+              seatObj.return_status = 'available';
+              seatObj.return_gender = null;
+              seatObj.return_booking_id = null;
+            }
+            const mStill = seatObj.morning_status === 'booked';
+            const rStill = seatObj.return_status === 'booked';
+            seatObj.status = 'available';
+            if (!mStill && !rStill) {
+              seatObj.gender = null;
+              seatObj.passenger_id = null;
+              seatObj.passenger_name = null;
+              seatObj.booking_id = null;
+              seatObj.seat_booking_id = null;
+            } else {
+              seatObj.gender = mStill ? seatObj.morning_gender : seatObj.return_gender;
+            }
+          }
+          db.prepare(`UPDATE driver_routes SET seats_json = ?, updated_at = datetime('now') WHERE id = ?`).run(
+            JSON.stringify(seatsArr),
+            rsb.route_id
+          );
+        }
+      }
     })();
+
+    const releasedSeatBookings = db
+      .prepare(`SELECT route_id, partner_id, seat_numbers_json, trip_direction FROM route_seat_bookings WHERE booking_id = ? AND status = 'cancelled'`)
+      .all(booking.id) as any[];
+    for (const rsb of releasedSeatBookings) {
+      const seatNums = safeParseJson<number[]>(rsb.seat_numbers_json, []);
+      emitToUser(rsb.partner_id, 'partner', 'route:seat_updated', {
+        routeId: rsb.route_id,
+        seatNumbers: seatNums,
+        tripDirection: rsb.trip_direction || 'both',
+        action: 'released',
+      });
+      emitToRole('passenger', 'route:seat_updated', {
+        routeId: rsb.route_id,
+        seatNumbers: seatNums,
+        tripDirection: rsb.trip_direction || 'both',
+        action: 'released',
+      });
+    }
 
     if (penaltyPkr > 0) {
       createNotification(
@@ -3896,6 +4036,7 @@ export function registerAppRoutes(app: Express) {
       `Passenger cancelled ${booking.id}. Reason: ${reason}.`,
       booking.id
     );
+    cancelRideDispatch(booking.id);
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
     res.json({ cancelled: true, penaltyPkr, elapsedSinceAcceptSec, reason });
   });
@@ -4199,6 +4340,45 @@ export function registerAppRoutes(app: Express) {
       .get(req.auth!.sub, req.auth!.sub, req.auth!.sub) as any;
     const completedTripsCount = Number(stats?.completed_trips_count || 0);
     const avgRating = stats?.avg_rating !== null && stats?.avg_rating !== undefined ? Number(stats.avg_rating) : null;
+    const latestAiRow = db
+      .prepare('SELECT * FROM partner_ai_verification_logs WHERE partner_id = ? ORDER BY created_at DESC LIMIT 1')
+      .get(req.auth!.sub) as any;
+    const aiVerification = latestAiRow
+      ? {
+          id: latestAiRow.id,
+          status: latestAiRow.status,
+          vehicle_type: latestAiRow.vehicle_type,
+          make: latestAiRow.make,
+          model: latestAiRow.model,
+          year: latestAiRow.model_year ?? null,
+          engine_cc: latestAiRow.engine_cc ?? null,
+          plate_number_doc: latestAiRow.plate_number_doc,
+          plate_number_photo: latestAiRow.plate_number_photo,
+          plate_match: Boolean(latestAiRow.plate_match),
+          visual_model_match: Boolean(latestAiRow.visual_model_match),
+          assigned_category: latestAiRow.assigned_category_label,
+          assigned_category_id: latestAiRow.assigned_category_id,
+          owner_name: latestAiRow.owner_name,
+          full_name_cnic: latestAiRow.full_name_cnic,
+          full_name_license: latestAiRow.full_name_license,
+          name_match: Boolean(latestAiRow.name_match),
+          cnic_number: latestAiRow.cnic_number,
+          license_number: latestAiRow.license_number,
+          license_expiry_date: latestAiRow.license_expiry_date,
+          license_vehicle_class: latestAiRow.license_vehicle_class,
+          license_valid: Boolean(latestAiRow.license_valid),
+          confidence_score: Number(latestAiRow.confidence_score || 0),
+          flags: (() => {
+            try {
+              return JSON.parse(latestAiRow.flags_json || '[]');
+            } catch {
+              return [];
+            }
+          })(),
+          category_locked: Boolean(latestAiRow.category_locked),
+          created_at: latestAiRow.created_at,
+        }
+      : null;
     res.json({
       user,
       partnerProfile: partnerProfile
@@ -4210,9 +4390,11 @@ export function registerAppRoutes(app: Express) {
             avg_rating: avgRating,
             rating_count: Number(stats?.rating_count || 0),
             captain_tier: computeCaptainTier(completedTripsCount, avgRating),
+            ai_verification: aiVerification,
           }
         : null,
       documents,
+      aiVerification,
     });
   });
 
@@ -4286,8 +4468,20 @@ export function registerAppRoutes(app: Express) {
 
     const effectiveVehicleName = typeof vehicleName === 'string' && vehicleName.trim() ? vehicleName.trim() : current.vehicle_name;
     const rawCatInput = vehicleCategoryId ?? current.vehicle_category_id;
-    const enforcedCategoryId =
+    let enforcedCategoryId =
       normalizeFleetCategoryId(rawCatInput, effectiveVehicleName) || (vehicleCategoryId ?? null);
+
+    // Anti-fraud lock: never allow driver to self-upgrade above AI-detected locked category
+    const latestAiLock = db
+      .prepare(
+        `SELECT assigned_category_id, category_locked FROM partner_ai_verification_logs WHERE partner_id = ? AND category_locked = 1 ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(req.auth!.sub) as { assigned_category_id?: string; category_locked?: number } | undefined;
+    if (latestAiLock?.assigned_category_id) {
+      if (!enforcedCategoryId || isCategoryUpgradeAttempt(latestAiLock.assigned_category_id, enforcedCategoryId)) {
+        enforcedCategoryId = latestAiLock.assigned_category_id;
+      }
+    }
 
     if (cleanFullName || cleanPhone || cleanCity) {
       db.prepare(`
@@ -4954,9 +5148,20 @@ export function registerAppRoutes(app: Express) {
       };
     }
 
+    let broadcastAllPartnerFeed = true;
+    try {
+      const uiCtrlParsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+      if (uiCtrlParsed && uiCtrlParsed.broadcastAllRidesToAllDrivers === false) {
+        broadcastAllPartnerFeed = false;
+      }
+    } catch {
+      // default true
+    }
+
     const filtered = rows
       .filter(
         (r) =>
+          broadcastAllPartnerFeed ||
           isRideEligibleForPartner({
             bookingMode: r.booking_mode,
             serviceType: r.service_type,
@@ -4971,6 +5176,7 @@ export function registerAppRoutes(app: Express) {
       .filter((r) => !isBusy || r.booking_mode === 'schedule')
       .filter(
         (r) =>
+          broadcastAllPartnerFeed ||
           r.booking_mode === 'go_now' ||
           isMonthlyPickAndDropRide(r.booking_mode, r.service_type) ||
           eligibleServices.length === 0 ||
@@ -5042,8 +5248,18 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    let broadcastAllAccept = true;
+    try {
+      const uiCtrlParsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+      if (uiCtrlParsed && uiCtrlParsed.broadcastAllRidesToAllDrivers === false) {
+        broadcastAllAccept = false;
+      }
+    } catch {
+      // default true
+    }
     const fleet = db.prepare('SELECT commission_pct, commission_enabled, name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
     if (
+      !broadcastAllAccept &&
       !isRideEligibleForPartner({
         bookingMode: booking.booking_mode,
         serviceType: booking.service_type,
@@ -5128,6 +5344,7 @@ export function registerAppRoutes(app: Express) {
         return;
       }
 
+      cancelRideDispatch(booking.id, req.auth!.sub);
       refreshPartnerBusyState(req.auth!.sub);
       const newBalancePkr = getPartnerWalletBalance(req.auth!.sub);
 
@@ -5297,8 +5514,18 @@ export function registerAppRoutes(app: Express) {
       });
       return;
     }
+    let broadcastAllOffer = true;
+    try {
+      const uiCtrlParsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+      if (uiCtrlParsed && uiCtrlParsed.broadcastAllRidesToAllDrivers === false) {
+        broadcastAllOffer = false;
+      }
+    } catch {
+      // default true
+    }
     const offerFleet = db.prepare('SELECT name FROM fleet_categories WHERE id = ?').get(booking.vehicle_category_id) as any;
     if (
+      !broadcastAllOffer &&
       !isRideEligibleForPartner({
         bookingMode: booking.booking_mode,
         serviceType: booking.service_type,
@@ -7586,6 +7813,17 @@ If a field is not present in this specific image, return empty string "" for tha
     res.json({ resolved: true, id });
   });
 
+  app.post('/api/partner/dispatch/ack', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const dispatchId = typeof req.body?.dispatchId === 'string' ? req.body.dispatchId.trim().slice(0, 80) : '';
+    const bookingId = typeof req.body?.bookingId === 'string' ? req.body.bookingId.trim().slice(0, 80) : '';
+    if (!bookingId) {
+      res.status(400).json({ error: 'bookingId is required.' });
+      return;
+    }
+    const result = acknowledgeDispatch(req.auth!.sub, dispatchId, bookingId, 'http');
+    res.json({ ok: result.accepted, latencyMs: result.latencyMs });
+  });
+
   // ===========================================================================
   // WEB PUSH (VAPID) — BACKGROUND, MINIMIZED, OFFLINE & LOGGED-OUT ALERTS
   // ===========================================================================
@@ -7800,6 +8038,218 @@ If a field is not present in this specific image, return empty string "" for tha
     }
   });
 
+  app.post('/api/partner/verify-onboarding', requireRole('partner'), async (req: AuthedRequest, res: Response) => {
+    try {
+      const partnerId = req.auth!.sub;
+      const bodyImages = req.body?.images && typeof req.body.images === 'object' ? req.body.images : {};
+
+      const allowedDocTypes = [
+        'profile_photo',
+        'cnic_front',
+        'cnic_back',
+        'driving_licence',
+        'driving_licence_back',
+        'vehicle_registration',
+        'vehicle_registration_back',
+        'vehicle_photo',
+      ];
+
+      const storedDocs = db
+        .prepare('SELECT doc_type, file_data_url FROM partner_documents WHERE partner_id = ?')
+        .all(partnerId) as Array<{ doc_type: string; file_data_url: string }>;
+
+      const docMap = new Map<string, string>();
+      for (const row of storedDocs) {
+        if (allowedDocTypes.includes(row.doc_type) && row.file_data_url) {
+          docMap.set(row.doc_type, String(row.file_data_url));
+        }
+      }
+      // Allow freshly uploaded images from client before final submit (strictly image data URLs only)
+      for (const docType of allowedDocTypes) {
+        const candidate = bodyImages[docType];
+        if (typeof candidate === 'string' && candidate.startsWith('data:image/') && candidate.length <= 8_000_000) {
+          docMap.set(docType, candidate);
+        }
+      }
+
+      const images = Array.from(docMap.entries()).map(([docType, dataUrl]) => ({ docType, dataUrl }));
+      if (images.length === 0) {
+        res.status(400).json({ error: 'Please upload at least your vehicle registration card and vehicle photo first.' });
+        return;
+      }
+
+      const hasRegDoc = docMap.has('vehicle_registration') || docMap.has('vehicle_registration_back');
+      const hasVehiclePhoto = docMap.has('vehicle_photo');
+      const hasCnic = docMap.has('cnic_front') || docMap.has('cnic_back');
+      const hasLicense = docMap.has('driving_licence') || docMap.has('driving_licence_back');
+      const hasSelfie = docMap.has('profile_photo');
+
+      const { raw, modelUsed, checkedDocTypes } = await verifyPartnerOnboardingDocumentsWithGemini(images);
+      const evaluated = evaluateOnboardingVerification(raw, {
+        hasRegDoc,
+        hasVehiclePhoto,
+        hasCnic,
+        hasLicense,
+        hasSelfie,
+      });
+
+      const logId = genId('AIV');
+      const resultPayload = {
+        vehicle_type: evaluated.vehicle_type,
+        make: evaluated.make,
+        model: evaluated.model,
+        year: evaluated.year,
+        engine_cc: evaluated.engine_cc,
+        plate_number_doc: evaluated.plate_number_doc,
+        plate_number_photo: evaluated.plate_number_photo,
+        plate_match: evaluated.plate_match,
+        visual_model_match: evaluated.visual_model_match,
+        assigned_category: evaluated.assigned_category,
+        license_valid: evaluated.license_valid,
+        confidence_score: evaluated.confidence_score,
+        status: evaluated.status,
+        flags: evaluated.flags,
+      };
+
+      const userRow = db.prepare('SELECT full_name, city FROM users WHERE id = ?').get(partnerId) as any;
+      db.prepare(`INSERT OR IGNORE INTO partner_profiles (user_id, operating_city) VALUES (?, ?)`).run(
+        partnerId,
+        userRow?.city || 'Islamabad'
+      );
+
+      db.prepare(`
+        INSERT INTO partner_ai_verification_logs (
+          id, partner_id, status, assigned_category_id, assigned_category_label,
+          vehicle_type, make, model, model_year, engine_cc,
+          plate_number_doc, plate_number_photo, plate_match, visual_model_match,
+          owner_name, full_name_cnic, full_name_license, name_match,
+          cnic_number, license_number, license_expiry_date, license_vehicle_class,
+          license_valid, confidence_score, flags_json, result_json, images_checked_json, category_locked
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `).run(
+        logId,
+        partnerId,
+        evaluated.status,
+        evaluated.assigned_category_id,
+        evaluated.assigned_category,
+        evaluated.vehicle_type,
+        evaluated.make,
+        evaluated.model,
+        evaluated.year,
+        evaluated.engine_cc,
+        evaluated.plate_number_doc,
+        evaluated.plate_number_photo,
+        evaluated.plate_match ? 1 : 0,
+        evaluated.visual_model_match ? 1 : 0,
+        evaluated.owner_name,
+        evaluated.full_name_cnic,
+        evaluated.full_name_license,
+        evaluated.name_match ? 1 : 0,
+        evaluated.cnic_number,
+        evaluated.license_number,
+        evaluated.license_expiry_date,
+        evaluated.license_vehicle_class,
+        evaluated.license_valid ? 1 : 0,
+        evaluated.confidence_score,
+        JSON.stringify(evaluated.flags),
+        JSON.stringify({ ...resultPayload, modelUsed, doc_summary: evaluated.doc_summary }),
+        JSON.stringify(checkedDocTypes)
+      );
+
+      // Lock canonical Pakistan market category and extracted vehicle identity on partner_profiles
+      const detectedLabel = [evaluated.make, evaluated.model, evaluated.year ? `(${evaluated.year})` : '']
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      const lockedPlate = evaluated.plate_number_doc || evaluated.plate_number_photo || '';
+      const currentProfile = db
+        .prepare('SELECT verification_status, admin_notes FROM partner_profiles WHERE user_id = ?')
+        .get(partnerId) as any;
+
+      const aiAdminNote =
+        evaluated.status === 'PENDING_MANUAL_REVIEW'
+          ? `AI Review Flagged (${Math.round(evaluated.confidence_score * 100)}%): ${evaluated.flags.join(', ') || 'Needs manual verification'}`
+          : `AI Verified (${Math.round(evaluated.confidence_score * 100)}%): Locked to ${evaluated.assigned_category}${detectedLabel ? ` — ${detectedLabel}` : ''}`;
+
+      const nextVerificationStatus =
+        currentProfile?.verification_status === 'approved'
+          ? 'approved'
+          : 'under_review';
+
+      db.prepare(`
+        UPDATE partner_profiles
+        SET vehicle_category_id = ?,
+            vehicle_name = CASE WHEN ? != '' THEN ? ELSE vehicle_name END,
+            vehicle_number = CASE WHEN ? != '' THEN ? ELSE vehicle_number END,
+            owner_name = CASE WHEN ? != '' THEN ? ELSE owner_name END,
+            cnic_number = CASE WHEN ? != '' THEN ? ELSE cnic_number END,
+            licence_number = CASE WHEN ? != '' THEN ? ELSE licence_number END,
+            licence_expiry = CASE WHEN ? != '' THEN ? ELSE licence_expiry END,
+            seating_capacity = ?,
+            verification_status = ?,
+            admin_notes = CASE WHEN verification_status = 'approved' THEN admin_notes ELSE ? END,
+            updated_at = datetime('now')
+        WHERE user_id = ?
+      `).run(
+        evaluated.assigned_category_id,
+        detectedLabel,
+        detectedLabel,
+        lockedPlate,
+        lockedPlate,
+        evaluated.owner_name,
+        evaluated.owner_name,
+        evaluated.cnic_number,
+        evaluated.cnic_number,
+        evaluated.license_number,
+        evaluated.license_number,
+        evaluated.license_expiry_date,
+        evaluated.license_expiry_date,
+        evaluated.seating_capacity,
+        nextVerificationStatus,
+        aiAdminNote,
+        partnerId
+      );
+
+      emitToRole('admin', 'partner:ai_verified', {
+        partnerId,
+        logId,
+        status: evaluated.status,
+        assignedCategory: evaluated.assigned_category,
+        assignedCategoryId: evaluated.assigned_category_id,
+        confidenceScore: evaluated.confidence_score,
+        flags: evaluated.flags,
+      });
+
+      if (evaluated.status === 'PENDING_MANUAL_REVIEW') {
+        notifyAdmins(
+          'AI Fraud Alert',
+          `Driver Needs Manual Review (${userRow?.full_name || partnerId})`,
+          `Category locked to ${evaluated.assigned_category}. Confidence: ${Math.round(evaluated.confidence_score * 100)}%. Flags: ${evaluated.flags.join(', ')}`
+        );
+      }
+
+      res.json({
+        ...resultPayload,
+        id: logId,
+        assigned_category_id: evaluated.assigned_category_id,
+        seating_capacity: evaluated.seating_capacity,
+        owner_name: evaluated.owner_name,
+        full_name_cnic: evaluated.full_name_cnic,
+        full_name_license: evaluated.full_name_license,
+        name_match: evaluated.name_match,
+        cnic_number: evaluated.cnic_number,
+        license_number: evaluated.license_number,
+        license_expiry_date: evaluated.license_expiry_date,
+        license_vehicle_class: evaluated.license_vehicle_class,
+        doc_summary: evaluated.doc_summary,
+        category_locked: true,
+        images_checked: checkedDocTypes,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'AI onboarding verification failed.' });
+    }
+  });
+
   // =========================================================================
   // DRIVER DAILY ROUTES, AUTO ROAD STOPS, LIVE PINK/BLUE SEAT MAP & 10% HIRE
   // =========================================================================
@@ -7879,6 +8329,12 @@ If a field is not present in this specific image, return empty string "" for tha
         booking_id: prev?.booking_id || null,
         seat_booking_id: prev?.seat_booking_id || null,
         manual_override: Boolean(prev?.manual_override),
+        morning_status: prev?.morning_status === 'booked' ? 'booked' : prev?.status === 'booked' && !prev?.return_status ? 'booked' : 'available',
+        morning_gender: prev?.morning_gender || (prev?.status === 'booked' && !prev?.return_status ? prev.gender : null),
+        morning_booking_id: prev?.morning_booking_id || null,
+        return_status: prev?.return_status === 'booked' ? 'booked' : prev?.status === 'booked' && !prev?.morning_status ? 'booked' : 'available',
+        return_gender: prev?.return_gender || (prev?.status === 'booked' && !prev?.morning_status ? prev.gender : null),
+        return_booking_id: prev?.return_booking_id || null,
       });
     }
     return seats;
@@ -7896,22 +8352,32 @@ If a field is not present in this specific image, return empty string "" for tha
   function formatRouteRow(row: any, opts?: { includePassengerNames?: boolean; unlockPartnerContact?: boolean }) {
     const stops = safeParseJson<any[]>(row.stops_json, []);
     const rawSeats = safeParseJson<any[]>(row.seats_json, []);
-    const seats = rawSeats.map((s) => ({
-      seat_number: Number(s.seat_number),
-      label: String(s.label || `Seat ${s.seat_number}`),
-      row_position: s.row_position || 'rear',
-      status: s.status === 'booked' ? 'booked' : 'available',
-      gender: s.status === 'booked' && (s.gender === 'ladies' || s.gender === 'gents') ? s.gender : null,
-      ...(opts?.includePassengerNames
-        ? {
-            passenger_id: s.passenger_id || null,
-            passenger_name: s.passenger_name || null,
-            booking_id: s.booking_id || null,
-            seat_booking_id: s.seat_booking_id || null,
-            manual_override: Boolean(s.manual_override),
-          }
-        : {}),
-    }));
+    const seats = rawSeats.map((s) => {
+      const mStatus = s.morning_status === 'booked' ? 'booked' : s.status === 'booked' && !s.return_status ? 'booked' : 'available';
+      const rStatus = s.return_status === 'booked' ? 'booked' : s.status === 'booked' && !s.morning_status ? 'booked' : 'available';
+      return {
+        seat_number: Number(s.seat_number),
+        label: String(s.label || `Seat ${s.seat_number}`),
+        row_position: s.row_position || 'rear',
+        status: s.status === 'booked' || (mStatus === 'booked' && rStatus === 'booked') ? 'booked' : 'available',
+        gender: s.status === 'booked' && (s.gender === 'ladies' || s.gender === 'gents') ? s.gender : null,
+        morning_status: mStatus,
+        morning_gender: mStatus === 'booked' ? s.morning_gender || s.gender || null : null,
+        return_status: rStatus,
+        return_gender: rStatus === 'booked' ? s.return_gender || s.gender || null : null,
+        ...(opts?.includePassengerNames
+          ? {
+              passenger_id: s.passenger_id || null,
+              passenger_name: s.passenger_name || null,
+              booking_id: s.booking_id || null,
+              seat_booking_id: s.seat_booking_id || null,
+              morning_booking_id: s.morning_booking_id || null,
+              return_booking_id: s.return_booking_id || null,
+              manual_override: Boolean(s.manual_override),
+            }
+          : {}),
+      };
+    });
     const availableCount = seats.filter((s) => s.status === 'available').length;
     const bookedLadiesCount = seats.filter((s) => s.status === 'booked' && s.gender === 'ladies').length;
     const bookedGentsCount = seats.filter((s) => s.status === 'booked' && s.gender === 'gents').length;
@@ -7963,6 +8429,7 @@ If a field is not present in this specific image, return empty string "" for tha
       })(),
       total_seats: Number(row.total_seats || seats.length || 4),
       rate_per_km_pkr: Number(row.rate_per_km_pkr || 25),
+      per_passenger_fare_pkr: Number(row.per_passenger_fare_pkr || 0),
       route_polyline: safeParseJson<Array<[number, number]>>(row.route_polyline_json, []),
       stops,
       seats,
@@ -8363,6 +8830,7 @@ If a field is not present in this specific image, return empty string "" for tha
       fleet?.per_km_min_pkr,
       fleet?.per_km_max_pkr
     );
+    const perPassengerFarePkr = Math.max(0, Math.round(Number(b.perPassengerFarePkr || b.per_passenger_fare_pkr || 0)));
 
     const rawStops = Array.isArray(b.stops) ? b.stops.slice(0, 12) : [];
     const stops = rawStops
@@ -8461,7 +8929,7 @@ If a field is not present in this specific image, return empty string "" for tha
             is_round_trip = ?, schedule_days_json = ?, package_days = ?,
             total_distance_km = ?, estimated_duration_min = ?,
             vehicle_category_id = ?, vehicle_name = ?, vehicle_number = ?,
-            total_seats = ?, rate_per_km_pkr = ?,
+            total_seats = ?, rate_per_km_pkr = ?, per_passenger_fare_pkr = ?,
             route_polyline_json = ?, stops_json = ?, seats_json = ?, vehicle_amenities_json = ?,
             updated_at = datetime('now')
         WHERE id = ? AND partner_id = ?
@@ -8489,6 +8957,7 @@ If a field is not present in this specific image, return empty string "" for tha
         vehicleNumber,
         totalSeats,
         ratePerKmPkr,
+        perPassengerFarePkr,
         JSON.stringify(polyline),
         JSON.stringify(stops),
         JSON.stringify(baseSeats),
@@ -8507,9 +8976,9 @@ If a field is not present in this specific image, return empty string "" for tha
           is_round_trip, schedule_days_json, package_days,
           total_distance_km, estimated_duration_min,
           vehicle_category_id, vehicle_name, vehicle_number,
-          total_seats, rate_per_km_pkr,
+          total_seats, rate_per_km_pkr, per_passenger_fare_pkr,
           route_polyline_json, stops_json, seats_json, vehicle_amenities_json, is_active
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).run(
         routeId,
         partnerId,
@@ -8536,6 +9005,7 @@ If a field is not present in this specific image, return empty string "" for tha
         vehicleNumber,
         totalSeats,
         ratePerKmPkr,
+        perPassengerFarePkr,
         JSON.stringify(polyline),
         JSON.stringify(stops),
         JSON.stringify(baseSeats),
@@ -8836,8 +9306,25 @@ If a field is not present in this specific image, return empty string "" for tha
     const serviceType = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(String(b.serviceType || ''))
       ? String(b.serviceType)
       : 'pick_and_drop';
-    const packageDays = [22, 26, 30].includes(Number(b.packageDays)) ? Number(b.packageDays) : Number(routeRow.package_days || 22);
-    const isRoundTrip = b.isRoundTrip === false || b.isRoundTrip === 0 ? false : Boolean(routeRow.is_round_trip);
+    const rawDirection = String(b.tripDirection || '').toLowerCase();
+    const tripDirection: 'morning' | 'return' | 'both' =
+      rawDirection === 'morning'
+        ? 'morning'
+        : rawDirection === 'return'
+        ? 'return'
+        : rawDirection === 'both'
+        ? 'both'
+        : b.isRoundTrip === false || b.isRoundTrip === 0 || !routeRow.is_round_trip
+        ? 'morning'
+        : 'both';
+    const bookingPackageType: 'daily' | 'monthly' = String(b.bookingPackageType || '').toLowerCase() === 'daily' ? 'daily' : 'monthly';
+    const packageDays =
+      bookingPackageType === 'daily'
+        ? 1
+        : [22, 26, 30].includes(Number(b.packageDays))
+        ? Number(b.packageDays)
+        : Number(routeRow.package_days || 22);
+    const isRoundTrip = tripDirection === 'both';
 
     const pickupLat = Number.isFinite(Number(b.pickupLat)) ? Number(b.pickupLat) : Number(routeRow.start_lat);
     const pickupLng = Number.isFinite(Number(b.pickupLng)) ? Number(b.pickupLng) : Number(routeRow.start_lng);
@@ -8864,8 +9351,17 @@ If a field is not present in this specific image, return empty string "" for tha
       routeRow.per_km_max_pkr
     );
     const seatPricing = computeSeatFareMultiplier(seatNumbers.length);
-    const totalKm = Math.round(segmentDistanceKm * (isRoundTrip ? 2 : 1) * packageDays * 10) / 10;
-    const totalFarePkr = Math.max(500, Math.round(totalKm * rateUsed * seatPricing.multiplier));
+    const driverCustomPerSeat = Number(routeRow.per_passenger_fare_pkr || 0);
+    let totalFarePkr: number;
+    if (driverCustomPerSeat > 0) {
+      const legMultiplier = tripDirection === 'both' ? 1 : 0.55;
+      const baseDays = [22, 26, 30].includes(Number(routeRow.package_days)) ? Number(routeRow.package_days) : 22;
+      const dayRatio = bookingPackageType === 'daily' ? 1 / baseDays : packageDays / baseDays;
+      totalFarePkr = Math.max(150, Math.round(driverCustomPerSeat * legMultiplier * dayRatio * seatPricing.multiplier));
+    } else {
+      const totalKm = Math.round(segmentDistanceKm * (isRoundTrip ? 2 : 1) * packageDays * 10) / 10;
+      totalFarePkr = Math.max(bookingPackageType === 'daily' ? 150 : 500, Math.round(totalKm * rateUsed * seatPricing.multiplier));
+    }
     const upfrontPct = paymentPlan === 'full_wallet' ? 100 : 10;
     const companyPaidPkr = paymentPlan === 'full_wallet' ? totalFarePkr : Math.round(totalFarePkr * 0.10);
     const driverRemainingPkr = Math.max(0, totalFarePkr - companyPaidPkr);
@@ -8928,14 +9424,36 @@ If a field is not present in this specific image, return empty string "" for tha
           if (!seatObj) {
             throw new Error(`Seat #${num} does not exist on this vehicle.`);
           }
-          if (seatObj.status !== 'available') {
-            throw new Error(`Seat #${num} was just booked by another passenger. Please choose another available seat.`);
+          const mBooked = seatObj.morning_status === 'booked' || (seatObj.status === 'booked' && !seatObj.return_status);
+          const rBooked = seatObj.return_status === 'booked' || (seatObj.status === 'booked' && !seatObj.morning_status);
+          if ((tripDirection === 'morning' || tripDirection === 'both') && mBooked) {
+            throw new Error(`Seat #${num} is already booked for Morning. Please choose another available seat.`);
+          }
+          if ((tripDirection === 'return' || tripDirection === 'both') && rBooked) {
+            throw new Error(`Seat #${num} is already booked for Return. Please choose another available seat.`);
           }
         }
 
         for (const num of seatNumbers) {
           const seatObj = seats.find((s) => Number(s.seat_number) === num);
-          seatObj.status = 'booked';
+          const prevMBooked = seatObj.morning_status === 'booked';
+          const prevRBooked = seatObj.return_status === 'booked';
+          if (tripDirection === 'morning' || tripDirection === 'both') {
+            seatObj.morning_status = 'booked';
+            seatObj.morning_gender = passengerGender;
+            seatObj.morning_booking_id = seatBookingId;
+          } else if (!prevMBooked) {
+            seatObj.morning_status = 'available';
+          }
+          if (tripDirection === 'return' || tripDirection === 'both') {
+            seatObj.return_status = 'booked';
+            seatObj.return_gender = passengerGender;
+            seatObj.return_booking_id = seatBookingId;
+          } else if (!prevRBooked) {
+            seatObj.return_status = 'available';
+          }
+          const nowBothBooked = seatObj.morning_status === 'booked' && seatObj.return_status === 'booked';
+          seatObj.status = nowBothBooked || !routeRow.is_round_trip ? 'booked' : 'available';
           seatObj.gender = passengerGender;
           seatObj.passenger_id = passengerId;
           seatObj.passenger_name = passengerName;
@@ -9020,8 +9538,9 @@ If a field is not present in this specific image, return empty string "" for tha
             passenger_dropoff_address, passenger_dropoff_lat, passenger_dropoff_lng,
             matched_pickup_stop, matched_dropoff_stop, pickup_eta, dropoff_eta,
             segment_distance_km, total_fare_pkr, upfront_pct, company_paid_pkr, driver_remaining_pkr,
-            payment_plan, payment_method, payment_ref, tid_ref, payment_status, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')
+            payment_plan, payment_method, payment_ref, tid_ref, payment_status, status,
+            trip_direction, booking_package_type, package_days
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?)
         `).run(
           seatBookingId,
           routeRow.id,
@@ -9049,7 +9568,10 @@ If a field is not present in this specific image, return empty string "" for tha
           paymentMethod,
           paymentRef,
           cleanTid || paymentRef,
-          seatPaymentStatus
+          seatPaymentStatus,
+          tripDirection,
+          bookingPackageType,
+          packageDays
         );
       })();
     } catch (txErr: any) {
@@ -9085,11 +9607,21 @@ If a field is not present in this specific image, return empty string "" for tha
       bookingId,
       seatNumbers,
       passengerGender,
+      tripDirection,
+      bookingPackageType,
+      packageDays,
+    });
+    emitToRole('passenger', 'route:seat_updated', {
+      routeId: routeRow.id,
+      seatNumbers,
+      tripDirection,
+      action: 'booked',
     });
     emitToUser(passengerId, 'passenger', 'booking:confirmed', {
       id: bookingId,
       routeId: routeRow.id,
       seatNumbers,
+      tripDirection,
     });
 
     res.status(201).json({
@@ -9142,5 +9674,103 @@ If a field is not present in this specific image, return empty string "" for tha
         seat_numbers: safeParseJson<number[]>(r.seat_numbers_json, []),
       })),
     });
+  });
+
+  // Cancel a Route Seat Booking & Atomically Release Seat Leg(s) in Real-Time
+  app.post('/api/passenger/route-seat-bookings/:id/cancel', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const passengerId = req.auth!.sub;
+    const seatBookingId = String(req.params.id || '').trim();
+    const existing = db
+      .prepare('SELECT * FROM route_seat_bookings WHERE id = ? AND passenger_id = ?')
+      .get(seatBookingId, passengerId) as any;
+
+    if (!existing) {
+      res.status(404).json({ error: 'Seat booking not found.' });
+      return;
+    }
+    if (existing.status === 'cancelled') {
+      res.json({ ok: true, alreadyCancelled: true, seatBookingId });
+      return;
+    }
+
+    const seatNumbers = safeParseJson<number[]>(existing.seat_numbers_json, []);
+    const tripDir = String(existing.trip_direction || 'both');
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE route_seat_bookings
+        SET status = 'cancelled', cancelled_at = datetime('now')
+        WHERE id = ? AND passenger_id = ?
+      `).run(seatBookingId, passengerId);
+
+      if (existing.booking_id) {
+        db.prepare(`
+          UPDATE bookings
+          SET status = 'cancelled', cancelled_at = datetime('now'), cancelled_by_role = 'passenger',
+              cancellation_reason = 'Passenger cancelled route seat booking'
+          WHERE id = ? AND passenger_id = ? AND status IN ('confirmed', 'searching', 'negotiating')
+        `).run(existing.booking_id, passengerId);
+      }
+
+      const routeRow = db.prepare('SELECT seats_json FROM driver_routes WHERE id = ?').get(existing.route_id) as any;
+      if (routeRow) {
+        const seats = safeParseJson<any[]>(routeRow.seats_json, []);
+        for (const num of seatNumbers) {
+          const seatObj = seats.find((s) => Number(s.seat_number) === Number(num));
+          if (!seatObj) continue;
+          if ((tripDir === 'morning' || tripDir === 'both') && (!seatObj.morning_booking_id || seatObj.morning_booking_id === seatBookingId)) {
+            seatObj.morning_status = 'available';
+            seatObj.morning_gender = null;
+            seatObj.morning_booking_id = null;
+          }
+          if ((tripDir === 'return' || tripDir === 'both') && (!seatObj.return_booking_id || seatObj.return_booking_id === seatBookingId)) {
+            seatObj.return_status = 'available';
+            seatObj.return_gender = null;
+            seatObj.return_booking_id = null;
+          }
+          const mStill = seatObj.morning_status === 'booked';
+          const rStill = seatObj.return_status === 'booked';
+          if (!mStill && !rStill) {
+            seatObj.status = 'available';
+            seatObj.gender = null;
+            seatObj.passenger_id = null;
+            seatObj.passenger_name = null;
+            seatObj.booking_id = null;
+            seatObj.seat_booking_id = null;
+          } else {
+            seatObj.status = 'available';
+            seatObj.gender = mStill ? seatObj.morning_gender : seatObj.return_gender;
+          }
+        }
+        db.prepare(`UPDATE driver_routes SET seats_json = ?, updated_at = datetime('now') WHERE id = ?`).run(
+          JSON.stringify(seats),
+          existing.route_id
+        );
+      }
+    })();
+
+    createNotification(
+      existing.partner_id,
+      'partner',
+      'Route Seat Released',
+      `Seat #${seatNumbers.join(', ')} Cancelled & Available Again`,
+      `A passenger cancelled their ${tripDir === 'morning' ? 'Morning' : tripDir === 'return' ? 'Return' : 'Morning + Return'} reservation on Seat #${seatNumbers.join(', ')}. It is now automatically available for new bookings.`,
+      existing.booking_id || undefined
+    );
+
+    emitToUser(existing.partner_id, 'partner', 'route:seat_updated', {
+      routeId: existing.route_id,
+      seatNumbers,
+      tripDirection: tripDir,
+      action: 'released',
+    });
+    emitToRole('passenger', 'route:seat_updated', {
+      routeId: existing.route_id,
+      seatNumbers,
+      tripDirection: tripDir,
+      action: 'released',
+    });
+
+    res.json({ ok: true, seatBookingId, routeId: existing.route_id, releasedSeats: seatNumbers });
   });
 }

@@ -26,8 +26,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  APP_THEMES,
   LS_UI_SCALE,
+  USER_VISIBLE_THEMES,
   applyGlobalUiScale,
   readSavedUiScale,
   useTheme,
@@ -810,7 +810,7 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2">
-                {APP_THEMES.map((t) => {
+                {USER_VISIBLE_THEMES.map((t) => {
                   const selected = themeId === t.id;
                   return (
                     <button

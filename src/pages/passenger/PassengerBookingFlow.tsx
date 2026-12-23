@@ -261,6 +261,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 }) => {
   const {
     firebaseUser,
+    ensureFirebaseCloudSession,
     driverRoutes,
     onlinePartners: firestoreOnlinePartners,
     syncBookingSummary,
@@ -590,6 +591,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     vehicleName: string;
     seatNumbers: number[];
     gender: SeatGender;
+    tripDirection?: 'morning' | 'return' | 'both';
+    bookingPackageType?: 'daily' | 'monthly';
+    packageDays?: number;
   } | null>(null);
   const appliedQrIdRef = useRef<string | null>(null);
 
@@ -1510,7 +1514,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         ? effectiveDropoff.label
         : `Pin (${effectiveDropoff.lat.toFixed(4)}, ${effectiveDropoff.lng.toFixed(4)})`;
     const routeTag = selectedRouteSeatContext
-      ? `[RouteSeat:${selectedRouteSeatContext.routeId}#${selectedRouteSeatContext.seatNumbers.join(',')}:${selectedRouteSeatContext.gender}]`
+      ? `[RouteSeat:${selectedRouteSeatContext.routeId}#${selectedRouteSeatContext.seatNumbers.join(',')}:${selectedRouteSeatContext.gender}:${selectedRouteSeatContext.tripDirection || 'both'}:${selectedRouteSeatContext.bookingPackageType || 'monthly'}:${selectedRouteSeatContext.packageDays || selectedPackageDays}]`
       : '';
     const trimmedNotes = (ov?.notesOverride ?? notes).trim();
     const finalNotes = routeTag
@@ -1623,12 +1627,15 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           setLastWhatsAppUrl(null);
         }
         try {
+          if (!firebaseUser) {
+            await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
+          }
           await publishAvailableRide(createdBooking);
         } catch {
           // Live backend WebSocket & push dispatch already active
         }
         onBookingCreated?.(createdBooking);
-        if (firebaseUser?.emailVerified) {
+        if (firebaseUser) {
           void syncBookingSummary({
             bookingCode: createdBooking.id,
             bookingMode: effectiveBookingMode,
@@ -1735,6 +1742,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           }
         }
         let cloudPublish: { ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string } = { ok: false };
+        let ensuredCloudUser = firebaseUser;
+        if (!ensuredCloudUser) {
+          ensuredCloudUser = await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
+        }
         try {
           cloudPublish = await publishAvailableRide(localBooking);
         } catch {
@@ -1751,7 +1762,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             }),
           }).catch(() => {});
         }
-        if (firebaseUser?.emailVerified) {
+        if (ensuredCloudUser) {
           void syncBookingSummary({
             bookingCode: localBooking.id,
             bookingMode: effectiveBookingMode,
@@ -2059,7 +2070,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         total_bill_pkr: newFare,
       });
       await boostAvailableRideFareInFirestore(targetBooking.id, newFare).catch(() => false);
-      if (firebaseUser?.emailVerified) {
+      if (firebaseUser) {
         void syncBookingSummary({
           bookingCode: targetBooking.id,
           bookingMode,
@@ -2658,16 +2669,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <span className="font-bold truncate">{extractShortAreaName(tb.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className={`grid gap-2 ${['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(tb.status) ? 'grid-cols-3' : 'grid-cols-2'}`}>
                   <button
                     type="button"
                     onClick={() => setInvoiceModalBooking(tb)}
-                    className={`py-2.5 px-3 rounded-xl border border-b-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all active:translate-y-px ${
+                    className={`py-2.5 px-2.5 rounded-xl border border-b-2 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 transition-all active:translate-y-px ${
                       isDark ? 'border-zinc-700 border-b-black bg-ds-obsidian-elevated text-white hover:border-ds-gold-deep' : 'border-zinc-200 border-b-zinc-300 bg-white text-ds-text hover:bg-zinc-50'
                     }`}
                   >
-                    <FileText className="w-3.5 h-3.5 text-ds-gold-deep" />
-                    {tr(lang, 'View Invoice', 'انوائس دیکھیں')}
+                    <FileText className="w-3.5 h-3.5 text-ds-gold-deep shrink-0" />
+                    <span className="truncate">{tr(lang, 'Invoice', 'انوائس')}</span>
                   </button>
                   <button
                     type="button"
@@ -2679,28 +2690,27 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       });
                       triggerExternalUrl(url);
                     }}
-                    className="pr-no-recolor py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-700 border-b-2 border-b-emerald-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm active:translate-y-px transition-all"
+                    className="pr-no-recolor py-2.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-700 border-b-2 border-b-emerald-800 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 shadow-sm active:translate-y-px transition-all"
                   >
-                    <Share2 className="w-3.5 h-3.5" />
-                    {tr(lang, 'Share on WhatsApp', 'واٹس ایپ شیئر')}
+                    <Share2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tr(lang, 'WhatsApp', 'واٹس ایپ')}</span>
                   </button>
+                  {['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(tb.status) && (
+                    <button
+                      type="button"
+                      disabled={cancellingTrackingId === tb.id}
+                      onClick={() => setCancelModalBooking(tb)}
+                      className={`py-2.5 px-2.5 rounded-xl border border-b-2 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-60 active:translate-y-px ${
+                        isDark
+                          ? 'border-red-500/45 border-b-black/60 bg-red-950/35 text-red-300 hover:bg-red-900/45'
+                          : 'border-red-200 border-b-red-300 bg-red-50 text-red-700 hover:bg-red-100'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tr(lang, 'Cancel', 'منسوخ')}</span>
+                    </button>
+                  )}
                 </div>
-
-                {['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(tb.status) && (
-                  <button
-                    type="button"
-                    disabled={cancellingTrackingId === tb.id}
-                    onClick={() => setCancelModalBooking(tb)}
-                    className={`w-full py-2.5 px-3 rounded-xl border border-b-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
-                      isDark
-                        ? 'border-red-500/40 border-b-black/60 bg-red-950/30 text-red-300 hover:bg-red-900/40'
-                        : 'border-red-200 border-b-red-300 bg-red-50 text-red-700 hover:bg-red-100'
-                    }`}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ کریں')}</span>
-                  </button>
-                )}
               </div>
             </motion.div>
           );
@@ -2819,8 +2829,19 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 ? selection.seatNumbers
                 : [openFallback];
             const chosenGender = selection?.gender || 'gents';
-            const targetDays = rt.package_days === 30 ? 30 : rt.package_days === 26 ? 26 : 22;
-            const targetTripsPerDay = rt.is_round_trip ? 2 : 1;
+            const chosenDir = selection?.tripDirection || (rt.is_round_trip ? 'both' : 'morning');
+            const chosenPkgType = selection?.bookingPackageType || 'monthly';
+            const targetDays =
+              chosenPkgType === 'daily'
+                ? 1
+                : selection?.packageDays === 30 || selection?.packageDays === 26 || selection?.packageDays === 22
+                ? selection.packageDays
+                : rt.package_days === 30
+                ? 30
+                : rt.package_days === 26
+                ? 26
+                : 22;
+            const targetTripsPerDay = chosenDir === 'both' ? 2 : 1;
             setViewActiveTripTab(false);
             setConfirmedBooking(null);
             setSelectedRouteSeatContext({
@@ -2831,16 +2852,27 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               vehicleName: rt.vehicle_name || '',
               seatNumbers: chosenSeats,
               gender: chosenGender,
+              tripDirection: chosenDir,
+              bookingPackageType: chosenPkgType,
+              packageDays: targetDays,
             });
             setBookingMode('schedule');
             setServiceType(preferredSvc);
-            setReturnJourney(Boolean(rt.is_round_trip));
-            setSelectedPackageDays(targetDays);
+            setReturnJourney(chosenDir === 'both');
+            setSelectedPackageDays(targetDays === 1 ? 22 : targetDays);
             setTravelDays(
               rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
             );
-            setPickupTime(rt.pickup_first_time || rt.leave_home_time || '08:30 AM');
-            setDropoffTime(rt.return_departure_time || rt.end_arrival_time || '05:30 PM');
+            setPickupTime(
+              chosenDir === 'return'
+                ? rt.return_departure_time || '05:30 PM'
+                : rt.pickup_first_time || rt.leave_home_time || '08:30 AM'
+            );
+            setDropoffTime(
+              chosenDir === 'morning'
+                ? rt.end_arrival_time || '09:15 AM'
+                : rt.return_departure_time || rt.end_arrival_time || '05:30 PM'
+            );
             setStartDate((prev) => prev || new Date().toISOString().slice(0, 10));
             setPassengersCount(Math.max(1, chosenSeats.length));
             if (selection?.proposedFarePerRidePkr && selection.proposedFarePerRidePkr > 0) {
@@ -2955,6 +2987,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    if (
+                      activeBooking.booking_mode === 'go_now' &&
+                      isPendingBookingStatus(activeBooking.status)
+                    ) {
+                      setBookingMode('go_now');
+                      setConfirmedBooking(activeBooking);
+                      setViewActiveTripTab(false);
+                      setCurrentStep(7);
+                      return;
+                    }
                     setTrackedBookingId(activeBooking.id);
                     setViewActiveTripTab(true);
                   }}
@@ -4973,7 +5015,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           liveConfirmed?.booking_mode === 'go_now' ||
           (confirmedBooking?.booking_mode === 'go_now' && !liveConfirmed?.package_id) ||
           (bookingMode === 'go_now' && !liveConfirmed?.package_id);
-        const windowInfo = getScheduledWindowInfo(liveConfirmed, lang);
+        const monthlyExpiryHours = (() => {
+          const raw = Number(config?.monthlyRequestExpiryHours);
+          if (Number.isFinite(raw) && raw >= 1) return Math.min(168, Math.round(raw));
+          return 60;
+        })();
+        const windowInfo = getScheduledWindowInfo(liveConfirmed, lang, nowMs, monthlyExpiryHours);
         const applicantsCount = liveConfirmed
           ? Math.max(
               Number(liveConfirmed.total_applicants_count || 0),
@@ -5101,8 +5148,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     {liveStage === 'pending'
                       ? tr(
                           lang,
-                          `Your ${trService(lang, liveConfirmed?.service_type || serviceType)} booking stays open in My Rides for 60 hours. Any Captains who accept are routed with full ride & vehicle details to the Admin Panel—once Admin confirms your Captain, your ride begins.`,
-                          `آپ کی ${trService(lang, liveConfirmed?.service_type || serviceType)} بُکنگ 60 گھنٹے تک رائیڈز میں سرچنگ پر رہے گی۔ جتنے بھی کیپٹن اسے قبول کریں گے، ان کی اور رائیڈ کی مکمل تفصیل ایڈمن پینل پر جائے گی اور ایڈمن کے کنفرم کرنے کے بعد رائیڈ شروع ہو گی۔`
+                          `Your ${trService(lang, liveConfirmed?.service_type || serviceType)} booking stays open in My Rides for ${monthlyExpiryHours} hours. Any Captains who accept are routed with full ride & vehicle details to the Admin Panel—once Admin confirms your Captain, your ride begins.`,
+                          `آپ کی ${trService(lang, liveConfirmed?.service_type || serviceType)} بُکنگ ${monthlyExpiryHours} گھنٹے تک رائیڈز میں سرچنگ پر رہے گی۔ جتنے بھی کیپٹن اسے قبول کریں گے، ان کی اور رائیڈ کی مکمل تفصیل ایڈمن پینل پر جائے گی اور ایڈمن کے کنفرم کرنے کے بعد رائیڈ شروع ہو گی۔`
                         )
                       : liveStage === 'active'
                       ? tr(
@@ -5515,6 +5562,20 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           setRouteBrowserOpen(false);
           setViewActiveTripTab(false);
           setConfirmedBooking(null);
+          const chosenDir = selection.tripDirection || (rt.is_round_trip ? 'both' : 'morning');
+          const chosenPkgType = selection.bookingPackageType || 'monthly';
+          const targetDays =
+            chosenPkgType === 'daily'
+              ? 1
+              : selection.packageDays === 30 || selection.packageDays === 26 || selection.packageDays === 22
+              ? selection.packageDays
+              : rt.package_days === 30
+              ? 30
+              : rt.package_days === 26
+              ? 26
+              : 22;
+          const targetTripsPerDay = chosenDir === 'both' ? 2 : 1;
+          const seatsSelectedCount = Math.max(1, selection.seatNumbers.length);
           setSelectedRouteSeatContext({
             routeId: rt.id,
             routeTitle: rt.title || `${rt.start_address} → ${rt.end_address}`,
@@ -5523,19 +5584,27 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             vehicleName: rt.vehicle_name || '',
             seatNumbers: selection.seatNumbers,
             gender: selection.gender,
+            tripDirection: chosenDir,
+            bookingPackageType: chosenPkgType,
+            packageDays: targetDays,
           });
           setBookingMode('schedule');
           setServiceType(selection.serviceType);
-          const targetDays = rt.package_days === 30 ? 30 : rt.package_days === 26 ? 26 : 22;
-          const targetTripsPerDay = rt.is_round_trip ? 2 : 1;
-          const seatsSelectedCount = Math.max(1, selection.seatNumbers.length);
-          setReturnJourney(Boolean(rt.is_round_trip));
-          setSelectedPackageDays(targetDays);
+          setReturnJourney(chosenDir === 'both');
+          setSelectedPackageDays(targetDays === 1 ? 22 : targetDays);
           setTravelDays(
             rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
           );
-          setPickupTime(rt.pickup_first_time || rt.leave_home_time || '08:30 AM');
-          setDropoffTime(rt.return_departure_time || rt.end_arrival_time || '05:30 PM');
+          setPickupTime(
+            chosenDir === 'return'
+              ? rt.return_departure_time || '05:30 PM'
+              : rt.pickup_first_time || rt.leave_home_time || '08:30 AM'
+          );
+          setDropoffTime(
+            chosenDir === 'morning'
+              ? rt.end_arrival_time || '09:15 AM'
+              : rt.return_departure_time || rt.end_arrival_time || '05:30 PM'
+          );
           setStartDate((prev) => prev || new Date().toISOString().slice(0, 10));
           setPassengersCount(seatsSelectedCount);
           if (selection.proposedFarePerRidePkr && selection.proposedFarePerRidePkr > 0) {

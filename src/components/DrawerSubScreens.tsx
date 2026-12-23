@@ -15,13 +15,12 @@ import {
   Lock,
   MapPin,
   MessageCircle,
-  Moon,
+  Palette,
   Phone,
   RefreshCw,
   Shield,
   ShieldCheck,
   Sparkles,
-  Sun,
   Trash2,
   Type,
   Volume2,
@@ -29,17 +28,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  COLOR_THEME_IDS,
+  CORE_THEME_IDS,
   DRIVER_HOME_STYLES,
   PASSENGER_HOME_STYLES,
+  USER_VISIBLE_THEMES,
   readSavedUiScale,
   useTheme,
   type AppUiScale,
 } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
 import { tr } from '../i18n/translations';
-import { UI_SCALE_SPECS } from '../styles/designTokens';
+import { playNotificationBell, RIDE_BELL_OPTIONS, type RideBellSoundId } from '../utils/rideBell';
 import type { Language } from '../types';
-import type { RideBellSoundId } from '../utils/rideBell';
 
 export type DrawerPageId =
   | 'main'
@@ -161,6 +162,7 @@ export interface DrawerSubPageProps {
   onOpenSupport?: () => void;
   onNavigateRoute?: (path: string) => void;
   installButtonSlot?: React.ReactNode;
+  embedded?: boolean;
 }
 
 export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
@@ -178,10 +180,12 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
   onOpenSupport,
   onNavigateRoute,
   installButtonSlot,
+  embedded = false,
 }) => {
   const {
     isDark,
     themeId,
+    themeMeta,
     setThemeId,
     uiScale,
     setUiScale,
@@ -193,6 +197,7 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
     classicNavBarTone,
     setClassicNavBarTone,
     driverHomeStyle,
+    enabledDriverHomeStyles,
     hasLocalDriverHomeStyleOverride,
     setDriverHomeStyle,
     resetDriverHomeStyleToAdmin,
@@ -201,6 +206,8 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
   const toast = useToast();
   const [prefs, setPrefs] = useState<DrawerPrefs>(() => readDrawerPrefs());
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [themesExpanded, setThemesExpanded] = useState(false);
+  const [sizeExpanded, setSizeExpanded] = useState(false);
 
   const updatePref = <K extends keyof DrawerPrefs>(key: K, val: DrawerPrefs[K]) => {
     setPrefs((prev) => {
@@ -362,29 +369,35 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
   return (
     <div key={`drawer-sub-${role}-${page}`} className="pr-step-slide flex-1 flex flex-col min-h-0">
       {/* Unified Step Header: Back <- Title -> Close */}
-      <div className="px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-4 border-b border-zinc-200/70 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
+      <div
+        className={`px-5 ${
+          embedded ? 'pt-4' : 'pt-[max(1.5rem,env(safe-area-inset-top))]'
+        } pb-4 border-b border-zinc-200/70 dark:border-white/10 flex items-center justify-between gap-3 shrink-0`}
+      >
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={() => onChangePage(backTarget)}
             aria-label={tr(lang, 'Back', 'واپس')}
-            className="pr-pop-btn w-10 h-10 rounded-full bg-zinc-100/90 dark:bg-white/10 flex items-center justify-center shrink-0"
+            className="pr-pop-btn w-10 h-10 rounded-full bg-zinc-100/90 dark:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
           </button>
           <h3 className="font-display font-extrabold text-base truncate">{pageTitle}</h3>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            onCloseDrawer();
-            onChangePage('main');
-          }}
-          aria-label={tr(lang, 'Close Menu', 'مینو بند کریں')}
-          className="pr-pop-btn w-10 h-10 rounded-full hover:bg-zinc-100 dark:hover:bg-white/10 flex items-center justify-center shrink-0"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {!embedded && (
+          <button
+            type="button"
+            onClick={() => {
+              onCloseDrawer();
+              onChangePage('main');
+            }}
+            aria-label={tr(lang, 'Close Menu', 'مینو بند کریں')}
+            className="pr-pop-btn w-10 h-10 rounded-full hover:bg-zinc-100 dark:hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* Scrollable Body */}
@@ -422,79 +435,165 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
               </span>
             </button>
 
-            {/* Glowing 3-Mode Theme Switcher: Full Light / Golden / Dark */}
-            <div className="px-3 py-3 rounded-2xl bg-zinc-50/80 dark:bg-white/[0.04] border border-zinc-200/70 dark:border-white/10 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-3 min-w-0">
+            {/* Collapsible Single-Line Themes List (With Right Arrow -> Opens Vertical Line-by-Line List) */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setThemesExpanded((prev) => !prev)}
+                aria-expanded={themesExpanded}
+                className={rowBtnClass}
+              >
+                <span className="flex items-center gap-3.5 min-w-0">
                   <span className={iconBoxClass}>
-                    {themeId === 'pearl-marble' ? (
-                      <Sparkles className="w-[18px] h-[18px]" />
-                    ) : isDark ? (
-                      <Moon className="w-[18px] h-[18px]" />
-                    ) : (
-                      <Sun className="w-[18px] h-[18px]" />
-                    )}
+                    <Palette className="w-[18px] h-[18px]" />
                   </span>
-                  <span className="text-[14px] font-semibold truncate">{tr(lang, 'Theme', 'تھیم')}</span>
+                  <span className="truncate">{tr(lang, 'App Themes', 'ایپ تھیمز')}</span>
                 </span>
-                <span className="text-[11px] font-extrabold text-ds-gold-deep dark:text-ds-gold-bright shrink-0">
-                  {themeId === 'pearl-marble'
-                    ? tr(lang, 'Golden', 'گولڈن')
-                    : isDark
-                    ? tr(lang, 'Dark', 'بلیک')
-                    : tr(lang, 'Full Light', 'فل وائٹ')}
+                <span className="flex items-center gap-2 shrink-0">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-white/60 shadow-2xs shrink-0"
+                    style={{
+                      background: `linear-gradient(135deg, ${themeMeta.bgHex} 0%, ${themeMeta.accentHex} 100%)`,
+                    }}
+                  />
+                  <span className="text-xs font-extrabold text-ds-gold-deep dark:text-ds-gold-bright max-w-[115px] truncate">
+                    {(lang === 'ur' ? themeMeta.nameUr : themeMeta.nameEn).replace(/^#\d+\s*/, '')}
+                  </span>
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                      themesExpanded ? 'rotate-90 text-ds-gold' : lang === 'ur' ? 'rotate-180' : ''
+                    }`}
+                  />
                 </span>
-              </div>
+              </button>
 
-              <div className="grid grid-cols-3 gap-2">
-                {/* 1. Full Light (Pure Shining White) */}
-                <button
-                  type="button"
-                  onClick={() => setThemeId('classic-ivory')}
-                  className={`pr-no-3d pr-no-recolor pr-pop-btn rounded-xl px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer bg-white text-[#111318] border ${
-                    themeId === 'classic-ivory'
-                      ? 'border-[#D4AF37] ring-2 ring-[#D4AF37]/80 shadow-[0_0_20px_-2px_rgba(255,255,255,0.95),0_4px_14px_rgba(212,175,55,0.35)]'
-                      : 'border-zinc-200/90 shadow-[0_0_14px_-2px_rgba(255,255,255,0.8),0_2px_8px_rgba(15,23,42,0.08)] hover:border-[#D4AF37]/60'
+              {themesExpanded && (
+                <div
+                  className={`mx-1.5 rounded-2xl border p-2 space-y-2.5 ${
+                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-zinc-50/90 border-zinc-200/80'
                   }`}
                 >
-                  <Sun className="w-4 h-4 text-[#D4A017]" />
-                  <span className="text-[11.5px] font-extrabold leading-none">
-                    {tr(lang, 'Full Light', 'فل وائٹ')}
-                  </span>
-                </button>
+                  {/* 3 Core Modes: Light, Golden, Dark */}
+                  <div className="space-y-1.5">
+                    <div className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      {tr(lang, 'Core Modes', 'بنیادی موڈز')}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {CORE_THEME_IDS.map((cid) => {
+                        const item = USER_VISIBLE_THEMES.find((t) => t.id === cid);
+                        if (!item) return null;
+                        const selected = themeId === item.id;
+                        const cleanLabel = (lang === 'ur' ? item.nameUr : item.nameEn).replace(/^#\d+\s*/, '');
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setThemeId(item.id);
+                              toast.success(tr(lang, `Theme: ${cleanLabel}`, `تھیم: ${cleanLabel}`));
+                            }}
+                            className={`pr-no-3d min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer border ${
+                              selected
+                                ? isDark
+                                  ? 'bg-ds-gold/22 border-ds-gold text-white shadow-xs'
+                                  : 'bg-white border-ds-gold text-ds-text shadow-xs ring-1 ring-ds-gold/50'
+                                : isDark
+                                ? 'bg-white/[0.04] border-white/10 text-zinc-200 hover:border-ds-gold/40'
+                                : 'bg-white/90 border-zinc-200 text-ds-text hover:border-ds-gold/50'
+                            }`}
+                          >
+                            <span
+                              className="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: item.bgHex,
+                                borderColor: item.accentHex,
+                              }}
+                            >
+                              {selected ? (
+                                <Check
+                                  className="w-3.5 h-3.5 stroke-[3]"
+                                  style={{ color: item.isDark ? '#F5D061' : item.accentHex }}
+                                />
+                              ) : (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full"
+                                  style={{ backgroundColor: item.accentHex }}
+                                />
+                              )}
+                            </span>
+                            <span className="text-[11px] font-extrabold leading-tight truncate max-w-full">
+                              {cleanLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                {/* 2. Golden (Luminous Champagne Gold) */}
-                <button
-                  type="button"
-                  onClick={() => setThemeId('pearl-marble')}
-                  className={`pr-no-3d pr-no-recolor pr-pop-btn rounded-xl px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer bg-gradient-to-br from-[#FFFBE8] via-[#F7DC84] to-[#E5B52A] text-[#1C1405] border ${
-                    themeId === 'pearl-marble'
-                      ? 'border-[#9E7210] ring-2 ring-[#D4AF37] shadow-[0_0_22px_-2px_rgba(244,196,48,0.85)]'
-                      : 'border-[#D4A017]/65 shadow-[0_0_16px_-3px_rgba(229,181,42,0.58)] hover:brightness-105'
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 text-[#8C6200]" />
-                  <span className="text-[11.5px] font-extrabold leading-none">
-                    {tr(lang, 'Golden', 'گولڈن')}
-                  </span>
-                </button>
-
-                {/* 3. Dark (Glowing Obsidian & Gold) */}
-                <button
-                  type="button"
-                  onClick={() => setThemeId('obsidian-gold')}
-                  className={`pr-no-3d pr-no-recolor pr-pop-btn rounded-xl px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer bg-gradient-to-br from-[#1C202B] via-[#0F1118] to-[#06070A] text-[#F7D774] border ${
-                    isDark
-                      ? 'border-[#F4C430] ring-2 ring-[#F4C430]/75 shadow-[0_0_22px_-2px_rgba(244,196,48,0.65)]'
-                      : 'border-[#D4AF37]/45 shadow-[0_0_14px_-3px_rgba(212,175,55,0.38)] hover:border-[#F4C430]/80'
-                  }`}
-                >
-                  <Moon className="w-4 h-4 text-[#F7D774]" />
-                  <span className="text-[11.5px] font-extrabold leading-none">
-                    {tr(lang, 'Dark', 'بلیک')}
-                  </span>
-                </button>
-              </div>
+                  {/* 3 Color Themes: Blue Dark, Light Blue, Green Fresh */}
+                  <div className="space-y-1">
+                    <div className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      {tr(lang, 'Color Themes', 'کلر تھیمز')}
+                    </div>
+                    {COLOR_THEME_IDS.map((cid) => {
+                      const item = USER_VISIBLE_THEMES.find((t) => t.id === cid);
+                      if (!item) return null;
+                      const selected = themeId === item.id;
+                      const cleanLabel = (lang === 'ur' ? item.nameUr : item.nameEn).replace(/^#\d+\s*/, '');
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setThemeId(item.id);
+                            toast.success(tr(lang, `Theme: ${cleanLabel}`, `تھیم: ${cleanLabel}`));
+                          }}
+                          className={`pr-no-3d w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-start transition-all cursor-pointer ${
+                            selected
+                              ? isDark
+                                ? 'bg-ds-gold/20 border border-ds-gold/55 text-white'
+                                : 'bg-white border border-ds-gold shadow-2xs text-ds-text'
+                              : isDark
+                              ? 'hover:bg-white/[0.06] text-zinc-200 border border-transparent'
+                              : 'hover:bg-white text-ds-text border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className="w-7 h-7 rounded-full border-2 shrink-0 flex items-center justify-center shadow-xs"
+                              style={{
+                                backgroundColor: item.bgHex,
+                                borderColor: item.accentHex,
+                              }}
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-full"
+                                style={{ backgroundColor: item.accentHex }}
+                              />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-extrabold leading-tight truncate">
+                                {cleanLabel}
+                              </div>
+                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                                {lang === 'ur' ? item.descUr : item.descEn}
+                              </div>
+                            </div>
+                          </div>
+                          {selected && (
+                            <span
+                              className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-white"
+                              style={{ backgroundColor: item.accentHex }}
+                            >
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {role !== 'partner' && passengerHomeStyle === 'classic' && (
@@ -588,46 +687,104 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
               </span>
             </button>
 
-            {/* Inline App Text & UI Size Selector */}
-            <div className="px-3 py-2.5 rounded-2xl bg-zinc-100/55 dark:bg-white/4 space-y-2">
-              <div className="flex items-center gap-3">
-                <span className={neutralIconBoxClass}>
-                  <Type className="w-[18px] h-[18px]" />
+            {/* Collapsible Single-Line Font & Display Size Selector (Small / Medium / Large) */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setSizeExpanded((prev) => !prev)}
+                aria-expanded={sizeExpanded}
+                className={rowBtnClass}
+              >
+                <span className="flex items-center gap-3.5 min-w-0">
+                  <span className={neutralIconBoxClass}>
+                    <Type className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="truncate">{tr(lang, 'Font & Display Size', 'فونٹ اور ایپ سائز')}</span>
                 </span>
-                <div className="min-w-0">
-                  <div className="text-[13.5px] font-bold">{tr(lang, 'App Display Size', 'ایپ کا سائز')}</div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {tr(lang, 'Scale buttons, cards & text', 'بٹن اور لکھائی کا سائز')}
-                  </div>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-xs font-extrabold text-ds-gold-deep dark:text-ds-gold-bright">
+                    {uiScale === 'small'
+                      ? tr(lang, 'Small', 'سمال')
+                      : uiScale === 'large'
+                      ? tr(lang, 'Large', 'لارج')
+                      : tr(lang, 'Medium', 'میڈیم')}
+                  </span>
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                      sizeExpanded ? 'rotate-90 text-ds-gold' : lang === 'ur' ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {sizeExpanded && (
+                <div
+                  className={`mx-1.5 rounded-2xl border p-1.5 space-y-1 ${
+                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-zinc-50/90 border-zinc-200/80'
+                  }`}
+                >
+                  {(
+                    [
+                      {
+                        id: 'small' as AppUiScale,
+                        en: 'Small (Compact)',
+                        ur: 'سمال (کمپیکٹ)',
+                        descEn: 'Clean compact text & buttons (85%)',
+                        descUr: 'چھوٹا اور صاف سائز (85%)',
+                      },
+                      {
+                        id: 'normal' as AppUiScale,
+                        en: 'Medium (Standard)',
+                        ur: 'میڈیم (معیاری)',
+                        descEn: 'Balanced everyday reading size (100%)',
+                        descUr: 'درمیانہ اور متوازن سائز (100%)',
+                      },
+                      {
+                        id: 'large' as AppUiScale,
+                        en: 'Large (Comfort)',
+                        ur: 'لارج (بڑا)',
+                        descEn: 'Extra readable larger text & buttons (115%)',
+                        descUr: 'بڑا اور واضح سائز (115%)',
+                      },
+                    ] as const
+                  ).map((sz) => {
+                    const active = uiScale === sz.id;
+                    return (
+                      <button
+                        key={sz.id}
+                        type="button"
+                        onClick={() => {
+                          setUiScale(sz.id);
+                          toast.success(tr(lang, `Size: ${sz.en}`, `سائز: ${sz.ur}`));
+                        }}
+                        className={`pr-no-3d w-full min-h-[46px] px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-start transition-all cursor-pointer ${
+                          active
+                            ? isDark
+                              ? 'bg-ds-gold/20 border border-ds-gold/55 text-white'
+                              : 'bg-white border border-ds-gold shadow-2xs text-ds-text'
+                            : isDark
+                            ? 'hover:bg-white/[0.06] text-zinc-200 border border-transparent'
+                            : 'hover:bg-white text-ds-text border border-transparent'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-extrabold leading-tight">
+                            {tr(lang, sz.en, sz.ur)}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            {tr(lang, sz.descEn, sz.descUr)}
+                          </div>
+                        </div>
+                        {active && (
+                          <span className="w-5 h-5 rounded-full bg-ds-gold text-ds-ink flex items-center justify-center shrink-0">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                {(['small', 'normal', 'large'] as AppUiScale[]).map((sId) => {
-                  const spec = UI_SCALE_SPECS[sId];
-                  const active = uiScale === sId;
-                  return (
-                    <button
-                      key={sId}
-                      type="button"
-                      onClick={() => {
-                        setUiScale(sId);
-                        toast.success(
-                          tr(lang, `Size: ${spec.labelEn}`, `سائز: ${spec.labelUr}`)
-                        );
-                      }}
-                      className={`min-h-[40px] rounded-xl text-xs font-extrabold transition-all border ${
-                        active
-                          ? 'bg-ds-gold border-ds-gold text-ds-ink shadow-2xs'
-                          : isDark
-                          ? 'bg-white/5 border-white/10 text-zinc-300 hover:border-ds-gold/40'
-                          : 'bg-white border-zinc-200/80 text-zinc-700 hover:border-ds-gold/60'
-                      }`}
-                    >
-                      {tr(lang, spec.labelEn, spec.labelUr)}
-                    </button>
-                  );
-                })}
-              </div>
+              )}
             </div>
 
             <button type="button" onClick={() => onChangePage('map')} className={rowBtnClass}>
@@ -746,7 +903,7 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {DRIVER_HOME_STYLES.map((style) => {
+              {DRIVER_HOME_STYLES.filter((s) => enabledDriverHomeStyles.includes(s.id)).map((style) => {
                 const active = driverHomeStyle === style.id;
                 const isAdminDefault = (uiControls.driverHomeStyle || 'general') === style.id;
                 return (
@@ -775,7 +932,11 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
                       {/* Mini Driver Layout Wireframe */}
                       <div
                         className={`w-14 h-16 rounded-xl border p-1.5 flex flex-col justify-between shrink-0 overflow-hidden ${
-                          isDark ? 'bg-[#0B0D12] border-white/15' : 'bg-[#F8F5EE] border-zinc-300/90'
+                          style.id === 'pro_express'
+                            ? 'bg-[#080B13] border-[#D4A017]/70'
+                            : isDark
+                            ? 'bg-[#0B0D12] border-white/15'
+                            : 'bg-[#F8F5EE] border-zinc-300/90'
                         }`}
                       >
                         <div className="flex items-center justify-between">
@@ -790,6 +951,11 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
                               <span className="w-2.5 h-1.5 rounded-xs bg-[#F4C430]" />
                             </span>
                           </div>
+                        ) : style.id === 'pro_express' ? (
+                          <div className="flex-1 my-1 rounded-md border border-[#D4A017]/50 bg-[#121725] p-0.5 flex flex-col justify-between">
+                            <span className="h-2 rounded-xs bg-emerald-400/40" />
+                            <span className="h-2 rounded-xs bg-[#F4C430]/75" />
+                          </div>
                         ) : (
                           <div className="flex-1 my-1 rounded-md border border-zinc-300/80 bg-white dark:bg-zinc-800 p-0.5 grid grid-cols-3 gap-0.5">
                             <span className="rounded-xs bg-emerald-500/25" />
@@ -797,7 +963,11 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
                             <span className="rounded-xs bg-[#FAF6EC] border border-[#E5D3A6]" />
                           </div>
                         )}
-                        <div className="h-2 rounded-full bg-white/90 dark:bg-white/20 border border-[#D4A017]/50" />
+                        <div
+                          className={`h-2 rounded-full border border-[#D4A017]/60 ${
+                            style.id === 'pro_express' ? 'bg-[#141A2A]' : 'bg-white/90 dark:bg-white/20'
+                          }`}
+                        />
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-1">
@@ -1625,6 +1795,69 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
             )}
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+export const DrawerBellPicker: React.FC<{
+  lang: Language;
+  bellSound: RideBellSoundId;
+  onChangeBellSound: (id: RideBellSoundId) => void;
+  onBack: () => void;
+  embedded?: boolean;
+}> = ({ lang, bellSound, onChangeBellSound, onBack, embedded = false }) => {
+  const { isDark } = useTheme();
+  return (
+    <div key="drawer-bell-picker" className="pr-step-slide flex-1 flex flex-col">
+      <div
+        className={`px-5 ${
+          embedded ? 'pt-4' : 'pt-[max(1.5rem,env(safe-area-inset-top))]'
+        } pb-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={tr(lang, 'Back to Settings', 'سیٹنگز پر واپس')}
+            className="pr-pop-btn w-9 h-9 rounded-full bg-zinc-100 dark:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-4.5 h-4.5 rtl:rotate-180" />
+          </button>
+          <h3 className="font-display font-extrabold text-base truncate">
+            {tr(lang, 'Ride Bell Tone', 'رائیڈ بیل آواز')}
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => playNotificationBell(bellSound === 'muted' ? 'soft_gold' : bellSound, 3)}
+          className="pr-pop-btn px-3.5 py-1.5 rounded-full bg-ds-gold text-ds-ink text-xs font-extrabold shrink-0 cursor-pointer"
+        >
+          {tr(lang, 'Test', 'ٹیسٹ')}
+        </button>
+      </div>
+
+      <div className="px-4 py-3 space-y-1.5 flex-1 overflow-y-auto">
+        {RIDE_BELL_OPTIONS.map((opt) => {
+          const active = bellSound === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChangeBellSound(opt.id)}
+              className={`pr-pop-btn w-full min-h-[48px] px-4 py-3 rounded-2xl flex items-center justify-between gap-3 text-start text-[14.5px] transition-colors cursor-pointer ${
+                active
+                  ? isDark
+                    ? 'bg-ds-gold/20 text-ds-gold-bright font-bold'
+                    : 'bg-[#FFF5D6] text-[#6B4B00] font-bold'
+                  : 'font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5'
+              }`}
+            >
+              <span>{lang === 'ur' ? opt.labelUr : opt.labelEn}</span>
+              {active && <Check className="w-4 h-4 shrink-0" />}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

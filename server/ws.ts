@@ -10,6 +10,42 @@ interface ConnectedClient {
   role: UserRole;
   isAlive: boolean;
   connectedAt: number;
+  lastSeenAt: number;
+}
+
+type DispatchAckHandler = (partnerId: string, dispatchId: string, bookingId: string, ackSource: 'ws' | 'http') => void;
+let dispatchAckHandler: DispatchAckHandler | null = null;
+
+export function setDispatchAckHandler(handler: DispatchAckHandler) {
+  dispatchAckHandler = handler;
+}
+
+export function getWsHealthMetrics() {
+  const uniquePartners = new Set<string>();
+  const uniquePassengers = new Set<string>();
+  const uniqueAdmins = new Set<string>();
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (c.role === 'partner') uniquePartners.add(c.userId);
+    else if (c.role === 'passenger') uniquePassengers.add(c.userId);
+    else if (c.role === 'admin') uniqueAdmins.add(c.userId);
+  }
+  return {
+    totalSockets: clients.size,
+    onlinePartnersConnected: uniquePartners.size,
+    onlinePassengersConnected: uniquePassengers.size,
+    onlineAdminsConnected: uniqueAdmins.size,
+    heartbeatIntervalMs: 25_000,
+  };
+}
+
+export function isPartnerSocketOpen(userId: string): boolean {
+  const userSet = clientsByUser.get(userIndexKey('partner', userId));
+  if (!userSet) return false;
+  for (const c of userSet) {
+    if (c.ws.readyState === WebSocket.OPEN) return true;
+  }
+  return false;
 }
 
 const clients = new Set<ConnectedClient>();
@@ -237,12 +273,24 @@ function isPartnerBusyInDb(partnerId: string, excludeBookingId?: string): boolea
   const row = excludeBookingId
     ? db
         .prepare(
-          `SELECT 1 FROM bookings WHERE partner_id = ? AND id != ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') LIMIT 1`
+          `SELECT 1 FROM bookings
+           WHERE partner_id = ? AND id != ?
+             AND (
+               (booking_mode = 'go_now' AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') AND datetime(created_at) > datetime('now', '-6 hours'))
+               OR (booking_mode != 'go_now' AND status IN ('on_the_way', 'arrived', 'started'))
+             )
+           LIMIT 1`
         )
         .get(partnerId, excludeBookingId)
     : db
         .prepare(
-          `SELECT 1 FROM bookings WHERE partner_id = ? AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') LIMIT 1`
+          `SELECT 1 FROM bookings
+           WHERE partner_id = ?
+             AND (
+               (booking_mode = 'go_now' AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') AND datetime(created_at) > datetime('now', '-6 hours'))
+               OR (booking_mode != 'go_now' AND status IN ('on_the_way', 'arrived', 'started'))
+             )
+           LIMIT 1`
         )
         .get(partnerId);
   return Boolean(row);
@@ -472,10 +520,13 @@ export function attachWebSocketServer(httpServer: HttpServer) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   const liveWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
-  // 30s heartbeat sweeper cleans up dead 4G mobile sockets so RAM & file descriptors stay rock-solid
+  // 25s heartbeat sweeper cleans up dead 4G mobile sockets so RAM & file descriptors stay rock-solid
+  const HEARTBEAT_INTERVAL_MS = 25_000;
   const heartbeatTimer = setInterval(() => {
+    const nowMs = Date.now();
     for (const c of clients) {
-      if (!c.isAlive || c.ws.readyState !== WebSocket.OPEN) {
+      const staleBySilence = nowMs - c.lastSeenAt > HEARTBEAT_INTERVAL_MS * 2 + 10_000;
+      if ((!c.isAlive && staleBySilence) || c.ws.readyState !== WebSocket.OPEN) {
         unregisterClient(c);
         try {
           c.ws.terminate();
@@ -491,7 +542,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
         unregisterClient(c);
       }
     }
-  }, 30_000);
+  }, HEARTBEAT_INTERVAL_MS);
   if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 
   httpServer.on('upgrade', (req, socket, head) => {
@@ -517,29 +568,72 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       return;
     }
 
+    const nowConnected = Date.now();
     const client: ConnectedClient = {
       ws,
       userId: payload.sub,
       role: payload.role,
       isAlive: true,
-      connectedAt: Date.now(),
+      connectedAt: nowConnected,
+      lastSeenAt: nowConnected,
     };
     registerClient(client);
 
     ws.on('pong', () => {
       client.isAlive = true;
+      client.lastSeenAt = Date.now();
     });
 
     ws.on('error', () => {
       unregisterClient(client);
     });
 
-    safeWsSend(ws, JSON.stringify({ event: 'ws:connected', data: { userId: payload.sub, role: payload.role } }));
+    safeWsSend(
+      ws,
+      JSON.stringify({
+        event: 'ws:connected',
+        data: {
+          userId: payload.sub,
+          role: payload.role,
+          serverTime: Date.now(),
+          heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
+        },
+      })
+    );
 
     ws.on('message', (raw) => {
       client.isAlive = true;
+      client.lastSeenAt = Date.now();
       try {
         const msg = JSON.parse(raw.toString()) as { event?: string; data?: Record<string, unknown> };
+        if (msg.event === 'ws:ping') {
+          safeWsSend(
+            ws,
+            JSON.stringify({
+              event: 'ws:pong',
+              data: {
+                ts: typeof msg.data?.ts === 'number' ? msg.data.ts : Date.now(),
+                serverTime: Date.now(),
+              },
+            })
+          );
+          return;
+        }
+        if (msg.event === 'dispatch:ack' && client.role === 'partner' && msg.data) {
+          const dispatchId = typeof msg.data.dispatchId === 'string' ? msg.data.dispatchId.trim().slice(0, 80) : '';
+          const bookingId = typeof msg.data.bookingId === 'string' ? msg.data.bookingId.trim().slice(0, 80) : '';
+          if (bookingId && dispatchAckHandler) {
+            dispatchAckHandler(client.userId, dispatchId, bookingId, 'ws');
+          }
+          safeWsSend(
+            ws,
+            JSON.stringify({
+              event: 'dispatch:ack_ok',
+              data: { dispatchId, bookingId, serverTime: Date.now() },
+            })
+          );
+          return;
+        }
         if (msg.event === 'partner:location' && client.role === 'partner' && msg.data) {
           const locKey = userIndexKey('partner', client.userId);
           const nowMs = Date.now();
@@ -927,9 +1021,9 @@ export function emitToApprovedOnlinePartners(
   requiredVehicleCategoryId?: string | null,
   excludeBusy: boolean = event === 'booking:created',
   options?: PartnerEmitOptions
-) {
+): number {
   const partnerSockets = clientsByRole.get('partner');
-  if (!partnerSockets || partnerSockets.size === 0) return;
+  if (!partnerSockets || partnerSockets.size === 0) return 0;
 
   const connectedPartnerIds = Array.from(
     new Set(
@@ -938,7 +1032,7 @@ export function emitToApprovedOnlinePartners(
         .map((c) => c.userId)
     )
   );
-  if (connectedPartnerIds.length === 0) return;
+  if (connectedPartnerIds.length === 0) return 0;
 
   const dataObj = (data && typeof data === 'object' ? data : {}) as Record<string, any>;
   const bookingMode = String(options?.bookingMode ?? dataObj.booking_mode ?? dataObj.bookingMode ?? '').trim();
@@ -972,7 +1066,14 @@ export function emitToApprovedOnlinePartners(
         `SELECT pp.user_id, pp.vehicle_category_id, pp.vehicle_name, pp.is_busy, pp.verification_status,
                 COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
                 COALESCE(u.status, 'active') AS user_status,
-                EXISTS(SELECT 1 FROM bookings b WHERE b.partner_id = pp.user_id AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started')) AS has_active_trip
+                EXISTS(
+                  SELECT 1 FROM bookings b
+                  WHERE b.partner_id = pp.user_id
+                    AND (
+                      (b.booking_mode = 'go_now' AND b.status IN ('confirmed', 'on_the_way', 'arrived', 'started') AND datetime(b.created_at) > datetime('now', '-6 hours'))
+                      OR (b.booking_mode != 'go_now' AND b.status IN ('on_the_way', 'arrived', 'started'))
+                    )
+                ) AS has_active_trip
          FROM partner_profiles pp
          LEFT JOIN users u ON u.id = pp.user_id
          WHERE pp.user_id IN (${placeholders})`
@@ -990,11 +1091,27 @@ export function emitToApprovedOnlinePartners(
     for (const r of rows) profileByUserId.set(r.user_id, r);
   }
 
+  let broadcastAllRides = true;
+  try {
+    const uiCtrlRow = db
+      .prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .get('ui_controls_json') as { value?: string } | undefined;
+    if (uiCtrlRow?.value) {
+      const parsedCtrl = JSON.parse(uiCtrlRow.value);
+      if (parsedCtrl && parsedCtrl.broadcastAllRidesToAllDrivers === false) {
+        broadcastAllRides = false;
+      }
+    }
+  } catch {
+    // default true
+  }
+
   const targetCat = requiredVehicleCategoryId
     ? normalizeFleetCategoryId(requiredVehicleCategoryId, rideCategoryName)
     : '';
 
   const payload = JSON.stringify({ event, data });
+  let sentCount = 0;
   for (const c of partnerSockets) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
 
@@ -1006,11 +1123,11 @@ export function emitToApprovedOnlinePartners(
       if (
         excludeBusy &&
         bookingMode !== 'schedule' &&
-        (prof.is_busy === 1 || prof.has_active_trip === 1)
+        prof.has_active_trip === 1
       ) {
         continue;
       }
-      if (targetCat || isPickAndDropMonthly) {
+      if (!broadcastAllRides && (targetCat || isPickAndDropMonthly)) {
         const eligible = isRideEligibleForPartner({
           bookingMode,
           serviceType,
@@ -1024,13 +1141,18 @@ export function emitToApprovedOnlinePartners(
         if (!eligible) continue;
       }
     } else {
-      // Unprofiled newly logged-in partner tab: allow open Pick & Drop / status updates, block targeted Instant rides
-      if (!isOpenDispatch && !isPickAndDropMonthly && targetCat) continue;
-      if (bookingMode === 'go_now' && targetCat) continue;
+      // Unprofiled newly logged-in partner tab: allow open Pick & Drop or global broadcast
+      if (!broadcastAllRides) {
+        if (!isOpenDispatch && !isPickAndDropMonthly && targetCat) continue;
+        if (bookingMode === 'go_now' && targetCat) continue;
+      }
     }
 
-    safeWsSend(c.ws, payload);
+    if (safeWsSend(c.ws, payload)) {
+      sentCount += 1;
+    }
   }
+  return sentCount;
 }
 
 export function emitToAll(event: string, data: unknown) {

@@ -64,6 +64,8 @@ export interface MapLibre3DExpressMapProps {
   hotspots?: DemandHotspot[];
   pickMode?: 'pickup' | 'dropoff' | 'stop' | null;
   centerPinMode?: boolean;
+  fitFocusMode?: 'route' | 'passenger_driver';
+  liveRouteTarget?: 'pickup' | 'dropoff' | 'none';
   focusTarget?: { lat: number; lng: number; zoom?: number; ts?: number } | null;
   fitPadding?: { top?: number; bottom?: number; left?: number; right?: number } | null;
   searchingRadarPickup?: { lat: number; lng: number } | null;
@@ -96,6 +98,8 @@ export const MapLibre3DExpressMap: React.FC<MapLibre3DExpressMapProps> = ({
   hotspots = [],
   pickMode = null,
   centerPinMode = false,
+  fitFocusMode = 'route',
+  liveRouteTarget = 'pickup',
   focusTarget = null,
   fitPadding = null,
   searchingRadarPickup = null,
@@ -119,6 +123,7 @@ export const MapLibre3DExpressMap: React.FC<MapLibre3DExpressMapProps> = ({
   const [signalTick, setSignalTick] = useState(0);
   const [viewportRevision, setViewportRevision] = useState(0);
   const [resolvedRoadCoords, setResolvedRoadCoords] = useState<Array<[number, number]> | null>(null);
+  const [resolvedLiveApproachCoords, setResolvedLiveApproachCoords] = useState<Array<[number, number]> | null>(null);
 
   const onMapPickRef = useRef(onMapPick);
   const onCenterChangeRef = useRef(onCenterChange);
@@ -346,6 +351,50 @@ export const MapLibre3DExpressMap: React.FC<MapLibre3DExpressMapProps> = ({
     };
   }, [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, route?.coordinates, (route as any)?.route_polyline, centerPinMode]);
 
+  const liveApproachTargetPoint =
+    liveRouteTarget === 'pickup'
+      ? pickup
+      : liveRouteTarget === 'dropoff'
+      ? dropoff
+      : null;
+
+  useEffect(() => {
+    if (
+      centerPinMode ||
+      !livePartner ||
+      !Number.isFinite(livePartner.lat) ||
+      !Number.isFinite(livePartner.lng) ||
+      !liveApproachTargetPoint ||
+      !Number.isFinite(liveApproachTargetPoint.lat) ||
+      !Number.isFinite(liveApproachTargetPoint.lng) ||
+      liveRouteTarget === 'none'
+    ) {
+      setResolvedLiveApproachCoords(null);
+      return;
+    }
+    let cancelled = false;
+    fetchRoadRoute(
+      Number(livePartner.lat),
+      Number(livePartner.lng),
+      Number(liveApproachTargetPoint.lat),
+      Number(liveApproachTargetPoint.lng)
+    ).then((res) => {
+      if (!cancelled && res && Array.isArray(res.coordinates) && res.coordinates.length >= 2) {
+        setResolvedLiveApproachCoords(res.coordinates);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    centerPinMode,
+    liveRouteTarget,
+    livePartner?.lat ? Number(livePartner.lat).toFixed(4) : '',
+    livePartner?.lng ? Number(livePartner.lng).toFixed(4) : '',
+    liveApproachTargetPoint?.lat ? Number(liveApproachTargetPoint.lat).toFixed(4) : '',
+    liveApproachTargetPoint?.lng ? Number(liveApproachTargetPoint.lng).toFixed(4) : '',
+  ]);
+
   // Traffic signal animation tick
   useEffect(() => {
     if (!showSignalsLayer) return;
@@ -355,13 +404,14 @@ export const MapLibre3DExpressMap: React.FC<MapLibre3DExpressMapProps> = ({
     return () => window.clearInterval(id);
   }, [showSignalsLayer]);
 
-  // Draw route & traffic GeoJSON lines on MapLibre style
+  // Draw route, live Driver <-> Target approach, & traffic GeoJSON lines on MapLibre style
   useEffect(() => {
     const m = mapRef.current;
     if (!m || !styleLoaded) return;
 
     const ROUTE_SRC = 'pr-3d-route-src';
     const TRAFFIC_SRC = 'pr-3d-traffic-src';
+    const LIVE_APPROACH_SRC = 'pr-3d-live-approach-src';
 
     const rawPolyCoords = route?.coordinates || (route as any)?.route_polyline;
     const routePts: Array<[number, number]> | null =
@@ -484,8 +534,82 @@ export const MapLibre3DExpressMap: React.FC<MapLibre3DExpressMapProps> = ({
         });
       }
 
-      // Fit camera bounds cleanly when both pickup & dropoff are set
-      if (routePts && routePts.length >= 2 && pickup && dropoff && !centerPinMode && !searchingRadarPickup) {
+      const hasLiveApproach =
+        !centerPinMode &&
+        Boolean(livePartner && Number.isFinite(livePartner.lat) && Number.isFinite(livePartner.lng)) &&
+        Boolean(
+          liveApproachTargetPoint &&
+            Number.isFinite(liveApproachTargetPoint.lat) &&
+            Number.isFinite(liveApproachTargetPoint.lng)
+        ) &&
+        liveRouteTarget !== 'none';
+
+      const liveApproachPts: Array<[number, number]> | null = hasLiveApproach
+        ? resolvedLiveApproachCoords && resolvedLiveApproachCoords.length >= 2
+          ? resolvedLiveApproachCoords.map(([lat, lng]) => [lng, lat] as [number, number])
+          : [
+              [Number(livePartner!.lng), Number(livePartner!.lat)],
+              [Number(liveApproachTargetPoint!.lng), Number(liveApproachTargetPoint!.lat)],
+            ]
+        : null;
+
+      const liveApproachGeoJson: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features:
+          liveApproachPts && liveApproachPts.length >= 2
+            ? [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: { type: 'LineString', coordinates: liveApproachPts },
+                },
+              ]
+            : [],
+      };
+
+      if (m.getSource(LIVE_APPROACH_SRC)) {
+        (m.getSource(LIVE_APPROACH_SRC) as maplibregl.GeoJSONSource).setData(liveApproachGeoJson);
+      } else {
+        m.addSource(LIVE_APPROACH_SRC, { type: 'geojson', data: liveApproachGeoJson });
+        m.addLayer({
+          id: 'pr-3d-live-approach-casing',
+          type: 'line',
+          source: LIVE_APPROACH_SRC,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#0D0D10', 'line-width': 9, 'line-opacity': 0.8 },
+        });
+        m.addLayer({
+          id: 'pr-3d-live-approach-line',
+          type: 'line',
+          source: LIVE_APPROACH_SRC,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#F59E0B', 'line-width': 5.5, 'line-opacity': 0.98 },
+        });
+      }
+
+      // Fit camera bounds cleanly for live driver approach OR pickup-dropoff route
+      if (
+        fitFocusMode === 'passenger_driver' &&
+        liveApproachPts &&
+        liveApproachPts.length >= 2 &&
+        !centerPinMode &&
+        !searchingRadarPickup
+      ) {
+        const bounds = new maplibregl.LngLatBounds();
+        for (const pt of liveApproachPts) bounds.extend(pt);
+        programmaticMoveUntilRef.current = Date.now() + 900;
+        m.fitBounds(bounds, {
+          padding: {
+            top: Math.max(44, fitPadding?.top ?? 72),
+            bottom: Math.max(44, fitPadding?.bottom ?? 220),
+            left: Math.max(32, fitPadding?.left ?? 40),
+            right: Math.max(32, fitPadding?.right ?? 64),
+          },
+          pitch: 46,
+          maxZoom: 16.2,
+          duration: 650,
+        });
+      } else if (routePts && routePts.length >= 2 && pickup && dropoff && !centerPinMode && !searchingRadarPickup) {
         const bounds = new maplibregl.LngLatBounds();
         for (const pt of routePts) bounds.extend(pt);
         programmaticMoveUntilRef.current = Date.now() + 900;
@@ -508,6 +632,11 @@ export const MapLibre3DExpressMap: React.FC<MapLibre3DExpressMapProps> = ({
     styleLoaded,
     route,
     resolvedRoadCoords,
+    resolvedLiveApproachCoords,
+    livePartner?.lat,
+    livePartner?.lng,
+    liveRouteTarget,
+    fitFocusMode,
     pickup?.lat,
     pickup?.lng,
     dropoff?.lat,

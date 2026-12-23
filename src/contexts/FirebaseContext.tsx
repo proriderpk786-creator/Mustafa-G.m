@@ -7,6 +7,7 @@ import {
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
@@ -20,6 +21,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -29,8 +31,13 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import {
   auth,
@@ -512,6 +519,7 @@ interface FirebaseContextValue {
     city?: string,
     lang?: Language
   ) => Promise<{ idToken: string; user: FirebaseUser }>;
+  ensureFirebaseCloudSession: (role?: 'passenger' | 'partner', city?: string, lang?: Language) => Promise<FirebaseUser | null>;
   signOutFirebase: () => Promise<void>;
   savePlace: (place: Omit<SavedPlaceItem, 'id' | 'uid'>) => Promise<void>;
   removeSavedPlace: (placeId: string) => Promise<void>;
@@ -1099,8 +1107,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const ensureUserProfile = useCallback(
     async (user: FirebaseUser, role: 'passenger' | 'partner', city = 'Islamabad', preferredLang: Language = 'en') => {
-      // Security rules require email_verified == true for Firestore writes; skip cleanly for social/phone providers without verified email
-      if (!user.emailVerified) return;
+      if (!user) return;
       const userPath = `users/${user.uid}`;
       const userRef = doc(db, 'users', user.uid);
       try {
@@ -1166,9 +1173,50 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
-  // Subscribe to saved places & AI threads strictly when authenticated, verified, & Firestore is healthy
+  const ensureFirebaseCloudSession = useCallback(
+    async (role: 'passenger' | 'partner' = 'passenger', city = 'Islamabad', lang: Language = 'en'): Promise<FirebaseUser | null> => {
+      const existing = auth.currentUser;
+      if (existing) {
+        try {
+          await ensureUserProfile(existing, role, city, lang);
+        } catch {
+          // non-fatal
+        }
+        return existing;
+      }
+      try {
+        const cred = await signInAnonymously(auth);
+        try {
+          await ensureUserProfile(cred.user, role, city, lang);
+        } catch {
+          // non-fatal
+        }
+        return cred.user;
+      } catch {
+        return null;
+      }
+    },
+    [ensureUserProfile]
+  );
+
+  // Silent cloud session auto-recovery for existing local/OTP/skipped sessions so drivers & passengers sync to Admin
   useEffect(() => {
-    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
+    if (!authReady || !firestoreOnline || firebaseUser) return;
+    try {
+      if (localStorage.getItem('pr_explicit_logout') === '1') return;
+      const hasPartnerSession = Boolean(localStorage.getItem('pr_token_partner') || localStorage.getItem('pr_user_partner'));
+      const hasPassengerSession = Boolean(localStorage.getItem('pr_token_passenger') || localStorage.getItem('pr_user_passenger'));
+      if (hasPartnerSession || hasPassengerSession) {
+        void ensureFirebaseCloudSession(hasPartnerSession ? 'partner' : 'passenger');
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [authReady, firestoreOnline, firebaseUser, ensureFirebaseCloudSession]);
+
+  // Subscribe to saved places & AI threads strictly when authenticated & Firestore is healthy
+  useEffect(() => {
+    if (!authReady || !firestoreOnline || !firebaseUser) {
       setSavedPlaces([]);
       setAiThreads([]);
       return;
@@ -1265,7 +1313,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     };
 
-    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
+    if (!authReady || !firestoreOnline || !firebaseUser) {
       setAvailableRidesRaw([]);
       setMyPartnerTrips([]);
       setMyPassengerRidesRaw([]);
@@ -1278,7 +1326,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const activeUid = firebaseUser.uid;
-    const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+    const isSuperAdmin =
+      firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com' && Boolean(firebaseUser.emailVerified);
     const sortByCreatedDesc = (list: AvailableRideCloud[]) =>
       [...list].sort((a, b) => {
         const aTime =
@@ -1379,7 +1428,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     let unsubAdminRides: (() => void) | null = null;
     if (isSuperAdmin) {
-      const adminQuery = query(collection(db, 'available_rides'), limit(40));
+      const adminQuery = query(collection(db, 'available_rides'), limit(200));
       const scheduleAppsCache = new Map<string, { sig: string; apps: RideApplicationCloud[] }>();
       unsubAdminRides = onSnapshot(
         adminQuery,
@@ -1492,8 +1541,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     .join(',');
 
   useEffect(() => {
-    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified || !staleCloseKey) return;
-    const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+    if (!authReady || !firestoreOnline || !firebaseUser || !staleCloseKey) return;
+    const isSuperAdmin =
+      firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com' && Boolean(firebaseUser.emailVerified);
     const candidates = availableRidesRaw
       .filter(
         (r) =>
@@ -1527,7 +1577,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     .join(',');
 
   useEffect(() => {
-    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!authReady || !firestoreOnline || !firebaseUser) return;
     const uid = sanitizeId(firebaseUser.uid);
     const scheduleOpen = availableRidesRaw.filter((r) => r.bookingMode === 'schedule').slice(0, 15);
     if (scheduleOpen.length > 0) {
@@ -1564,7 +1614,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     .join(',');
 
   useEffect(() => {
-    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!authReady || !firestoreOnline || !firebaseUser) return;
     const passengerOpenSchedule = myPassengerRidesRaw
       .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
       .slice(0, 10);
@@ -1603,7 +1653,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Real-time listeners for user's Wallet Balance, Top-Up Requests, and Partner Verification/Docs
   useEffect(() => {
-    if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
+    if (!authReady || !firestoreOnline || !firebaseUser) {
       setMyWalletCloud(null);
       setMyTopupRequestsCloud([]);
       setMyPartnerAppCloud(null);
@@ -1697,7 +1747,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     const unsubOnlinePartners = onSnapshot(
-      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(100)),
+      query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(300)),
       (snap) => {
         const FRESH_ONLINE_MS = 45 * 60 * 1000;
         const nowMs = Date.now();
@@ -1916,12 +1966,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       await sendEmailVerification(cred.user).catch(() => {});
       const idToken = await cred.user.getIdToken();
-      if (cred.user.emailVerified) {
-        try {
-          await ensureUserProfile(cred.user, input.role, input.city || 'Islamabad', input.lang || 'en');
-        } catch {
-          // non-fatal
-        }
+      try {
+        await ensureUserProfile(cred.user, input.role, input.city || 'Islamabad', input.lang || 'en');
+      } catch {
+        // non-fatal
       }
       return { idToken, user: cred.user, emailVerified: cred.user.emailVerified };
     },
@@ -1938,12 +1986,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }) => {
       const cred = await signInWithEmailAndPassword(auth, input.email.trim(), input.password);
       const idToken = await cred.user.getIdToken();
-      if (cred.user.emailVerified) {
-        try {
-          await ensureUserProfile(cred.user, input.role, input.city || 'Islamabad', input.lang || 'en');
-        } catch {
-          // non-fatal
-        }
+      try {
+        await ensureUserProfile(cred.user, input.role, input.city || 'Islamabad', input.lang || 'en');
+      } catch {
+        // non-fatal
       }
       return { idToken, user: cred.user, emailVerified: cred.user.emailVerified };
     },
@@ -1961,12 +2007,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       await reload(auth.currentUser);
       const updated = auth.currentUser;
       const idToken = await updated.getIdToken(true);
-      if (updated.emailVerified) {
-        try {
-          await ensureUserProfile(updated, role, city, lang);
-        } catch {
-          // non-fatal
-        }
+      try {
+        await ensureUserProfile(updated, role, city, lang);
+      } catch {
+        // non-fatal
       }
       return { idToken, user: updated, emailVerified: updated.emailVerified };
     },
@@ -2010,12 +2054,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ) => {
       const cred = await confirmation.confirm(otpCode.trim());
       const idToken = await cred.user.getIdToken();
-      if (cred.user.emailVerified) {
-        try {
-          await ensureUserProfile(cred.user, role, city, lang);
-        } catch {
-          // non-fatal
-        }
+      try {
+        await ensureUserProfile(cred.user, role, city, lang);
+      } catch {
+        // non-fatal
       }
       return { idToken, user: cred.user };
     },
@@ -2028,12 +2070,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const savePlace = useCallback(
     async (place: Omit<SavedPlaceItem, 'id' | 'uid'>) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return;
       const placeId = sanitizeId(`plc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-      const path = `users/${firebaseUser.uid}/savedPlaces/${placeId}`;
+      const path = `users/${activeUser.uid}/savedPlaces/${placeId}`;
       try {
-        await setDoc(doc(db, 'users', firebaseUser.uid, 'savedPlaces', placeId), {
-          uid: firebaseUser.uid,
+        await setDoc(doc(db, 'users', activeUser.uid, 'savedPlaces', placeId), {
+          uid: activeUser.uid,
           label: place.label.trim().slice(0, 100) || 'Saved Place',
           address: place.address.trim().slice(0, 300),
           lat: Number(place.lat),
@@ -2051,11 +2094,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const removeSavedPlace = useCallback(
     async (placeId: string) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return;
       const cleanId = sanitizeId(placeId);
-      const path = `users/${firebaseUser.uid}/savedPlaces/${cleanId}`;
+      const path = `users/${activeUser.uid}/savedPlaces/${cleanId}`;
       try {
-        await deleteDoc(doc(db, 'users', firebaseUser.uid, 'savedPlaces', cleanId));
+        await deleteDoc(doc(db, 'users', activeUser.uid, 'savedPlaces', cleanId));
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, path);
       }
@@ -2065,13 +2109,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const createAiThread = useCallback(
     async (persona: 'passenger' | 'partner' | 'general', mode: 'fast' | 'general' | 'deep', firstTitle: string) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return null;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return null;
       const threadId = sanitizeId(`thr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-      const path = `users/${firebaseUser.uid}/aiThreads/${threadId}`;
+      const path = `users/${activeUser.uid}/aiThreads/${threadId}`;
       try {
-        await ensureUserProfile(firebaseUser, persona === 'partner' ? 'partner' : 'passenger');
-        await setDoc(doc(db, 'users', firebaseUser.uid, 'aiThreads', threadId), {
-          uid: firebaseUser.uid,
+        await ensureUserProfile(activeUser, persona === 'partner' ? 'partner' : 'passenger');
+        await setDoc(doc(db, 'users', activeUser.uid, 'aiThreads', threadId), {
+          uid: activeUser.uid,
           title: firstTitle.trim().slice(0, 140) || 'PRO RIDER AI Chat',
           persona,
           mode,
@@ -2089,13 +2134,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const saveAiMessage = useCallback(
     async (threadId: string, msg: Omit<CloudAiMessage, 'id' | 'threadId'>) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return;
       const cleanThread = sanitizeId(threadId);
       const msgId = sanitizeId(`msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-      const msgPath = `users/${firebaseUser.uid}/aiThreads/${cleanThread}/messages/${msgId}`;
+      const msgPath = `users/${activeUser.uid}/aiThreads/${cleanThread}/messages/${msgId}`;
       try {
-        await setDoc(doc(db, 'users', firebaseUser.uid, 'aiThreads', cleanThread, 'messages', msgId), {
-          uid: firebaseUser.uid,
+        await setDoc(doc(db, 'users', activeUser.uid, 'aiThreads', cleanThread, 'messages', msgId), {
+          uid: activeUser.uid,
           threadId: cleanThread,
           sender: msg.sender,
           text: msg.text.slice(0, 8000) || ' ',
@@ -2105,7 +2151,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           createdAt: serverTimestamp(),
         });
         await setDoc(
-          doc(db, 'users', firebaseUser.uid, 'aiThreads', cleanThread),
+          doc(db, 'users', activeUser.uid, 'aiThreads', cleanThread),
           {
             lastMessagePreview: msg.text.slice(0, 240),
             updatedAt: serverTimestamp(),
@@ -2121,13 +2167,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const fetchThreadMessages = useCallback(
     async (threadId: string): Promise<CloudAiMessage[]> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return [];
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return [];
       const cleanThread = sanitizeId(threadId);
-      const path = `users/${firebaseUser.uid}/aiThreads/${cleanThread}/messages`;
+      const path = `users/${activeUser.uid}/aiThreads/${cleanThread}/messages`;
       try {
         const q = query(
-          collection(db, 'users', firebaseUser.uid, 'aiThreads', cleanThread, 'messages'),
-          where('uid', '==', firebaseUser.uid),
+          collection(db, 'users', activeUser.uid, 'aiThreads', cleanThread, 'messages'),
+          where('uid', '==', activeUser.uid),
           orderBy('createdAt', 'asc'),
           limit(50)
         );
@@ -2154,14 +2201,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       farePkr: number;
       status: string;
     }) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return;
       const cleanCode = sanitizeId(input.bookingCode);
-      const path = `users/${firebaseUser.uid}/bookings/${cleanCode}`;
+      const path = `users/${activeUser.uid}/bookings/${cleanCode}`;
       try {
-        const ref = doc(db, 'users', firebaseUser.uid, 'bookings', cleanCode);
+        const ref = doc(db, 'users', activeUser.uid, 'bookings', cleanCode);
         const snap = await getDoc(ref);
         const payload = {
-          uid: firebaseUser.uid,
+          uid: activeUser.uid,
           bookingCode: cleanCode,
           bookingMode: input.bookingMode,
           serviceType: input.serviceType,
@@ -2213,8 +2261,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       instantEnabled?: boolean;
       isSubmit?: boolean;
     }): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
-      const uid = sanitizeId(firebaseUser.uid);
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
+      const uid = sanitizeId(activeUser.uid);
       const path = `partnerApplications/${uid}`;
       try {
         const ref = doc(db, 'partnerApplications', uid);
@@ -2242,8 +2291,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         const payload: Record<string, any> = {
           uid,
-          fullName: (input.fullName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
-          email: (input.email || firebaseUser.email || '').trim().slice(0, 180),
+          fullName: (input.fullName || activeUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          email: (input.email || activeUser.email || '').trim().slice(0, 180),
           phone: (input.phone || '').trim().slice(0, 32),
           referencePhone: (input.referencePhone || '').trim().slice(0, 32),
           cnicNumber: (input.cnicNumber || '').trim().slice(0, 40),
@@ -2298,8 +2347,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       fallbackCity?: string;
       fallbackPhone?: string;
     }): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
-      const uid = sanitizeId(firebaseUser.uid);
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
+      const uid = sanitizeId(activeUser.uid);
       const appRef = doc(db, 'partnerApplications', uid);
       const docRef = doc(db, 'partnerApplications', uid, 'documents', input.docType);
       const docPath = `partnerApplications/${uid}/documents/${input.docType}`;
@@ -2308,9 +2358,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (!appSnap.exists()) {
           await setDoc(appRef, {
             uid,
-            fullName: (input.fallbackName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
-            email: (firebaseUser.email || '').slice(0, 180),
-            phone: (input.fallbackPhone || firebaseUser.phoneNumber || '').slice(0, 32),
+            fullName: (input.fallbackName || activeUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+            email: (activeUser.email || '').slice(0, 180),
+            phone: (input.fallbackPhone || activeUser.phoneNumber || '').slice(0, 32),
             operatingCity: (input.fallbackCity || 'Islamabad').slice(0, 80),
             verificationStatus: 'under_review',
             docsCount: 1,
@@ -2373,10 +2423,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const fetchMyPartnerApplication = useCallback(async () => {
-    if (!firebaseUser || !firebaseUser.emailVerified) {
+    const activeUser = firebaseUser || auth.currentUser;
+    if (!activeUser) {
       return { application: null, documents: [] };
     }
-    const uid = sanitizeId(firebaseUser.uid);
+    const uid = sanitizeId(activeUser.uid);
     const path = `partnerApplications/${uid}`;
     try {
       const appSnap = await getDoc(doc(db, 'partnerApplications', uid));
@@ -2403,22 +2454,39 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const path = 'partnerApplications';
     try {
-      const snap = await getDocs(query(collection(db, 'partnerApplications'), limit(200)));
-      const apps = await Promise.all(
-        snap.docs.map(async (d) => {
-          const data = d.data() as PartnerApplicationCloud;
-          let documents: PartnerApplicationDocCloud[] = [];
-          try {
-            const docSnap = await getDocs(
-              query(collection(db, 'partnerApplications', d.id, 'documents'), limit(20))
-            );
-            documents = docSnap.docs.map((x) => x.data() as PartnerApplicationDocCloud);
-          } catch {
-            documents = [];
-          }
-          return { ...data, uid: data.uid || d.id, documents };
-        })
-      );
+      const allDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+      let lastCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+      const PAGE_SIZE = 250;
+      const MAX_PAGES = 20; // Supports up to 5,000+ registered drivers smoothly
+      for (let page = 0; page < MAX_PAGES; page += 1) {
+        const q: Query<DocumentData> = lastCursor
+          ? query(collection(db, 'partnerApplications'), orderBy(documentId()), startAfter(lastCursor), limit(PAGE_SIZE))
+          : query(collection(db, 'partnerApplications'), orderBy(documentId()), limit(PAGE_SIZE));
+        const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+        allDocs.push(...snap.docs);
+        if (snap.docs.length < PAGE_SIZE) break;
+        lastCursor = snap.docs[snap.docs.length - 1];
+      }
+      const apps: PartnerApplicationCloud[] = [];
+      for (let i = 0; i < allDocs.length; i += 40) {
+        const batch = allDocs.slice(i, i + 40);
+        const batchResolved = await Promise.all(
+          batch.map(async (d) => {
+            const data = d.data() as PartnerApplicationCloud;
+            let documents: PartnerApplicationDocCloud[] = [];
+            try {
+              const docSnap = await getDocs(
+                query(collection(db, 'partnerApplications', d.id, 'documents'), limit(20))
+              );
+              documents = docSnap.docs.map((x) => x.data() as PartnerApplicationDocCloud);
+            } catch {
+              documents = [];
+            }
+            return { ...data, uid: data.uid || d.id, documents };
+          })
+        );
+        apps.push(...batchResolved);
+      }
       return apps;
     } catch (err: any) {
       const msg = String(err?.message || err || '').toLowerCase();
@@ -2520,8 +2588,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       proofDataUrl?: string;
       requestId?: string;
     }): Promise<string | null> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return null;
-      const uid = sanitizeId(firebaseUser.uid);
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return null;
+      const uid = sanitizeId(activeUser.uid);
       const reqId = sanitizeId(input.requestId || `TOP_${Date.now()}_${Math.random().toString(36).slice(2, 7).toUpperCase()}`);
       const amt = Math.round(Number(input.amountPkr));
       if (!Number.isFinite(amt) || amt < 100 || amt > 250000) {
@@ -2540,9 +2609,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           id: reqId,
           uid,
           role: input.role,
-          userName: (input.userName || firebaseUser.displayName || 'PRO RIDER User').trim().slice(0, 120) || 'PRO RIDER User',
-          userPhone: (input.userPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32),
-          userEmail: (firebaseUser.email || '').trim().slice(0, 180),
+          userName: (input.userName || activeUser.displayName || 'PRO RIDER User').trim().slice(0, 120) || 'PRO RIDER User',
+          userPhone: (input.userPhone || activeUser.phoneNumber || '').trim().slice(0, 32),
+          userEmail: (activeUser.email || '').trim().slice(0, 180),
           amountPkr: amt,
           method: input.method,
           tidRef: cleanTid,
@@ -2573,7 +2642,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const path = 'walletTopupRequests';
     try {
-      const snap = await getDocs(query(collection(db, 'walletTopupRequests'), limit(120)));
+      const snap = await getDocs(query(collection(db, 'walletTopupRequests'), limit(500)));
       return snap.docs
         .map((d) => ({ ...(d.data() as WalletTopupRequestCloud), id: d.data().id || d.id }))
         .sort((a, b) => {
@@ -2600,7 +2669,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const path = 'wallets';
     try {
-      const snap = await getDocs(query(collection(db, 'wallets'), limit(150)));
+      const snap = await getDocs(query(collection(db, 'wallets'), limit(500)));
       return snap.docs.map((d) => d.data() as WalletBalanceCloud);
     } catch (err) {
       if (isFirestoreQuotaOrOfflineError(err)) return [];
@@ -2731,8 +2800,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     async (
       booking: any
     ): Promise<{ ok: boolean; reason?: 'unauthenticated' | 'unverified_email' | 'firestore_error'; errorMessage?: string }> => {
-      if (!firebaseUser) return { ok: false, reason: 'unauthenticated' };
-      if (!firebaseUser.emailVerified) return { ok: false, reason: 'unverified_email' };
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return { ok: false, reason: 'unauthenticated' };
       const cleanId = sanitizeId(String(booking?.id || `BK-${Date.now()}`)).slice(0, 64);
       const path = `available_rides/${cleanId}`;
 
@@ -2751,7 +2820,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const serviceType = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(booking?.service_type)
         ? booking.service_type
         : 'pick_and_drop';
-      const cleanPhone = String(booking?.passenger_phone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
+      const cleanPhone = String(booking?.passenger_phone || activeUser.phoneNumber || '').trim().slice(0, 32);
       const paymentStatus = booking?.payment_status === 'PAID' ? 'PAID' : 'UNPAID';
       try {
         const rideRef = doc(db, 'available_rides', cleanId);
@@ -2759,7 +2828,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const existingSnap = await getDoc(rideRef).catch(() => null);
         if (existingSnap && existingSnap.exists()) {
           const existingOwner = String(existingSnap.data()?.passengerId || '');
-          return { ok: existingOwner === firebaseUser.uid };
+          return { ok: existingOwner === activeUser.uid };
         }
 
         const cleanScheduleDays =
@@ -2778,9 +2847,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         await setDoc(rideRef, {
           id: cleanId,
-          passengerId: firebaseUser.uid,
+          passengerId: activeUser.uid,
           passengerName:
-            String(booking?.passenger_name || firebaseUser.displayName || 'Passenger')
+            String(booking?.passenger_name || activeUser.displayName || 'Passenger')
               .trim()
               .slice(0, 120) || 'Passenger',
           ...(cleanPhone ? { passengerPhone: cleanPhone } : {}),
@@ -2835,7 +2904,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const subscribeAvailableRides = useCallback(
     (callback: (rides: AvailableRideCloud[]) => void) => {
       rideSubscribersRef.current.add(callback);
-      if (authReady && firebaseUser && firebaseUser.emailVerified) {
+      if (authReady && (firebaseUser || auth.currentUser)) {
         try {
           callback(availableRidesRef.current);
         } catch {
@@ -2867,7 +2936,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         agreedFarePkr?: number;
       }
     ): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanId = sanitizeId(rideId);
       const path = `available_rides/${cleanId}`;
       try {
@@ -2882,17 +2952,17 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           0,
           Math.min(10_000_000, Number(partnerInfo.agreedFarePkr ?? current.proposedFarePkr) || 500)
         );
-        const cleanPhone = (partnerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
-        const rawSelfie = String(partnerInfo.partnerSelfieUrl || firebaseUser.photoURL || '').trim();
+        const cleanPhone = (partnerInfo.partnerPhone || activeUser.phoneNumber || '').trim().slice(0, 32);
+        const rawSelfie = String(partnerInfo.partnerSelfieUrl || activeUser.photoURL || '').trim();
         const cleanSelfieUrl =
           rawSelfie.length > 0 && rawSelfie.length <= 500 && /^(https?:\/\/|\/assets\/)/i.test(rawSelfie)
             ? rawSelfie
             : '';
         await updateDoc(ref, {
           status: 'confirmed',
-          partnerId: firebaseUser.uid,
+          partnerId: activeUser.uid,
           partnerName:
-            (partnerInfo.partnerName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+            (partnerInfo.partnerName || activeUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
           ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
           partnerVehicleName: (partnerInfo.partnerVehicleName || '').trim().slice(0, 120),
           partnerVehicleNumber: (partnerInfo.partnerVehicleNumber || '').trim().slice(0, 40),
@@ -2926,11 +2996,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         allowUpdate?: boolean;
       }
     ): Promise<{ ok: boolean; alreadyApplied?: boolean; reason?: string }> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) {
         return { ok: false, reason: 'unauthenticated' };
       }
       const cleanRideId = sanitizeId(rideId);
-      const cleanPartnerUid = sanitizeId(firebaseUser.uid);
+      const cleanPartnerUid = sanitizeId(activeUser.uid);
       const path = `available_rides/${cleanRideId}/applications/${cleanPartnerUid}`;
       try {
         const rideSnap = await getDoc(doc(db, 'available_rides', cleanRideId));
@@ -2972,10 +3043,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           passengerId: rideData.passengerId,
           partnerId: cleanPartnerUid,
           partnerName:
-            (partnerInfo.partnerName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
-          partnerPhone: (partnerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32),
+            (partnerInfo.partnerName || activeUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          partnerPhone: (partnerInfo.partnerPhone || activeUser.phoneNumber || '').trim().slice(0, 32),
           partnerWhatsapp: (partnerInfo.partnerWhatsapp || partnerInfo.partnerPhone || '').trim().slice(0, 32),
-          partnerEmail: (partnerInfo.partnerEmail || firebaseUser.email || '').trim().slice(0, 180),
+          partnerEmail: (partnerInfo.partnerEmail || activeUser.email || '').trim().slice(0, 180),
           partnerCity: (partnerInfo.partnerCity || 'Islamabad').trim().slice(0, 80),
           partnerVehicleName: (partnerInfo.partnerVehicleName || '').trim().slice(0, 120),
           partnerVehicleNumber: (partnerInfo.partnerVehicleNumber || '').trim().slice(0, 40),
@@ -3013,11 +3084,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         message?: string;
       }
     ): Promise<{ ok: boolean; reason?: string }> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) {
         return { ok: false, reason: 'unauthenticated' };
       }
       const cleanRideId = sanitizeId(rideId).slice(0, 64);
-      const cleanPartnerUid = sanitizeId(firebaseUser.uid);
+      const cleanPartnerUid = sanitizeId(activeUser.uid);
       const path = `available_rides/${cleanRideId}/offers/${cleanPartnerUid}`;
       const amount = Math.max(0, Math.min(10_000_000, Math.round(Number(offerInfo.amountPkr) || 0)));
       if (amount <= 0) return { ok: false, reason: 'invalid_amount' };
@@ -3048,7 +3120,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return { ok: true };
         }
 
-        const cleanPhone = String(offerInfo.partnerPhone || firebaseUser.phoneNumber || '').trim().slice(0, 32);
+        const cleanPhone = String(offerInfo.partnerPhone || activeUser.phoneNumber || '').trim().slice(0, 32);
         const cleanVehName = String(offerInfo.partnerVehicleName || '').trim().slice(0, 120);
         const cleanVehNum = String(offerInfo.partnerVehicleNumber || '').trim().slice(0, 40);
         const baseFare = Math.max(
@@ -3062,7 +3134,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           passengerId: String(rideData.passengerId),
           partnerId: cleanPartnerUid,
           partnerName:
-            String(offerInfo.partnerName || firebaseUser.displayName || 'Pro Partner')
+            String(offerInfo.partnerName || activeUser.displayName || 'Pro Partner')
               .trim()
               .slice(0, 120) || 'Pro Partner',
           ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
@@ -3091,14 +3163,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const subscribeInstantOffersForRide = useCallback(
     (rideId: string, callback: (offers: InstantOfferCloud[]) => void) => {
-      if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified || !rideId) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!authReady || !firestoreOnline || !activeUser || !rideId) {
         callback([]);
         return () => {};
       }
       const cleanRideId = sanitizeId(rideId).slice(0, 64);
       const q = query(
         collection(db, 'available_rides', cleanRideId, 'offers'),
-        where('passengerId', '==', firebaseUser.uid),
+        where('passengerId', '==', activeUser.uid),
         limit(25)
       );
       return onSnapshot(
@@ -3133,7 +3206,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         amountPkr: number;
       }
     ): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified || !rideId || !offer.partnerId) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser || !rideId || !offer.partnerId) return false;
       const cleanRideId = sanitizeId(rideId).slice(0, 64);
       const cleanPartnerId = sanitizeId(offer.partnerId);
       const ridePath = `available_rides/${cleanRideId}`;
@@ -3142,7 +3216,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const rideSnap = await getDoc(rideRef);
         if (!rideSnap.exists()) return false;
         const current = rideSnap.data() as AvailableRideCloud;
-        if (current.passengerId !== firebaseUser.uid) return false;
+        if (current.passengerId !== activeUser.uid) return false;
         if (['completed', 'cancelled'].includes(String(current.status || ''))) return false;
 
         const agreedFare = Math.max(
@@ -3186,7 +3260,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const rejectInstantOfferInFirestore = useCallback(
     async (rideId: string, partnerId: string): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified || !rideId || !partnerId) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser || !rideId || !partnerId) return false;
       const cleanRideId = sanitizeId(rideId).slice(0, 64);
       const cleanPartnerId = sanitizeId(partnerId);
       const offerPath = `available_rides/${cleanRideId}/offers/${cleanPartnerId}`;
@@ -3207,7 +3282,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateAvailableRideStatusInFirestore = useCallback(
     async (rideId: string, status: Booking['status']): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanId = sanitizeId(rideId);
       const path = `available_rides/${cleanId}`;
       try {
@@ -3215,7 +3291,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const snap = await getDoc(ref);
         if (!snap.exists()) return false;
         const current = snap.data() as AvailableRideCloud;
-        const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+        const isSuperAdmin =
+          activeUser.email?.toLowerCase() === 'prorider.pk786@gmail.com' && Boolean(activeUser.emailVerified);
         if (!isSuperAdmin && ['completed', 'cancelled'].includes(current.status)) return false;
         await updateDoc(ref, {
           status,
@@ -3231,7 +3308,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateAvailableRidePaymentInFirestore = useCallback(
     async (rideId: string, paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID'): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanId = sanitizeId(rideId);
       const path = `available_rides/${cleanId}`;
       try {
@@ -3252,7 +3330,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const submitAvailableRideRatingInFirestore = useCallback(
     async (rideId: string, rating: number, comment = ''): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanId = sanitizeId(rideId);
       const path = `available_rides/${cleanId}`;
       const safeRating = Math.max(1, Math.min(5, Math.round(Number(rating) || 5)));
@@ -3275,7 +3354,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const deleteAvailableRideInFirestore = useCallback(
     async (rideId: string): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanId = sanitizeId(rideId);
       try {
         await deleteDoc(doc(db, 'available_rides', cleanId));
@@ -3300,10 +3380,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
 
       // 2. Also update user's synced booking summary document if present (non-blocking)
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (activeUser?.uid) {
         void (async () => {
           try {
-            const summaryRef = doc(db, 'users', firebaseUser.uid, 'bookings', cleanId);
+            const summaryRef = doc(db, 'users', activeUser.uid, 'bookings', cleanId);
             const summarySnap = await getDoc(summaryRef);
             if (summarySnap.exists()) {
               const currStatus = String(summarySnap.data()?.status || '');
@@ -3361,7 +3442,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const boostAvailableRideFareInFirestore = useCallback(
     async (rideId: string, nextFarePkr: number): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanId = sanitizeId(rideId);
       const path = `available_rides/${cleanId}`;
       const safeFare = Math.max(50, Math.min(10_000_000, Math.round(Number(nextFarePkr) || 0)));
@@ -3394,14 +3476,26 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const path = 'available_rides';
     try {
-      const snap = await getDocs(query(collection(db, 'available_rides'), limit(150)));
-      const baseList = snap.docs
+      const allDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+      let lastCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+      const PAGE_SIZE = 250;
+      const MAX_PAGES = 8; // Up to 2,000 rides for Admin Console
+      for (let page = 0; page < MAX_PAGES; page += 1) {
+        const q: Query<DocumentData> = lastCursor
+          ? query(collection(db, 'available_rides'), orderBy(documentId()), startAfter(lastCursor), limit(PAGE_SIZE))
+          : query(collection(db, 'available_rides'), orderBy(documentId()), limit(PAGE_SIZE));
+        const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+        allDocs.push(...snap.docs);
+        if (snap.docs.length < PAGE_SIZE) break;
+        lastCursor = snap.docs[snap.docs.length - 1];
+      }
+      const baseList = allDocs
         .map((d) => ({ ...(d.data() as AvailableRideCloud), id: d.data().id || d.id }))
         .sort((a, b) => toIsoTimestamp(b.createdAt).localeCompare(toIsoTimestamp(a.createdAt)));
       const openScheduleIds = new Set(
         baseList
           .filter((r) => r.bookingMode === 'schedule' && ['searching', 'negotiating'].includes(r.status))
-          .slice(0, 15)
+          .slice(0, 30)
           .map((r) => r.id)
       );
       const withApps = await Promise.all(
@@ -3630,13 +3724,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
       window.addEventListener('pr:attendance-updated', onLocalUpdate);
 
-      if (!authReady || !firestoreOnline || !firebaseUser || !firebaseUser.emailVerified) {
+      if (!authReady || !firestoreOnline || !firebaseUser) {
         return () => {
           window.removeEventListener('pr:attendance-updated', onLocalUpdate);
         };
       }
 
-      const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com';
+      const isSuperAdmin =
+        firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com' && Boolean(firebaseUser.emailVerified);
       const attCol = collection(db, 'available_rides', cleanRideId, 'attendance');
       const attQuery =
         role === 'admin' && isSuperAdmin
@@ -3749,7 +3844,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       writeLocalRideAttendance(cleanRideId, nextList);
 
-      if (!firebaseUser || !firebaseUser.emailVerified) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) {
         return nextList;
       }
 
@@ -3906,7 +4002,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       writeLocalRideAttendance(cleanRideId, nextList);
 
-      if (firebaseUser && firebaseUser.emailVerified) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (activeUser) {
         try {
           const rideRef = doc(db, 'available_rides', cleanRideId);
           const rideSnap = await getDoc(rideRef);
@@ -3999,14 +4096,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       instantEnabled: boolean;
       isBusy: boolean;
     }): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const latNum = Number(input.lat);
       const lngNum = Number(input.lng);
       if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return false;
-      const uid = sanitizeId(firebaseUser.uid);
+      const uid = sanitizeId(activeUser.uid);
       const payload: Record<string, any> = {
         uid,
-        displayName: (input.displayName || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+        displayName: (input.displayName || activeUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
         lat: Math.max(-90, Math.min(90, latNum)),
         lng: Math.max(-180, Math.min(180, lngNum)),
         isOnline: Boolean(input.isOnline),
@@ -4028,8 +4126,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const clearOnlinePartnerInFirestore = useCallback(async (): Promise<void> => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
-    const uid = sanitizeId(firebaseUser.uid);
+    const activeUser = firebaseUser || auth.currentUser;
+    if (!activeUser) return;
+    const uid = sanitizeId(activeUser.uid);
     try {
       await deleteDoc(doc(db, 'online_partners', uid));
     } catch {
@@ -4045,9 +4144,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const syncDriverRouteToFirestore = useCallback(
     async (route: DriverRoute): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const routeId = sanitizeId(route.id);
-      const partnerId = sanitizeId(firebaseUser.uid);
+      const partnerId = sanitizeId(activeUser.uid);
       const routeRef = doc(db, 'driver_routes', routeId);
       const cleanStops = (route.stops || []).slice(0, 12).map((s, idx) => ({
         id: String(s.id || `STP-${idx + 1}`).slice(0, 64),
@@ -4080,7 +4180,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const payload: Record<string, any> = {
           id: routeId,
           partnerId,
-          partnerName: (route.partner_name || firebaseUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
+          partnerName: (route.partner_name || activeUser.displayName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
           ...(route.partner_avatar_url ? { partnerAvatarUrl: String(route.partner_avatar_url).slice(0, 500) } : {}),
           ...(route.partner_verification_status ? { partnerVerificationStatus: String(route.partner_verification_status).slice(0, 40) } : {}),
           title: (route.title || 'Daily Commute Route').trim().slice(0, 140),
@@ -4137,7 +4237,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleDriverRouteSeatInFirestore = useCallback(
     async (routeId: string, seats: DriverRouteSeat[]): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       const cleanRouteId = sanitizeId(routeId);
       const cleanSeats = (seats || []).slice(0, 28).map((s) => ({
         seat_number: Number(s.seat_number),
@@ -4166,7 +4267,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleDriverRouteActiveInFirestore = useCallback(
     async (routeId: string, isActive: boolean): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       try {
         await updateDoc(doc(db, 'driver_routes', sanitizeId(routeId)), {
           isActive: Boolean(isActive),
@@ -4182,7 +4284,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const deleteDriverRouteFromFirestore = useCallback(
     async (routeId: string): Promise<boolean> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return false;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return false;
       try {
         await deleteDoc(doc(db, 'driver_routes', sanitizeId(routeId)));
         return true;
@@ -4215,7 +4318,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       tidRef?: string;
       seatBookingId?: string;
     }): Promise<{ ok: boolean; reason?: string }> => {
-      if (!firebaseUser || !firebaseUser.emailVerified) {
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) {
         return { ok: false, reason: 'not_verified' };
       }
       const cleanRouteId = sanitizeId(input.routeId);
@@ -4242,7 +4346,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ...seats[idx],
               status: 'booked',
               gender: input.passengerGender,
-              passenger_id: firebaseUser.uid,
+              passenger_id: activeUser.uid,
               passenger_name: input.passengerName.trim().slice(0, 80) || 'Passenger',
               seat_booking_id: bookingDocId,
               manual_override: false,
@@ -4256,7 +4360,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             id: bookingDocId,
             routeId: cleanRouteId,
             partnerId: String(data.partnerId),
-            passengerId: firebaseUser.uid,
+            passengerId: activeUser.uid,
             passengerName: input.passengerName.trim().slice(0, 120) || 'Passenger',
             ...(input.passengerPhone ? { passengerPhone: String(input.passengerPhone).slice(0, 32) } : {}),
             passengerGender: input.passengerGender,
@@ -4512,6 +4616,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         sendFirebasePasswordReset,
         sendFirebasePhoneOtp,
         confirmFirebasePhoneOtp,
+        ensureFirebaseCloudSession,
         signOutFirebase,
         savePlace,
         removeSavedPlace,

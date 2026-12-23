@@ -470,8 +470,14 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     };
   }, [onlinePartners, partnerMarkers, requestedCategory, booking.booking_mode, booking.service_type, booking.vehicle_category_id, booking.vehicle_category_name, pickup.lat, pickup.lng]);
 
-  // Drivers shown on map & live radar (prefer exact category matches; fall back to nearby online so passenger sees live activity)
-  const displayedCaptains = matchingCaptains.length > 0 ? matchingCaptains : allNearbyCaptains;
+  const { uiControls } = useTheme();
+  const broadcastAllRides = uiControls?.broadcastAllRidesToAllDrivers !== false;
+  // Drivers shown on map & live radar (when Broadcast All is ON show all nearby captains; otherwise prefer matching category with fallback)
+  const displayedCaptains = broadcastAllRides
+    ? allNearbyCaptains
+    : matchingCaptains.length > 0
+    ? matchingCaptains
+    : allNearbyCaptains;
 
   // Live captain dispatch statuses (Offer / Calling / Viewing / Notified) synced onto both map cars & feed
   const elapsedSec = TOTAL_SEARCH_SECONDS - secondsLeft;

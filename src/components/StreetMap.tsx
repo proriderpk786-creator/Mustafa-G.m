@@ -165,7 +165,7 @@ interface StreetMapProps {
     label?: string;
   } | null;
   fitFocusMode?: 'route' | 'passenger_driver';
-  liveRouteTarget?: 'pickup' | 'dropoff' | null;
+  liveRouteTarget?: 'pickup' | 'dropoff' | 'none' | null;
   partnerMarkers?: PartnerMarker[];
   partnerDisplayMode?: 'public_minimal' | 'public_category' | 'admin_full';
   onInspectPartnerInAdmin?: (partner: PartnerMarker) => void;
@@ -2133,6 +2133,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 pickMode={pickMode}
                 centerPinMode={centerPinMode}
                 focusTarget={safeFocusTarget}
+                fitFocusMode={fitFocusMode}
+                liveRouteTarget={liveRouteTarget ?? undefined}
                 fitPadding={fitPadding}
                 searchingRadarPickup={searchingRadarPickup}
                 onMapPick={onMapPick}
@@ -2231,7 +2233,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               livePartner={safeLivePartner}
               passengerLive={safePassengerLive}
               fitFocusMode={fitFocusMode}
-              liveRouteTarget={liveRouteTarget}
+              liveRouteTarget={liveRouteTarget === 'none' ? null : liveRouteTarget}
               zones={zones}
               hotspots={resolvedHotspots}
               d3Active={d3Visible}
@@ -2791,7 +2793,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           </div>
         )}
 
-        {hasGoogleKey && !mapAuthError && !hideDistanceOverlay && liveRouteTarget && navMetrics && !pickMode && !centerPinMode && (
+        {hasGoogleKey && !mapAuthError && !hideDistanceOverlay && liveRouteTarget && liveRouteTarget !== 'none' && navMetrics && !pickMode && !centerPinMode && (
           <div className="absolute bottom-4 left-3 z-20 inline-flex items-center gap-2 rounded-xl bg-ds-obsidian/95 text-white border border-ds-gold-bright/60 px-3 py-1.5 shadow-lg text-ds-micro font-bold">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
@@ -2814,7 +2816,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
 
         {!hideDistanceOverlay &&
           route &&
-          !(liveRouteTarget && navMetrics) &&
+          !(liveRouteTarget && liveRouteTarget !== 'none' && navMetrics) &&
           controlsLayout === 'default' &&
           !(d3Visible && inspectedHotspot && !pickMode) && (
             <div className="absolute bottom-4 left-3 z-20 rounded-xl bg-white/95 backdrop-blur border border-ds-obsidian/20 px-3 py-1.5 shadow text-ds-micro font-bold text-ds-text font-mono tabular-nums">

@@ -1173,7 +1173,10 @@ export function normalizePakistanPlaceQuery(rawQuery: string): string {
   s = replaceUrduBoundaryWord(s, 'چکلالہ\\s*اسکیم|چکلالہ\\s*سکیم', 'Chaklala Scheme');
   s = replaceUrduBoundaryWord(s, 'چکلالہ', 'Chaklala');
   s = replaceUrduBoundaryWord(s, 'فیز|phaiz|phaze', 'Phase');
-  // Spoken Urdu "فیض" followed by a number (never touch "فیض آباد")
+  // Protect Faizabad Interchange (Islamabad/Rawalpindi) from ever being parsed as "Phase" or confused with Faisalabad
+  s = replaceUrduBoundaryWord(s, 'فیض\\s*آباد|فیض\\s*اباد', 'Faizabad');
+  s = s.replace(/\bfaiz\s+abad\b/gi, 'Faizabad');
+  // Spoken Urdu "فیض" followed by a number (never touch "فیض آباد" / "Faizabad")
   s = s.replace(/(^|[\s,/\-()،۔])فیض\s+(\d+[a-z]?)(?=$|[\s,/\-()،۔])/gi, '$1Phase $2');
 
   s = replaceUrduBoundaryWord(s, 'سیکٹر|سیکتر', 'Sector');

@@ -21,6 +21,9 @@ export interface RouteSeatHandoffSelection {
   gender: SeatGender;
   serviceType: ServiceType;
   proposedFarePerRidePkr?: number;
+  tripDirection?: 'morning' | 'return' | 'both';
+  bookingPackageType?: 'daily' | 'monthly';
+  packageDays?: number;
 }
 
 interface PassengerRouteBrowserModalProps {
@@ -176,6 +179,15 @@ export const PassengerRouteBrowserModal: React.FC<PassengerRouteBrowserModalProp
     setRouteViewScope(pickup && dropoff ? 'matched' : 'all');
     void loadMatchingRoutes();
   }, [open, pickup, dropoff, loadMatchingRoutes]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onSeatUpdated = () => {
+      void loadMatchingRoutes();
+    };
+    window.addEventListener('pr:route-seat-updated', onSeatUpdated);
+    return () => window.removeEventListener('pr:route-seat-updated', onSeatUpdated);
+  }, [open, loadMatchingRoutes]);
 
   const serviceFilteredRoutes = useMemo(() => {
     const byId = new Map<string, DriverRoute>();

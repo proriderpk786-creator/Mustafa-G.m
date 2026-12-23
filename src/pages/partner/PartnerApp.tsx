@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, LuxuryMonogram, PWAInstallButton } from '../../components/BrandMark';
+import { DriverIncomingCallOverlay } from '../../components/DriverIncomingCallOverlay';
 import { PartnerRoutesPanel } from '../../components/PartnerRoutesPanel';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
@@ -816,12 +817,24 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (name === 'schedule_driver_route') {
       const startQuery = String(args.startQuery || '').trim();
       const endQuery = String(args.endQuery || '').trim();
-      if (!startQuery || !endQuery) {
+      const missingFields: string[] = [];
+      if (!startQuery) missingFields.push('pickupLocation');
+      if (!endQuery) missingFields.push('dropoffLocation');
+      if (!Array.isArray(args.serviceTypes) || args.serviceTypes.length === 0) missingFields.push('serviceTypes (pick_and_drop / ride_sharing / fuel_sharing)');
+      if (!String(args.pickupTime || '').trim()) missingFields.push('morningPickupTime');
+      if (!String(args.endArrivalTime || '').trim()) missingFields.push('morningDropoffTime');
+      if (args.isRoundTrip !== false && !String(args.returnDepartureTime || '').trim()) missingFields.push('returnPickupTime');
+      if (!Number.isFinite(Number(args.availableSeats)) || Number(args.availableSeats) <= 0) missingFields.push('availableSeats');
+      if (!Number.isFinite(Number(args.perPassengerFarePkr)) || Number(args.perPassengerFarePkr) <= 0) missingFields.push('perPassengerFarePkr');
+
+      if (missingFields.length > 0 && args.confirmedByDriver !== true) {
         return {
           ok: false,
-          modelGuidance: 'Politely ask the driver for both starting area and destination area of the route.',
+          missingFields,
+          modelGuidance: `DO NOT create or publish the route yet! Ask the driver politely for the NEXT missing item ONE at a time in natural Pakistani Urdu or English. Missing: ${missingFields.join(', ')}.`,
         };
       }
+
       const cachedGps =
         profile?.current_lat && profile?.current_lng
           ? { lat: Number(profile.current_lat), lng: Number(profile.current_lng) }
@@ -836,7 +849,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           ok: false,
           startResolved: Boolean(startPoint),
           endResolved: Boolean(endPoint),
-          modelGuidance: 'Ask the driver politely to clarify the starting point or destination sector/society name.',
+          modelGuidance: 'Ask the driver politely to clarify the starting point or destination sector/society and CITY name (e.g. Faizabad Islamabad/Rawalpindi vs Faisalabad).',
         };
       }
 
@@ -898,8 +911,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         durationMin = Math.max(10, Math.round(distanceKm * 2.1));
       }
 
-      const endArrTime = addMinutesToRouteTime(leaveTime, durationMin);
-      const retArrTime = addMinutesToRouteTime(retDeparture, durationMin);
+      const endArrTime = String(args.endArrivalTime || '').trim()
+        ? normalizeAiTimeLabel(args.endArrivalTime, addMinutesToRouteTime(leaveTime, durationMin))
+        : addMinutesToRouteTime(leaveTime, durationMin);
+      const retArrTime = String(args.returnArrivalTime || '').trim()
+        ? normalizeAiTimeLabel(args.returnArrivalTime, addMinutesToRouteTime(retDeparture, durationMin))
+        : addMinutesToRouteTime(retDeparture, durationMin);
+      const perPassengerFarePkr = Math.max(0, Math.round(Number(args.perPassengerFarePkr || 0)));
 
       const allowedDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
       let scheduleDays: string[] = Array.isArray(args.scheduleDays)
@@ -967,7 +985,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         String(args.title || '').trim() ||
         `${startPoint.label.split(',')[0]} → ${endPoint.label.split(',')[0]}`;
 
-      if (args.autoPublish === false) {
+      // Hard safety gate: ALWAYS show Preview first unless driver explicitly confirmed publish!
+      if (args.autoPublish !== true || args.confirmedByDriver !== true) {
         setTab('routes');
         dispatchPartnerRouteAiCommand({
           type: 'prefill_route_builder',
@@ -986,6 +1005,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             isRoundTrip: isRound,
             scheduleDays,
             packageDays: pkgDays,
+            perPassengerFarePkr,
             serviceTypes,
             totalSeats: totalCap,
             seats,
@@ -1003,10 +1023,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           stopsCount: stopsPayload.length,
           distanceKm,
           pickupTime: leaveTime,
+          endArrivalTime: endArrTime,
           returnDepartureTime: retDeparture,
+          returnArrivalTime: retArrTime,
           scheduleDays,
+          packageDays: pkgDays,
+          perPassengerFarePkr,
+          serviceTypes,
           availableSeats: seats.filter((s) => s.status === 'available').length,
-          modelGuidance: 'The Route Builder form is now prefilled on screen. Summarize the route and ask driver to confirm & tap Publish.',
+          modelGuidance: 'Route Preview is now open on screen! Read back ALL collected details clearly (Service, Pickup → Stops → Drop-off, Morning Pickup & Drop-off times, Return Pickup & Drop-off times, Travel Days, Package 22/26/30, Seats, Per Passenger Fare) and ask driver for explicit confirmation before calling schedule_driver_route with autoPublish=true and confirmedByDriver=true.',
         };
       }
 
@@ -1042,6 +1067,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             isRoundTrip: isRound,
             scheduleDays,
             packageDays: pkgDays,
+            perPassengerFarePkr,
             totalDistanceKm: distanceKm,
             estimatedDurationMin: durationMin,
             vehicleCategoryId: profile?.vehicle_category_id,
@@ -1388,13 +1414,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           const nextSearch = params.toString();
           const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
           window.history.replaceState({}, '', cleanUrl);
-        } else if (incomingId) {
+        } else if (incomingId || params.get('rideId')) {
+          const targetRideId = String(incomingId || params.get('rideId') || '').trim();
+          if (targetRideId) {
+            try {
+              sessionStorage.setItem('pr_pending_open_ride_id', targetRideId);
+            } catch {
+              // ignore
+            }
+            window.dispatchEvent(
+              new CustomEvent('pr:open-partner-ride-details', { detail: { rideId: targetRideId } })
+            );
+          }
           setTab('requests');
           if (adminCallAlertRef.current && adminRingMsRef.current > 0 && bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
           }
           void loadAll();
           params.delete('incomingRide');
+          params.delete('rideId');
           const nextSearch = params.toString();
           const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
           window.history.replaceState({}, '', cleanUrl);
@@ -1427,6 +1465,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         void loadAll();
       } else if (data.type === 'PR_PUSH_RIDE') {
         const payload = data.payload || {};
+        if (payload.bookingId) {
+          void apiRequest('/api/partner/dispatch/ack', {
+            method: 'POST',
+            role: 'partner',
+            body: {
+              bookingId: String(payload.bookingId),
+              dispatchId: String(payload.dispatchId || ''),
+            },
+          }).catch(() => {});
+        }
         const allowCall = payload.callAlertEnabled !== false && adminCallAlertRef.current;
         const durationMs =
           [5, 10, 15, 20].includes(Number(payload.ringDurationSec))
@@ -1444,6 +1492,27 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         }
         void loadAll();
       } else if (data.type === 'PR_NOTIFICATION_CLICKED') {
+        let clickedRideId = String(data.bookingId || data.rideId || data.payload?.bookingId || '').trim();
+        if (!clickedRideId && typeof data.url === 'string') {
+          try {
+            const parsedUrl = new URL(data.url, window.location.origin);
+            clickedRideId = String(
+              parsedUrl.searchParams.get('rideId') || parsedUrl.searchParams.get('incomingRide') || ''
+            ).trim();
+          } catch {
+            // ignore
+          }
+        }
+        if (clickedRideId) {
+          try {
+            sessionStorage.setItem('pr_pending_open_ride_id', clickedRideId);
+          } catch {
+            // ignore
+          }
+          window.dispatchEvent(
+            new CustomEvent('pr:open-partner-ride-details', { detail: { rideId: clickedRideId } })
+          );
+        }
         setTab('requests');
         if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
           playRideBell(bellSoundRef.current, Math.max(4000, adminRingMsRef.current || 10000));
@@ -1746,7 +1815,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
   // Real-time global Firestore available_rides & partner trips sync (UID/authReady-gated inside FirebaseContext)
   useEffect(() => {
-    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!token || !authReady || !firebaseUser) return;
 
     availableRides.forEach((r) => {
       if (r?.id) seenCloudRideIdsRef.current.add(r.id);
@@ -1757,7 +1826,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
     const partnerCatId = profile?.vehicle_category_id;
     const partnerVehName = profile?.vehicle_name;
+    const broadcastAllRides = uiControls?.broadcastAllRidesToAllDrivers !== false;
     const matchesMyCategory = (b: Booking) =>
+      broadcastAllRides ||
       isRideEligibleForPartner({
         bookingMode: b.booking_mode,
         serviceType: b.service_type,
@@ -1853,17 +1924,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     token,
     authReady,
     firebaseUser?.uid,
-    firebaseUser?.emailVerified,
     availableRides,
     myPartnerTrips,
     ridesSyncReady,
     profile?.vehicle_category_id,
     profile?.vehicle_name,
+    uiControls?.broadcastAllRidesToAllDrivers,
   ]);
 
   // Real-time Firestore listener sync for Partner Verification Status, Documents, Wallet Balance & Top-Up Requests
   useEffect(() => {
-    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!token || !authReady || !firebaseUser) return;
     const storageUid = resolveStorageUid(firebaseUser.uid, userRef.current?.id || profileRef.current?.user_id);
 
     if (myPartnerAppCloud) {
@@ -1919,12 +1990,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         return nextDocs;
       });
     }
-  }, [token, authReady, firebaseUser?.uid, firebaseUser?.emailVerified, myPartnerAppCloud, myPartnerDocsCloud]);
+  }, [token, authReady, firebaseUser?.uid, myPartnerAppCloud, myPartnerDocsCloud]);
 
-  // Auto-ensure verified Firebase partner profile & documents exist in Firestore so Admin Panel always sees them
+  // Auto-ensure authenticated Firebase partner profile & documents exist in Firestore so Admin Panel always sees them
   const autoCloudSyncKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!token || !authReady || !partnerCloudReady || !firebaseUser?.emailVerified) return;
+    if (!token || !authReady || !partnerCloudReady || !firebaseUser) return;
     const currentUser = userRef.current;
     const currentProfile = profileRef.current;
     if (!currentUser || !currentProfile) return;
@@ -1990,7 +2061,6 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     authReady,
     partnerCloudReady,
     firebaseUser?.uid,
-    firebaseUser?.emailVerified,
     myPartnerAppCloud,
     myPartnerDocsCloud,
     documents,
@@ -1999,7 +2069,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   ]);
 
   useEffect(() => {
-    if (!token || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!token || !authReady || !firebaseUser) return;
     setEarnings((prev) => {
       const cloudBal =
         myWalletCloud && myWalletCloud.role === 'partner' ? Number(myWalletCloud.balancePkr || 0) : null;
@@ -2161,7 +2231,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
       const activeCatId = resolvedPartnerProf?.vehicle_category_id;
       const activeVehName = resolvedPartnerProf?.vehicle_name;
+      const broadcastAllApi = uiControls?.broadcastAllRidesToAllDrivers !== false;
       const matchesActiveCat = (b: Booking) =>
+        broadcastAllApi ||
         isRideEligibleForPartner({
           bookingMode: b.booking_mode,
           serviceType: b.service_type,
@@ -2390,7 +2462,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (storedDocs.length > 0) setDocuments(storedDocs);
         setApproved(Boolean(localProfile && localProfile.verification_status === 'approved'));
 
-        // Strictly populate from global Firestore cloud listeners filtered by exact partner vehicle category
+        // Populate from global Firestore cloud listeners (honoring Admin Broadcast All Rides switch)
+        const broadcastAllOffline = uiControls?.broadcastAllRidesToAllDrivers !== false;
         setRequests(
           availableRidesRef.current
             .map(mapAvailableRideToBooking)
@@ -2399,16 +2472,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 ['searching', 'negotiating'].includes(b.status) &&
                 !b.partner_id &&
                 !isRidePurged(b) &&
-                isRideEligibleForPartner({
-                  bookingMode: b.booking_mode,
-                  serviceType: b.service_type,
-                  rideCategoryId: b.vehicle_category_id,
-                  rideCategoryName: b.vehicle_category_name,
-                  partnerCategoryId: localProfile?.vehicle_category_id,
-                  partnerVehicleName: localProfile?.vehicle_name,
-                  allowUncategorizedForOpenPickAndDrop: true,
-                  partnerAcceptLowerCategories: localProfile?.accept_lower_categories !== 0,
-                })
+                (broadcastAllOffline ||
+                  isRideEligibleForPartner({
+                    bookingMode: b.booking_mode,
+                    serviceType: b.service_type,
+                    rideCategoryId: b.vehicle_category_id,
+                    rideCategoryName: b.vehicle_category_name,
+                    partnerCategoryId: localProfile?.vehicle_category_id,
+                    partnerVehicleName: localProfile?.vehicle_name,
+                    allowUncategorizedForOpenPickAndDrop: true,
+                    partnerAcceptLowerCategories: localProfile?.accept_lower_categories !== 0,
+                  }))
             )
         );
         requestsHydratedRef.current = true;
@@ -2480,6 +2554,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     fetchMyPartnerApplication,
     config?.minPartnerWalletPkr,
     config?.instantCommissionPct,
+    uiControls?.broadcastAllRidesToAllDrivers,
   ]);
 
   useEffect(() => {
@@ -2554,56 +2629,62 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         return;
       }
     }
+    const broadcastAllNew = uiControls?.broadcastAllRidesToAllDrivers !== false;
     const newlyArrived = requests.filter(
       (r) =>
         !seenRequestIdsRef.current!.has(r.id) &&
         !isRidePurged(r) &&
-        isRideEligibleForPartner({
-          bookingMode: r.booking_mode,
-          serviceType: r.service_type,
-          rideCategoryId: r.vehicle_category_id,
-          rideCategoryName: r.vehicle_category_name,
-          partnerCategoryId: profileRef.current?.vehicle_category_id,
-          partnerVehicleName: profileRef.current?.vehicle_name,
-          allowUncategorizedForOpenPickAndDrop: true,
-          partnerAcceptLowerCategories: profileRef.current?.accept_lower_categories !== 0,
-        })
+        (broadcastAllNew ||
+          isRideEligibleForPartner({
+            bookingMode: r.booking_mode,
+            serviceType: r.service_type,
+            rideCategoryId: r.vehicle_category_id,
+            rideCategoryName: r.vehicle_category_name,
+            partnerCategoryId: profileRef.current?.vehicle_category_id,
+            partnerVehicleName: profileRef.current?.vehicle_name,
+            allowUncategorizedForOpenPickAndDrop: true,
+            partnerAcceptLowerCategories: profileRef.current?.accept_lower_categories !== 0,
+          }))
     );
     if (newlyArrived.length > 0) {
-      newlyArrived.forEach((r) => seenRequestIdsRef.current!.add(r.id));
+      const isDriverOnline = profileRef.current?.is_online === 1;
+      const instantAllowed = profileRef.current?.instant_booking_enabled !== 0;
+      const nowTripCheckMs = Date.now();
+      const hasActiveRoadTripNow = (tripsRef.current || []).some((tItem) => {
+        const st = String(tItem.status || '').toLowerCase();
+        if (tItem.booking_mode === 'go_now') {
+          if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+          const refMs = parseBookingCreatedMs(tItem.created_at);
+          if (Number.isFinite(refMs) && nowTripCheckMs - refMs > 6 * 60 * 60 * 1000) return false;
+          return true;
+        }
+        // Scheduled/Monthly rides only block instant calls while driver is actively driving them on the road
+        return ['on_the_way', 'arrived', 'started'].includes(st);
+      });
+
+      // Mark scheduled rides as seen immediately; only mark Go Now rides as seen when driver is actually Online so coming online rings live Go Now rides!
+      newlyArrived.forEach((r) => {
+        if (r.booking_mode !== 'go_now' || (isDriverOnline && instantAllowed && !hasActiveRoadTripNow)) {
+          seenRequestIdsRef.current!.add(r.id);
+        }
+      });
       try {
         sessionStorage.setItem(
           'pr_partner_seen_ride_alerts',
           JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
         );
       } catch {}
-      const nowTripCheckMs = Date.now();
-      const hasActiveTripNow = (tripsRef.current || []).some((tItem) => {
-        const st = String(tItem.status || '').toLowerCase();
-        if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
-        // Ignore stale forgotten instant test trips older than 6 hours so they never permanently mute bells
-        if (tItem.booking_mode === 'go_now') {
-          const refMs = parseBookingCreatedMs(tItem.created_at);
-          if (Number.isFinite(refMs) && nowTripCheckMs - refMs > 6 * 60 * 60 * 1000) return false;
-        }
-        return true;
-      });
-      if (hasActiveTripNow) {
+
+      if (hasActiveRoadTripNow) {
         return;
       }
       const latest = newlyArrived.find((r) => r.booking_mode === 'go_now') || newlyArrived[0];
-      const instantAllowed = profileRef.current?.instant_booking_enabled !== 0;
       const isInstant = latest.booking_mode === 'go_now';
       const isPnD = isMonthlyPickAndDropRide(latest.booking_mode, latest.service_type);
-      const isDriverOnline = profileRef.current?.is_online === 1;
 
       if (isDriverOnline && isInstant && instantAllowed) {
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           setIncomingRideNotice(latest);
-          setTab('requests');
-          if (bellSoundRef.current !== 'muted') {
-            playRideBell(bellSoundRef.current, adminRingMsRef.current);
-          }
         }
         sendRideBrowserNotification(
           `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
@@ -2626,18 +2707,84 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
     }
-  }, [requests, token, ridesSyncReady]);
+  }, [requests, token, ridesSyncReady, uiControls?.broadcastAllRidesToAllDrivers]);
+
+  // When Driver switches Online, immediately ring any fresh unassigned Go Now ride waiting in the queue
+  useEffect(() => {
+    if (!token || !profile || profile.is_online !== 1 || profile.instant_booking_enabled === 0) return;
+    if (!adminCallAlertRef.current || adminRingMsRef.current <= 0) return;
+    if (incomingRideNotice) return;
+
+    const nowMs = Date.now();
+    const hasActiveRoadTripNow = (tripsRef.current || []).some((tItem) => {
+      const st = String(tItem.status || '').toLowerCase();
+      if (tItem.booking_mode === 'go_now') {
+        if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+        const refMs = parseBookingCreatedMs(tItem.created_at);
+        if (Number.isFinite(refMs) && nowMs - refMs > 6 * 60 * 60 * 1000) return false;
+        return true;
+      }
+      return ['on_the_way', 'arrived', 'started'].includes(st);
+    });
+    if (hasActiveRoadTripNow) return;
+
+    const broadcastAllNow = uiControls?.broadcastAllRidesToAllDrivers !== false;
+    const freshGoNow = requests.find((r) => {
+      if (r.booking_mode !== 'go_now' || r.partner_id) return false;
+      if (isRidePurged(r, nowMs)) return false;
+      if (seenRequestIdsRef.current?.has(r.id)) return false;
+      const createdMs = parseBookingCreatedMs(r.created_at);
+      if (Number.isFinite(createdMs) && nowMs - createdMs > 120000) return false;
+      return (
+        broadcastAllNow ||
+        isRideEligibleForPartner({
+          bookingMode: r.booking_mode,
+          serviceType: r.service_type,
+          rideCategoryId: r.vehicle_category_id,
+          rideCategoryName: r.vehicle_category_name,
+          partnerCategoryId: profile.vehicle_category_id,
+          partnerVehicleName: profile.vehicle_name,
+          allowUncategorizedForOpenPickAndDrop: true,
+          partnerAcceptLowerCategories: profile.accept_lower_categories !== 0,
+        })
+      );
+    });
+
+    if (freshGoNow) {
+      if (seenRequestIdsRef.current) {
+        seenRequestIdsRef.current.add(freshGoNow.id);
+        try {
+          sessionStorage.setItem(
+            'pr_partner_seen_ride_alerts',
+            JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
+          );
+        } catch {}
+      }
+      setIncomingRideNotice(freshGoNow);
+    }
+  }, [
+    token,
+    profile?.is_online,
+    profile?.instant_booking_enabled,
+    profile?.vehicle_category_id,
+    profile?.vehicle_name,
+    profile?.accept_lower_categories,
+    requests,
+    incomingRideNotice,
+    uiControls?.broadcastAllRidesToAllDrivers,
+  ]);
 
   const wsRef = useRoleWebSocket('partner', token, (event, data) => {
     const nowWsMs = Date.now();
     const hasActiveTripNow = (tripsRef.current || []).some((tItem) => {
       const st = String(tItem.status || '').toLowerCase();
-      if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
       if (tItem.booking_mode === 'go_now') {
+        if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
         const refMs = parseBookingCreatedMs(tItem.created_at);
         if (Number.isFinite(refMs) && nowWsMs - refMs > 6 * 60 * 60 * 1000) return false;
+        return true;
       }
-      return true;
+      return ['on_the_way', 'arrived', 'started'].includes(st);
     });
     const canRingInstant =
       !hasActiveTripNow &&
@@ -2647,8 +2794,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       data?.booking_mode ?? data?.bookingMode,
       data?.service_type ?? data?.serviceType
     );
+    const broadcastAllWs = uiControls?.broadcastAllRidesToAllDrivers !== false;
     const matchesWsCategory =
-      !data?.vehicle_category_id && !data?.vehicle_category_name && !isPickAndDropWs
+      broadcastAllWs || (!data?.vehicle_category_id && !data?.vehicle_category_name && !isPickAndDropWs)
         ? true
         : isRideEligibleForPartner({
             bookingMode: data?.booking_mode ?? data?.bookingMode,
@@ -2696,6 +2844,30 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         `${data.booking.pickup_address} → ${data.booking.dropoff_address}`
       );
     } else if (event === 'booking:priority') {
+      // Acknowledge delivery IMMEDIATELY (within milliseconds) so the dispatch queue confirms receipt & stops failover timer
+      if (data?.id) {
+        const ackPayload = {
+          dispatchId: String(data?.dispatchId || ''),
+          bookingId: String(data.id),
+        };
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          try {
+            wsRef.current.send(JSON.stringify({ event: 'dispatch:ack', data: ackPayload }));
+          } catch {
+            void apiRequest('/api/partner/dispatch/ack', {
+              method: 'POST',
+              role: 'partner',
+              body: ackPayload,
+            }).catch(() => {});
+          }
+        } else {
+          void apiRequest('/api/partner/dispatch/ack', {
+            method: 'POST',
+            role: 'partner',
+            body: ackPayload,
+          }).catch(() => {});
+        }
+      }
       if (canRingInstant && matchesWsCategory) {
         if (data?.id && data?.pickup_address && !isRidePurged(data as Booking)) {
           setRequests((prev) => {
@@ -2707,11 +2879,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address && (data?.booking_mode ?? 'go_now') === 'go_now') {
             setIncomingRideNotice(data as Booking);
-          }
-          if (bellSoundRef.current !== 'muted') {
+          } else if (bellSoundRef.current !== 'muted') {
             playRideBell('urgent_dispatch', adminRingMsRef.current);
           }
-          setTab('requests');
         }
         sendRideBrowserNotification(
           tr(lang, 'PRIORITY INSTANT RIDE NEARBY', 'قریبی فوری رائیڈ ترجیحی الرٹ'),
@@ -2732,11 +2902,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address) {
             setIncomingRideNotice(data as Booking);
-          }
-          if (bellSoundRef.current !== 'muted') {
+          } else if (bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
           }
-          setTab('requests');
         }
         sendRideBrowserNotification(
           tr(lang, 'New Passenger Request', 'نئی مسافر رائیڈ درخواست'),
@@ -2765,6 +2933,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     ) {
       setRequests((prev) => prev.filter((r) => r.id !== data.bookingId));
       setIncomingRideNotice((prev) => (prev && prev.id === data.bookingId ? null : prev));
+    } else if (event === 'route:seat_updated' || event === 'route:seat_booked') {
+      window.dispatchEvent(new CustomEvent('pr:route-seat-updated', { detail: data }));
+      loadAll();
     }
     if (
       [
@@ -2781,6 +2952,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       loadAll();
     }
   });
+
+  // Auto-sync missed rides & presence immediately when WebSocket reconnects after background sleep or network drop
+  useEffect(() => {
+    if (!token) return;
+    const onWsStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ role?: string; status?: string; reconnected?: boolean }>).detail;
+      if (detail?.role === 'partner' && detail?.status === 'connected' && detail?.reconnected) {
+        void loadAll();
+      }
+    };
+    window.addEventListener('pr:ws-status', onWsStatus);
+    return () => window.removeEventListener('pr:ws-status', onWsStatus);
+  }, [token, loadAll]);
 
   const pushPartnerGpsUpdate = useCallback(
     (lat: number, lng: number, forceCloud = false) => {
@@ -2848,7 +3032,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
   // Always publish & heartbeat live online presence to Firestore online_partners whenever driver is Online
   useEffect(() => {
-    if (!token || !authReady || !firebaseUser?.emailVerified) return;
+    if (!token || !authReady || !firebaseUser) return;
     const isOnlineNow = Boolean(profile?.is_online === 1);
     if (!isOnlineNow) return;
 
@@ -2899,7 +3083,6 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     token,
     authReady,
     firebaseUser?.uid,
-    firebaseUser?.emailVerified,
     firebaseUser?.displayName,
     profile?.is_online,
     updateOnlinePartnerLocationInFirestore,
@@ -2939,32 +3122,34 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     if (nextOnline === Boolean(profile.is_online)) return;
     setAvailabilityError(null);
 
-    // Mandatory Driver Verification Guard: block going Online until vehicle details & required documents are submitted
+    // Only block drivers who are explicitly rejected or suspended; allow everyone else to go Online freely
     if (nextOnline) {
       const hasVehicleBasics = Boolean(profile.vehicle_name?.trim() && profile.vehicle_number?.trim());
       const uploadedDocsCount = Array.isArray(documents)
         ? documents.filter((d) => Boolean(d?.file_data_url || d?.file_name)).length
         : 0;
       const statusLower = String(profile.verification_status || 'incomplete').toLowerCase();
-      const statusBlocked = ['incomplete', 'documents_pending', 'rejected', 'suspended'].includes(statusLower);
 
-      if (!approved && (statusBlocked || !hasVehicleBasics || uploadedDocsCount < 2)) {
-        const msg =
-          statusLower === 'rejected' || statusLower === 'suspended'
-            ? tr(
-                lang,
-                'Your driver documents need attention before going Online. Opening Verification Docs.',
-                'آن لائن ہونے سے پہلے آپ کے دستاویزات کی تصدیق درکار ہے۔ دستاویزات کی اسکرین کھولی جا رہی ہے۔'
-              )
-            : tr(
-                lang,
-                'Complete your Vehicle Details & Driver Documents first before going Online.',
-                'آن لائن ہونے سے پہلے اپنی گاڑی کی تفصیلات اور ضروری دستاویزات مکمل کریں۔'
-              );
+      if (statusLower === 'rejected' || statusLower === 'suspended') {
+        const msg = tr(
+          lang,
+          'Your driver account needs Admin review before going Online. Opening Verification Docs.',
+          'آن لائن ہونے سے پہلے آپ کے اکاؤنٹ کی ایڈمن تصدیق درکار ہے۔ دستاویزات کی اسکرین کھولی جا رہی ہے۔'
+        );
         setAvailabilityError(msg);
         toast.warning(msg);
         setTab('documents');
         return;
+      }
+
+      if (!approved && (!hasVehicleBasics || uploadedDocsCount < 2)) {
+        toast.info(
+          tr(
+            lang,
+            'You are now Online! Please complete your Vehicle & Document details from Profile for faster approval.',
+            'آپ آن لائن ہو گئے ہیں! مکمل منظوری کے لیے فرصت میں اپنی گاڑی اور دستاویزات مکمل کر لیں۔'
+          )
+        );
       }
     }
 
@@ -3748,14 +3933,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                         }}
                         className="text-ds-2xs font-extrabold text-ds-gold-deep hover:underline"
                       >
-                        {tr(lang, 'All 5 Themes', 'تمام 5 تھیمز')}
+                        {tr(lang, 'All 6 Themes', 'تمام 6 تھیمز')}
                       </button>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
                         { id: 'classic-ivory' as const, en: 'Light', ur: 'لائٹ', Icon: Sun },
+                        { id: 'pearl-marble' as const, en: 'Golden', ur: 'گولڈن', Icon: Sparkles },
                         { id: 'obsidian-gold' as const, en: 'Dark', ur: 'ڈارک', Icon: Moon },
-                        { id: 'pearl-marble' as const, en: 'Gold', ur: 'گولڈ', Icon: Sparkles },
                       ].map((tOpt) => {
                         const active = themeId === tOpt.id;
                         const TIcon = tOpt.Icon;
@@ -3850,10 +4035,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               latestNotificationTitle={latestNotif?.title || latestNotif?.body || null}
               isBusy={
                 serverBusy ||
-                safeTrips.some((tItem) =>
-                  ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
-                )
+                safeTrips.some((tItem) => {
+                  const st = String(tItem.status || '').toLowerCase();
+                  if (tItem.booking_mode === 'go_now') {
+                    return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(st);
+                  }
+                  return ['on_the_way', 'arrived', 'started'].includes(st);
+                })
               }
+              suppressLocalIncomingHud
               chainedRide={chainedRide}
               onDeclineChainedRide={async (bookingId) => {
                 try {
@@ -4002,7 +4192,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   feedScope="shared_only"
                   hideDutyTopBar
                   latestNotificationTitle={latestNotif?.title || latestNotif?.body || null}
-                  isBusy={serverBusy || activeTripsCount > 0}
+                  isBusy={
+                    serverBusy ||
+                    safeTrips.some((tItem) => {
+                      const st = String(tItem.status || '').toLowerCase();
+                      if (tItem.booking_mode === 'go_now') {
+                        return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(st);
+                      }
+                      return ['on_the_way', 'arrived', 'started'].includes(st);
+                    })
+                  }
+                  suppressLocalIncomingHud
                   chainedRide={chainedRide}
                   onDeclineChainedRide={async (bookingId) => {
                     try {
@@ -4176,11 +4376,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               tripsCount={Array.isArray(trips) ? trips.filter((tItem) => tItem.status === 'completed').length : 0}
               lang={lang}
               unreadNotifications={unreadCount}
+              bellSound={bellSound}
+              onChangeBellSound={(next) => {
+                setBellSound(next);
+                saveRideBellSound(next, 'partner');
+                if (next === 'muted') {
+                  stopRideBell();
+                } else {
+                  playNotificationBell(next, 3);
+                }
+              }}
+              walletBalancePkr={earnings.availableBalancePkr}
+              aiEnabled={Boolean(uiControls.aiAssistantEnabled && uiControls.aiPartnerEnabled)}
+              onOpenWalletTab={() => setTab('wallet')}
               onOpenNotifications={() => setTab('notifications')}
               onOpenSupport={() => setTab('support')}
               onOpenDocsTab={() => setTab('documents')}
               onOpenVehicleTab={() => setTab('vehicle')}
               onOpenRoutesTab={() => setTab('routes')}
+              onNavigateRoute={onNavigate}
               onChangeLang={onChangeLang}
               onUpdated={(updated) => {
                 const uid = resolveStorageUid(firebaseUser?.uid || updated.firebase_uid, updated.id);
@@ -4195,6 +4409,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onLocalDocumentSaved={handleLocalDocumentSaved}
               onToggleDocVisibility={handleToggleDocVisibility}
               onRefresh={loadAll}
+              onSwitchToPassenger={() => onNavigate('/passenger')}
               onLogout={handleLogout}
             />
           )}
@@ -4340,6 +4555,81 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         onExecuteLiveTool={handleExecutePartnerTool}
         liveDispatchAlert={liveDispatchAlert}
         liveContextSummary={partnerLiveContextSummary}
+      />
+      <DriverIncomingCallOverlay
+        lang={lang}
+        config={config}
+        profile={profile}
+        approved={approved}
+        isBusyOnRoad={
+          serverBusy ||
+          safeTrips.some((tItem) => {
+            const st = String(tItem.status || '').toLowerCase();
+            if (tItem.booking_mode === 'go_now') {
+              if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+              const refMs = parseBookingCreatedMs(tItem.created_at);
+              if (Number.isFinite(refMs) && Date.now() - refMs > 6 * 60 * 60 * 1000) return false;
+              return true;
+            }
+            return ['on_the_way', 'arrived', 'started'].includes(st);
+          })
+        }
+        instantOptIn={profile.instant_booking_enabled !== 0}
+        callAlertEnabled={adminCallAlertEnabled}
+        driverRingDurationSec={adminRingSec}
+        incomingRide={incomingRideNotice}
+        partnerName={user.full_name}
+        partnerPhone={user.phone}
+        partnerSelfieUrl={(() => {
+          const selfieDoc = (Array.isArray(documents) ? documents : []).find(
+            (d) => d.doc_type === 'profile_photo' && d.file_data_url
+          );
+          const raw = String(selfieDoc?.file_data_url || '').trim();
+          return /^(https?:\/\/|\/assets\/)/i.test(raw) && raw.length <= 500 ? raw : undefined;
+        })()}
+        zones={config?.zones || []}
+        demandData={demandData}
+        bellSound={bellSound}
+        onChangeBellSound={(next) => {
+          setBellSound(next);
+          saveRideBellSound(next, 'partner');
+          if (next === 'muted') {
+            stopRideBell();
+          } else {
+            playNotificationBell(next, 3);
+          }
+        }}
+        onDismiss={(rideId, declined) => {
+          if (rideId && seenRequestIdsRef.current) {
+            seenRequestIdsRef.current.add(rideId);
+            try {
+              sessionStorage.setItem(
+                'pr_partner_seen_ride_alerts',
+                JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
+              );
+            } catch {}
+          }
+          if (declined && rideId) {
+            setRequests((prev) => prev.filter((r) => r.id !== rideId));
+          }
+          setIncomingRideNotice(null);
+        }}
+        onAcceptedRide={(acceptedRide) => {
+          setQrScannerOpen(false);
+          setQuickMenuOpen(false);
+          setRequests((prev) => prev.filter((r) => r.id !== acceptedRide.id));
+          setTrips((prev) => [acceptedRide, ...prev.filter((tItem) => tItem.id !== acceptedRide.id)]);
+          setTab('requests');
+          window.requestAnimationFrame(() => {
+            window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: acceptedRide }));
+          });
+        }}
+        onRefresh={loadAll}
+        onGoToDocs={() => {
+          setQrScannerOpen(false);
+          setQuickMenuOpen(false);
+          setTab('documents');
+        }}
       />
     </div>
   );

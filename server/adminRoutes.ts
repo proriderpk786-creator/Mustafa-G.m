@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import type { Express, Response } from 'express';
 import { db } from './db.ts';
 import { requireRole, type AuthedRequest } from './auth.ts';
-import { emitToAll, emitToRole, emitToUser, normalizeFleetCategoryId } from './ws.ts';
+import { emitToAll, emitToRole, emitToUser, getWsHealthMetrics, normalizeFleetCategoryId } from './ws.ts';
+import { getDispatchHealthSnapshot } from './dispatchQueue.ts';
+import { getPushSubscriptionStats, sendPushBroadcastAll } from './push.ts';
 import {
   buildMonthlySchedulePayload,
   purgeExpiredBookings,
@@ -17,6 +19,42 @@ function genId(prefix: string): string {
 }
 
 export function registerAdminRoutes(app: Express) {
+  app.get('/api/admin/dispatch-health', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    res.json({
+      ws: getWsHealthMetrics(),
+      dispatch: getDispatchHealthSnapshot(),
+      push: getPushSubscriptionStats(),
+      serverTime: new Date().toISOString(),
+    });
+  });
+
+  app.post('/api/admin/push/broadcast', requireRole('admin'), async (req: AuthedRequest, res: Response) => {
+    const title = String(req.body?.title || '').trim().slice(0, 120);
+    const body = String(req.body?.body || '').trim().slice(0, 280);
+    const url = String(req.body?.url || '').trim().slice(0, 240);
+    const rawRole = String(req.body?.targetRole || 'all').trim();
+    const targetRole: 'all' | 'partner' | 'passenger' =
+      rawRole === 'partner' || rawRole === 'passenger' ? rawRole : 'all';
+
+    if (!title || !body) {
+      res.status(400).json({ error: 'Title and message body are required for push broadcast.' });
+      return;
+    }
+    if (url && !url.startsWith('/')) {
+      res.status(400).json({ error: 'Broadcast URL must be a relative in-app path starting with /.' });
+      return;
+    }
+
+    const stats = await sendPushBroadcastAll({
+      title,
+      body,
+      url: url || undefined,
+      targetRole,
+      urgent: req.body?.urgent !== false,
+    });
+    res.json({ ok: true, targetRole, ...stats });
+  });
+
   app.get('/api/admin/overview', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
     const totalPassengers = (db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'passenger'`).get() as any).c;
     const totalPartners = (db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'partner'`).get() as any).c;
@@ -104,6 +142,9 @@ export function registerAdminRoutes(app: Express) {
       .all() as any[];
 
     const docsStmt = db.prepare('SELECT * FROM partner_documents WHERE partner_id = ?');
+    const aiLogStmt = db.prepare(
+      'SELECT * FROM partner_ai_verification_logs WHERE partner_id = ? ORDER BY created_at DESC LIMIT 1'
+    );
     const normalizePhone = (raw?: string | null) => {
       const d = String(raw || '').replace(/\D+/g, '');
       if (d.startsWith('92') && d.length >= 11) return `0${d.slice(2)}`;
@@ -118,12 +159,57 @@ export function registerAdminRoutes(app: Express) {
 
     for (const p of partners) {
       const docs = docsStmt.all(p.id) as any[];
+      const aiRow = aiLogStmt.get(p.id) as any;
+      const aiVerification = aiRow
+        ? {
+            id: aiRow.id,
+            status: aiRow.status,
+            vehicle_type: aiRow.vehicle_type,
+            make: aiRow.make,
+            model: aiRow.model,
+            year: aiRow.model_year ?? null,
+            engine_cc: aiRow.engine_cc ?? null,
+            plate_number_doc: aiRow.plate_number_doc,
+            plate_number_photo: aiRow.plate_number_photo,
+            plate_match: Boolean(aiRow.plate_match),
+            visual_model_match: Boolean(aiRow.visual_model_match),
+            owner_name: aiRow.owner_name,
+            full_name_cnic: aiRow.full_name_cnic,
+            full_name_license: aiRow.full_name_license,
+            name_match: Boolean(aiRow.name_match),
+            cnic_number: aiRow.cnic_number,
+            license_number: aiRow.license_number,
+            license_expiry_date: aiRow.license_expiry_date,
+            license_vehicle_class: aiRow.license_vehicle_class,
+            license_valid: Boolean(aiRow.license_valid),
+            assigned_category: aiRow.assigned_category_label,
+            assigned_category_id: aiRow.assigned_category_id,
+            confidence_score: Number(aiRow.confidence_score || 0),
+            flags: (() => {
+              try {
+                return JSON.parse(aiRow.flags_json || '[]');
+              } catch {
+                return [];
+              }
+            })(),
+            images_checked: (() => {
+              try {
+                return JSON.parse(aiRow.images_checked_json || '[]');
+              } catch {
+                return [];
+              }
+            })(),
+            category_locked: Boolean(aiRow.category_locked),
+            created_at: aiRow.created_at,
+          }
+        : null;
       const mapped = {
         ...p,
         user_id: p.user_id || p.id,
         service_eligibility: JSON.parse(p.service_eligibility || '[]'),
         pending_vehicle_review: p.pending_vehicle_review ? JSON.parse(p.pending_vehicle_review) : null,
         documents: docs,
+        ai_verification: aiVerification,
       };
       const emailKey = String(mapped.email || '').trim().toLowerCase();
       const phoneKey = normalizePhone(mapped.phone);
@@ -1395,6 +1481,7 @@ function logAdminAudit(
         driverRingDurationSec: [5, 10, 15, 20].includes(Number(raw.driverRingDurationSec))
           ? Number(raw.driverRingDurationSec)
           : 10,
+        broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
         disabledFleetIdsCsv:
           typeof raw.disabledFleetIdsCsv === 'string'
             ? raw.disabledFleetIdsCsv.trim().slice(0, 600)
@@ -2185,5 +2272,58 @@ function logAdminAudit(
       return;
     }
     res.json({ deleted: true, id });
+  });
+
+  app.get('/api/admin/verification-logs', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 100));
+    const statusFilter = String(req.query.status || '').trim();
+    const rows =
+      statusFilter === 'AUTO_APPROVED' || statusFilter === 'PENDING_MANUAL_REVIEW'
+        ? (db
+            .prepare(`
+              SELECT l.*, u.full_name, u.phone, u.email, u.city
+              FROM partner_ai_verification_logs l
+              LEFT JOIN users u ON u.id = l.partner_id
+              WHERE l.status = ?
+              ORDER BY l.created_at DESC
+              LIMIT ?
+            `)
+            .all(statusFilter, limit) as any[])
+        : (db
+            .prepare(`
+              SELECT l.*, u.full_name, u.phone, u.email, u.city
+              FROM partner_ai_verification_logs l
+              LEFT JOIN users u ON u.id = l.partner_id
+              ORDER BY l.created_at DESC
+              LIMIT ?
+            `)
+            .all(limit) as any[]);
+
+    const docsStmt = db.prepare('SELECT doc_type, file_data_url, status FROM partner_documents WHERE partner_id = ?');
+    const logs = rows.map((r) => ({
+      ...r,
+      plate_match: Boolean(r.plate_match),
+      visual_model_match: Boolean(r.visual_model_match),
+      name_match: Boolean(r.name_match),
+      license_valid: Boolean(r.license_valid),
+      category_locked: Boolean(r.category_locked),
+      flags: (() => {
+        try {
+          return JSON.parse(r.flags_json || '[]');
+        } catch {
+          return [];
+        }
+      })(),
+      images_checked: (() => {
+        try {
+          return JSON.parse(r.images_checked_json || '[]');
+        } catch {
+          return [];
+        }
+      })(),
+      documents: docsStmt.all(r.partner_id),
+    }));
+
+    res.json({ logs });
   });
 }

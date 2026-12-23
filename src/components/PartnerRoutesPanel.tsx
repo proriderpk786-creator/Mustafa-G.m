@@ -325,6 +325,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
   const [returnArrivalTime, setReturnArrivalTime] = useState('6:15 PM');
   const [scheduleDays, setScheduleDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
   const [packageDays, setPackageDays] = useState<number>(22);
+  const [perPassengerFarePkr, setPerPassengerFarePkr] = useState<number>(0);
 
   const [totalSeats, setTotalSeats] = useState<number>(
     Math.max(1, Math.min(28, Number(profile.seating_capacity || 4)))
@@ -380,6 +381,14 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
 
   useEffect(() => {
     void loadRoutes();
+  }, [loadRoutes]);
+
+  useEffect(() => {
+    const onSeatUpdated = () => {
+      void loadRoutes();
+    };
+    window.addEventListener('pr:route-seat-updated', onSeatUpdated);
+    return () => window.removeEventListener('pr:route-seat-updated', onSeatUpdated);
   }, [loadRoutes]);
 
   useEffect(() => {
@@ -461,6 +470,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     setReturnArrivalTime('6:15 PM');
     setScheduleDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
     setPackageDays(22);
+    setPerPassengerFarePkr(0);
     setTotalSeats(cap);
     setPolyline([]);
     setTotalDistanceKm(0);
@@ -508,6 +518,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
     setReturnArrivalTime(r.return_arrival_time || '6:15 PM');
     setScheduleDays(r.schedule_days?.length ? r.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
     setPackageDays(r.package_days || 22);
+    setPerPassengerFarePkr(Math.max(0, Math.round(Number(r.per_passenger_fare_pkr || 0))));
     setTotalSeats(r.total_seats || 4);
     setPolyline(Array.isArray(r.route_polyline) ? r.route_polyline : []);
     setTotalDistanceKm(Number(r.total_distance_km || 0));
@@ -572,6 +583,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
         setIsRoundTrip(d.isRoundTrip);
         setScheduleDays(d.scheduleDays);
         setPackageDays(d.packageDays);
+        setPerPassengerFarePkr(Math.max(0, Math.round(Number(d.perPassengerFarePkr || 0))));
         setTotalSeats(d.totalSeats);
         setSeats(d.seats);
         setTotalDistanceKm(d.distanceKm);
@@ -1056,6 +1068,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
             isRoundTrip,
             scheduleDays,
             packageDays,
+            perPassengerFarePkr,
             totalDistanceKm: fallbackDist,
             estimatedDurationMin: fallbackDuration,
             vehicleCategoryId: profile.vehicle_category_id,
@@ -1410,6 +1423,8 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
         onToggleDaysDropdown={() => setDaysDropdownOpen((o) => !o)}
         totalSeats={totalSeats}
         onChangeTotalSeats={(nextCap) => handleCapacityChange(nextCap)}
+        perPassengerFarePkr={perPassengerFarePkr}
+        onChangePerPassengerFarePkr={(fare) => setPerPassengerFarePkr(fare)}
         waypoints={waypoints}
         onAddWaypoint={handleAddWaypoint}
         onRemoveWaypoint={handleRemoveWaypoint}

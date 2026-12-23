@@ -43,41 +43,65 @@ if (typeof window !== 'undefined') {
 initPWAInstallCapture();
 runOneTimeCleanSlatePurge();
 runMobileCacheRefreshPurge();
+if (typeof window !== 'undefined') {
+  (window as any).__prApplyAppUpdate = async (versionTag?: string) => {
+    try {
+      sessionStorage.setItem('pr_sw_auto_reload_ts', String(Date.now()));
+      if (versionTag) sessionStorage.setItem('pr_sw_reloaded_ver', versionTag);
+      localStorage.setItem('pr_pending_update_bell', '1');
+      localStorage.removeItem('pr_cached_public_config');
+      if ('caches' in window && typeof window.caches?.keys === 'function') {
+        const names = await window.caches.keys();
+        await Promise.all(
+          names.filter((n) => !/fonts/i.test(n)).map((n) => window.caches.delete(n))
+        ).catch(() => {});
+      }
+      if ('serviceWorker' in navigator && typeof navigator.serviceWorker?.getRegistrations === 'function') {
+        const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+        for (const r of regs) {
+          try {
+            if (r.waiting) {
+              r.waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+            await r.update().catch(() => {});
+          } catch {
+            // ignore SW update error
+          }
+        }
+      }
+    } catch {
+      // ignore cache cleanup error
+    }
+    window.location.reload();
+  };
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext) {
   try {
     const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
-    let silentReloadScheduled = false;
-
-    const triggerSilentUpdateReload = (versionTag?: string) => {
-      if (silentReloadScheduled) return;
+    const notifyUpdateAvailable = (versionTag?: string) => {
       try {
-        const lastReload = Number(sessionStorage.getItem('pr_sw_auto_reload_ts') || '0');
-        if (Date.now() - lastReload < 20000) return;
         const lastTag = sessionStorage.getItem('pr_sw_reloaded_ver') || '';
         if (versionTag && lastTag === versionTag) return;
-
-        silentReloadScheduled = true;
-        sessionStorage.setItem('pr_sw_auto_reload_ts', String(Date.now()));
-        if (versionTag) sessionStorage.setItem('pr_sw_reloaded_ver', versionTag);
-        localStorage.setItem('pr_pending_update_bell', '1');
-        localStorage.removeItem('pr_cached_public_config');
       } catch {
-        // ignore storage errors
+        // ignore storage read errors
       }
-      window.setTimeout(() => {
-        window.location.reload();
-      }, 250);
+      window.dispatchEvent(
+        new CustomEvent('pr:app-update-available', {
+          detail: { version: versionTag || 'new' },
+        })
+      );
     };
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadControllerAtBoot) return;
-      triggerSilentUpdateReload();
+      notifyUpdateAvailable();
     });
 
     navigator.serviceWorker.addEventListener('message', (event) => {
       const msg = event?.data;
       if (msg?.type === 'PR_APP_UPDATED' && hadControllerAtBoot) {
-        triggerSilentUpdateReload(typeof msg.version === 'string' ? msg.version : undefined);
+        notifyUpdateAvailable(typeof msg.version === 'string' ? msg.version : undefined);
       }
     });
 
@@ -86,7 +110,14 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.isSe
       onRegisteredSW(_swUrl, registration) {
         if (!registration) return;
         const checkUpdate = () => {
-          void registration.update().catch(() => {});
+          void registration
+            .update()
+            .then(() => {
+              if (registration.waiting && hadControllerAtBoot) {
+                notifyUpdateAvailable();
+              }
+            })
+            .catch(() => {});
         };
         checkUpdate();
         window.setInterval(checkUpdate, 4 * 60 * 1000);

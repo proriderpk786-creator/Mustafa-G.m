@@ -32,6 +32,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   enabledPassengerHomeStyles: ['classic', 'map_express', 'lite'],
   classicNavBarTone: 'glass',
   driverHomeStyle: 'general',
+  enabledDriverHomeStyles: ['general', 'lite', 'pro_express'],
   fleetStepLayout: 'studio_lineup',
   timePickerLayout: 'classic',
   calendarLayout: 'dark_gold_grid',
@@ -40,6 +41,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   profileHeaderStyle: 'midnight_banner',
   driverCallAlertEnabled: true,
   driverRingDurationSec: 10,
+  broadcastAllRidesToAllDrivers: true,
   disabledFleetIdsCsv: 'fleet-sedan,fleet-suv,fleet-luxury',
   monthlyPickDropMinLocks: {
     economy: 15000,

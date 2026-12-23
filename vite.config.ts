@@ -1,3 +1,4 @@
+import fs from 'fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -35,6 +36,29 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'emit-app-version-json',
+        closeBundle() {
+          try {
+            const outDir = path.resolve(import.meta.dirname, 'dist');
+            fs.mkdirSync(outDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(outDir, 'version.json'),
+              JSON.stringify(
+                {
+                  version: appBuildVersion,
+                  builtAt: new Date().toISOString(),
+                },
+                null,
+                2
+              ),
+              'utf8'
+            );
+          } catch {
+            // ignore non-fatal build version write issues
+          }
+        },
+      },
       VitePWA({
         strategies: 'injectManifest',
         srcDir: 'src',

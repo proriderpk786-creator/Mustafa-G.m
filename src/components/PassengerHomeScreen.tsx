@@ -55,7 +55,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { QuickThemeSwitcher } from './QuickThemeSwitcher';
 import { getThemeVisualPalette } from '../utils/themePalette';
 import { tr } from '../i18n/translations';
 import type {
@@ -157,6 +156,9 @@ export interface PassengerHomeScreenProps {
       gender: 'ladies' | 'gents';
       serviceType?: ServiceType;
       proposedFarePerRidePkr?: number;
+      tripDirection?: 'morning' | 'return' | 'both';
+      bookingPackageType?: 'daily' | 'monthly';
+      packageDays?: number;
     }
   ) => void;
   onOpenRouteBrowser: () => void;
@@ -5581,63 +5583,44 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                   fullBleed
                   heightClass="h-full w-full"
                   controlsLayout="side-rail"
-                  sideRailClass="left-3 top-[34%] -translate-y-1/2"
+                  sideRailClass="right-3 top-[34%] -translate-y-1/2"
                 />
               </div>
 
-              {/* 2. MINIMAL TOP FLOATING MAP CONTROLS: PR Drawer (Left) + Bell (Right) + Left GPS Button */}
+              {/* 2. MINIMAL TOP FLOATING MAP CONTROLS: GPS Locate (Left) + Bell (Right) */}
               <div className="relative z-20 pointer-events-none max-w-xl mx-auto px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('pr:open-passenger-drawer'))}
-                    aria-label={tr(lang, 'Open Menu', 'مینو کھولیں')}
-                    className={`pr-no-3d pr-no-recolor pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full shadow-[0_6px_18px_rgba(0,0,0,0.28)] flex items-center justify-center shrink-0 cursor-pointer ${themePalette.proLitePrBadge}`}
+                    onClick={() => locateCurrentUser(true, false, true)}
+                    aria-label={tr(lang, 'Center on my GPS location', 'میری موجودہ لوکیشن دکھائیں')}
+                    className="pr-no-3d pr-pop-btn pointer-events-auto w-10 h-10 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/14 shadow-[0_6px_16px_rgba(0,0,0,0.16)] text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    <span className={`font-display font-black text-[13.5px] tracking-tight ${themePalette.proLitePrText}`}>
-                      PR
-                    </span>
+                    {locating ? (
+                      <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                    ) : (
+                      <Navigation className="w-4.5 h-4.5 fill-current" />
+                    )}
                   </button>
 
-                  <div className="pointer-events-auto flex items-center gap-2">
-                    <QuickThemeSwitcher lang={lang} floating />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('pr:switch-passenger-tab', { detail: 'notifications' })
-                        )
-                      }
-                      aria-label={tr(lang, 'Notifications', 'نوٹیفکیشنز')}
-                      className="pr-no-3d pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/14 shadow-[0_6px_18px_rgba(0,0,0,0.16)] text-[#0D0D10] dark:text-white flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Bell className="w-5 h-5 stroke-[2.1]" />
-                      {activeTripsCount > 0 && (
-                        <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-[#141722]">
-                          {activeTripsCount > 9 ? '9+' : activeTripsCount}
-                        </span>
-                      )}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('pr:switch-passenger-tab', { detail: 'notifications' })
+                      )
+                    }
+                    aria-label={tr(lang, 'Notifications', 'نوٹیفکیشنز')}
+                    className="pr-no-3d pr-pop-btn pointer-events-auto relative w-11 h-11 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/14 shadow-[0_6px_18px_rgba(0,0,0,0.16)] text-[#0D0D10] dark:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Bell className="w-5 h-5 stroke-[2.1]" />
+                    {activeTripsCount > 0 && (
+                      <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center leading-none ring-2 ring-white dark:ring-[#141722]">
+                        {activeTripsCount > 9 ? '9+' : activeTripsCount}
+                      </span>
+                    )}
+                  </button>
                 </div>
-
-                {/* Single Clean Left GPS Locate Button Right Above Map/Sat Rail */}
-                {!isSheetExpanded && (
-                  <div className="flex items-center justify-start pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => locateCurrentUser(true, false, true)}
-                      aria-label={tr(lang, 'Center on my GPS location', 'میری موجودہ لوکیشن دکھائیں')}
-                      className="pr-no-3d pr-pop-btn pointer-events-auto w-10 h-10 rounded-full bg-white/96 dark:bg-[#141722]/96 border border-black/10 dark:border-white/14 shadow-[0_6px_16px_rgba(0,0,0,0.16)] text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
-                    >
-                      {locating ? (
-                        <Loader2 className="w-4.5 h-4.5 animate-spin" />
-                      ) : (
-                        <Navigation className="w-4.5 h-4.5 fill-current" />
-                      )}
-                    </button>
-                  </div>
-                )}
 
                 {qrLoading && (
                   <div className="pr-no-recolor pointer-events-auto rounded-2xl bg-[#12151C] dark:bg-[#F4C430] text-[#F5D061] dark:text-[#0D0D10] px-3.5 py-2 flex items-center gap-2 shadow-md border border-[#E5B72B]/50">
@@ -6891,13 +6874,25 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         lang={lang}
         mode="passenger"
         fleetCategories={config?.fleet || []}
-        onBookSeats={({ route: selected, seatNumbers, gender, serviceType: chosenSvc, proposedFarePerRidePkr }) => {
+        onBookSeats={({
+          route: selected,
+          seatNumbers,
+          gender,
+          serviceType: chosenSvc,
+          proposedFarePerRidePkr,
+          tripDirection,
+          bookingPackageType,
+          packageDays,
+        }) => {
           setPreviewDriverRoute(null);
           onSelectDriverRoute(selected, {
             seatNumbers,
             gender,
             serviceType: chosenSvc,
             proposedFarePerRidePkr,
+            tripDirection,
+            bookingPackageType,
+            packageDays,
           });
         }}
       />
