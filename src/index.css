@@ -2446,6 +2446,58 @@ html.pr-app-hidden *::after {
   animation-play-state: paused !important;
 }
 
+/* Holographic AI Assistant Lightweight Compositor Animations */
+@keyframes pr-holo-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes pr-holo-aura {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes pr-holo-wave-ring {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.62);
+  }
+}
+
+.pr-holo-float {
+  animation: pr-holo-float 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.pr-holo-aura {
+  animation: pr-holo-aura 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.pr-holo-wave-ring {
+  animation: pr-holo-wave-ring 1.9s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.pr-holo-wave-ring-delay {
+  animation: pr-holo-wave-ring 1.9s ease-out 0.95s infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pr-marquee-viewport {
     overflow-x: auto;
@@ -2460,10 +2512,11 @@ html.pr-app-hidden *::after {
   .pr-arrow-in-left,
   .pr-arrow-in-right,
   .pr-pin-bulb-core,
-  .pr-pin-ground-ripple {
+  .pr-pin-ground-ripple,
+  .pr-holo-float,
+  .pr-holo-aura,
+  .pr-holo-wave-ring,
+  .pr-holo-wave-ring-delay {
     animation: none !important;
   }
 }
-
-
-

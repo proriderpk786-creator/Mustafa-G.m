@@ -632,7 +632,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         };
       })(),
       base_fare_pkr: getGoNowMinFareFloor(selectedVehicle),
-      rate_per_km_pkr: getGoNowRatePerKm(selectedVehicle),
+      rate_per_km_pkr: getGoNowRatePerKm(selectedVehicle, route?.distanceKm || 5.0),
       payment_status: 'UNPAID',
       created_at: new Date().toISOString(),
     };
@@ -818,9 +818,20 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     try {
       const passengerTk = getRoleToken('passenger');
       if (isLocalOnlySessionToken(passengerTk)) {
-        const ok = await acceptViaCloud();
+        const ok = await acceptViaCloud().catch(() => false);
         if (ok) {
           await finalizeAcceptedOffer();
+          return;
+        }
+        if (isExpressBackendKnownOffline()) {
+          void onRefreshBookings();
+          toast.error(
+            tr(
+              lang,
+              'Could not confirm this offer right now. Please refresh and try again.',
+              'اس وقت یہ آفر کنفرم نہیں ہو سکی۔ براہِ کرم ریفریش کر کے دوبارہ کوشش کریں۔'
+            )
+          );
           return;
         }
       }
@@ -839,7 +850,18 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
           return;
         }
       }
-      toast.error(err?.message || tr(lang, 'Could not accept offer. Please try again.', 'آفر قبول نہیں ہو سکی، دوبارہ کوشش کریں۔'));
+      const rawMsg = String(err?.message || '').trim();
+      const isRawJson = rawMsg.startsWith('{') && rawMsg.endsWith('}');
+      void onRefreshBookings();
+      toast.error(
+        !isRawJson && rawMsg
+          ? rawMsg
+          : tr(
+              lang,
+              'Could not accept offer. Please refresh and try again.',
+              'آفر قبول نہیں ہو سکی، براہِ کرم ریفریش کر کے دوبارہ کوشش کریں۔'
+            )
+      );
     } finally {
       setOfferBusyId(null);
     }

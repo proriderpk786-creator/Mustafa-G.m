@@ -21,6 +21,40 @@ import {
   type OverpassLocalMapData,
 } from '../utils/pakistanExpressMapData';
 
+// Guard Leaflet's L.Canvas renderer against queued requestAnimationFrame redraws firing after unmount/map.remove()
+const canvasProto = (L.Canvas as unknown as { prototype?: Record<string, any> })?.prototype;
+if (canvasProto && !canvasProto.__prClearRectGuarded) {
+  canvasProto.__prClearRectGuarded = true;
+  const origClear = canvasProto._clear;
+  if (typeof origClear === 'function') {
+    canvasProto._clear = function (this: any) {
+      if (!this._ctx || !this._redrawBounds) return;
+      return origClear.call(this);
+    };
+  }
+  const origRedraw = canvasProto._redraw;
+  if (typeof origRedraw === 'function') {
+    canvasProto._redraw = function (this: any) {
+      if (!this._ctx || !this._map || !this._container) return;
+      return origRedraw.call(this);
+    };
+  }
+  const origOnRemove = canvasProto.onRemove;
+  if (typeof origOnRemove === 'function') {
+    canvasProto.onRemove = function (this: any) {
+      if (this._redrawRequest) {
+        try {
+          L.Util.cancelAnimFrame(this._redrawRequest);
+        } catch {
+          // ignore
+        }
+        this._redrawRequest = null;
+      }
+      return origOnRemove.call(this);
+    };
+  }
+}
+
 interface LeafletStreetMapProps {
   center?: [number, number];
   zoom?: number;
@@ -587,7 +621,16 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       expressSignalsLayerRef.current = null;
       expressAreasLayerRef.current = null;
       appliedStyleKeyRef.current = null;
-      map.remove();
+      try {
+        const defaultRenderer = (map as any)?._renderer;
+        if (defaultRenderer?._redrawRequest) {
+          L.Util.cancelAnimFrame(defaultRenderer._redrawRequest);
+          defaultRenderer._redrawRequest = null;
+        }
+        map.remove();
+      } catch {
+        // ignore teardown race during rapid tab/route switches
+      }
       mapInstanceRef.current = null;
     };
   }, []);

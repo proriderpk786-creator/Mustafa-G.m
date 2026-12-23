@@ -233,8 +233,9 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         isExpressBackendKnownOffline() ||
         isLocalOnlySessionToken(passengerTk);
 
+      let cloudConfirmed = false;
       if (preferCloud && item.partnerId) {
-        const ok = await acceptInstantOfferInFirestore(booking.id, {
+        cloudConfirmed = await acceptInstantOfferInFirestore(booking.id, {
           partnerId: item.partnerId,
           partnerName: item.partnerName,
           partnerPhone: item.partnerPhone,
@@ -242,13 +243,23 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           partnerVehicleNumber: item.vehicleNumber,
           partnerSelfieUrl: item.partnerAvatarUrl || undefined,
           amountPkr: item.amountPkr,
-        });
-        if (!ok && !isExpressBackendKnownOffline()) {
+        }).catch(() => false);
+        if (!cloudConfirmed && !isExpressBackendKnownOffline()) {
           await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
             method: 'POST',
             role: 'passenger',
             body: { offerId: item.id },
           });
+        } else if (!cloudConfirmed) {
+          void onRefreshBookings();
+          toast.error(
+            tr(
+              lang,
+              'Could not confirm this offer right now. Please refresh and try again.',
+              'اس وقت یہ آفر کنفرم نہیں ہو سکی۔ براہِ کرم ریفریش کر کے دوبارہ کوشش کریں۔'
+            )
+          );
+          return;
         }
       } else if (item.source === 'application') {
         await apiRequest(`/api/passenger/bookings/${booking.id}/accept-application`, {
@@ -270,13 +281,24 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
             partnerVehicleName: item.vehicleName,
             partnerVehicleNumber: item.vehicleNumber,
             amountPkr: item.amountPkr,
-          }).catch(() => {});
+          }).catch(() => false);
         }
       }
       toast.success(tr(lang, 'Captain offer accepted! Your ride is confirmed.', 'کیپٹن کی آفر قبول کر لی گئی! آپ کی رائیڈ کنفرم ہو گئی۔'));
       await onRefreshBookings();
     } catch (err: any) {
-      toast.error(err?.message || tr(lang, 'Could not accept offer.', 'آفر قبول نہیں ہو سکی۔'));
+      const rawMsg = String(err?.message || '').trim();
+      const isRawJson = rawMsg.startsWith('{') && rawMsg.endsWith('}');
+      void onRefreshBookings();
+      toast.error(
+        !isRawJson && rawMsg
+          ? rawMsg
+          : tr(
+              lang,
+              'Could not accept offer right now. Please refresh and try again.',
+              'اس وقت آفر قبول نہیں ہو سکی۔ براہِ کرم ریفریش کر کے دوبارہ کوشش کریں۔'
+            )
+      );
     } finally {
       setOfferBusyId(null);
     }

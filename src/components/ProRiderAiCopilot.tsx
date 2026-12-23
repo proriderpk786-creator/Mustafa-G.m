@@ -11,11 +11,14 @@ import {
   Mic,
   PhoneOff,
   Radio,
+  RotateCcw,
   Send,
   Sparkles,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+import hologramAssistantImg from '../assets/images/hologram_ai_assistant_1798024364817.jpg';
 import { useFirebase, type GroundedPlace, type GroundedSource } from '../contexts/FirebaseContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
@@ -44,11 +47,62 @@ interface ChatMessage {
 interface ProRiderAiCopilotProps {
   persona: CopilotPersona;
   lang: Language;
+  userName?: string | null;
   currentCoords?: { lat: number; lng: number } | null;
   showFloatingOnMobile?: boolean;
   onExecuteLiveTool?: LiveToolExecutor;
   liveDispatchAlert?: { id: string; text: string } | null;
   liveContextSummary?: string;
+}
+
+const GENERIC_USER_NAMES = new Set([
+  'guest rider',
+  'guest',
+  'user',
+  'passenger',
+  'partner',
+  'pro partner',
+  'driver',
+  'captain',
+  'rider',
+  'مہمان مسافر',
+  'مہمان',
+  'مسافر',
+  'ڈرائیور',
+  'کیپٹن',
+]);
+
+function resolveFriendlyUserName(raw?: string | null): string {
+  const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  if (GENERIC_USER_NAMES.has(cleaned.toLowerCase())) return '';
+  // Keep greeting warm & natural (first name or short two-word name)
+  const parts = cleaned.split(' ').filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 24);
+  if (parts[0].length <= 3 && parts[1]) {
+    return `${parts[0]} ${parts[1]}`.slice(0, 28);
+  }
+  return parts[0].slice(0, 24);
+}
+
+function pickPreferredFemaleVoice(isUrdu: boolean): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if (!voices.length) return null;
+  const femaleHint = /(female|uzma|saima|ayesha|zoya|priya|swara|heera|kalpana|samantha|victoria|karen|zira|aria|jenny|sonia|libby|google.*(female|uk english female|hindi))/i;
+  if (isUrdu) {
+    const urVoices = voices.filter((v) => /^ur/i.test(v.lang));
+    const urFemale = urVoices.find((v) => femaleHint.test(v.name));
+    if (urFemale) return urFemale;
+    if (urVoices[0]) return urVoices[0];
+    const hiFemale = voices.find((v) => /^hi/i.test(v.lang) && femaleHint.test(v.name));
+    if (hiFemale) return hiFemale;
+    const hiAny = voices.find((v) => /^hi/i.test(v.lang));
+    if (hiAny) return hiAny;
+  }
+  const enFemale = voices.find((v) => /^en/i.test(v.lang) && femaleHint.test(v.name));
+  if (enFemale) return enFemale;
+  return voices.find((v) => /^en-(GB|US|IN|PK)/i.test(v.lang)) || voices[0] || null;
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -154,6 +208,7 @@ function sanitizeNoDevanagariClient(text: string): string {
 export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   persona,
   lang,
+  userName,
   currentCoords,
   showFloatingOnMobile = false,
   onExecuteLiveTool,
@@ -185,8 +240,32 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const [depth, setDepth] = useState<ReasoningDepth>('general');
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [showThreads, setShowThreads] = useState(false);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
+  const [greetingSpeaking, setGreetingSpeaking] = useState(false);
+  const [greetingMuted, setGreetingMuted] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('pr_ai_greeting_muted') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const prevOpenRef = useRef<boolean>(false);
+  const skipAutoGreetingRef = useRef<boolean>(false);
+
+  // Live Voice API State (declared early so greeting effects & handlers can read safely)
+  const [voiceState, setVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+  const voiceStateRef = useRef<'idle' | 'connecting' | 'live' | 'error'>('idle');
+  voiceStateRef.current = voiceState;
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceCaptions, setVoiceCaptions] = useState<
+    Array<{ id: string; speaker: 'You' | 'PRO RIDER AI' | 'Action'; text: string }>
+  >([]);
+
+  const displayNameForGreeting =
+    resolveFriendlyUserName(userName) || resolveFriendlyUserName(firebaseUser?.displayName);
 
   const getWelcomeText = (l: Language) => {
+    const name = displayNameForGreeting;
     if (persona === 'admin') {
       return tr(
         l,
@@ -195,24 +274,92 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       );
     }
     if (persona === 'partner') {
+      if (name) {
+        return tr(
+          l,
+          `Assalam-o-Alaikum ${name} Sahib! Welcome. How can I help you accept rides, publish routes, or manage your profile and documents today?`,
+          `السلام علیکم ${name} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کروں؟`
+        );
+      }
       return tr(
         l,
-        'Assalam-o-Alaikum Pro Partner! Welcome to PRO RIDER AI. How can we help you today with your rides and earnings?',
-        'السلام علیکم پرو پارٹنر! پرو رائیڈر اے آئی میں خوش آمدید۔ آج ہم آپ کی رائیڈز اور کمائی میں کیا مدد کر سکتے ہیں؟'
+        'Assalam-o-Alaikum Captain! Welcome. How can I help you accept rides, publish routes, or manage your profile and documents today?',
+        'السلام علیکم کیپٹن! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کروں؟'
       );
     }
     if (persona === 'passenger') {
+      if (name) {
+        return tr(
+          l,
+          `Assalam-o-Alaikum ${name}! Welcome. Where would you like me to book your ride from and to today?`,
+          `السلام علیکم ${name}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟`
+        );
+      }
       return tr(
         l,
-        'Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can we help you book your ride today?',
-        'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج ہم آپ کی سواری بُک کرنے میں کیا مدد کر سکتے ہیں؟'
+        'Assalam-o-Alaikum! Welcome. Where would you like me to book your ride from and to today?',
+        'السلام علیکم! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟'
       );
     }
     return tr(
       l,
-      'Welcome to PRO RIDER AI! How can we help you today? Ask me about tariffs, booking, or partner registration.',
-      'پرو رائیڈر اے آئی میں خوش آمدید! آج ہم آپ کی کیا مدد کر سکتے ہیں؟'
+      'Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help you with fares, booking, or joining as a partner today?',
+      'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج میں آپ کی کیا مدد کروں؟'
     );
+  };
+
+  const stopGreetingSpeech = () => {
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // ignore speech synthesis errors
+    }
+    setGreetingSpeaking(false);
+  };
+
+  const speakGreeting = (textToSpeak?: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const phrase = (textToSpeak || getWelcomeText(lang)).trim();
+    if (!phrase) return;
+    try {
+      window.speechSynthesis.cancel();
+      const isUrdu = /[\u0600-\u06FF]/.test(phrase);
+      const utter = new SpeechSynthesisUtterance(phrase);
+      utter.lang = isUrdu ? 'ur-PK' : 'en-GB';
+      const preferredVoice = pickPreferredFemaleVoice(isUrdu);
+      if (preferredVoice) {
+        utter.voice = preferredVoice;
+        if (preferredVoice.lang) utter.lang = preferredVoice.lang;
+      }
+      utter.pitch = 1.06;
+      utter.rate = isUrdu ? 0.94 : 0.98;
+      utter.onstart = () => setGreetingSpeaking(true);
+      utter.onend = () => setGreetingSpeaking(false);
+      utter.onerror = () => setGreetingSpeaking(false);
+      setGreetingSpeaking(true);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setGreetingSpeaking(false);
+    }
+  };
+
+  const toggleGreetingMute = () => {
+    setGreetingMuted((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('pr_ai_greeting_muted', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      if (next) {
+        stopGreetingSpeech();
+      } else {
+        speakGreeting();
+      }
+      return next;
+    });
   };
 
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -228,27 +375,73 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     setMessages((prev) =>
       prev.map((m) => (m.id === 'welcome-msg' ? { ...m, text: getWelcomeText(lang) } : m))
     );
-  }, [lang, persona]);
+  }, [lang, persona, displayNameForGreeting]);
+
+  // Preload browser speech voices on Android/Chrome where getVoices() is initially empty
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const warmVoices = () => {
+      try {
+        window.speechSynthesis.getVoices();
+      } catch {
+        // ignore
+      }
+    };
+    warmVoices();
+    const synth = window.speechSynthesis;
+    if (typeof synth.addEventListener === 'function') {
+      synth.addEventListener('voiceschanged', warmVoices);
+      return () => synth.removeEventListener('voiceschanged', warmVoices);
+    }
+    return undefined;
+  }, []);
+
+  // Speak personalized holographic greeting when popup opens (and cancel cleanly on close)
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (open && !wasOpen) {
+      if (skipAutoGreetingRef.current) {
+        skipAutoGreetingRef.current = false;
+        return undefined;
+      }
+      if (!greetingMuted && voiceStateRef.current === 'idle') {
+        const timer = window.setTimeout(() => {
+          speakGreeting(getWelcomeText(lang));
+        }, 180);
+        return () => window.clearTimeout(timer);
+      }
+    } else if (!open && wasOpen) {
+      stopGreetingSpeech();
+    }
+    return undefined;
+  }, [open, greetingMuted, lang, displayNameForGreeting]);
+
+  useEffect(() => {
+    return () => {
+      stopGreetingSpeech();
+    };
+  }, []);
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Live Voice API State
-  const [voiceState, setVoiceState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [voiceCaptions, setVoiceCaptions] = useState<
-    Array<{ id: string; speaker: 'You' | 'PRO RIDER AI' | 'Action'; text: string }>
-  >([]);
   const liveWsRef = useRef<WebSocket | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const playCtxRef = useRef<AudioContext | null>(null);
+  const playAnalyserRef = useRef<AnalyserNode | null>(null);
   const nextStartTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const voiceConnectTimerRef = useRef<number | null>(null);
+  const orbFaceRef = useRef<HTMLDivElement | null>(null);
+  const orbWave1Ref = useRef<HTMLSpanElement | null>(null);
+  const orbWave2Ref = useRef<HTMLSpanElement | null>(null);
+  const orbMouthGlowRef = useRef<HTMLSpanElement | null>(null);
+  const voiceRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('prorider-live-voice-state', { detail: { state: voiceState } }));
@@ -305,7 +498,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       setOpen(true);
     };
     const onToggleVoice = () => {
-      if (isAiEnabledForPersona) void startLiveVoiceRef.current();
+      if (!isAiEnabledForPersona) return;
+      void startLiveVoiceRef.current();
     };
     window.addEventListener('open-prorider-ai-copilot', onOpen as EventListener);
     window.addEventListener('toggle-prorider-live-voice', onToggleVoice);
@@ -331,15 +525,40 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     }
   };
 
-  const enqueuePcm24kAudio = (base64Pcm: string) => {
-    if (!playCtxRef.current) {
-      playCtxRef.current = new AudioContext({ sampleRate: 24000 });
+  const ensurePlaybackContext = (unlock = false): AudioContext => {
+    if (!playCtxRef.current || playCtxRef.current.state === 'closed') {
+      const AudioCtxCtor = window.AudioContext || (window as any).webkitAudioContext;
+      playCtxRef.current = new AudioCtxCtor();
+      playAnalyserRef.current = null;
       nextStartTimeRef.current = playCtxRef.current.currentTime;
     }
     const ctx = playCtxRef.current;
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
+    if (!playAnalyserRef.current) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.connect(ctx.destination);
+      playAnalyserRef.current = analyser;
     }
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    if (unlock) {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, 24000);
+        const silentSrc = ctx.createBufferSource();
+        silentSrc.buffer = silentBuf;
+        silentSrc.connect(ctx.destination);
+        silentSrc.start(0);
+      } catch {
+        // ignore unlock failure
+      }
+    }
+    return ctx;
+  };
+
+  const enqueuePcm24kAudio = (base64Pcm: string) => {
+    const ctx = ensurePlaybackContext(false);
     const bytes = base64ToUint8Array(base64Pcm);
     const int16 = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
     if (int16.length === 0) return;
@@ -353,7 +572,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
     const src = ctx.createBufferSource();
     src.buffer = audioBuf;
-    src.connect(ctx.destination);
+    src.connect(playAnalyserRef.current || ctx.destination);
 
     const startAt = Math.max(ctx.currentTime, nextStartTimeRef.current);
     src.start(startAt);
@@ -394,8 +613,74 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   };
 
   useEffect(() => {
+    if (voiceState !== 'live') {
+      if (voiceRafRef.current !== null) {
+        window.cancelAnimationFrame(voiceRafRef.current);
+        voiceRafRef.current = null;
+      }
+      if (orbFaceRef.current) orbFaceRef.current.style.transform = '';
+      if (orbWave1Ref.current) {
+        orbWave1Ref.current.style.transform = '';
+        orbWave1Ref.current.style.opacity = '';
+      }
+      if (orbWave2Ref.current) {
+        orbWave2Ref.current.style.transform = '';
+        orbWave2Ref.current.style.opacity = '';
+      }
+      if (orbMouthGlowRef.current) orbMouthGlowRef.current.style.opacity = '0';
+      return undefined;
+    }
+
+    const bins = new Uint8Array(64);
+    let smoothLevel = 0;
+    const tick = () => {
+      const analyser = playAnalyserRef.current;
+      let raw = 0;
+      if (analyser && activeSourcesRef.current.length > 0) {
+        analyser.getByteTimeDomainData(bins);
+        let sumSq = 0;
+        for (let i = 0; i < bins.length; i++) {
+          const norm = (bins[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        raw = Math.min(1, Math.sqrt(sumSq / bins.length) * 3.8);
+      }
+      smoothLevel = smoothLevel * 0.68 + raw * 0.32;
+
+      if (orbFaceRef.current) {
+        const s = 1 + smoothLevel * 0.075;
+        orbFaceRef.current.style.transform = `scale(${s.toFixed(3)})`;
+      }
+      if (orbWave1Ref.current) {
+        const s1 = 1 + smoothLevel * 0.42;
+        const o1 = Math.min(0.95, 0.25 + smoothLevel * 0.85);
+        orbWave1Ref.current.style.transform = `scale(${s1.toFixed(3)})`;
+        orbWave1Ref.current.style.opacity = o1.toFixed(2);
+      }
+      if (orbWave2Ref.current) {
+        const s2 = 1.08 + smoothLevel * 0.72;
+        const o2 = Math.min(0.7, 0.1 + smoothLevel * 0.68);
+        orbWave2Ref.current.style.transform = `scale(${s2.toFixed(3)})`;
+        orbWave2Ref.current.style.opacity = o2.toFixed(2);
+      }
+      if (orbMouthGlowRef.current) {
+        orbMouthGlowRef.current.style.opacity = Math.min(0.92, smoothLevel * 1.15).toFixed(2);
+      }
+      voiceRafRef.current = window.requestAnimationFrame(tick);
+    };
+    voiceRafRef.current = window.requestAnimationFrame(tick);
+    return () => {
+      if (voiceRafRef.current !== null) {
+        window.cancelAnimationFrame(voiceRafRef.current);
+        voiceRafRef.current = null;
+      }
+    };
+  }, [voiceState]);
+
+  useEffect(() => {
     return () => {
       stopLiveVoice();
+      playAnalyserRef.current = null;
       if (playCtxRef.current && playCtxRef.current.state !== 'closed') {
         void playCtxRef.current.close();
       }
@@ -403,9 +688,17 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   }, []);
 
   const startLiveVoice = async () => {
+    stopGreetingSpeech();
     if (voiceState === 'live' || voiceState === 'connecting') {
       stopLiveVoice();
       return;
+    }
+    // Unlock AudioContext synchronously inside user gesture BEFORE any await so mobile speakers never stay muted
+    try {
+      const unlockedCtx = ensurePlaybackContext(true);
+      nextStartTimeRef.current = unlockedCtx.currentTime;
+    } catch {
+      // ignore if AudioContext unavailable
     }
     setVoiceError(null);
     setVoiceState('connecting');
@@ -417,10 +710,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
 
-      if (!playCtxRef.current || playCtxRef.current.state === 'closed') {
-        playCtxRef.current = new AudioContext({ sampleRate: 24000 });
-      }
-      nextStartTimeRef.current = playCtxRef.current.currentTime;
+      const playCtx = ensurePlaybackContext(false);
+      nextStartTimeRef.current = playCtx.currentTime;
 
       const customBase =
         (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
@@ -479,12 +770,23 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
               sentDispatchAlertIdsRef.current.add(liveDispatchAlert.id);
               ws.send(JSON.stringify({ type: 'dispatchAlert', text: liveDispatchAlert.text }));
             } else {
+              const greetName = displayNameForGreeting;
               const greetInstruction =
                 lang === 'ur'
                   ? persona === 'partner'
-                    ? 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتا ہوں؟" پھر فوراً سنیں۔'
-                    : 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آپ کی کیا مدد کر سکتا ہوں؟" پھر فوراً سنیں۔'
-                  : 'Greet the user immediately right now in a warm, natural voice before they speak: "Welcome to PRO RIDER! How can I help you today?" (or in Urdu if preferred), and then listen for their reply.';
+                    ? greetName
+                      ? `ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم ${greetName} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل میں آپ کی کیا مدد کروں؟" پھر فوراً سنیں۔`
+                      : 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم کیپٹن! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتی ہوں؟" پھر فوراً سنیں۔'
+                    : greetName
+                    ? `ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم ${greetName}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟" پھر فوراً سنیں۔`
+                    : 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آج آپ کی کیا مدد کر سکتی ہوں؟" پھر فوراً سنیں۔'
+                  : persona === 'partner'
+                  ? greetName
+                    ? `Greet the driver captain warmly by name right now before they speak: "Assalam-o-Alaikum Captain ${greetName}! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" and then listen for their reply.`
+                    : 'Greet the driver captain immediately right now in a warm, natural voice before they speak: "Assalam-o-Alaikum Captain! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" and then listen for their reply.'
+                  : greetName
+                  ? `Greet the passenger warmly by name right now before they speak: "Assalam-o-Alaikum ${greetName}! Welcome to PRO RIDER AI. How can I help with your ride today?" and then listen for their reply.`
+                  : 'Greet the passenger immediately right now in a warm, natural voice before they speak: "Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help with your ride today?" and then listen for their reply.';
               ws.send(JSON.stringify({ type: 'text', text: greetInstruction }));
             }
           } else if (msg.type === 'audio' && msg.data) {
@@ -595,14 +897,21 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             clearVoiceConnectTimer();
             const rawErr = String(msg.message || '');
             const isKeyErr = /api_key|api key|403|permission|unauthenticated|missing/i.test(rawErr);
+            if (isKeyErr) {
+              console.error('[PR-DIAG AI_VOICE_CONFIG]', rawErr);
+            }
             setVoiceError(
               isKeyErr
                 ? tr(
                     lang,
-                    'AI Voice requires a valid server GEMINI_API_KEY. Please verify your Railway environment variables.',
-                    'لائیو وائس کے لیے سرور پر درست GEMINI_API_KEY ضروری ہے۔ براہِ کرم Railway سیٹنگ چیک کریں۔'
+                    'Live Voice is temporarily unavailable. You can still chat or tap Hear Greeting above.',
+                    'لائیو وائس سروس فی الحال دستیاب نہیں ہے۔ آپ نیچے چیٹ کر سکتے ہیں یا اوپر "دوبارہ سنیں" دبا سکتے ہیں۔'
                   )
-                : rawErr || 'Voice stream interrupted.'
+                : tr(
+                    lang,
+                    'Voice connection was interrupted. Please tap again to reconnect.',
+                    'وائس کنکشن منقطع ہو گیا ہے۔ دوبارہ بات کرنے کے لیے بٹن دبائیں۔'
+                  )
             );
             setVoiceState('error');
           } else if (msg.type === 'closed') {
@@ -997,7 +1306,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
   return (
     <>
-      {/* Minimalist Floating Circular Live Voice Orb (only shown when Live Voice is active/connecting & sheet minimized) */}
+      {/* Compact Circular Holographic AI Orb floating over the live map screen */}
       {(voiceState === 'live' || voiceState === 'connecting' || Boolean(voiceError)) && !open && (
         <button
           type="button"
@@ -1007,7 +1316,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           }}
           aria-label={
             voiceState === 'live'
-              ? tr(lang, 'PRO RIDER Live Voice active — tap to view', 'لائیو وائس فعال ہے — تفصیل دیکھیں')
+              ? tr(lang, 'PRO RIDER AI speaking — tap for chat & captions', 'اے آئی اسسٹنٹ بات کر رہی ہے — چیٹ دیکھنے کے لیے ٹیپ کریں')
               : voiceState === 'connecting'
               ? tr(lang, 'Connecting Live Voice...', 'لائیو وائس کنیکٹ ہو رہی ہے...')
               : tr(lang, 'Voice notice — tap to open', 'وائس الرٹ — تفصیل دیکھیں')
@@ -1016,34 +1325,92 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             lastCaption
               ? `${lastCaption.speaker === 'You' ? tr(lang, 'You', 'آپ') : 'AI'}: ${lastCaption.text}`
               : voiceState === 'live'
-              ? tr(lang, 'Listening — tap to view or talk', 'سن رہا ہوں — تفصیل کے لیے ٹیپ کریں')
+              ? tr(lang, 'Listening — tap for chat & captions', 'سن رہی ہوں — تفصیل کے لیے ٹیپ کریں')
               : tr(lang, 'Connecting Voice...', 'کنیکٹ ہو رہا ہے...')
           }
           className={`fixed top-16 ${
             lang === 'ur' ? 'left-3.5 sm:left-6' : 'right-3.5 sm:right-6'
-          } z-[45] w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-transform active:scale-95 cursor-pointer ${
-            voiceError
-              ? 'bg-red-600 border-2 border-white text-white'
-              : 'bg-ds-obsidian border-2 border-ds-gold-bright text-ds-gold-bright'
-          }`}
+          } z-[45] w-16 h-16 sm:w-[4.25rem] sm:h-[4.25rem] rounded-full flex items-center justify-center transition-transform active:scale-95 cursor-pointer bg-transparent`}
         >
+          {/* Audio-reactive outer sound wave rings */}
           {voiceState === 'live' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pr-holo-wave-ring absolute inset-0 rounded-full border border-emerald-400/40 pointer-events-none"
+              />
+              <span
+                ref={orbWave2Ref}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full border-2 border-emerald-400/60 pointer-events-none will-change-transform"
+              />
+              <span
+                ref={orbWave1Ref}
+                aria-hidden="true"
+                className="absolute -inset-0.5 rounded-full border-2 border-ds-gold-bright/85 shadow-[0_0_16px_rgba(244,196,48,0.5)] pointer-events-none will-change-transform"
+              />
+            </>
+          )}
+          {voiceState === 'connecting' && (
             <span
               aria-hidden="true"
-              className="absolute -inset-1.5 rounded-full border-2 border-emerald-400/70 animate-ping pointer-events-none"
+              className="pr-holo-aura absolute -inset-1 rounded-full border-2 border-ds-gold/75 border-dashed animate-spin pointer-events-none"
             />
           )}
-          {voiceState === 'connecting' ? (
-            <Loader2 className="w-6 h-6 animate-spin text-ds-gold-bright" />
-          ) : voiceError ? (
-            <Mic className="w-6 h-6 text-white" />
-          ) : (
-            <Radio className="w-6 h-6 text-emerald-400 animate-pulse" />
-          )}
+
+          {/* Circular Holographic AI Face */}
+          <div
+            ref={orbFaceRef}
+            className={`relative w-full h-full rounded-full overflow-hidden border-2 flex items-center justify-center bg-[#0D0E12] shadow-[0_10px_28px_rgba(0,0,0,0.48)] transition-transform duration-75 ${
+              voiceError
+                ? 'border-red-400 ring-2 ring-red-500/45'
+                : voiceState === 'live'
+                ? 'border-ds-gold-bright ring-2 ring-emerald-400/40'
+                : 'border-ds-gold/85'
+            }`}
+          >
+            {avatarImgFailed ? (
+              voiceState === 'connecting' ? (
+                <Loader2 className="w-6 h-6 animate-spin text-ds-gold-bright" />
+              ) : (
+                <Radio className="w-6 h-6 text-emerald-400" />
+              )
+            ) : (
+              <img
+                src={hologramAssistantImg}
+                alt={tr(lang, 'PRO RIDER AI Assistant', 'پرو رائیڈر اے آئی اسسٹنٹ')}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarImgFailed(true)}
+                className="w-full h-full object-cover object-top scale-[1.35] translate-y-[4%]"
+              />
+            )}
+            {/* Subtle audio-reactive lower-face speaking glow */}
+            <span
+              ref={orbMouthGlowRef}
+              aria-hidden="true"
+              className="absolute left-1/2 bottom-[22%] -translate-x-1/2 w-5 h-2 rounded-full bg-amber-300/70 blur-[3px] opacity-0 pointer-events-none transition-opacity duration-75"
+            />
+          </div>
+
+          {/* Minimal status indicator dot */}
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0.5 ${
+              lang === 'ur' ? 'right-0.5' : 'left-0.5'
+            } w-4 h-4 rounded-full border-2 border-[#0D0E12] flex items-center justify-center shadow-sm ${
+              voiceError
+                ? 'bg-red-500'
+                : voiceState === 'connecting'
+                ? 'bg-ds-gold'
+                : 'bg-emerald-400'
+            }`}
+          >
+            {voiceState === 'connecting' && <Loader2 className="w-2.5 h-2.5 animate-spin text-[#0D0E12]" />}
+          </span>
         </button>
       )}
 
-      {/* Single Clean Floating AI Mic Launcher (Zero clutter — 1 tap starts/stops Live Voice directly) */}
+      {/* Single Clean Floating AI Mic Launcher (Zero clutter — keeps live screen visible) */}
       {!open && (
         <button
           type="button"
@@ -1100,29 +1467,56 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
             }`}
           >
             {/* Header */}
-            <div className="bg-ds-obsidian text-white px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between border-b border-ds-gold/30 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-ds-gold text-ds-text flex items-center justify-center shrink-0">
-                  <Bot className="w-5 h-5" />
+            <div className="bg-ds-obsidian text-white px-5 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] flex items-center justify-between border-b border-ds-gold/30 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="relative w-10 h-10 rounded-full bg-zinc-900 border border-ds-gold/70 overflow-hidden flex items-center justify-center shrink-0">
+                  {avatarImgFailed ? (
+                    <Bot className="w-5 h-5 text-ds-gold-bright" />
+                  ) : (
+                    <img
+                      src={hologramAssistantImg}
+                      alt={tr(lang, 'PRO RIDER AI Assistant', 'پرو رائیڈر اے آئی اسسٹنٹ')}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarImgFailed(true)}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  )}
                 </div>
-                <div>
-                  <h2 className="font-display text-sm font-bold leading-tight text-white">
-                    {tr(lang, 'PRO RIDER AI Copilot', 'پرو رائیڈر اے آئی کوپائلٹ')}
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-bold leading-tight text-white truncate">
+                    {tr(lang, 'PRO RIDER AI Assistant', 'پرو رائیڈر اے آئی اسسٹنٹ')}
                   </h2>
-                  <p className="text-ds-micro text-ds-gold-bright font-mono">
+                  <p className="text-ds-micro text-ds-gold-bright truncate">
                     {persona === 'partner'
-                      ? tr(lang, 'Pro Partner Assistant', 'پرو پارٹنر اسسٹنٹ')
-                      : tr(lang, 'Maps · Search · Live Voice', 'میپس · سرچ · لائیو وائس')}
+                      ? tr(lang, 'Captain Concierge · Voice Ready', 'کیپٹن گائیڈ · آواز تیار')
+                      : tr(lang, 'Ride Concierge · Maps & Voice', 'سواری گائیڈ · میپس اور آواز')}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleGreetingMute}
+                  title={
+                    greetingMuted
+                      ? tr(lang, 'Unmute greeting voice', 'خوش آمدید آواز آن کریں')
+                      : tr(lang, 'Mute greeting voice', 'خوش آمدید آواز بند کریں')
+                  }
+                  aria-label={
+                    greetingMuted
+                      ? tr(lang, 'Unmute greeting voice', 'خوش آمدید آواز آن کریں')
+                      : tr(lang, 'Mute greeting voice', 'خوش آمدید آواز بند کریں')
+                  }
+                  className="p-2 rounded-lg hover:bg-zinc-800 text-ds-gold-bright cursor-pointer"
+                >
+                  {greetingMuted ? <VolumeX className="w-4 h-4 text-zinc-400" /> : <Volume2 className="w-4 h-4" />}
+                </button>
                 {firebaseUser && aiThreads.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowThreads((v) => !v)}
                     title={tr(lang, 'Cloud Chat History', 'محفوظ چیٹ ہسٹری')}
-                    className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-200"
+                    className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                   >
                     <History className="w-4 h-4" />
                   </button>
@@ -1136,6 +1530,86 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 >
                   <X className="w-4 h-4" />
                 </button>
+              </div>
+            </div>
+
+            {/* Lightweight Holographic AI Welcome Card (Video-inspired) */}
+            <div
+              className={`relative overflow-hidden border-b shrink-0 px-4 py-3 ${
+                isDark
+                  ? 'bg-gradient-to-br from-[#14161E] via-[#101219] to-[#1A150B] border-ds-gold/25'
+                  : 'bg-gradient-to-br from-[#16181F] via-[#1E2029] to-[#261E0F] border-ds-gold/40'
+              }`}
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="relative shrink-0 w-[4.25rem] h-[4.25rem] sm:w-[4.75rem] sm:h-[4.75rem]">
+                  {(greetingSpeaking || voiceState === 'live') && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pr-holo-wave-ring-delay absolute inset-0 rounded-full border-2 border-emerald-400/50 pointer-events-none"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pr-holo-wave-ring absolute -inset-0.5 rounded-full border-2 border-ds-gold-bright/75 pointer-events-none"
+                      />
+                    </>
+                  )}
+                  <div className="pr-holo-float relative w-full h-full rounded-full overflow-hidden border-2 border-ds-gold/80 bg-[#0D0E12] shadow-[0_8px_22px_-6px_rgba(212,160,23,0.48)] flex items-center justify-center">
+                    {avatarImgFailed ? (
+                      <Bot className="w-8 h-8 text-ds-gold-bright" />
+                    ) : (
+                      <img
+                        src={hologramAssistantImg}
+                        alt={tr(lang, 'Holographic AI Assistant', 'ہولوگرافک اے آئی اسسٹنٹ')}
+                        referrerPolicy="no-referrer"
+                        onError={() => setAvatarImgFailed(true)}
+                        className="w-full h-full object-cover object-top scale-[1.35] translate-y-[4%]"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="rounded-2xl bg-white/95 text-[#0D0D10] px-3.5 py-2.5 shadow-md border border-ds-gold/40">
+                    <p
+                      dir="auto"
+                      className="text-xs font-semibold leading-relaxed"
+                    >
+                      {getWelcomeText(lang)}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-ds-2xs text-amber-200/90 font-medium truncate">
+                      {greetingSpeaking
+                        ? tr(lang, 'Speaking greeting...', 'خوش آمدید پیغام جاری ہے...')
+                        : tr(lang, 'Smart Urdu & English Helper', 'اردو اور انگلش اسمارٹ مددگار')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (greetingSpeaking) {
+                          stopGreetingSpeech();
+                        } else {
+                          speakGreeting(getWelcomeText(lang));
+                        }
+                      }}
+                      className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-ds-gold/20 hover:bg-ds-gold/30 border border-ds-gold/55 text-ds-gold-bright text-ds-2xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      {greetingSpeaking ? (
+                        <>
+                          <VolumeX className="w-3 h-3" />
+                          <span>{tr(lang, 'Stop', 'روکیں')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{tr(lang, 'Hear Greeting', 'دوبارہ سنیں')}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1631,20 +2105,40 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                       isDark ? 'bg-ds-obsidian-soft border-zinc-800' : 'bg-white border-zinc-200 shadow-xs'
                     }`}
                   >
-                    <div
-                      className={`w-16 h-16 rounded-2xl mx-auto flex items-center justify-center transition-all ${
-                        voiceState === 'live'
-                          ? 'bg-ds-gold text-ds-text shadow-lg shadow-[#D4A017]/30 animate-pulse'
-                          : voiceState === 'connecting'
-                          ? isDark
-                            ? 'bg-amber-900/60 text-ds-gold'
-                            : 'bg-amber-100 text-ds-gold-dark'
-                          : isDark
-                          ? 'bg-zinc-900 text-zinc-300 border border-zinc-700'
-                          : 'bg-zinc-100 text-zinc-700 border border-zinc-200'
-                      }`}
-                    >
-                      <Volume2 className="w-8 h-8" />
+                    <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
+                      {(voiceState === 'live' || voiceState === 'connecting') && (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="pr-holo-wave-ring-delay absolute inset-0 rounded-full border-2 border-emerald-400/50 pointer-events-none"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pr-holo-wave-ring absolute -inset-1 rounded-full border-2 border-ds-gold-bright/75 pointer-events-none"
+                          />
+                        </>
+                      )}
+                      <div
+                        className={`pr-holo-float relative w-full h-full rounded-full overflow-hidden border-2 flex items-center justify-center bg-[#0D0E12] ${
+                          voiceState === 'live'
+                            ? 'border-ds-gold-bright shadow-lg shadow-[#D4A017]/40'
+                            : voiceState === 'connecting'
+                            ? 'border-ds-gold/80'
+                            : 'border-ds-gold/55'
+                        }`}
+                      >
+                        {avatarImgFailed ? (
+                          <Volume2 className="w-8 h-8 text-ds-gold-bright" />
+                        ) : (
+                          <img
+                            src={hologramAssistantImg}
+                            alt={tr(lang, 'Live Voice AI Assistant', 'لائیو وائس اے آئی اسسٹنٹ')}
+                            referrerPolicy="no-referrer"
+                            onError={() => setAvatarImgFailed(true)}
+                            className="w-full h-full object-cover object-top scale-[1.35] translate-y-[4%]"
+                          />
+                        )}
+                      </div>
                     </div>
                     <div>
                       <h3 className={`font-display text-lg font-bold ${isDark ? 'text-white' : 'text-ds-text'}`}>

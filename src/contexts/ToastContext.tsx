@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from './ThemeContext';
 import type { Language } from '../types';
+import { sanitizeUserFacingError } from '../utils/friendlyError';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
@@ -137,9 +138,17 @@ export const ToastProvider: React.FC<{
 
   const show = useCallback(
     (message: string, options: ToastOptions = {}): string => {
-      const cleanMessage = String(message || '').trim();
-      if (!cleanMessage) return '';
-      const type = options.type ?? inferToastType(cleanMessage);
+      const rawMessage = String(message || '').trim();
+      if (!rawMessage) return '';
+      const type = options.type ?? inferToastType(rawMessage);
+      // Shield passengers & drivers from raw JSON, stack traces, or provider names (Firebase/Vercel/Railway/etc.)
+      const sanitized = sanitizeUserFacingError(rawMessage, lang);
+      const cleanMessage = sanitized.message;
+      const cleanTitle = options.title
+        ? sanitizeUserFacingError(options.title, lang).wasSanitized
+          ? undefined
+          : options.title
+        : undefined;
       const durationMs = options.durationMs ?? DEFAULT_DURATIONS[type];
       const now = Date.now();
 
@@ -158,7 +167,7 @@ export const ToastProvider: React.FC<{
         const nextItem: ToastItem = {
           id,
           type,
-          title: options.title,
+          title: cleanTitle,
           message: cleanMessage,
           durationMs,
           createdAt: now,
@@ -185,7 +194,7 @@ export const ToastProvider: React.FC<{
       scheduleDismiss(targetId, durationMs);
       return targetId;
     },
-    [scheduleDismiss]
+    [lang, scheduleDismiss]
   );
 
   useEffect(() => {

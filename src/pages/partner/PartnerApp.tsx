@@ -35,6 +35,7 @@ import { DriverIncomingCallOverlay } from '../../components/DriverIncomingCallOv
 import { PartnerRoutesPanel } from '../../components/PartnerRoutesPanel';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
+import { useLiveRoadDistance } from '../../hooks/useLiveRoadDistance';
 import {
   mapAvailableRideToBooking,
   useFirebase,
@@ -549,6 +550,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const availableRidesRef = useRef(availableRides);
   availableRidesRef.current = availableRides;
   const myPartnerTripsRef = useRef(myPartnerTrips);
+  const activeDriverRoadRef = useRef<Record<string, unknown> | null>(null);
   myPartnerTripsRef.current = myPartnerTrips;
   const adminCallAlertEnabled =
     config?.driverCallAlertEnabled !== false && config?.uiControls?.driverCallAlertEnabled !== false;
@@ -649,6 +651,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         approved,
         driverCancelEnabled: Boolean(config?.driverCancelEnabled),
         activeTrips,
+        activeRideRoadDistance: activeDriverRoadRef.current || null,
         chainedRide,
         incomingRideNotice,
         openRequests: requests.slice(0, 6).map((r) => ({
@@ -3371,6 +3374,69 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     void signOutFirebase().catch(() => {});
   };
 
+  const activeDriverRide = useMemo(() => {
+    const ongoing = trips.find((tItem) =>
+      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+    );
+    if (ongoing) return { ride: ongoing, isOpenRequest: false };
+    if (incomingRideNotice) return { ride: incomingRideNotice, isOpenRequest: true };
+    if (requests[0]) return { ride: requests[0], isOpenRequest: true };
+    return null;
+  }, [trips, incomingRideNotice, requests]);
+
+  const activeDriverTargetType =
+    activeDriverRide && !activeDriverRide.isOpenRequest && String(activeDriverRide.ride.status || '').toLowerCase() === 'started'
+      ? 'dropoff'
+      : 'pickup';
+  const activeDriverTargetLat =
+    activeDriverTargetType === 'dropoff'
+      ? activeDriverRide?.ride.dropoff_lat
+      : activeDriverRide?.ride.pickup_lat;
+  const activeDriverTargetLng =
+    activeDriverTargetType === 'dropoff'
+      ? activeDriverRide?.ride.dropoff_lng
+      : activeDriverRide?.ride.pickup_lng;
+
+  const activeDriverRoadDistance = useLiveRoadDistance({
+    fromLat: profile?.current_lat,
+    fromLng: profile?.current_lng,
+    toLat: activeDriverTargetLat,
+    toLng: activeDriverTargetLng,
+    enabled: Boolean(
+      activeDriverRide &&
+        profile?.current_lat &&
+        profile?.current_lng &&
+        Number.isFinite(Number(activeDriverTargetLat)) &&
+        Number.isFinite(Number(activeDriverTargetLng))
+    ),
+  });
+
+  activeDriverRoadRef.current = useMemo(() => {
+    if (!activeDriverRide) return null;
+    const r = activeDriverRide.ride;
+    const farePkr = Number(r.agreed_fare_pkr || r.proposed_fare_pkr || 0);
+    const tripDistanceKm = Number(r.distance_km || 0);
+    const ratePerKm = farePkr > 0 && tripDistanceKm > 0 ? Math.round((farePkr / tripDistanceKm) * 10) / 10 : null;
+    return {
+      rideId: r.id,
+      status: r.status,
+      isOpenRequest: activeDriverRide.isOpenRequest,
+      target: activeDriverTargetType,
+      pickupAddress: r.pickup_address,
+      dropoffAddress: r.dropoff_address,
+      liveDistanceKm: activeDriverRoadDistance?.distanceKm ?? null,
+      liveEtaMin: activeDriverRoadDistance?.durationMin ?? null,
+      distanceSource: activeDriverRoadDistance
+        ? activeDriverRoadDistance.isOfficialRoad
+          ? 'official_road_route'
+          : 'approx_estimate'
+        : 'driver_gps_pending',
+      tripDistanceKm: tripDistanceKm || null,
+      farePkr: farePkr || null,
+      ratePerKm,
+    };
+  }, [activeDriverRide, activeDriverTargetType, activeDriverRoadDistance]);
+
   const partnerLiveContextSummary = useMemo(() => {
     const activeTripsList = trips
       .filter((tItem) =>
@@ -3397,6 +3463,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       profile?.current_lat && profile?.current_lng
         ? `${Number(profile.current_lat).toFixed(4)},${Number(profile.current_lng).toFixed(4)}`
         : 'Unknown';
+    let activeRideRoadLine = 'No active trip or open request right now';
+    if (activeDriverRide) {
+      const r = activeDriverRide.ride;
+      const farePkr = Number(r.agreed_fare_pkr || r.proposed_fare_pkr || 0);
+      const tripKm = Number(r.distance_km || 0);
+      const rateStr = farePkr > 0 && tripKm > 0 ? `Rs.${Math.round(farePkr / tripKm)}/km` : 'n/a';
+      const label = activeDriverRide.isOpenRequest ? 'OpenRequest' : `ActiveTrip(${r.status})`;
+      activeRideRoadLine = activeDriverRoadDistance
+        ? `${label} ${r.id} | ${r.pickup_address} -> ${r.dropoff_address} | DistanceTo${activeDriverTargetType === 'dropoff' ? 'Dropoff' : 'Pickup'}=${activeDriverRoadDistance.distanceKm} km | ETA=${activeDriverRoadDistance.durationMin} min (${activeDriverRoadDistance.isOfficialRoad ? 'official road route' : 'approx estimate'}) | TripDist=${tripKm ? `${tripKm} km` : 'n/a'} | Fare=Rs.${farePkr} | Rate=${rateStr}`
+        : `${label} ${r.id} | ${r.pickup_address} -> ${r.dropoff_address} | TripDist=${tripKm ? `${tripKm} km` : 'n/a'} | Fare=Rs.${farePkr} | Rate=${rateStr} | Driver live GPS pending`;
+    }
     return [
       `Role: Pro Partner Driver`,
       `Name: ${user?.full_name || 'Partner'}`,
@@ -3407,12 +3484,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       `Approved: ${approved}`,
       `DriverCancelEnabledByAdmin: ${Boolean(config?.driverCancelEnabled)}`,
       `ScreenTab: ${tab}`,
+      `ActiveRideRoadDistance: ${activeRideRoadLine}`,
       `IncomingCallNotice: ${incomingRideNotice ? `${incomingRideNotice.id} (${incomingRideNotice.pickup_address} -> ${incomingRideNotice.dropoff_address}, Rs.${incomingRideNotice.proposed_fare_pkr})` : 'None'}`,
       `ActiveTrips: ${activeTripsList.length ? activeTripsList.join(' | ') : 'None'}`,
       `OpenRequests(${requests.length}): ${openReqList.length ? openReqList.join(' | ') : 'None'}`,
       `PublishedRoutes(${(myPartnerRoutes || []).length}): ${publishedRoutesSummary.length ? publishedRoutesSummary.join(' | ') : 'None'}`,
     ].join('\n');
-  }, [trips, requests, myPartnerRoutes, user?.full_name, user?.city, profile?.operating_city, profile?.vehicle_name, profile?.vehicle_category_id, profile?.current_lat, profile?.current_lng, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice]);
+  }, [trips, requests, myPartnerRoutes, user?.full_name, user?.city, profile?.operating_city, profile?.vehicle_name, profile?.vehicle_category_id, profile?.current_lat, profile?.current_lng, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice, activeDriverRide, activeDriverRoadDistance, activeDriverTargetType]);
 
   if (hydratingSession || (!authReady && !isExplicitlyLoggedOut() && !token)) {
     return (
@@ -4551,6 +4629,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       <ProRiderAiCopilot
         persona="partner"
         lang={lang}
+        userName={user?.full_name}
         showFloatingOnMobile={false}
         onExecuteLiveTool={handleExecutePartnerTool}
         liveDispatchAlert={liveDispatchAlert}

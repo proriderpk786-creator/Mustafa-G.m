@@ -2958,7 +2958,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           rawSelfie.length > 0 && rawSelfie.length <= 500 && /^(https?:\/\/|\/assets\/)/i.test(rawSelfie)
             ? rawSelfie
             : '';
-        await updateDoc(ref, {
+        const baseAcceptPatch: Record<string, any> = {
           status: 'confirmed',
           partnerId: activeUser.uid,
           partnerName:
@@ -2966,10 +2966,23 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
           partnerVehicleName: (partnerInfo.partnerVehicleName || '').trim().slice(0, 120),
           partnerVehicleNumber: (partnerInfo.partnerVehicleNumber || '').trim().slice(0, 40),
-          ...(cleanSelfieUrl ? { partnerSelfieUrl: cleanSelfieUrl } : {}),
           agreedFarePkr: agreedFare,
           updatedAt: serverTimestamp(),
-        });
+        };
+        try {
+          await updateDoc(ref, {
+            ...baseAcceptPatch,
+            ...(cleanSelfieUrl ? { partnerSelfieUrl: cleanSelfieUrl } : {}),
+          });
+        } catch (firstErr: any) {
+          const firstMsg = String(firstErr?.code || firstErr?.message || '').toLowerCase();
+          if (cleanSelfieUrl && (firstMsg.includes('permission') || firstMsg.includes('insufficient'))) {
+            console.warn('[PRO RIDER AI] Retrying acceptAvailableRideInFirestore without partnerSelfieUrl:', path);
+            await updateDoc(ref, baseAcceptPatch);
+          } else {
+            throw firstErr;
+          }
+        }
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
@@ -3238,19 +3251,37 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           updatedAt: serverTimestamp(),
         }).catch(() => {});
 
-        await updateDoc(rideRef, {
+        const baseRidePatch: Record<string, any> = {
           status: 'confirmed',
           partnerId: cleanPartnerId,
           partnerName: String(offer.partnerName || 'Pro Partner').trim().slice(0, 120) || 'Pro Partner',
           ...(cleanPhone ? { partnerPhone: cleanPhone } : {}),
           ...(cleanVehName ? { partnerVehicleName: cleanVehName } : {}),
           ...(cleanVehNum ? { partnerVehicleNumber: cleanVehNum } : {}),
-          ...(cleanSelfie ? { partnerSelfieUrl: cleanSelfie } : {}),
           agreedFarePkr: agreedFare,
           updatedAt: serverTimestamp(),
-        });
+        };
+        try {
+          await updateDoc(rideRef, {
+            ...baseRidePatch,
+            ...(cleanSelfie ? { partnerSelfieUrl: cleanSelfie } : {}),
+          });
+        } catch (firstErr: any) {
+          const firstMsg = String(firstErr?.code || firstErr?.message || '').toLowerCase();
+          if (cleanSelfie && (firstMsg.includes('permission') || firstMsg.includes('insufficient'))) {
+            console.warn('[PRO RIDER AI] Retrying acceptInstantOfferInFirestore without partnerSelfieUrl:', ridePath);
+            await updateDoc(rideRef, baseRidePatch);
+          } else {
+            throw firstErr;
+          }
+        }
         return true;
-      } catch (err) {
+      } catch (err: any) {
+        const errMsg = String(err?.code || err?.message || '').toLowerCase();
+        if (errMsg.includes('permission') || errMsg.includes('insufficient')) {
+          console.error('[PRO RIDER AI] Firestore permission denied on acceptInstantOffer:', ridePath, err?.code || err?.message);
+          return false;
+        }
         handleFirestoreError(err, OperationType.UPDATE, ridePath);
         return false;
       }
@@ -3559,13 +3590,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         if (Object.prototype.hasOwnProperty.call(updates, 'partnerId')) {
           if (!updates.partnerId) {
-            patch.partnerUid = null;
+            patch.partnerId = null;
             patch.partnerName = null;
             patch.partnerPhone = null;
             patch.partnerVehicleName = null;
             patch.partnerVehicleNumber = null;
           } else {
-            patch.partnerUid = sanitizeId(updates.partnerId);
+            patch.partnerId = sanitizeId(updates.partnerId);
             if (updates.partnerName !== undefined) patch.partnerName = updates.partnerName || '';
             if (updates.partnerPhone !== undefined) patch.partnerPhone = updates.partnerPhone || '';
             if (updates.partnerVehicleName !== undefined) patch.partnerVehicleName = updates.partnerVehicleName || '';

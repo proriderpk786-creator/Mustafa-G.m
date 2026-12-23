@@ -2774,7 +2774,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           <span className="flex items-center gap-1.5 text-[12px] font-medium text-ds-text-muted tabular-nums mt-0.5">
                             <Users className="w-3.5 h-3.5 shrink-0" />
                             <span>{seats} · {etaMin} {tr(lang, 'min', 'منٹ')}</span>
-                            <span>· Rs {getGoNowRatePerKm(veh)}/km</span>
+                            <span>· Rs {getGoNowRatePerKm(veh, dropoff ? estimatedDistanceKm : undefined)}/km</span>
                           </span>
                         </div>
 
@@ -6298,7 +6298,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         const seats = Number((veh as any).seating_capacity || (veh as any).seats || 4);
         const isBikeOrRickshaw = veh.slug.includes('bike') || veh.slug.includes('rickshaw');
         const luggageCount = veh.slug.includes('suv') || veh.slug.includes('van') ? 4 : isBikeOrRickshaw ? 1 : 3;
-        const ratePerKm = getGoNowRatePerKm(veh);
+        const ratePerKm = getGoNowRatePerKm(veh, dropoff ? estimatedDistanceKm : undefined);
         const vehEstimate = estimateVehicleFare(veh, estimatedDistanceKm);
         const isSelectedVeh = selectedVehicleId === veh.id;
         const displayFare = isSelectedVeh ? activeOfferFare : vehEstimate;

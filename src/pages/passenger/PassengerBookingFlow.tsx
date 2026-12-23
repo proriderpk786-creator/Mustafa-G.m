@@ -1198,8 +1198,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
     // 1. INSTANT BOOKING (Entire vehicle, single point-to-point trip, shared floor-locked calculation)
     if (bookingMode === 'go_now') {
-      const ratePerKm = getGoNowRatePerKm(v);
       const totalKm = Math.round(dist * 10) / 10;
+      const ratePerKm = getGoNowRatePerKm(v, totalKm);
       const calculatedTotal = calculateGoNowEstimate(v, totalKm);
 
       return {

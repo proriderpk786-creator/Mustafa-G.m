@@ -1653,10 +1653,10 @@ export function computeVoiceEstimate(params: {
       : Math.max(4, Math.round(distanceKm * 1.8));
 
   if (params.bookingMode === 'go_now') {
-    const rate = getGoNowRatePerKm(params.fleet);
+    const rate = getGoNowRatePerKm(params.fleet, distanceKm);
     const minFloorPkr = getGoNowMinFareFloor(params.fleet);
-    const rawFarePkr = Math.round(distanceKm * rate);
     const farePkr = calculateGoNowEstimate(params.fleet, distanceKm);
+    const rawFarePkr = farePkr;
     return {
       distanceKm,
       durationMin,

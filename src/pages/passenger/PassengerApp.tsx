@@ -33,6 +33,7 @@ import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../
 import { DrawerBellPicker, DrawerSubPageContent, type DrawerPageId } from '../../components/DrawerSubScreens';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
+import { useLiveRoadDistance } from '../../hooks/useLiveRoadDistance';
 import {
   computeVoiceEstimate,
   extractFrequentDailyRoutes,
@@ -497,6 +498,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
   const [qrScannerPurpose, setQrScannerPurpose] = useState<'instant' | 'monthly'>('instant');
   const bellSoundRef = useRef(bellSound);
+  const assignedDriverRoadRef = useRef<Record<string, unknown> | null>(null);
   bellSoundRef.current = bellSound;
   const activeStorageUidRef = useRef<string | null>(initialStorageUid);
   const republishedIdsRef = useRef<Set<string>>(new Set());
@@ -830,6 +832,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         gpsArea: gpsArea || undefined,
         frequentDailyRoutes: frequent,
         activeBookings: active,
+        assignedDriverLive: assignedDriverRoadRef.current || null,
         fleetCategories: config?.fleet || [],
         cancellationPolicy: { graceSec: 10, penaltyPkr: 100 },
       };
@@ -2241,6 +2244,68 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     return map;
   }, [livePartnerLocations, onlinePartnersMap, safeBookings]);
 
+  const activeAssignedRide = useMemo(() => {
+    return (
+      safeBookings.find(
+        (b) =>
+          ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(b.status || '').toLowerCase()) &&
+          Boolean(b.partner_id)
+      ) || null
+    );
+  }, [safeBookings]);
+
+  const assignedDriverCoord = useMemo(() => {
+    if (!activeAssignedRide) return null;
+    return (
+      mergedLivePartnerLocations[activeAssignedRide.id] ||
+      (activeAssignedRide.partner_id ? mergedLivePartnerLocations[activeAssignedRide.partner_id] : null) ||
+      extractValidGpsCoord(activeAssignedRide.partner_lat, activeAssignedRide.partner_lng) ||
+      null
+    );
+  }, [activeAssignedRide, mergedLivePartnerLocations]);
+
+  const assignedTargetType =
+    String(activeAssignedRide?.status || '').toLowerCase() === 'started' ? 'dropoff' : 'pickup';
+  const assignedTargetLat =
+    assignedTargetType === 'dropoff' ? activeAssignedRide?.dropoff_lat : activeAssignedRide?.pickup_lat;
+  const assignedTargetLng =
+    assignedTargetType === 'dropoff' ? activeAssignedRide?.dropoff_lng : activeAssignedRide?.pickup_lng;
+
+  const assignedDriverRoadDistance = useLiveRoadDistance({
+    fromLat: assignedDriverCoord?.lat,
+    fromLng: assignedDriverCoord?.lng,
+    toLat: assignedTargetLat,
+    toLng: assignedTargetLng,
+    enabled: Boolean(
+      activeAssignedRide &&
+        assignedDriverCoord &&
+        Number.isFinite(Number(assignedTargetLat)) &&
+        Number.isFinite(Number(assignedTargetLng))
+    ),
+  });
+
+  assignedDriverRoadRef.current = useMemo(() => {
+    if (!activeAssignedRide) return null;
+    const farePkr = Number(activeAssignedRide.agreed_fare_pkr || activeAssignedRide.proposed_fare_pkr || 0);
+    return {
+      rideId: activeAssignedRide.id,
+      status: activeAssignedRide.status,
+      target: assignedTargetType,
+      driverName: activeAssignedRide.partner_name || 'Assigned Pro Partner',
+      vehicle: activeAssignedRide.partner_vehicle_name || activeAssignedRide.vehicle_category_name || 'Vehicle',
+      plate: activeAssignedRide.partner_vehicle_number || '',
+      farePkr,
+      tripDistanceKm: activeAssignedRide.distance_km || null,
+      liveDistanceKm: assignedDriverRoadDistance?.distanceKm ?? null,
+      liveEtaMin: assignedDriverRoadDistance?.durationMin ?? null,
+      distanceSource: assignedDriverRoadDistance
+        ? assignedDriverRoadDistance.isOfficialRoad
+          ? 'official_road_route'
+          : 'approx_estimate'
+        : 'driver_gps_pending',
+    };
+  }, [activeAssignedRide, assignedTargetType, assignedDriverRoadDistance]);
+
   const unreadCount = safeNotifications.filter((n) => n.is_read === 0).length;
   const openBookingsCount = safeBookings.filter((b) => isBookingActiveOnDashboard(b)).length;
 
@@ -2258,6 +2323,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     const gpsStr = passengerLiveLocation
       ? `${passengerLiveLocation.lat.toFixed(5)},${passengerLiveLocation.lng.toFixed(5)}`
       : 'Not cached yet (will request browser GPS on prepare_passenger_ride)';
+    const assignedDriverLiveLine = activeAssignedRide
+      ? assignedDriverRoadDistance
+        ? `Ride ${activeAssignedRide.id} (status=${activeAssignedRide.status}) | Driver=${activeAssignedRide.partner_name || 'Assigned'} | Vehicle=${activeAssignedRide.partner_vehicle_name || activeAssignedRide.vehicle_category_name || 'Car'}${activeAssignedRide.partner_vehicle_number ? ` [${activeAssignedRide.partner_vehicle_number}]` : ''} | Fare=Rs.${activeAssignedRide.agreed_fare_pkr || activeAssignedRide.proposed_fare_pkr} | DistanceTo${assignedTargetType === 'dropoff' ? 'Dropoff' : 'Pickup'}=${assignedDriverRoadDistance.distanceKm} km | ETA=${assignedDriverRoadDistance.durationMin} min (${assignedDriverRoadDistance.isOfficialRoad ? 'official road route' : 'approx estimate'})`
+        : `Ride ${activeAssignedRide.id} (status=${activeAssignedRide.status}) | Driver=${activeAssignedRide.partner_name || 'Assigned'} | Vehicle=${activeAssignedRide.partner_vehicle_name || activeAssignedRide.vehicle_category_name || 'Car'}${activeAssignedRide.partner_vehicle_number ? ` [${activeAssignedRide.partner_vehicle_number}]` : ''} | Live driver GPS pending`
+      : 'No assigned driver active right now';
     return [
       `Role: Passenger`,
       `Name: ${effectiveUser.full_name}`,
@@ -2267,10 +2337,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       `ScreenTab: ${tab}`,
       `GPS: ${gpsStr}`,
       `CurrentArea: ${passengerLiveGpsLabel || 'Unknown (auto-detects via GPS)'}`,
+      `AssignedDriverLive: ${assignedDriverLiveLine}`,
       `TopDailyRoutes: ${frequent.length ? frequent.map((r) => `${r.pickupAddress} -> ${r.dropoffAddress} (${r.count}x)`).join(' | ') : 'None yet'}`,
       `ActiveOrPendingRides: ${active.length ? active.join(' | ') : 'None'}`,
     ].join('\n');
-  }, [safeBookings, passengerLiveLocation, passengerLiveGpsLabel, effectiveUser.full_name, effectiveUser.city, effectiveUser.operating_area, isAuthenticated, tab]);
+  }, [safeBookings, passengerLiveLocation, passengerLiveGpsLabel, effectiveUser.full_name, effectiveUser.city, effectiveUser.operating_area, isAuthenticated, tab, activeAssignedRide, assignedDriverRoadDistance, assignedTargetType]);
 
   const navItems: Array<{ id: PassengerTab; label: string; icon: any; badge?: number }> = [
     { id: 'home', label: t(lang, 'home'), icon: Home },
@@ -3768,6 +3839,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       <ProRiderAiCopilot
         persona="passenger"
         lang={lang}
+        userName={effectiveUser.full_name}
         currentCoords={passengerLiveLocation}
         showFloatingOnMobile={false}
         onExecuteLiveTool={handleExecutePassengerTool}

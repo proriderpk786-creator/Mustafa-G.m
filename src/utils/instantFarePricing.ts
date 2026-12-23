@@ -7,13 +7,37 @@ export interface InstantPricingVehicle {
   per_km_max_pkr?: number | null;
 }
 
+export interface DistanceRateSlab {
+  /** Upper distance bound in km (use Infinity for the final highway slab). */
+  uptoKm: number;
+  ratePerKm: number;
+}
+
 export interface InstantRateProfile {
   baseFarePkr: number;
   minPerKm: number;
   maxPerKm: number;
   midPerKm: number;
-  /** When true, fare = baseFarePkr + distanceKm * ratePerKm; otherwise max(floor, distanceKm * ratePerKm). */
+  /** When true, fare = baseFarePkr + distanceKm * ratePerKm; otherwise max(floor, slabOrFlatDistanceFare). */
   usesAdditiveBaseFare: boolean;
+  /** Optional progressive marginal slabs for long-distance / intercity trips (e.g. 0-25, 25-100, 100+ km). */
+  distanceSlabs?: DistanceRateSlab[];
+}
+
+/** Computes progressive marginal distance fare across ordered slabs. */
+function computeSlabDistanceFare(distanceKm: number, slabs: DistanceRateSlab[]): number {
+  let remaining = Math.max(0, distanceKm);
+  let prevBound = 0;
+  let total = 0;
+  for (const slab of slabs) {
+    if (remaining <= 0) break;
+    const span = slab.uptoKm === Infinity ? remaining : Math.max(0, slab.uptoKm - prevBound);
+    const slice = Math.min(remaining, span);
+    total += slice * slab.ratePerKm;
+    remaining -= slice;
+    prevBound = slab.uptoKm;
+  }
+  return total;
 }
 
 export const ECONOMY_INSTANT_BASE_FARE_PKR = 120;
@@ -93,14 +117,118 @@ export function getGoNowRateProfile(vehicle?: InstantPricingVehicle | null): Ins
     };
   }
 
-  if (key.includes('sedan')) return { baseFarePkr: 350, minPerKm: 85, maxPerKm: 115, midPerKm: 100, usesAdditiveBaseFare: false };
-  if (key.includes('suv')) return { baseFarePkr: 450, minPerKm: 105, maxPerKm: 135, midPerKm: 120, usesAdditiveBaseFare: false };
-  if (key.includes('premium')) return { baseFarePkr: 550, minPerKm: 120, maxPerKm: 160, midPerKm: 140, usesAdditiveBaseFare: false };
-  if (key.includes('luxury')) return { baseFarePkr: 870, minPerKm: 140, maxPerKm: 180, midPerKm: 160, usesAdditiveBaseFare: false };
-  if (key.includes('van-7') || key.includes('7-seater')) return { baseFarePkr: 980, minPerKm: 160, maxPerKm: 200, midPerKm: 180, usesAdditiveBaseFare: false };
-  if (key.includes('van-12') || key.includes('12-seater')) return { baseFarePkr: 1090, minPerKm: 180, maxPerKm: 220, midPerKm: 200, usesAdditiveBaseFare: false };
-  if (key.includes('van-15') || key.includes('15-seater')) return { baseFarePkr: 1200, minPerKm: 200, maxPerKm: 240, midPerKm: 220, usesAdditiveBaseFare: false };
-  if (key.includes('coaster')) return { baseFarePkr: 1360, minPerKm: 220, maxPerKm: 280, midPerKm: 250, usesAdditiveBaseFare: false };
+  if (key.includes('sedan')) {
+    return {
+      baseFarePkr: 350,
+      minPerKm: 85,
+      maxPerKm: 115,
+      midPerKm: 100,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 100 },
+        { uptoKm: 100, ratePerKm: 65 },
+        { uptoKm: Infinity, ratePerKm: 48 },
+      ],
+    };
+  }
+  if (key.includes('suv')) {
+    return {
+      baseFarePkr: 450,
+      minPerKm: 105,
+      maxPerKm: 135,
+      midPerKm: 120,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 120 },
+        { uptoKm: 100, ratePerKm: 80 },
+        { uptoKm: Infinity, ratePerKm: 58 },
+      ],
+    };
+  }
+  if (key.includes('premium')) {
+    return {
+      baseFarePkr: 550,
+      minPerKm: 120,
+      maxPerKm: 160,
+      midPerKm: 140,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 140 },
+        { uptoKm: 100, ratePerKm: 92 },
+        { uptoKm: Infinity, ratePerKm: 65 },
+      ],
+    };
+  }
+  if (key.includes('luxury')) {
+    return {
+      baseFarePkr: 870,
+      minPerKm: 140,
+      maxPerKm: 180,
+      midPerKm: 160,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 160 },
+        { uptoKm: 100, ratePerKm: 105 },
+        { uptoKm: Infinity, ratePerKm: 72 },
+      ],
+    };
+  }
+  if (key.includes('van-7') || key.includes('7-seater')) {
+    return {
+      baseFarePkr: 980,
+      minPerKm: 140,
+      maxPerKm: 180,
+      midPerKm: 160,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 160 },
+        { uptoKm: 100, ratePerKm: 100 },
+        { uptoKm: Infinity, ratePerKm: 65 },
+      ],
+    };
+  }
+  if (key.includes('van-12') || key.includes('12-seater')) {
+    return {
+      baseFarePkr: 1090,
+      minPerKm: 160,
+      maxPerKm: 200,
+      midPerKm: 180,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 180 },
+        { uptoKm: 100, ratePerKm: 115 },
+        { uptoKm: Infinity, ratePerKm: 78 },
+      ],
+    };
+  }
+  if (key.includes('van-15') || key.includes('15-seater')) {
+    return {
+      baseFarePkr: 1200,
+      minPerKm: 180,
+      maxPerKm: 220,
+      midPerKm: 200,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 200 },
+        { uptoKm: 100, ratePerKm: 125 },
+        { uptoKm: Infinity, ratePerKm: 88 },
+      ],
+    };
+  }
+  if (key.includes('coaster')) {
+    return {
+      baseFarePkr: 1360,
+      minPerKm: 200,
+      maxPerKm: 260,
+      midPerKm: 230,
+      usesAdditiveBaseFare: false,
+      distanceSlabs: [
+        { uptoKm: 25, ratePerKm: 230 },
+        { uptoKm: 100, ratePerKm: 145 },
+        { uptoKm: Infinity, ratePerKm: 105 },
+      ],
+    };
+  }
 
   const minR = Number(vehicle?.per_km_min_pkr || 45);
   const maxR = Number(vehicle?.per_km_max_pkr || minR || 60);
@@ -110,10 +238,17 @@ export function getGoNowRateProfile(vehicle?: InstantPricingVehicle | null): Ins
 }
 
 /**
- * Per-km rate table for Instant Booking (`go_now`).
+ * Per-km rate for Instant Booking (`go_now`).
+ * When `distanceKm` is provided for slab-tiered large vehicles, returns the effective average Rs/km.
  */
-export function getGoNowRatePerKm(vehicle?: InstantPricingVehicle | null): number {
-  return getGoNowRateProfile(vehicle).midPerKm;
+export function getGoNowRatePerKm(vehicle?: InstantPricingVehicle | null, distanceKm?: number): number {
+  const profile = getGoNowRateProfile(vehicle);
+  const dist = Number(distanceKm);
+  if (profile.distanceSlabs && Number.isFinite(dist) && dist > 25) {
+    const slabTotal = computeSlabDistanceFare(dist, profile.distanceSlabs);
+    return Math.max(1, Math.round(slabTotal / dist));
+  }
+  return profile.midPerKm;
 }
 
 /**
@@ -170,7 +305,10 @@ export function calculateGoNowEstimate(
   }
 
   const minFloor = getGoNowMinFareFloor(vehicle);
-  return Math.max(minFloor, Math.round(dist * profile.midPerKm));
+  const rawDistanceFare = profile.distanceSlabs
+    ? computeSlabDistanceFare(dist, profile.distanceSlabs)
+    : dist * profile.midPerKm;
+  return Math.max(minFloor, Math.round(rawDistanceFare));
 }
 
 /**
