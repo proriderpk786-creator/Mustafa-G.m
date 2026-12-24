@@ -37,6 +37,7 @@ import {
   emitToApprovedOnlinePartners,
   emitToRole,
   emitToUser,
+  getConnectedPartnerIds,
   isMonthlyPickAndDropRide,
   isRideEligibleForPartner,
   isSameFleetCategory,
@@ -3594,6 +3595,20 @@ export function registerAppRoutes(app: Express) {
     const dispatchEnqueuedAtMs = Date.now();
     let rankedDispatchCandidates: DispatchCandidate[] = [];
     if (bookingMode === 'go_now' && !priorityPartnerId) {
+      const liveWsPartnerIds = getConnectedPartnerIds();
+      const pushOnlineRows = db
+        .prepare(
+          `SELECT DISTINCT user_id FROM push_subscriptions WHERE role = 'partner' AND is_online = 1 AND is_logged_in = 1 AND notify_push = 1`
+        )
+        .all() as Array<{ user_id: string }>;
+      const extraOnlineIds = Array.from(
+        new Set([...liveWsPartnerIds, ...pushOnlineRows.map((r) => String(r.user_id || '').trim()).filter(Boolean)])
+      );
+      const extraIdFilter =
+        extraOnlineIds.length > 0
+          ? ` OR pp.user_id IN (${extraOnlineIds.map(() => '?').join(',')})`
+          : '';
+
       const onlinePartners = db
         .prepare(`
           SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.service_eligibility,
@@ -3603,7 +3618,7 @@ export function registerAppRoutes(app: Express) {
           FROM partner_profiles pp
           JOIN users u ON u.id = pp.user_id
           WHERE COALESCE(u.status, 'active') != 'suspended'
-            AND pp.is_online = 1
+            AND (pp.is_online = 1${extraIdFilter})
             AND NOT EXISTS (
               SELECT 1 FROM bookings b2
               WHERE b2.partner_id = pp.user_id
@@ -3613,7 +3628,7 @@ export function registerAppRoutes(app: Express) {
                 )
             )
         `)
-        .all() as Array<{
+        .all(...extraOnlineIds) as Array<{
           user_id: string;
           current_lat: number | null;
           current_lng: number | null;
@@ -3663,6 +3678,19 @@ export function registerAppRoutes(app: Express) {
           };
         })
         .sort((a, b) => a.effectiveScore - b.effectiveScore);
+
+      const seenScored = new Set(scored.map((s) => s.userId));
+      for (const extraId of extraOnlineIds) {
+        if (extraId && !seenScored.has(extraId)) {
+          seenScored.add(extraId);
+          scored.push({
+            userId: extraId,
+            distKm: 9999,
+            priorityRank: 1,
+            effectiveScore: 9999,
+          });
+        }
+      }
 
       if (scored.length > 0) {
         priorityPartnerId = scored[0].userId;
@@ -4398,11 +4426,34 @@ export function registerAppRoutes(app: Express) {
         `Passenger cancelled before pickup. Reason: ${reason}.${penaltyPkr > 0 ? ` Rs. ${penaltyPkr} late-cancel penalty recorded.` : ''}`,
         booking.id
       );
-      emitToUser(booking.partner_id, 'partner', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+      emitToUser(booking.partner_id, 'partner', 'booking:updated', {
+        bookingId: booking.id,
+        id: booking.id,
+        status: 'cancelled',
+        taken: true,
+        partnerId: booking.partner_id,
+      });
     }
     if (booking.chained_partner_id) {
-      emitToUser(booking.chained_partner_id, 'partner', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+      emitToUser(booking.chained_partner_id, 'partner', 'booking:updated', {
+        bookingId: booking.id,
+        id: booking.id,
+        status: 'cancelled',
+        taken: true,
+        partnerId: booking.chained_partner_id,
+      });
     }
+    // ALWAYS notify ALL connected partner dashboards so unassigned searching rides clear immediately
+    const broadcastCancelPayload = {
+      bookingId: booking.id,
+      id: booking.id,
+      status: 'cancelled',
+      taken: true,
+      partnerId: booking.partner_id || null,
+      cancelledBy: 'passenger',
+    };
+    emitToRole('partner', 'booking:cancelled', broadcastCancelPayload);
+    emitToRole('partner', 'booking:updated', broadcastCancelPayload);
     if (releasedChained.length > 0) {
       runPredictiveChainAssignment();
     }
@@ -4427,7 +4478,7 @@ export function registerAppRoutes(app: Express) {
       booking.id
     );
     cancelRideDispatch(booking.id);
-    emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
+    emitToRole('admin', 'booking:updated', { bookingId: booking.id, id: booking.id, status: 'cancelled' });
     res.json({ cancelled: true, penaltyPkr, refundedAdvancePkr, elapsedSinceAcceptSec, reason });
   });
 
@@ -5763,6 +5814,14 @@ export function registerAppRoutes(app: Express) {
         };
       });
 
+    const recentClosedRows = db
+      .prepare(
+        `SELECT id FROM bookings
+         WHERE (status IN ('cancelled', 'completed') OR partner_id IS NOT NULL)
+           AND updated_at > datetime('now', '-30 minutes')`
+      )
+      .all() as Array<{ id: string }>;
+
     res.json({
       approved: isApproved,
       verificationStatus: profile?.verification_status || 'not_registered',
@@ -5775,6 +5834,7 @@ export function registerAppRoutes(app: Express) {
       isBusy,
       activeTripId: activeTrip?.id || null,
       chainedRide,
+      recentCancelledIds: recentClosedRows.map((row) => row.id),
       requests: filtered,
     });
   });
@@ -7508,13 +7568,14 @@ If a field is not present in this specific image, return empty string "" for tha
           Array.isArray(fbUser?.providerUserInfo) &&
           fbUser.providerUserInfo.some((p) => p?.providerId === 'google.com' || p?.providerId === 'apple.com')
       );
+      const hasAuthenticatedEmailAccount = Boolean(fbUser?.localId && fbUser?.email && fbUser.email.trim());
 
       if (targetRole === 'admin') {
         if (!fbUser || !hasVerifiedEmail) {
           res.status(403).json({ error: 'Verified Google email address is required.' });
           return;
         }
-      } else if (!fbUser || (!hasVerifiedEmail && !hasVerifiedPhone && !hasGoogleProvider)) {
+      } else if (!fbUser || (!hasVerifiedEmail && !hasVerifiedPhone && !hasGoogleProvider && !hasAuthenticatedEmailAccount)) {
         res.status(403).json({ error: 'Verified email address or phone number is required.' });
         return;
       }
@@ -8612,23 +8673,50 @@ If a field is not present in this specific image, return empty string "" for tha
       return;
     }
     const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
-    const stats = await sendPushToPartnerDispatch(
+    const bookingModeVal = String(b.booking_mode || b.bookingMode || 'go_now');
+    const serviceTypeVal = String(b.service_type || b.serviceType || 'pick_and_drop');
+    const fleetNameVal = String(b.vehicle_category_name || b.vehicleCategoryName || 'Go Now');
+    const normalizedRide = {
+      id,
+      booking_mode: bookingModeVal,
+      service_type: serviceTypeVal,
+      vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || 'fleet-economy',
+      vehicle_category_name: fleetNameVal,
+      pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
+      dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),
+      pickup_lat: pickupLat,
+      pickup_lng: pickupLng,
+      dropoff_lat: Number(b.dropoff_lat ?? b.dropoffLat ?? 0) || undefined,
+      dropoff_lng: Number(b.dropoff_lng ?? b.dropoffLng ?? 0) || undefined,
+      proposed_fare_pkr: Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0),
+      distance_km: Number(b.distance_km ?? b.distanceKm ?? 0),
+      duration_min: Number(b.duration_min ?? b.durationMin ?? 0) || undefined,
+      passenger_display: String(b.passenger_display || b.passengerName || 'Passenger').split(' ')[0],
+      status: 'searching',
+      created_at: new Date().toISOString(),
+      dispatchedAtMs: Date.now(),
+    };
+
+    const wsSent = emitToApprovedOnlinePartners(
+      'booking:created',
+      normalizedRide,
+      normalizedRide.vehicle_category_id,
+      bookingModeVal === 'go_now',
       {
-        id,
-        booking_mode: String(b.booking_mode || b.bookingMode || 'go_now'),
-        service_type: String(b.service_type || b.serviceType || 'pick_and_drop'),
-        vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || null,
-        pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
-        dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),
-        pickup_lat: pickupLat,
-        pickup_lng: pickupLng,
-        proposed_fare_pkr: Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0),
-        distance_km: Number(b.distance_km ?? b.distanceKm ?? 0),
-      },
-      String(b.vehicle_category_name || b.vehicleCategoryName || ''),
+        bookingMode: bookingModeVal,
+        serviceType: serviceTypeVal,
+        rideCategoryName: fleetNameVal,
+        openReach: true,
+      }
+    );
+    emitToRole('admin', 'booking:created', normalizedRide);
+
+    const stats = await sendPushToPartnerDispatch(
+      normalizedRide,
+      fleetNameVal,
       dispatchRadiusKm
     );
-    res.json({ dispatched: true, radiusKm: dispatchRadiusKm, ...stats });
+    res.json({ dispatched: true, radiusKm: dispatchRadiusKm, wsSent, ...stats });
   });
 
   app.post('/api/public/account-deletion-request', (req: Request, res: Response) => {

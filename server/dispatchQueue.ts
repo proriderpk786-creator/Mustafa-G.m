@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from './db.ts';
-import { emitToUser, isPartnerSocketOpen, setDispatchAckHandler } from './ws.ts';
+import { emitToUser, getConnectedPartnerIds, isPartnerSocketOpen, setDispatchAckHandler } from './ws.ts';
 import { sendPushToUser } from './push.ts';
 
 export const DISPATCH_ACK_TIMEOUT_MS = 4_000;
@@ -221,12 +221,41 @@ function finishJob(job: ActiveDispatchJob, reason: string) {
   );
 }
 
+function shouldBroadcastParallel(): boolean {
+  try {
+    const row = db
+      .prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .get('ui_controls_json') as { value?: string } | undefined;
+    if (row?.value) {
+      const parsed = JSON.parse(row.value);
+      if (parsed && parsed.broadcastAllRidesToAllDrivers === false) {
+        return false;
+      }
+    }
+  } catch {
+    // default true
+  }
+  return true;
+}
+
 function dispatchNextCandidate(job: ActiveDispatchJob) {
   if (job.finished) return;
 
   if (!isBookingStillDispatchable(job.bookingId)) {
     finishJob(job, 'booking_no_longer_open');
     return;
+  }
+
+  const parallelBroadcast = shouldBroadcastParallel();
+  if (parallelBroadcast) {
+    // Merge any live partner WebSocket sessions that weren't in the static candidate list
+    const existingIds = new Set(job.candidates.map((c) => c.partnerId));
+    for (const livePid of getConnectedPartnerIds()) {
+      if (livePid && !existingIds.has(livePid)) {
+        existingIds.add(livePid);
+        job.candidates.push({ partnerId: livePid, distanceKm: null, priorityRank: 1 });
+      }
+    }
   }
 
   while (job.cursor < job.candidates.length) {
@@ -302,8 +331,13 @@ function dispatchNextCandidate(job: ActiveDispatchJob) {
 
     const queueLatencyMs = sentAtMs - job.enqueuedAtMs;
     console.log(
-      `[DISPATCH] sent booking=${job.bookingId} driver=${candidate.partnerId} attempt=${attemptNumber} queueLatencyMs=${queueLatencyMs} ackTimeoutMs=${DISPATCH_ACK_TIMEOUT_MS}`
+      `[DISPATCH] sent booking=${job.bookingId} driver=${candidate.partnerId} attempt=${attemptNumber} parallel=${parallelBroadcast} queueLatencyMs=${queueLatencyMs} ackTimeoutMs=${DISPATCH_ACK_TIMEOUT_MS}`
     );
+
+    // When broadcast-all is active (default), fan out booking:priority + push to EVERY online available captain simultaneously
+    if (parallelBroadcast) {
+      continue;
+    }
 
     if (job.timer) clearTimeout(job.timer);
     job.timer = setTimeout(() => {

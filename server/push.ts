@@ -198,6 +198,11 @@ export interface PushNotificationPayload {
   tag?: string;
   url?: string;
   bookingId?: string;
+  bookingMode?: string;
+  pickupAddress?: string;
+  dropoffAddress?: string;
+  proposedFarePkr?: number;
+  distanceKm?: number;
   urgent?: boolean;
   isOfflineNotice?: boolean;
   playSound?: boolean;
@@ -509,15 +514,24 @@ export async function sendPushToPartnerDispatch(
       row.sub_is_logged_in === 1 && (row.prof_is_online === 1 || row.sub_is_online === 1);
     const distBadge = distKm !== null ? `${distKm} km` : isPickAndDrop ? 'پک اینڈ ڈراپ' : 'نئی رائیڈ';
 
+    const targetUrl = isPickAndDrop
+      ? `/?portal=partner&tab=trips&section=requests&rideId=${encodeURIComponent(booking.id)}`
+      : `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`;
+
     if (isOnlineAndLoggedIn) {
       const res = await deliverToRow(row, {
         title: isPickAndDrop
           ? `📅 نئی پک اینڈ ڈراپ رائیڈ (${distBadge}) · Rs. ${fareLabel}`
-          : `🔔 نئی رائیڈ (${distBadge}) · Rs. ${fareLabel}`,
+          : `📞 نئی گو ناؤ رائیڈ کال (${distBadge}) · Rs. ${fareLabel}`,
         body: `${pickupLabel} → ${dropoffLabel} — قبول کرنے کے لیے ابھی ٹیپ کریں`,
         tag: `prorider-ride-${booking.id}`,
-        url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
+        url: targetUrl,
         bookingId: booking.id,
+        bookingMode: booking.booking_mode || (isPickAndDrop ? 'schedule' : 'go_now'),
+        pickupAddress: pickupLabel,
+        dropoffAddress: dropoffLabel,
+        proposedFarePkr: Number(booking.proposed_fare_pkr || 0),
+        distanceKm: Number(booking.distance_km || 0),
         urgent: true,
         isOfflineNotice: false,
         playSound: callAlertEnabled,
@@ -536,8 +550,13 @@ export async function sendPushToPartnerDispatch(
         : `🚗 نئی رائیڈ دستیاب ہے · Rs. ${fareLabel}`,
       body: `Rs. ${fareLabel} · ${pickupLabel} → ${dropoffLabel} — ایپ کھول کر قبول کریں`,
       tag: `prorider-offline-ride-${booking.id}`,
-      url: `/?portal=partner&rideId=${encodeURIComponent(booking.id)}`,
+      url: targetUrl,
       bookingId: booking.id,
+      bookingMode: booking.booking_mode || (isPickAndDrop ? 'schedule' : 'go_now'),
+      pickupAddress: pickupLabel,
+      dropoffAddress: dropoffLabel,
+      proposedFarePkr: Number(booking.proposed_fare_pkr || 0),
+      distanceKm: Number(booking.distance_km || 0),
       urgent: true,
       isOfflineNotice: true,
       playSound: callAlertEnabled,

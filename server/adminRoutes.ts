@@ -1380,15 +1380,28 @@ function logAdminAudit(
       partnerBusy = refreshPartnerBusyState(existing.partner_id);
       emitToUser(existing.partner_id, 'partner', 'booking:updated', {
         bookingId: existing.id,
+        id: existing.id,
         status: 'cancelled',
+        taken: true,
         isBusy: partnerBusy,
       });
     }
+    const adminCancelPayload = {
+      bookingId: existing.id,
+      id: existing.id,
+      status: 'cancelled',
+      taken: true,
+      partnerId: existing.partner_id || null,
+      cancelledBy: 'admin',
+    };
+    emitToRole('partner', 'booking:cancelled', adminCancelPayload);
+    emitToRole('partner', 'booking:updated', adminCancelPayload);
     emitToUser(existing.passenger_id, 'passenger', 'booking:updated', {
       bookingId: existing.id,
+      id: existing.id,
       status: 'cancelled',
     });
-    emitToRole('admin', 'booking:updated', { bookingId: existing.id, status: 'cancelled' });
+    emitToRole('admin', 'booking:updated', { bookingId: existing.id, id: existing.id, status: 'cancelled' });
     logAdminAudit(req, 'ADMIN_CANCEL_BOOKING', 'success', `Admin cancelled booking ${existing.id}${refundedAdvancePkr > 0 ? ` (100% advance Rs. ${refundedAdvancePkr} refunded)` : ''}`);
     res.json({ cancelled: true, status: 'cancelled', refundedAdvancePkr });
   });

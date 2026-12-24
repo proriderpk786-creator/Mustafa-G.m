@@ -46,6 +46,7 @@ import {
   isLocalOnlySessionToken,
   isNotFoundOrOfflineError,
   isSessionRejectedError,
+  refreshSessionTokenFromFirebase,
 } from '../../utils/api';
 import { fetchRoadRoute } from '../../utils/roadRoute';
 import {
@@ -639,7 +640,10 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
 
     let resolvedBooking: Booking = newBooking;
     let apiSucceeded = false;
-    const passengerTk = getRoleToken('passenger');
+    let passengerTk = getRoleToken('passenger');
+    if (!isExpressBackendKnownOffline() && (!passengerTk || isLocalOnlySessionToken(passengerTk)) && firebaseUser) {
+      passengerTk = (await refreshSessionTokenFromFirebase('passenger').catch(() => null)) || passengerTk;
+    }
     if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
       try {
         const apiRes = await apiRequest<{ booking?: Booking }>('/api/passenger/bookings', {
@@ -915,7 +919,10 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     try {
       const cloudCancelPromise = cancelAvailableRideInFirestore(bookingIdToCancel).catch(() => false);
       let penaltyPkr = 0;
-      const passengerTk = getRoleToken('passenger');
+      let passengerTk = getRoleToken('passenger');
+      if (!isExpressBackendKnownOffline() && (!passengerTk || isLocalOnlySessionToken(passengerTk)) && firebaseUser) {
+        passengerTk = (await refreshSessionTokenFromFirebase('passenger').catch(() => null)) || passengerTk;
+      }
       if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
         try {
           const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(

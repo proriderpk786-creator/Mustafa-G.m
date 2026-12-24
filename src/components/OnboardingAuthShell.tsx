@@ -481,7 +481,7 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   const [editorialIdx, setEditorialIdx] = useState<number>(0);
   const [emailModalOpen, setEmailModalOpen] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [otpSheetSource, setOtpSheetSource] = useState<'phone' | 'whatsapp' | null>(null);
+  const [otpSheetSource, setOtpSheetSource] = useState<'phone' | null>(null);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
   const [transparentUrls, setTransparentUrls] = useState<Record<string, string>>({});
   const touchStartXRef = useRef<number | null>(null);
@@ -1771,26 +1771,6 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                   </button>
                 )}
 
-                {showPhoneOtp && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClearMessages();
-                      setOtpSheetSource('whatsapp');
-                    }}
-                    aria-label={tr(lang, 'Continue with WhatsApp', 'واٹس ایپ')}
-                    className="group flex flex-col items-center gap-1.5 cursor-pointer"
-                  >
-                    <span className="pr-no-recolor w-12 h-12 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white flex items-center justify-center shadow-xs group-active:scale-95 transition-all">
-                      <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6" aria-hidden="true">
-                        <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.78 14.08c-.24.68-1.42 1.3-1.97 1.38-.51.08-1.16.11-1.87-.12-.43-.14-.99-.32-1.7-.63-2.99-1.29-4.94-4.3-5.09-4.5-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.14 1.01 2.1 1.33 2.4 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.5.22.57.35.08.12.08.72-.16 1.4Z" />
-                      </svg>
-                    </span>
-                    <span className={`text-[11px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                      {tr(lang, 'WhatsApp', 'واٹس ایپ')}
-                    </span>
-                  </button>
-                )}
               </div>
             </>
           )}
@@ -2176,29 +2156,15 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
           >
             <div className="px-5 py-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                    otpSheetSource === 'whatsapp'
-                      ? 'bg-[#25D366]/15 text-[#16A34A]'
-                      : 'bg-[#FFB800]/15 text-[#D4A017]'
-                  }`}
-                >
-                  {otpSheetSource === 'whatsapp' ? (
-                    <MessageCircle className="w-5 h-5" />
-                  ) : (
-                    <Phone className="w-4 h-4" />
-                  )}
+                <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-[#FFB800]/15 text-[#D4A017]">
+                  <Phone className="w-4 h-4" />
                 </span>
                 <div>
                   <h3 className="font-display text-sm font-bold">
-                    {otpSheetSource === 'whatsapp'
-                      ? tr(lang, 'Continue with WhatsApp', 'واٹس ایپ کے ذریعے لاگ اِن')
-                      : tr(lang, 'Continue with Mobile (+92)', 'موبائل نمبر (+92) سے لاگ اِن')}
+                    {tr(lang, 'Continue with Mobile (+92)', 'موبائل نمبر (+92) سے لاگ اِن')}
                   </h3>
                   <p className="text-[11px] text-zinc-500">
-                    {otpSheetSource === 'whatsapp'
-                      ? tr(lang, 'Enter WhatsApp / mobile number for quick sign-in', 'فوری لاگ اِن کے لیے واٹس ایپ / موبائل نمبر درج کریں')
-                      : tr(lang, 'Enter your Pakistan mobile number to continue', 'جاری رکھنے کے لیے اپنا موبائل نمبر درج کریں')}
+                    {tr(lang, 'Enter your Pakistan mobile number for SMS OTP', 'SMS او ٹی پی کے لیے اپنا پاکستانی موبائل نمبر درج کریں')}
                   </p>
                 </div>
               </div>

@@ -444,6 +444,13 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
     return 'Sign-in is temporarily restricted on this web address. Please try Google or Email sign-in, or contact PRO RIDER support. (اس ویب ایڈریس پر لاگ اِن عارضی طور پر محدود ہے، براہِ کرم Google یا ای میل سے کوشش کریں)';
   }
   if (code === 'auth/operation-not-allowed') {
+    const rawLower = rawMessage.toLowerCase();
+    if (rawLower.includes('region') || rawLower.includes('sms unable to be sent')) {
+      console.warn(
+        '[PRO RIDER AI] Firebase SMS Region Policy blocked +92 SMS. Enable Pakistan (+92) under Firebase Console -> Authentication -> Settings -> SMS region policy.'
+      );
+      return 'SMS OTP for Pakistan (+92) is blocked by SMS Region Policy. Please sign in with Google or Email instead. (پاکستان +92 کے لیے SMS ریجن ابھی فائر بیس میں فعال نہیں، براہِ کرم Google یا Email سے لاگ اِن کریں)';
+    }
     return 'Mobile OTP sign-in is temporarily unavailable right now. Please sign in with Google or Email instead. (موبائل او ٹی پی لاگ اِن اس وقت بند ہے، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
   }
   if (code === 'auth/account-exists-with-different-credential') {
@@ -2069,14 +2076,27 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const freshContainer = document.createElement('div');
     freshContainer.id = recaptchaContainerId;
-    freshContainer.style.display = 'none';
+    freshContainer.style.cssText =
+      'position:fixed;bottom:0;right:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;';
     document.body.appendChild(freshContainer);
 
     const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
       size: 'invisible',
     });
     (window as any).__prRecaptchaVerifier = verifier;
-    return await signInWithPhoneNumber(auth, e164, verifier);
+    try {
+      return await signInWithPhoneNumber(auth, e164, verifier);
+    } catch (err) {
+      try {
+        verifier.clear();
+      } catch {
+        // ignore
+      }
+      if ((window as any).__prRecaptchaVerifier === verifier) {
+        (window as any).__prRecaptchaVerifier = undefined;
+      }
+      throw err;
+    }
   }, []);
 
   const confirmFirebasePhoneOtp = useCallback(

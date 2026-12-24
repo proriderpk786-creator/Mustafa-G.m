@@ -62,7 +62,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261223-v17';
+const SW_PURGE_VERSION = 'pr-sw-20261224-v18';
 
 sw.skipWaiting();
 clientsClaim();
@@ -179,14 +179,15 @@ sw.addEventListener('push', (event: SWPushEvent) => {
     silent: false,
     requireInteraction: urgent || isInAppCall,
     timestamp: Date.now(),
-    vibrate: isInAppCall
-      ? [800, 220, 800, 220, 800, 220, 800, 220, 800]
+    vibrate: isInAppCall || payload.bookingMode === 'go_now'
+      ? [850, 220, 850, 220, 850, 220, 850, 220, 850]
       : urgent
-      ? [600, 220, 600, 220, 600, 220, 600, 220, 600]
+      ? [600, 220, 600, 220, 600, 220, 600]
       : [250, 120, 250],
     data: {
       url: targetUrl,
       bookingId,
+      bookingMode: payload.bookingMode ? String(payload.bookingMode) : undefined,
       callType: payload.callType || 'ride_dispatch',
       isOfflineNotice: Boolean(payload.isOfflineNotice),
       callAlertEnabled: payload.callAlertEnabled !== false,
@@ -214,6 +215,7 @@ sw.addEventListener('push', (event: SWPushEvent) => {
             payload: {
               ...payload,
               bookingId,
+              bookingMode: payload.bookingMode ? String(payload.bookingMode) : undefined,
               title,
               body,
               url: targetUrl,

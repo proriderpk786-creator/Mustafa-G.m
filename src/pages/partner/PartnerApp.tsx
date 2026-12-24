@@ -562,6 +562,45 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const seenRequestIdsRef = useRef<Set<string> | null>(null);
   const requestsHydratedRef = useRef<boolean>(false);
   const seenCloudRideIdsRef = useRef<Set<string>>(new Set());
+  const cancelledRideIdsRef = useRef<Map<string, number>>(
+    (() => {
+      const m = new Map<string, number>();
+      try {
+        const raw = sessionStorage.getItem('pr_partner_cancelled_tombstones');
+        const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        const cutoff = Date.now() - 30 * 60 * 1000;
+        for (const [k, ts] of Object.entries(parsed || {})) {
+          if (k && Number(ts) > cutoff) m.set(k, Number(ts));
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+      return m;
+    })()
+  );
+  const markCancelledTombstone = useCallback((rideId: string | null | undefined) => {
+    const cleanId = String(rideId || '').trim();
+    if (!cleanId) return;
+    const now = Date.now();
+    const cutoff = now - 30 * 60 * 1000;
+    for (const [k, ts] of cancelledRideIdsRef.current.entries()) {
+      if (ts < cutoff) cancelledRideIdsRef.current.delete(k);
+    }
+    cancelledRideIdsRef.current.set(cleanId, now);
+    try {
+      const entries = Array.from(cancelledRideIdsRef.current.entries()).slice(-120);
+      sessionStorage.setItem('pr_partner_cancelled_tombstones', JSON.stringify(Object.fromEntries(entries)));
+    } catch {
+      // ignore
+    }
+  }, []);
+  const isRideCancelledOrPurged = useCallback((b: Booking | null | undefined, nowMs = Date.now()): boolean => {
+    if (!b?.id) return true;
+    if (cancelledRideIdsRef.current.has(b.id)) return true;
+    const st = String(b.status || '').toLowerCase();
+    if (st === 'cancelled' || st === 'completed') return true;
+    return isRidePurged(b, nowMs);
+  }, []);
   const lastCloudLocPushRef = useRef<number>(0);
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
@@ -1472,6 +1511,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           window.history.replaceState({}, '', cleanUrl);
         } else if (incomingId || params.get('rideId')) {
           const targetRideId = String(incomingId || params.get('rideId') || '').trim();
+          const urlTabParam = params.get('tab');
+          const urlSectionParam = params.get('section');
+          if (urlTabParam === 'trips') {
+            setTab('trips');
+            setRidesSection(urlSectionParam === 'trips' ? 'trips' : 'requests');
+          } else {
+            setTab('requests');
+          }
           if (targetRideId) {
             try {
               sessionStorage.setItem('pr_pending_open_ride_id', targetRideId);
@@ -1482,7 +1529,6 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               new CustomEvent('pr:open-partner-ride-details', { detail: { rideId: targetRideId } })
             );
           }
-          setTab('requests');
           if (adminCallAlertRef.current && adminRingMsRef.current > 0 && bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
           }
@@ -1536,12 +1582,59 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           [5, 10, 15, 20].includes(Number(payload.ringDurationSec))
             ? Number(payload.ringDurationSec) * 1000
             : adminRingMsRef.current || 10000;
+        const isPickAndDropPush = Boolean(payload.bookingMode && payload.bookingMode !== 'go_now');
         if (
           allowCall &&
           profileRef.current?.is_online === 1 &&
           profileRef.current?.instant_booking_enabled !== 0
         ) {
-          setTab('requests');
+          if (isPickAndDropPush) {
+            setTab('trips');
+            setRidesSection('requests');
+          } else {
+            setTab('requests');
+            if (payload.bookingId && durationMs > 0) {
+              const nowIso = new Date().toISOString();
+              const todayStr = nowIso.slice(0, 10);
+              const fallbackFare = Number(payload.proposedFarePkr || 400);
+              const pushRideNotice: Booking = {
+                id: String(payload.bookingId),
+                invoice_number: String(payload.bookingId),
+                booking_mode: 'go_now',
+                service_type: 'pick_and_drop',
+                passenger_id: '',
+                passenger_name: 'Passenger',
+                partner_id: null,
+                vehicle_category_id: profileRef.current?.vehicle_category_id || '',
+                pickup_address: String(payload.pickupAddress || 'Nearby Pickup'),
+                dropoff_address: String(payload.dropoffAddress || 'Destination'),
+                pickup_lat: profileRef.current?.current_lat || 33.6844,
+                pickup_lng: profileRef.current?.current_lng || 73.0479,
+                dropoff_lat: profileRef.current?.current_lat || 33.6844,
+                dropoff_lng: profileRef.current?.current_lng || 73.0479,
+                distance_km: Number(payload.distanceKm || 5),
+                duration_min: 15,
+                seats_requested: 1,
+                pickup_date: todayStr,
+                pickup_time: 'Now',
+                expected_dropoff_date: todayStr,
+                expected_dropoff_time: '',
+                actual_dropoff_time: null,
+                return_journey: 0,
+                package_id: null,
+                notes: '',
+                proposed_fare_pkr: fallbackFare,
+                agreed_fare_pkr: null,
+                total_bill_pkr: fallbackFare,
+                amount_paid_pkr: 0,
+                commission_pkr: 0,
+                status: 'searching',
+                payment_status: 'UNPAID',
+                created_at: nowIso,
+              };
+              setIncomingRideNotice(pushRideNotice);
+            }
+          }
           if (bellSoundRef.current !== 'muted' && durationMs > 0) {
             playRideBell(bellSoundRef.current, durationMs);
           }
@@ -1549,12 +1642,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         void loadAll();
       } else if (data.type === 'PR_NOTIFICATION_CLICKED') {
         let clickedRideId = String(data.bookingId || data.rideId || data.payload?.bookingId || '').trim();
-        if (!clickedRideId && typeof data.url === 'string') {
+        let targetTabFromUrl = '';
+        let targetSecFromUrl = '';
+        if (typeof data.url === 'string') {
           try {
             const parsedUrl = new URL(data.url, window.location.origin);
-            clickedRideId = String(
-              parsedUrl.searchParams.get('rideId') || parsedUrl.searchParams.get('incomingRide') || ''
-            ).trim();
+            if (!clickedRideId) {
+              clickedRideId = String(
+                parsedUrl.searchParams.get('rideId') || parsedUrl.searchParams.get('incomingRide') || ''
+              ).trim();
+            }
+            targetTabFromUrl = String(parsedUrl.searchParams.get('tab') || '').trim();
+            targetSecFromUrl = String(parsedUrl.searchParams.get('section') || '').trim();
           } catch {
             // ignore
           }
@@ -1569,7 +1668,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             new CustomEvent('pr:open-partner-ride-details', { detail: { rideId: clickedRideId } })
           );
         }
-        setTab('requests');
+        if (targetTabFromUrl === 'trips') {
+          setTab('trips');
+          setRidesSection(targetSecFromUrl === 'trips' ? 'trips' : 'requests');
+        } else {
+          setTab('requests');
+        }
         if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
           playRideBell(bellSoundRef.current, Math.max(4000, adminRingMsRef.current || 10000));
         }
@@ -1902,7 +2006,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         (b) =>
           ['searching', 'negotiating'].includes(b.status) &&
           !b.partner_id &&
-          !isRidePurged(b) &&
+          !isRideCancelledOrPurged(b) &&
           matchesMyCategory(b)
       );
     const cloudOpenIds = new Set(cloudOpenBookings.map((cb) => cb.id));
@@ -1923,7 +2027,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           r?.id &&
           ['searching', 'negotiating'].includes(r.status) &&
           !r.partner_id &&
-          !isRidePurged(r) &&
+          !isRideCancelledOrPurged(r) &&
           matchesMyCategory(r)
         ) {
           // Remove any ride that was synced via Firestore and is no longer open in Firestore
@@ -1941,14 +2045,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       );
     });
 
-    // Immediately dismiss incoming call notice if the ride was accepted, removed, or belongs to a different category
+    // Immediately dismiss incoming call notice if the ride was accepted, cancelled, removed, or belongs to a different category
     setIncomingRideNotice((prev) => {
       if (!prev) return null;
-      if (!matchesMyCategory(prev)) return null;
+      if (isRideCancelledOrPurged(prev) || !matchesMyCategory(prev)) {
+        stopRideBell();
+        return null;
+      }
       if (token.startsWith('pr_fb_') && ridesSyncReady && !cloudOpenIds.has(prev.id)) {
+        stopRideBell();
         return null;
       }
       if (seenCloudRideIdsRef.current.has(prev.id) && !cloudOpenIds.has(prev.id)) {
+        stopRideBell();
         return null;
       }
       return prev;
@@ -2197,6 +2306,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             setProfile(mergedExchProfile);
             setApproved(mergedExchProfile.verification_status === 'approved');
             writeStoredPartnerProfile(exchStorageUid, mergedExchProfile);
+            if (profileRef.current?.is_online === 1 || mergedExchProfile.is_online === 1) {
+              void apiRequest('/api/partner/availability', {
+                method: 'POST',
+                token: exch.token,
+                body: {
+                  isOnline: true,
+                  instantBookingEnabled: (profileRef.current?.instant_booking_enabled ?? mergedExchProfile.instant_booking_enabled) !== 0,
+                },
+              }).catch(() => {});
+            }
           }
           return;
         }
@@ -2223,6 +2342,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           minRequiredWalletPkr?: number;
           instantCommissionPct?: number;
           commissionDeductionMode?: string;
+          recentCancelledIds?: string[];
           requests: Booking[];
         }>('/api/partner/requests', { role: 'partner' }),
         apiRequest<{ trips: Booking[]; requestedRides?: Booking[]; isBusy?: boolean; chainedRide?: Booking | null }>('/api/partner/trips', { role: 'partner' }),
@@ -2300,6 +2420,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           allowUncategorizedForOpenPickAndDrop: true,
           partnerAcceptLowerCategories: resolvedPartnerProf?.accept_lower_categories !== 0,
         });
+      if (Array.isArray(reqRes?.recentCancelledIds)) {
+        for (const cancelledId of reqRes.recentCancelledIds) {
+          markCancelledTombstone(cancelledId);
+        }
+      }
       const apiRequestsList = Array.isArray(reqRes?.requests) ? reqRes.requests : [];
       const cloudBookings = availableRidesRef.current
         .map(mapAvailableRideToBooking)
@@ -2307,33 +2432,39 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           (cb) =>
             ['searching', 'negotiating'].includes(cb.status) &&
             !cb.partner_id &&
-            !isRidePurged(cb) &&
+            !isRideCancelledOrPurged(cb) &&
             matchesActiveCat(cb)
         );
       const mergedMap = new Map<string, Booking>();
       for (const b of apiRequestsList) {
-        if (b?.id && !isRidePurged(b) && matchesActiveCat(b)) mergedMap.set(b.id, b);
+        if (b?.id && !isRideCancelledOrPurged(b) && matchesActiveCat(b)) mergedMap.set(b.id, b);
       }
       for (const cb of cloudBookings) {
-        mergedMap.set(cb.id, cb);
+        if (cb?.id && !isRideCancelledOrPurged(cb) && matchesActiveCat(cb)) {
+          mergedMap.set(cb.id, cb);
+        }
       }
       setRequests(
         Array.from(mergedMap.values()).filter(
           (b) =>
             ['searching', 'negotiating'].includes(b.status) &&
             !b.partner_id &&
-            !isRidePurged(b) &&
+            !isRideCancelledOrPurged(b) &&
             matchesActiveCat(b)
         )
       );
       requestsHydratedRef.current = true;
 
-      // Auto-dismiss incoming ride popup if any driver accepts, ride expires, or category mismatches
+      // Auto-dismiss incoming ride popup if any driver accepts, passenger cancels, ride expires, or category mismatches
       setIncomingRideNotice((prev) => {
         if (!prev) return null;
-        if (isRidePurged(prev) || !matchesActiveCat(prev)) return null;
+        if (isRideCancelledOrPurged(prev) || !matchesActiveCat(prev)) {
+          stopRideBell();
+          return null;
+        }
         const current = mergedMap.get(prev.id);
         if (!current || current.partner_id || !['searching', 'negotiating'].includes(current.status)) {
+          stopRideBell();
           return null;
         }
         return current;
@@ -3090,13 +3221,41 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         );
       }
     } else if (
-      event === 'booking:updated' &&
-      data?.bookingId &&
-      (data?.taken || ['confirmed', 'on_the_way', 'arrived', 'started', 'completed', 'cancelled'].includes(data?.status)) &&
-      data?.partnerId !== userRef.current?.id
+      event === 'booking:cancelled' ||
+      (event === 'booking:updated' &&
+        (String(data?.status || '').toLowerCase() === 'cancelled' ||
+          data?.deleted === true ||
+          ((data?.bookingId || data?.id) &&
+            (data?.taken || ['confirmed', 'on_the_way', 'arrived', 'started', 'completed'].includes(data?.status)) &&
+            data?.partnerId !== userRef.current?.id)))
     ) {
-      setRequests((prev) => prev.filter((r) => r.id !== data.bookingId));
-      setIncomingRideNotice((prev) => (prev && prev.id === data.bookingId ? null : prev));
+      const targetId = String(data?.bookingId || data?.id || '').trim();
+      const statusLower = String(data?.status || '').toLowerCase();
+      if (targetId) {
+        if (event === 'booking:cancelled' || statusLower === 'cancelled' || data?.deleted === true) {
+          markCancelledTombstone(targetId);
+          window.dispatchEvent(
+            new CustomEvent('pr:partner-ride-cancelled', {
+              detail: { bookingId: targetId, status: 'cancelled' },
+            })
+          );
+        }
+        setRequests((prev) => prev.filter((r) => r.id !== targetId));
+        setIncomingRideNotice((prev) => {
+          if (prev && prev.id === targetId) {
+            stopRideBell();
+            return null;
+          }
+          return prev;
+        });
+        if (statusLower === 'cancelled' || data?.deleted === true) {
+          setTrips((prev) =>
+            prev.map((tItem) =>
+              tItem.id === targetId ? { ...tItem, status: 'cancelled' } : tItem
+            )
+          );
+        }
+      }
     } else if (event === 'booking:monthly_approved' || event === 'booking:monthly_unlocked') {
       if (bellSoundRef.current !== 'muted') {
         playNotificationBell(bellSoundRef.current, 3);
@@ -3139,6 +3298,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       [
         'booking:priority',
         'booking:created',
+        'booking:cancelled',
         'booking:offer',
         'booking:updated',
         'booking:monthly_approved',
@@ -3153,7 +3313,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
   });
 
-  // Auto-sync missed rides & presence immediately when WebSocket reconnects + fallback 12s poll when WS is not open
+  // Auto-sync missed rides & presence immediately when WebSocket reconnects + fallback 6s poll when WS is not open
   useEffect(() => {
     if (!token) return;
     const onWsStatus = (ev: Event) => {
@@ -3170,7 +3330,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       if (isLocalOnlySessionToken(token)) return;
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
       void loadAll();
-    }, 12_000);
+    }, 6_000);
 
     return () => {
       window.removeEventListener('pr:ws-status', onWsStatus);

@@ -104,6 +104,7 @@ import {
   isLocalOnlySessionToken,
   isNotFoundOrOfflineError,
   isSessionRejectedError,
+  refreshSessionTokenFromFirebase,
 } from '../../utils/api';
 import {
   getCurrentGpsPosition,
@@ -1522,7 +1523,15 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       : trimmedNotes;
     const priorityCaptainId = selectedRouteSeatContext?.partnerId || qrDriverBio?.id;
     try {
-      const passengerTkForBooking = getRoleToken('passenger');
+      let passengerTkForBooking = getRoleToken('passenger');
+      if (
+        !isExpressBackendKnownOffline() &&
+        (!passengerTkForBooking || isLocalOnlySessionToken(passengerTkForBooking)) &&
+        firebaseUser
+      ) {
+        passengerTkForBooking =
+          (await refreshSessionTokenFromFirebase('passenger').catch(() => null)) || passengerTkForBooking;
+      }
       if (
         isExpressBackendKnownOffline() ||
         isLocalOnlySessionToken(passengerTkForBooking) ||
@@ -2046,7 +2055,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       // 2. Sync cancellation to Firestore in parallel with Railway backend (if online)
       const cloudCancelPromise = cancelAvailableRideInFirestore(bookingToCancel.id).catch(() => false);
       let penaltyPkr = 0;
-      const passengerTk = getRoleToken('passenger');
+      let passengerTk = getRoleToken('passenger');
+      if (!isExpressBackendKnownOffline() && (!passengerTk || isLocalOnlySessionToken(passengerTk)) && firebaseUser) {
+        passengerTk = (await refreshSessionTokenFromFirebase('passenger').catch(() => null)) || passengerTk;
+      }
       if (!isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
         try {
           const res = await apiRequest<{ cancelled?: boolean; penaltyPkr?: number }>(

@@ -48,6 +48,18 @@ export function isPartnerSocketOpen(userId: string): boolean {
   return false;
 }
 
+export function getConnectedPartnerIds(): string[] {
+  const partnerSockets = clientsByRole.get('partner');
+  if (!partnerSockets || partnerSockets.size === 0) return [];
+  const ids = new Set<string>();
+  for (const c of partnerSockets) {
+    if (c.ws.readyState === WebSocket.OPEN && c.userId) {
+      ids.add(c.userId);
+    }
+  }
+  return Array.from(ids);
+}
+
 const clients = new Set<ConnectedClient>();
 const clientsByUser = new Map<string, Set<ConnectedClient>>();
 const clientsByRole = new Map<UserRole, Set<ConnectedClient>>([

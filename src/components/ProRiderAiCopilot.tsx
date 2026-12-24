@@ -442,6 +442,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const orbWave2Ref = useRef<HTMLSpanElement | null>(null);
   const orbMouthGlowRef = useRef<HTMLSpanElement | null>(null);
   const voiceRafRef = useRef<number | null>(null);
+  const awaitingOpeningTurnDoneRef = useRef<boolean>(false);
+  const openingGreetingGuardUntilRef = useRef<number>(0);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('prorider-live-voice-state', { detail: { state: voiceState } }));
@@ -591,6 +593,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   };
 
   const stopLiveVoice = () => {
+    awaitingOpeningTurnDoneRef.current = false;
+    openingGreetingGuardUntilRef.current = 0;
     clearVoiceConnectTimer();
     stopPlaybackQueue();
     processorRef.current?.disconnect();
@@ -707,7 +711,16 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Microphone access is unavailable in this browser.');
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      awaitingOpeningTurnDoneRef.current = false;
+      openingGreetingGuardUntilRef.current = 0;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       micStreamRef.current = stream;
 
       const playCtx = ensurePlaybackContext(false);
@@ -775,23 +788,40 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 lang === 'ur'
                   ? persona === 'partner'
                     ? greetName
-                      ? `ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم ${greetName} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل میں آپ کی کیا مدد کروں؟" پھر فوراً سنیں۔`
-                      : 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم کیپٹن! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتی ہوں؟" پھر فوراً سنیں۔'
+                      ? `ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم ${greetName} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل میں آپ کی کیا مدد کروں؟" اور اس کے بعد خاموشی سے ڈرائیور کی بات سنیں۔ جب تک ڈرائیور خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔`
+                      : 'ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم کیپٹن! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے ڈرائیور کی بات سنیں۔ جب تک ڈرائیور خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔'
                     : greetName
-                    ? `ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم ${greetName}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟" پھر فوراً سنیں۔`
-                    : 'ابھی فوراً ایک مختصر اور خوش اخلاق سلام کے ساتھ آغاز کریں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آج آپ کی کیا مدد کر سکتی ہوں؟" پھر فوراً سنیں۔'
+                    ? `ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم ${greetName}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟" اور اس کے بعد خاموشی سے مسافر کی بات سنیں۔ جب تک مسافر خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔`
+                    : 'ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آج آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے مسافر کی بات سنیں۔ جب تک مسافر خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔'
                   : persona === 'partner'
                   ? greetName
-                    ? `Greet the driver captain warmly by name right now before they speak: "Assalam-o-Alaikum Captain ${greetName}! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" and then listen for their reply.`
-                    : 'Greet the driver captain immediately right now in a warm, natural voice before they speak: "Assalam-o-Alaikum Captain! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" and then listen for their reply.'
+                    ? `Greet the driver captain ONCE right now: "Assalam-o-Alaikum Captain ${greetName}! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" Then listen quietly. NEVER say Wa Alaikum Assalam unless the driver actually says Assalam-o-Alaikum back to you.`
+                    : 'Greet the driver captain ONCE right now: "Assalam-o-Alaikum Captain! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" Then listen quietly. NEVER say Wa Alaikum Assalam unless the driver actually says Assalam-o-Alaikum back to you.'
                   : greetName
-                  ? `Greet the passenger warmly by name right now before they speak: "Assalam-o-Alaikum ${greetName}! Welcome to PRO RIDER AI. How can I help with your ride today?" and then listen for their reply.`
-                  : 'Greet the passenger immediately right now in a warm, natural voice before they speak: "Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help with your ride today?" and then listen for their reply.';
+                  ? `Greet the passenger ONCE right now: "Assalam-o-Alaikum ${greetName}! Welcome to PRO RIDER AI. How can I help with your ride today?" Then listen quietly. NEVER say Wa Alaikum Assalam unless the passenger actually says Assalam-o-Alaikum back to you.`
+                  : 'Greet the passenger ONCE right now: "Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help with your ride today?" Then listen quietly. NEVER say Wa Alaikum Assalam unless the passenger actually says Assalam-o-Alaikum back to you.';
+              // Shield mic during initial greeting playback so speaker echo of "Assalam-o-Alaikum" never loops back into Gemini
+              awaitingOpeningTurnDoneRef.current = true;
+              openingGreetingGuardUntilRef.current = Date.now() + 8000;
               ws.send(JSON.stringify({ type: 'text', text: greetInstruction }));
             }
           } else if (msg.type === 'audio' && msg.data) {
             enqueuePcm24kAudio(msg.data);
+            if (awaitingOpeningTurnDoneRef.current) {
+              const playCtx = playCtxRef.current;
+              const remMs = playCtx ? Math.max(0, (nextStartTimeRef.current - playCtx.currentTime) * 1000) : 1200;
+              openingGreetingGuardUntilRef.current = Math.min(Date.now() + 8000, Date.now() + remMs + 550);
+            }
+          } else if (msg.type === 'turnComplete') {
+            if (awaitingOpeningTurnDoneRef.current) {
+              awaitingOpeningTurnDoneRef.current = false;
+              const playCtx = playCtxRef.current;
+              const remMs = playCtx ? Math.max(0, (nextStartTimeRef.current - playCtx.currentTime) * 1000) : 0;
+              openingGreetingGuardUntilRef.current = Date.now() + Math.min(4000, remMs + 450);
+            }
           } else if (msg.type === 'interrupted') {
+            awaitingOpeningTurnDoneRef.current = false;
+            openingGreetingGuardUntilRef.current = 0;
             stopPlaybackQueue();
           } else if (msg.type === 'toolCall' && Array.isArray(msg.calls)) {
             void (async () => {
@@ -956,13 +986,17 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
       processor.onaudioprocess = (ev) => {
         if (ws.readyState !== WebSocket.OPEN) return;
+        if (Date.now() < openingGreetingGuardUntilRef.current) return;
         const channelData = ev.inputBuffer.getChannelData(0);
         const pcm16 = downsampleTo16kInt16(channelData, micCtx.sampleRate);
         ws.send(JSON.stringify({ type: 'audio', data: arrayBufferToBase64(pcm16.buffer as ArrayBuffer) }));
       };
 
+      const silentSink = micCtx.createGain();
+      silentSink.gain.value = 0;
       source.connect(processor);
-      processor.connect(micCtx.destination);
+      processor.connect(silentSink);
+      silentSink.connect(micCtx.destination);
     } catch (err: any) {
       setVoiceError(err?.message || 'Could not start microphone stream.');
       stopLiveVoice();

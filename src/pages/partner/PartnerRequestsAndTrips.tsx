@@ -751,15 +751,42 @@ export const PartnerRequestsView: React.FC<{
     }
   }, [driverGps]);
 
-  // Dismiss incoming call overlay if another driver accepts or ride is no longer searching
+  // Dismiss incoming call overlay & ride detail sheet if another driver accepts, passenger cancels, or ride is no longer searching
   useEffect(() => {
-    if (!negotiationRide) return;
-    const match = requests.find((r) => r.id === negotiationRide.id);
-    if (!match || match.partner_id || !['searching', 'negotiating'].includes(match.status)) {
-      setNegotiationRide(null);
-      onDismissIncomingNotice?.();
+    const onRideCancelled = (ev: Event) => {
+      const cancelledId = String((ev as CustomEvent<{ bookingId?: string }>).detail?.bookingId || '').trim();
+      if (!cancelledId) return;
+      if (negotiationRide?.id === cancelledId) {
+        stopRideBell();
+        setNegotiationRide(null);
+        onDismissIncomingNotice?.();
+      }
+      if (detailsRequest?.id === cancelledId) {
+        stopRideBell();
+        setDetailsRequest(null);
+        toast.info(tr(lang, 'Passenger cancelled this ride request.', 'مسافر نے یہ رائیڈ منسوخ کر دی ہے۔'));
+      }
+    };
+    window.addEventListener('pr:partner-ride-cancelled', onRideCancelled);
+    return () => window.removeEventListener('pr:partner-ride-cancelled', onRideCancelled);
+  }, [negotiationRide?.id, detailsRequest?.id, onDismissIncomingNotice, lang, toast]);
+
+  useEffect(() => {
+    if (negotiationRide) {
+      const match = requests.find((r) => r.id === negotiationRide.id);
+      if (!match || match.partner_id || !['searching', 'negotiating'].includes(match.status)) {
+        stopRideBell();
+        setNegotiationRide(null);
+        onDismissIncomingNotice?.();
+      }
     }
-  }, [requests, negotiationRide?.id, onDismissIncomingNotice]);
+    if (detailsRequest) {
+      const match = requests.find((r) => r.id === detailsRequest.id);
+      if (!match || match.partner_id || !['searching', 'negotiating'].includes(match.status)) {
+        setDetailsRequest(null);
+      }
+    }
+  }, [requests, negotiationRide?.id, detailsRequest?.id, onDismissIncomingNotice]);
 
   // Continually update driver GPS and push to server + Firestore during active instant trip (battery-safe throttled)
   useEffect(() => {
@@ -2276,6 +2303,63 @@ export const PartnerRequestsView: React.FC<{
         </div>
       )}
 
+      {/* Online Driver Background Call Alert Prompt (shown only when Online without OS Push permission) */}
+      {feedScope === 'instant_only' && profile.is_online === 1 && !pushPermGranted && (
+        <div
+          className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs ${
+            isDark
+              ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+              : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 font-bold min-w-0">
+            <BellRing className="w-4 h-4 text-emerald-600 shrink-0 animate-pulse" />
+            <span className="truncate">
+              {tr(
+                lang,
+                'Allow notifications so ride calls reach you even outside the app.',
+                'ایپ سے باہر ہونے پر بھی رائیڈ کال پانے کے لیے نوٹیفکیشن آن کریں۔'
+              )}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              unlockRideBellAudio();
+              const perm = await requestAppPermission('notifications', 'partner');
+              if (perm === 'granted') {
+                setPushPermGranted(true);
+                await subscribeBrowserWebPush({
+                  userId: profile.user_id,
+                  role: 'partner',
+                  lat: profile.current_lat ?? driverGps?.lat ?? null,
+                  lng: profile.current_lng ?? driverGps?.lng ?? null,
+                  city: profile.operating_city || 'Islamabad',
+                  vehicleCategoryId: profile.vehicle_category_id || '',
+                  vehicleName: profile.vehicle_name || '',
+                  isOnline: true,
+                  isLoggedIn: true,
+                });
+                toast.success(
+                  tr(lang, 'Background ride calls enabled!', 'بیک گراؤنڈ رائیڈ کالز فعال ہو گئیں!')
+                );
+              } else {
+                toast.info(
+                  tr(
+                    lang,
+                    'Please allow Notifications in your browser site settings.',
+                    'براہِ کرم براؤزر سیٹنگز سے نوٹیفکیشن کی اجازت دیں۔'
+                  )
+                );
+              }
+            }}
+            className="pr-no-recolor px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {tr(lang, 'Enable Alerts', 'آن کریں')}
+          </button>
+        </div>
+      )}
+
       {/* 2. Live Ride Requests Header */}
       <div className="space-y-2.5">
         <div className={`flex items-center justify-between gap-2 px-1 pb-2 border-b ${isDark ? 'border-white/10' : 'border-zinc-200/80'}`}>
@@ -2651,10 +2735,10 @@ export const PartnerRequestsView: React.FC<{
                             setDetailsRequest(ride);
                           }
                         }}
-                        className={`pr-no-3d pr-pop-btn relative rounded-[1.8rem] border p-3.5 sm:p-4 space-y-3 cursor-pointer select-none transition-all hover:border-[#F4C430] ${
+                        className={`pr-no-3d pr-pop-btn relative rounded-[1.75rem] border-[1.5px] p-3.5 sm:p-4 space-y-3 cursor-pointer select-none transition-all hover:border-[#F4C430] ${
                           isDark
-                            ? 'bg-gradient-to-b from-[#161924] to-[#0D1017] border-[#D4A017]/45 text-white shadow-[0_16px_38px_-14px_rgba(0,0,0,0.75)]'
-                            : 'bg-white border-[#D4A017]/45 text-[#0D0D10] shadow-[0_14px_34px_-14px_rgba(13,27,42,0.16)]'
+                            ? 'bg-gradient-to-b from-[#171A26] to-[#0D1018] border-[#D4A017]/50 text-white shadow-[0_14px_34px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.04]'
+                            : 'bg-white border-[#D4A017]/55 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(13,27,42,0.14),0_2px_8px_-2px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.03]'
                         }`}
                       >
                         {/* Top Telemetry Strip: Category + Live Rs/km Profitability Yield + Seats */}
@@ -2795,10 +2879,10 @@ export const PartnerRequestsView: React.FC<{
                           }
                         }}
                         style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                        className={`pr-no-3d pr-pop-btn relative rounded-[1.5rem] border px-3.5 py-3.5 sm:px-4 sm:py-4 space-y-2.5 cursor-pointer select-none transition-all hover:border-[#D4A017]/60 ${
+                        className={`pr-no-3d pr-pop-btn relative rounded-[1.55rem] border-[1.5px] px-3.5 py-3.5 sm:px-4 sm:py-4 space-y-2.5 cursor-pointer select-none transition-all hover:border-[#D4A017]/75 ${
                           isDark
-                            ? 'bg-[#12141B] border-white/10 text-white shadow-[0_10px_24px_-12px_rgba(0,0,0,0.45)]'
-                            : 'bg-white border-zinc-200/80 text-[#0D0D10] shadow-[0_8px_22px_-12px_rgba(15,23,42,0.08)]'
+                            ? 'bg-[#141720] border-white/15 text-white shadow-[0_12px_28px_-10px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.04]'
+                            : 'bg-white border-zinc-200 text-[#0D0D10] shadow-[0_10px_24px_-10px_rgba(15,23,42,0.12),0_2px_6px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]'
                         }`}
                       >
                         {/* Airy Single-Line Subtle Meta Strip */}
@@ -2928,10 +3012,10 @@ export const PartnerRequestsView: React.FC<{
                         }
                       }}
                       style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                      className={`pr-no-3d pr-pop-btn relative rounded-[1.6rem] border overflow-hidden cursor-pointer select-none transition-all hover:border-[#D4A017]/65 ${
+                      className={`pr-no-3d pr-pop-btn relative rounded-[1.6rem] border-[1.5px] overflow-hidden cursor-pointer select-none transition-all hover:border-[#D4A017]/75 ${
                         isDark
-                          ? 'bg-[#12141C] border-white/12 text-white shadow-[0_14px_32px_-12px_rgba(0,0,0,0.55)]'
-                          : 'bg-white border-zinc-200/85 text-[#0D0D10] shadow-[0_12px_28px_-14px_rgba(15,23,42,0.12)]'
+                          ? 'bg-[#141722] border-white/15 text-white shadow-[0_14px_32px_-10px_rgba(0,0,0,0.7)] ring-1 ring-white/[0.04]'
+                          : 'bg-white border-zinc-200 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(15,23,42,0.13),0_2px_8px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]'
                       }`}
                     >
                       <div className="flex items-stretch">
