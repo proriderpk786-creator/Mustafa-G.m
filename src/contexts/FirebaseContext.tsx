@@ -440,8 +440,11 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
     console.warn(`[PRO RIDER AI] Auth (${providerName}):`, code || rawMessage);
   }
 
-  if (code === 'auth/unauthorized-domain') {
-    return 'Sign-in is temporarily restricted on this web address. Please try Google or Email sign-in, or contact PRO RIDER support. (اس ویب ایڈریس پر لاگ اِن عارضی طور پر محدود ہے، براہِ کرم Google یا ای میل سے کوشش کریں)';
+  if (code === 'auth/unauthorized-domain' || code === 'auth/app-not-authorized') {
+    return 'Phone OTP is not authorized on this domain yet. Add this domain to Firebase Console Authorized Domains or use Google / Email sign-in. (فائر بیس میں یہ ویب ڈومین شامل نہیں، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
+  }
+  if (code === 'auth/invalid-app-credential' || code === 'auth/missing-app-credential') {
+    return 'reCAPTCHA app verification failed for SMS OTP. Refresh the page or sign in with Google / Email. (موبائل او ٹی پی سیکیورٹی تصدیق مکمل نہیں ہو سکی، صفحہ ریفریش کریں یا Google استعمال کریں)';
   }
   if (code === 'auth/operation-not-allowed') {
     const rawLower = rawMessage.toLowerCase();
@@ -2076,8 +2079,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const freshContainer = document.createElement('div');
     freshContainer.id = recaptchaContainerId;
-    freshContainer.style.cssText =
-      'position:fixed;bottom:0;right:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;';
+    freshContainer.style.cssText = 'position:fixed;bottom:8px;right:8px;z-index:99999;';
     document.body.appendChild(freshContainer);
 
     const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
@@ -2860,8 +2862,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const cleanId = sanitizeId(String(booking?.id || `BK-${Date.now()}`)).slice(0, 64);
       const path = `available_rides/${cleanId}`;
 
-      // Guard against duplicate/concurrent publish calls for the same ride ID
-      if (availableRidesRef.current.some((r) => r.id === cleanId)) {
+      // Guard against duplicate/concurrent publish calls owned by the current user
+      if (availableRidesRef.current.some((r) => r.id === cleanId && r.passengerId === activeUser.uid)) {
         return { ok: true };
       }
       if (publishingRideIdsRef.current.has(cleanId)) {

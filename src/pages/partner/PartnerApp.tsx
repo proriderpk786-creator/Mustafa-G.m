@@ -2478,7 +2478,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
       for (const cb of cloudBookings) {
         if (cb?.id && !isRideCancelledOrPurged(cb) && matchesActiveCat(cb)) {
-          mergedMap.set(cb.id, cb);
+          const existing = mergedMap.get(cb.id);
+          if (existing) {
+            mergedMap.set(cb.id, {
+              ...cb,
+              ...existing,
+              status:
+                existing.status === 'negotiating' || cb.status === 'negotiating'
+                  ? 'negotiating'
+                  : existing.status || cb.status,
+              proposed_fare_pkr: existing.proposed_fare_pkr || cb.proposed_fare_pkr,
+              my_offers: existing.my_offers,
+              my_application: existing.my_application,
+              offers: Array.isArray(existing.offers) && existing.offers.length > 0 ? existing.offers : cb.offers,
+              total_applicants_count: existing.total_applicants_count ?? cb.total_applicants_count,
+              is_priority_for_me: existing.is_priority_for_me ?? cb.is_priority_for_me,
+            });
+          } else {
+            mergedMap.set(cb.id, cb);
+          }
         }
       }
       setRequests(
@@ -2891,7 +2909,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (tItem.booking_mode === 'go_now') {
           if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
           const refMs = parseBookingCreatedMs(tItem.created_at);
-          if (Number.isFinite(refMs) && nowTripCheckMs - refMs > 6 * 60 * 60 * 1000) return false;
+          const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+          if (Number.isFinite(refMs) && nowTripCheckMs - refMs > maxAgeMs) return false;
           return true;
         }
         // Scheduled/Monthly rides only block instant calls while driver is actively driving them on the road
@@ -3409,12 +3428,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         const nowPresMs = Date.now();
         const hasActiveTrip = (tripsRef.current || []).some((tItem) => {
           const st = String(tItem.status || '').toLowerCase();
-          if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
           if (tItem.booking_mode === 'go_now') {
+            if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
             const refMs = parseBookingCreatedMs(tItem.created_at);
-            if (Number.isFinite(refMs) && nowPresMs - refMs > 6 * 60 * 60 * 1000) return false;
+            const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+            if (Number.isFinite(refMs) && nowPresMs - refMs > maxAgeMs) return false;
+            return true;
           }
-          return true;
+          return ['on_the_way', 'arrived', 'started'].includes(st);
         });
         void syncWebPushDeviceState({
           role: 'partner',
@@ -3478,9 +3499,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const prof = profileRef.current;
       const usr = userRef.current;
       if (!prof || prof.is_online !== 1) return;
-      const hasActiveTrip = (tripsRef.current || []).some((tItem) =>
-        ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
-      );
+      const nowHeartbeatMs = Date.now();
+      const hasActiveTrip = (tripsRef.current || []).some((tItem) => {
+        const st = String(tItem.status || '').toLowerCase();
+        if (tItem.booking_mode === 'go_now') {
+          if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+          const refMs = parseBookingCreatedMs(tItem.created_at);
+          const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+          if (Number.isFinite(refMs) && nowHeartbeatMs - refMs > maxAgeMs) return false;
+          return true;
+        }
+        return ['on_the_way', 'arrived', 'started'].includes(st);
+      });
       const [cityLat, cityLng] = resolveCityFallback(prof.operating_city || usr?.city);
       const lat =
         Number.isFinite(Number(prof.current_lat)) && Math.abs(Number(prof.current_lat)) > 0.01
@@ -4642,7 +4672,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 safeTrips.some((tItem) => {
                   const st = String(tItem.status || '').toLowerCase();
                   if (tItem.booking_mode === 'go_now') {
-                    return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(st);
+                    if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+                    const refMs = parseBookingCreatedMs(tItem.created_at);
+                    const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+                    if (Number.isFinite(refMs) && Date.now() - refMs > maxAgeMs) return false;
+                    return true;
                   }
                   return ['on_the_way', 'arrived', 'started'].includes(st);
                 })
@@ -4679,11 +4713,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   tItem.booking_mode === 'schedule' &&
                   ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
               )}
-              activeInstantTrips={safeTrips.filter(
-                (tItem) =>
-                  tItem.booking_mode === 'go_now' &&
-                  ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
-              )}
+              activeInstantTrips={safeTrips.filter((tItem) => {
+                if (tItem.booking_mode !== 'go_now') return false;
+                const st = String(tItem.status || '').toLowerCase();
+                if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+                const refMs = parseBookingCreatedMs(tItem.created_at);
+                const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+                return !Number.isFinite(refMs) || Date.now() - refMs <= maxAgeMs;
+              })}
               callAlertEnabled={adminCallAlertEnabled}
               driverRingDurationSec={adminRingSec}
               walletBalancePkr={earnings.availableBalancePkr}
@@ -4811,7 +4848,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     safeTrips.some((tItem) => {
                       const st = String(tItem.status || '').toLowerCase();
                       if (tItem.booking_mode === 'go_now') {
-                        return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(st);
+                        if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+                        const refMs = parseBookingCreatedMs(tItem.created_at);
+                        const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+                        if (Number.isFinite(refMs) && Date.now() - refMs > maxAgeMs) return false;
+                        return true;
                       }
                       return ['on_the_way', 'arrived', 'started'].includes(st);
                     })
@@ -4848,11 +4889,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       tItem.booking_mode === 'schedule' &&
                       ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
                   )}
-                  activeInstantTrips={safeTrips.filter(
-                    (tItem) =>
-                      tItem.booking_mode === 'go_now' &&
-                      ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
-                  )}
+                  activeInstantTrips={safeTrips.filter((tItem) => {
+                    if (tItem.booking_mode !== 'go_now') return false;
+                    const st = String(tItem.status || '').toLowerCase();
+                    if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
+                    const refMs = parseBookingCreatedMs(tItem.created_at);
+                    const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+                    return !Number.isFinite(refMs) || Date.now() - refMs <= maxAgeMs;
+                  })}
                   callAlertEnabled={adminCallAlertEnabled}
                   driverRingDurationSec={adminRingSec}
                   walletBalancePkr={earnings.availableBalancePkr}
@@ -5213,7 +5257,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             if (tItem.booking_mode === 'go_now') {
               if (!['confirmed', 'on_the_way', 'arrived', 'started'].includes(st)) return false;
               const refMs = parseBookingCreatedMs(tItem.created_at);
-              if (Number.isFinite(refMs) && Date.now() - refMs > 6 * 60 * 60 * 1000) return false;
+              const maxAgeMs = st === 'confirmed' ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+              if (Number.isFinite(refMs) && Date.now() - refMs > maxAgeMs) return false;
               return true;
             }
             return ['on_the_way', 'arrived', 'started'].includes(st);

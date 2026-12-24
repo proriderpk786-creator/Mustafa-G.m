@@ -148,7 +148,9 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       setCloudSyncWarning(null);
       return;
     }
-    const alreadyInCloud = availableRides.some((r) => r.id === rideId);
+    const alreadyInCloud = availableRides.some(
+      (r) => r.id === rideId && (!firebaseUser?.uid || r.passengerId === firebaseUser.uid)
+    );
     if (alreadyInCloud) {
       setCloudSyncWarning(null);
       return;
@@ -438,9 +440,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
 
   useEffect(() => {
     const syncInterval = setInterval(() => {
-      if (isExpressBackendKnownOffline()) return;
       void onRefreshBookings();
-    }, 3000);
+    }, 3500);
     return () => clearInterval(syncInterval);
   }, [onRefreshBookings]);
 
@@ -977,12 +978,24 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
 
               <div className="min-w-0">
                 <h3 className="font-display text-[14px] sm:text-[15px] font-extrabold tracking-tight leading-tight truncate">
-                  {isTimedOut
+                  {incomingOffers.length > 0
+                    ? tr(
+                        lang,
+                        `${incomingOffers.length} Captain Offer${incomingOffers.length > 1 ? 's' : ''} Received!`,
+                        `کیپٹن کی ${incomingOffers.length} آفر آ گئی!`
+                      )
+                    : isTimedOut
                     ? tr(lang, '2:00 Min Search Complete', '2 منٹ کی تلاش مکمل ہو گئی')
                     : tr(lang, 'Searching Nearby Captains...', 'قریبی کیپٹنز تلاش کیے جا رہے ہیں...')}
                 </h3>
                 <p className={`text-[11px] leading-snug truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                  {isTimedOut
+                  {incomingOffers.length > 0
+                    ? tr(
+                        lang,
+                        'Tap "Accept Captain" on the card above to confirm your ride.',
+                        'رائیڈ شروع کرنے کے لیے اوپر کارڈ پر "کیپٹن قبول کریں" دبائیں۔'
+                      )
+                    : isTimedOut
                     ? tr(lang, 'Extend timer, boost fare, or cancel ride.', 'وقت بڑھائیں، کرایہ بڑھائیں یا رائیڈ کینسل کریں۔')
                     : currentPhrase}
                 </p>

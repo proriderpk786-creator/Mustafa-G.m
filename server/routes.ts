@@ -150,7 +150,8 @@ function getPartnerActiveTrip(partnerId: string): any | null {
         `SELECT * FROM bookings
          WHERE partner_id = ?
            AND (
-             (booking_mode = 'go_now' AND status IN ('confirmed', 'on_the_way', 'arrived', 'started') AND datetime(created_at) > datetime('now', '-6 hours'))
+             (booking_mode = 'go_now' AND status IN ('on_the_way', 'arrived', 'started') AND datetime(created_at) > datetime('now', '-6 hours'))
+             OR (booking_mode = 'go_now' AND status = 'confirmed' AND datetime(created_at) > datetime('now', '-60 minutes'))
              OR (booking_mode != 'go_now' AND status IN ('on_the_way', 'arrived', 'started'))
            )
          ORDER BY updated_at DESC LIMIT 1`
@@ -2986,16 +2987,6 @@ export function registerAppRoutes(app: Express) {
 
     const myRole = req.auth!.role;
     const myId = req.auth!.sub;
-    const oppositeRole = myRole === 'partner' ? 'passenger' : 'partner';
-
-    const crossConflict =
-      oppositeRole && myRole !== 'admin' ? findUserByNormalizedPhone(oppositeRole, cleanPhone) : null;
-    if (crossConflict && crossConflict.id !== myId) {
-      res.status(409).json({
-        error: `This mobile number is already registered on a ${oppositeRole} account.`,
-      });
-      return;
-    }
 
     const sameRoleConflict = findUserByNormalizedPhone(myRole, cleanPhone);
     if (sameRoleConflict && sameRoleConflict.id !== myId) {
@@ -5846,18 +5837,18 @@ export function registerAppRoutes(app: Express) {
       res.status(403).json({ error: 'Your Pro Partner verification is not active. Please contact Admin.' });
       return;
     }
-    if (profile.verification_status !== 'approved') {
-      if (req.body?.cloudApproved === true) {
-        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
-      } else {
-        res.status(403).json({ error: 'Document verification approval by Super Admin is required before accepting rides.' });
-        return;
-      }
-    }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
     if (!booking) {
       res.status(404).json({ error: 'Booking not found on server.', code: 'BOOKING_NOT_FOUND' });
       return;
+    }
+    if (profile.verification_status !== 'approved') {
+      if (req.body?.cloudApproved === true || booking.booking_mode === 'go_now') {
+        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
+      } else {
+        res.status(403).json({ error: 'Document verification approval by Super Admin is required before accepting monthly rides.' });
+        return;
+      }
     }
     if (!['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
       res.status(409).json({ error: 'This request is no longer available or already confirmed by another driver.' });
@@ -6059,18 +6050,18 @@ export function registerAppRoutes(app: Express) {
       res.status(403).json({ error: 'Your Pro Partner account is not eligible to send offers.' });
       return;
     }
-    if (profile.verification_status !== 'approved') {
-      if (req.body?.cloudApproved === true) {
-        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
-      } else {
-        res.status(403).json({ error: 'Document verification approval is required before sending fare offers.' });
-        return;
-      }
-    }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(req.params.id) as any;
     if (!booking || !['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
       res.status(409).json({ error: 'This booking is no longer open for offers.' });
       return;
+    }
+    if (profile.verification_status !== 'approved') {
+      if (req.body?.cloudApproved === true || booking.booking_mode === 'go_now') {
+        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
+      } else {
+        res.status(403).json({ error: 'Document verification approval is required before sending monthly fare offers.' });
+        return;
+      }
     }
     const activeTrip = getPartnerActiveTrip(req.auth!.sub);
     if (activeTrip && booking.chained_partner_id !== req.auth!.sub) {

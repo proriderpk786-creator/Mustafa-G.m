@@ -1466,15 +1466,15 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   const BOOKING_STAGE_RANK: Record<string, number> = {
     searching: 1,
-    negotiating: 1,
-    confirmed: 2,
-    accepted: 2,
-    assigned: 2,
-    on_the_way: 3,
-    arrived: 4,
-    started: 5,
-    completed: 6,
-    cancelled: 6,
+    negotiating: 2,
+    confirmed: 3,
+    accepted: 3,
+    assigned: 3,
+    on_the_way: 4,
+    arrived: 5,
+    started: 6,
+    completed: 7,
+    cancelled: 7,
   };
 
   const mergeBookingPreservingProgression = (existing: Booking | undefined, incoming: Booking): Booking => {
@@ -1502,6 +1502,26 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         : incomingRank >= existingRank;
     const primary = preferIncoming ? normalizedIncoming : existing;
     const secondary = preferIncoming ? existing : normalizedIncoming;
+    const mergedOffersMap = new Map<string, any>();
+    for (const o of Array.isArray(secondary.offers) ? secondary.offers : []) {
+      const k = String(o?.id || o?.partner_id || '');
+      if (k) mergedOffersMap.set(k, o);
+    }
+    for (const o of Array.isArray(primary.offers) ? primary.offers : []) {
+      const k = String(o?.id || o?.partner_id || '');
+      if (k) mergedOffersMap.set(k, o);
+    }
+    const mergedOffers = Array.from(mergedOffersMap.values());
+    const mergedAppsMap = new Map<string, any>();
+    for (const a of Array.isArray(secondary.applications) ? secondary.applications : []) {
+      const k = String(a?.id || a?.partner_id || '');
+      if (k) mergedAppsMap.set(k, a);
+    }
+    for (const a of Array.isArray(primary.applications) ? primary.applications : []) {
+      const k = String(a?.id || a?.partner_id || '');
+      if (k) mergedAppsMap.set(k, a);
+    }
+    const mergedApps = Array.from(mergedAppsMap.values());
     const preservedMode: 'go_now' | 'schedule' =
       (existing.booking_mode === 'go_now' && !normalizedIncoming.package_id) ||
       (normalizedIncoming.booking_mode === 'go_now' && !existing.package_id)
@@ -1531,8 +1551,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       agreed_fare_pkr: primary.agreed_fare_pkr || secondary.agreed_fare_pkr,
       total_bill_pkr: primary.total_bill_pkr || secondary.total_bill_pkr,
       map_viewport: existing.map_viewport || incoming.map_viewport,
-      offers: Array.isArray(primary.offers) && primary.offers.length > 0 ? primary.offers : secondary.offers,
-      applications: Array.isArray(primary.applications) && primary.applications.length > 0 ? primary.applications : secondary.applications,
+      offers: mergedOffers.length > 0 ? mergedOffers : undefined,
+      applications: mergedApps.length > 0 ? mergedApps : undefined,
     };
   };
 
