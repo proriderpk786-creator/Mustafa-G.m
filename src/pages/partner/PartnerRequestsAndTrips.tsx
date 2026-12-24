@@ -413,6 +413,20 @@ export const PartnerRequestsView: React.FC<{
   const [pushEnablingBusy, setPushEnablingBusy] = useState(false);
 
   useEffect(() => {
+    const syncPerm = () => {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setPushPermGranted(Notification.permission === 'granted');
+      }
+    };
+    window.addEventListener('pr:notifications-granted', syncPerm);
+    window.addEventListener('pr:push-subscribed', syncPerm);
+    return () => {
+      window.removeEventListener('pr:notifications-granted', syncPerm);
+      window.removeEventListener('pr:push-subscribed', syncPerm);
+    };
+  }, []);
+
+  useEffect(() => {
     if (profile.is_online === 1) {
       if (!onlineStartedAtRef.current) onlineStartedAtRef.current = Date.now();
     } else {
@@ -2303,8 +2317,8 @@ export const PartnerRequestsView: React.FC<{
         </div>
       )}
 
-      {/* Online Driver Background Call Alert Prompt (shown only when Online without OS Push permission) */}
-      {feedScope === 'instant_only' && profile.is_online === 1 && !pushPermGranted && (
+      {/* Background & Offline Ride Call Alert Prompt (shown on Driver Home when OS Push permission is not yet granted) */}
+      {feedScope === 'instant_only' && !pushPermGranted && (
         <div
           className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs ${
             isDark
@@ -2317,43 +2331,64 @@ export const PartnerRequestsView: React.FC<{
             <span className="truncate">
               {tr(
                 lang,
-                'Allow notifications so ride calls reach you even outside the app.',
-                'ایپ سے باہر ہونے پر بھی رائیڈ کال پانے کے لیے نوٹیفکیشن آن کریں۔'
+                'Allow notifications so ride calls reach you even outside the app or offline.',
+                'اسکرین بند یا آف لائن ہونے پر بھی رائیڈ نوٹیفکیشن پانے کے لیے اجازت آن کریں۔'
               )}
             </span>
           </span>
           <button
             type="button"
+            disabled={pushEnablingBusy}
             onClick={async () => {
-              unlockRideBellAudio();
-              const perm = await requestAppPermission('notifications', 'partner');
-              if (perm === 'granted') {
-                setPushPermGranted(true);
-                await subscribeBrowserWebPush({
-                  userId: profile.user_id,
-                  role: 'partner',
-                  lat: profile.current_lat ?? driverGps?.lat ?? null,
-                  lng: profile.current_lng ?? driverGps?.lng ?? null,
-                  city: profile.operating_city || 'Islamabad',
-                  vehicleCategoryId: profile.vehicle_category_id || '',
-                  vehicleName: profile.vehicle_name || '',
-                  isOnline: true,
-                  isLoggedIn: true,
-                });
-                toast.success(
-                  tr(lang, 'Background ride calls enabled!', 'بیک گراؤنڈ رائیڈ کالز فعال ہو گئیں!')
-                );
-              } else {
-                toast.info(
-                  tr(
-                    lang,
-                    'Please allow Notifications in your browser site settings.',
-                    'براہِ کرم براؤزر سیٹنگز سے نوٹیفکیشن کی اجازت دیں۔'
-                  )
-                );
+              setPushEnablingBusy(true);
+              try {
+                unlockRideBellAudio();
+                const perm = await requestAppPermission('notifications', 'partner');
+                if (perm === 'granted') {
+                  setPushPermGranted(true);
+                  const subRes = await subscribeBrowserWebPush({
+                    userId: profile.user_id,
+                    role: 'partner',
+                    lat: profile.current_lat ?? driverGps?.lat ?? null,
+                    lng: profile.current_lng ?? driverGps?.lng ?? null,
+                    city: profile.operating_city || 'Islamabad',
+                    vehicleCategoryId: profile.vehicle_category_id || '',
+                    vehicleName: profile.vehicle_name || '',
+                    isOnline: profile.is_online === 1,
+                    isLoggedIn: true,
+                  });
+                  if (subRes.ok) {
+                    await sendTestPushToSelf('partner', profile.user_id).catch(() => 0);
+                    toast.success(
+                      tr(
+                        lang,
+                        'Background & offline ride alerts enabled!',
+                        'بیک گراؤنڈ اور آف لائن رائیڈ نوٹیفکیشن آن ہو گئے!'
+                      )
+                    );
+                  } else {
+                    toast.info(
+                      tr(
+                        lang,
+                        'Notifications allowed! Install/open app in Chrome so offline push stays active.',
+                        'نوٹیفکیشن آن ہو گئے! آف لائن الرٹ کے لیے ایپ انسٹال یا Chrome میں رکھیں۔'
+                      )
+                    );
+                  }
+                } else {
+                  toast.info(
+                    tr(
+                      lang,
+                      'Please allow Notifications in your browser site settings.',
+                      'براہِ کرم براؤزر سیٹنگز سے نوٹیفکیشن کی اجازت دیں۔'
+                    )
+                  );
+                }
+              } finally {
+                setPushEnablingBusy(false);
               }
             }}
-            className="pr-no-recolor px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+            className="pr-no-recolor px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-extrabold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
           >
             {tr(lang, 'Enable Alerts', 'آن کریں')}
           </button>

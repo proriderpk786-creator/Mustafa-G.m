@@ -264,6 +264,9 @@ async function deliverToRow(
       }
       return { ok: false, pruned: true };
     }
+    console.warn(
+      `[PUSH] delivery failed id=${sub.id} status=${statusCode || 'err'} msg=${String(err?.body || err?.message || err).slice(0, 140)}`
+    );
     return { ok: false, pruned: false };
   }
 }

@@ -138,7 +138,8 @@ async function startServer() {
       if (
         originHost.endsWith('.railway.app') ||
         originHost.endsWith('.up.railway.app') ||
-        originHost.endsWith('.run.app')
+        originHost.endsWith('.run.app') ||
+        originHost.endsWith('.vercel.app')
       ) {
         return true;
       }

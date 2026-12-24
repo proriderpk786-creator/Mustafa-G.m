@@ -92,7 +92,7 @@ export interface DriverIncomingCallOverlayProps {
   demandData?: DemandMapData | null;
   bellSound: RideBellSoundId;
   onChangeBellSound: (sound: RideBellSoundId) => void;
-  onDismiss: (rideId?: string, declined?: boolean) => void;
+  onDismiss: (rideId?: string, declined?: boolean, reason?: 'timeout' | 'declined' | 'suppressed' | 'minimized' | 'offered') => void;
   onAcceptedRide: (acceptedRide: Booking) => void;
   onRefresh: () => Promise<void>;
   onGoToDocs: () => void;
@@ -142,6 +142,8 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   const driverGps =
     Number.isFinite(Number(profile.current_lat)) &&
@@ -202,7 +204,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
     if (!incomingRide) return;
     if (!isEligible || profile.is_online !== 1 || isBusyOnRoad || !instantOptIn || !isCallAlertActive) {
       stopRideBell();
-      onDismiss(incomingRide.id, false);
+      onDismissRef.current(incomingRide.id, false, 'suppressed');
     }
   }, [
     incomingRide?.id,
@@ -211,7 +213,6 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
     isBusyOnRoad,
     instantOptIn,
     isCallAlertActive,
-    onDismiss,
   ]);
 
   // Audible ringtone, vibration & countdown timer
@@ -244,7 +245,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
       if (vibTimer !== null) window.clearInterval(vibTimer);
       window.clearInterval(secTimer);
       stopRideBell();
-      onDismiss(activeRideId, false);
+      onDismissRef.current(activeRideId, false, 'timeout');
     }, durationSec * 1000);
 
     return () => {
@@ -253,12 +254,12 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
       window.clearTimeout(stopRingTimeout);
       stopRideBell();
     };
-  }, [shouldShow, incomingRide?.id, effectiveRingSec, onDismiss]);
+  }, [shouldShow, incomingRide?.id, effectiveRingSec]);
 
   useInAppBackHandler(shouldShow, () => {
     if (!incomingRide) return;
     stopRideBell();
-    onDismiss(incomingRide.id, false);
+    onDismissRef.current(incomingRide.id, false, 'minimized');
   });
 
   if (!shouldShow || !incomingRide) return null;
@@ -292,7 +293,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
       }).catch(() => {});
     } finally {
       setBusyAction(null);
-      onDismiss(rideId, true);
+      onDismiss(rideId, true, 'declined');
     }
   };
 
@@ -349,7 +350,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
         const cloudOffer = await sendCloudOffer().catch(() => ({ ok: false }));
         if (cloudOffer.ok) {
           offerSentToast();
-          onDismiss(rideId, false);
+          onDismiss(rideId, false, 'offered');
           void onRefresh();
           return;
         }
@@ -367,7 +368,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
         });
         await sendCloudOffer().catch(() => ({ ok: false }));
         offerSentToast();
-        onDismiss(rideId, false);
+        onDismiss(rideId, false, 'offered');
         void onRefresh();
       } catch (err: any) {
         if (
@@ -377,17 +378,17 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
           const cloudOffer = await sendCloudOffer().catch(() => ({ ok: false }));
           if (cloudOffer.ok) {
             offerSentToast();
-            onDismiss(rideId, false);
+            onDismiss(rideId, false, 'offered');
             void onRefresh();
             return;
           }
         }
         toast.error(err?.message || tr(lang, 'Could not send fare offer.', 'آفر نہیں بھیجی جا سکی۔'));
         if (err?.status === 403) {
-          onDismiss(rideId, false);
+          onDismiss(rideId, false, 'suppressed');
           onGoToDocs();
         } else if (err?.status === 409) {
-          onDismiss(rideId, false);
+          onDismiss(rideId, false, 'declined');
           void onRefresh();
         }
       }
@@ -475,7 +476,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
               type="button"
               onClick={() => {
                 stopRideBell();
-                onDismiss(incomingRide.id, false);
+                onDismiss(incomingRide.id, false, 'minimized');
               }}
               aria-label={tr(lang, 'Minimize call', 'بند کریں')}
               className="pr-no-recolor w-10 h-10 rounded-full bg-[#0B0E17]/88 border border-white/20 text-white flex items-center justify-center backdrop-blur-md shadow-lg cursor-pointer"

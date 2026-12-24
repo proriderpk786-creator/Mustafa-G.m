@@ -702,7 +702,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       cloudPublish = { ok: false };
     }
 
-    if (!apiSucceeded && !isExpressBackendKnownOffline()) {
+    if (!apiSucceeded) {
       void fetch(buildApiUrl('/api/push/dispatch-ride'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

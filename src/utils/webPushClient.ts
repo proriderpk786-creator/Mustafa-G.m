@@ -31,6 +31,22 @@ export function getSavedPushEndpoint(): string | null {
   }
 }
 
+async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    const readyPromise = navigator.serviceWorker.ready;
+    const timeoutPromise = new Promise<ServiceWorkerRegistration | null>((resolve) => {
+      window.setTimeout(() => resolve(null), 4000);
+    });
+    const reg = await Promise.race([readyPromise, timeoutPromise]);
+    if (reg) return reg;
+    const existing = await navigator.serviceWorker.getRegistration();
+    return existing || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function subscribeBrowserWebPush(params: {
   userId: string;
   role: 'passenger' | 'partner' | 'admin';
@@ -55,7 +71,10 @@ export async function subscribeBrowserWebPush(params: {
     const { publicKey } = (await keyRes.json()) as { publicKey?: string };
     if (!publicKey) return { ok: false, reason: 'vapid_missing' };
 
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await getReadyServiceWorkerRegistration();
+    if (!reg || !reg.pushManager) {
+      return { ok: false, reason: 'sw_unavailable' };
+    }
     const appServerKey = urlBase64ToUint8Array(publicKey);
     let sub = await reg.pushManager.getSubscription();
     if (sub && sub.options?.applicationServerKey) {
@@ -113,6 +132,12 @@ export async function subscribeBrowserWebPush(params: {
       return { ok: false, reason: 'server_rejected' };
     }
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('pr:push-subscribed', { detail: { role: params.role, endpoint: subJson.endpoint } })
+      );
+    }
+
     return { ok: true, endpoint: subJson.endpoint };
   } catch {
     return { ok: false, reason: 'subscribe_failed' };
@@ -132,8 +157,8 @@ export async function syncWebPushDeviceState(params: {
   let endpoint = getSavedPushEndpoint();
   if (!endpoint && 'serviceWorker' in navigator && 'PushManager' in window) {
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
+      const reg = await getReadyServiceWorkerRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
       if (sub?.endpoint) {
         endpoint = sub.endpoint;
         localStorage.setItem(PUSH_ENDPOINT_STORAGE_KEY, endpoint);

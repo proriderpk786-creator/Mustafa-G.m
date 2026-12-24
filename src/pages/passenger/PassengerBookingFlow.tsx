@@ -1791,16 +1791,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           cloudPublish = { ok: false };
         }
         onBookingCreated?.(localBooking);
-        if (!isExpressBackendKnownOffline()) {
-          void fetch(buildApiUrl('/api/push/dispatch-ride'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ...localBooking,
-              ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
-            }),
-          }).catch(() => {});
-        }
+        void fetch(buildApiUrl('/api/push/dispatch-ride'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...localBooking,
+            ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
+          }),
+        }).catch(() => {});
         if (ensuredCloudUser) {
           void syncBookingSummary({
             bookingCode: localBooking.id,

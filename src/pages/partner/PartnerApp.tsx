@@ -556,6 +556,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const [gpsSharing, setGpsSharing] = useState(false);
   const [bellSound, setBellSound] = useState<RideBellSoundId>(() => getSavedRideBellSound('partner'));
   const [incomingRideNotice, setIncomingRideNotice] = useState<Booking | null>(null);
+  const incomingNoticeSetAtRef = useRef<number>(0);
+  const incomingRideNoticeRef = useRef<Booking | null>(null);
+  incomingRideNoticeRef.current = incomingRideNotice;
   const [chainedRide, setChainedRide] = useState<Booking | null>(null);
   const [serverBusy, setServerBusy] = useState<boolean>(false);
   const watchIdRef = useRef<number | null>(null);
@@ -1425,8 +1428,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         setToken(detail.token);
         if (detail.user) setUser(detail.user);
         if (detail.partnerProfile) {
-          setProfile(detail.partnerProfile);
-          setApproved(detail.partnerProfile.verification_status === 'approved');
+          const wasOnline = profileRef.current?.is_online === 1;
+          const nextProf: PartnerProfile = wasOnline
+            ? { ...detail.partnerProfile, is_online: 1 }
+            : detail.partnerProfile;
+          setProfile(nextProf);
+          setApproved(nextProf.verification_status === 'approved');
+          if (wasOnline && detail.partnerProfile.is_online !== 1) {
+            void apiRequest('/api/partner/availability', {
+              method: 'POST',
+              token: detail.token,
+              body: {
+                isOnline: true,
+                instantBookingEnabled: (profileRef.current?.instant_booking_enabled ?? nextProf.instant_booking_enabled) !== 0,
+              },
+            }).catch(() => {});
+          }
         }
       }
     };
@@ -1471,19 +1488,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     const pushUserId = user?.id || profile?.user_id || firebaseUser?.uid;
     if (!token || !pushUserId) return;
 
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      void subscribeBrowserWebPush({
-        userId: pushUserId,
-        role: 'partner',
-        lat: profile?.current_lat ?? null,
-        lng: profile?.current_lng ?? null,
-        city: profile?.operating_city || user?.city || 'Islamabad',
-        vehicleCategoryId: profile?.vehicle_category_id || '',
-        vehicleName: profile?.vehicle_name || '',
-        isOnline: profile?.is_online === 1,
-        isLoggedIn: true,
-      });
-    }
+    const triggerPushSubscribe = () => {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        void subscribeBrowserWebPush({
+          userId: pushUserId,
+          role: 'partner',
+          lat: profileRef.current?.current_lat ?? null,
+          lng: profileRef.current?.current_lng ?? null,
+          city: profileRef.current?.operating_city || userRef.current?.city || 'Islamabad',
+          vehicleCategoryId: profileRef.current?.vehicle_category_id || '',
+          vehicleName: profileRef.current?.vehicle_name || '',
+          isOnline: profileRef.current?.is_online === 1,
+          isLoggedIn: true,
+        });
+      }
+    };
+
+    triggerPushSubscribe();
+    const onNotifsGranted = () => triggerPushSubscribe();
+    window.addEventListener('pr:notifications-granted', onNotifsGranted);
 
     // Handle background push deep-link (?incomingRide=... or ?incomingCall=...) when launched from lock-screen notification
     if (typeof window !== 'undefined') {
@@ -1632,6 +1655,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 payment_status: 'UNPAID',
                 created_at: nowIso,
               };
+              incomingNoticeSetAtRef.current = Date.now();
               setIncomingRideNotice(pushRideNotice);
             }
           }
@@ -1681,7 +1705,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
     };
     sw.addEventListener('message', onSwMessage);
-    return () => sw.removeEventListener('message', onSwMessage);
+    return () => {
+      window.removeEventListener('pr:notifications-granted', onNotifsGranted);
+      sw.removeEventListener('message', onSwMessage);
+    };
   }, [
     token,
     user?.id,
@@ -2048,15 +2075,21 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     // Immediately dismiss incoming call notice if the ride was accepted, cancelled, removed, or belongs to a different category
     setIncomingRideNotice((prev) => {
       if (!prev) return null;
-      if (isRideCancelledOrPurged(prev) || !matchesMyCategory(prev)) {
+      if (isRideCancelledOrPurged(prev) || !matchesMyCategory(prev) || prev.partner_id) {
+        incomingNoticeSetAtRef.current = 0;
         stopRideBell();
         return null;
       }
+      const withinDispatchGrace = Date.now() - incomingNoticeSetAtRef.current < 20_000;
       if (token.startsWith('pr_fb_') && ridesSyncReady && !cloudOpenIds.has(prev.id)) {
+        if (withinDispatchGrace) return prev;
+        incomingNoticeSetAtRef.current = 0;
         stopRideBell();
         return null;
       }
       if (seenCloudRideIdsRef.current.has(prev.id) && !cloudOpenIds.has(prev.id)) {
+        if (withinDispatchGrace) return prev;
+        incomingNoticeSetAtRef.current = 0;
         stopRideBell();
         return null;
       }
@@ -2296,18 +2329,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
             const serverStatus = exch.partnerProfile.verification_status;
             const keepApproved =
               cloudApproved && ['incomplete', 'documents_pending', 'under_review'].includes(serverStatus);
-            const mergedExchProfile: PartnerProfile = keepApproved
-              ? {
-                  ...exch.partnerProfile,
-                  verification_status: 'approved',
-                  admin_notes: myPartnerAppCloud?.adminNotes || exch.partnerProfile.admin_notes || '',
-                }
-              : exch.partnerProfile;
+            const wasOnlineBeforeExch = profileRef.current?.is_online === 1;
+            const mergedExchProfile: PartnerProfile = {
+              ...(keepApproved
+                ? {
+                    ...exch.partnerProfile,
+                    verification_status: 'approved',
+                    admin_notes: myPartnerAppCloud?.adminNotes || exch.partnerProfile.admin_notes || '',
+                  }
+                : exch.partnerProfile),
+              ...(wasOnlineBeforeExch ? { is_online: 1 } : {}),
+            };
             setProfile(mergedExchProfile);
             setApproved(mergedExchProfile.verification_status === 'approved');
             writeStoredPartnerProfile(exchStorageUid, mergedExchProfile);
-            if (profileRef.current?.is_online === 1 || mergedExchProfile.is_online === 1) {
-              void apiRequest('/api/partner/availability', {
+            if (wasOnlineBeforeExch || mergedExchProfile.is_online === 1) {
+              await apiRequest('/api/partner/availability', {
                 method: 'POST',
                 token: exch.token,
                 body: {
@@ -2459,15 +2496,26 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       setIncomingRideNotice((prev) => {
         if (!prev) return null;
         if (isRideCancelledOrPurged(prev) || !matchesActiveCat(prev)) {
+          incomingNoticeSetAtRef.current = 0;
           stopRideBell();
           return null;
         }
         const current = mergedMap.get(prev.id);
-        if (!current || current.partner_id || !['searching', 'negotiating'].includes(current.status)) {
-          stopRideBell();
-          return null;
+        if (current) {
+          if (current.partner_id || !['searching', 'negotiating'].includes(current.status)) {
+            incomingNoticeSetAtRef.current = 0;
+            stopRideBell();
+            return null;
+          }
+          return current;
         }
-        return current;
+        // Preserve brand-new (< 20s) WS/Push incoming rides until Express/Firestore propagates
+        if (Date.now() - incomingNoticeSetAtRef.current < 20_000) {
+          return prev;
+        }
+        incomingNoticeSetAtRef.current = 0;
+        stopRideBell();
+        return null;
       });
 
       const apiTripsList = Array.isArray(tripRes?.trips) ? tripRes.trips : [];
@@ -2871,15 +2919,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const isPnD = isMonthlyPickAndDropRide(latest.booking_mode, latest.service_type);
 
       if (isDriverOnline && isInstant && instantAllowed) {
-        if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
-          setIncomingRideNotice(latest);
+        const alreadyRingingThis = incomingRideNoticeRef.current?.id === latest.id;
+        if (!alreadyRingingThis) {
+          if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
+            incomingNoticeSetAtRef.current = Date.now();
+            setIncomingRideNotice(latest);
+          }
+          sendRideBrowserNotification(
+            `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
+            `${latest.pickup_address} → ${latest.dropoff_address}`,
+            'new_ride_requests',
+            { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
+          );
         }
-        sendRideBrowserNotification(
-          `🔔 نئی رائیڈ · Rs. ${Number(latest.proposed_fare_pkr || 0).toLocaleString()}`,
-          `${latest.pickup_address} → ${latest.dropoff_address}`,
-          'new_ride_requests',
-          { bookingId: latest.id, url: `/?portal=partner&rideId=${encodeURIComponent(latest.id)}` }
-        );
       } else {
         // Schedule / Pick & Drop / Offline ride notifications chime strictly 3 times then stop
         if (adminCallAlertRef.current && bellSoundRef.current !== 'muted') {
@@ -3055,6 +3107,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           );
         } catch {}
       }
+      incomingNoticeSetAtRef.current = Date.now();
       setIncomingRideNotice(freshGoNow);
     }
   }, [
@@ -3173,6 +3226,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         }
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address && (data?.booking_mode ?? 'go_now') === 'go_now') {
+            incomingNoticeSetAtRef.current = Date.now();
             setIncomingRideNotice(data as Booking);
           } else if (bellSoundRef.current !== 'muted') {
             playRideBell('urgent_dispatch', adminRingMsRef.current);
@@ -3196,6 +3250,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         if (data?.id && seenRequestIdsRef.current) seenRequestIdsRef.current.add(String(data.id));
         if (adminCallAlertRef.current && adminRingMsRef.current > 0) {
           if (data?.id && data?.pickup_address) {
+            incomingNoticeSetAtRef.current = Date.now();
             setIncomingRideNotice(data as Booking);
           } else if (bellSoundRef.current !== 'muted') {
             playRideBell(bellSoundRef.current, adminRingMsRef.current);
@@ -3755,6 +3810,62 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     activeStorageUidRef.current = null;
     void signOutFirebase().catch(() => {});
   };
+
+  const handleChangeBellSound = useCallback((next: RideBellSoundId) => {
+    setBellSound(next);
+    saveRideBellSound(next, 'partner');
+    if (next === 'muted') {
+      stopRideBell();
+    } else {
+      playNotificationBell(next, 3);
+    }
+  }, []);
+
+  const handleIncomingCallDismiss = useCallback(
+    (rideId?: string, declined?: boolean, reason?: 'timeout' | 'declined' | 'suppressed' | 'minimized' | 'offered') => {
+      if (rideId && seenRequestIdsRef.current) {
+        if (reason === 'suppressed') {
+          seenRequestIdsRef.current.delete(rideId);
+        } else {
+          seenRequestIdsRef.current.add(rideId);
+        }
+        try {
+          sessionStorage.setItem(
+            'pr_partner_seen_ride_alerts',
+            JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
+          );
+        } catch {}
+      }
+      if (declined && rideId) {
+        setRequests((prev) => prev.filter((r) => r.id !== rideId));
+      }
+      incomingNoticeSetAtRef.current = 0;
+      setIncomingRideNotice(null);
+    },
+    []
+  );
+
+  const handleClearIncomingNotice = useCallback(() => {
+    incomingNoticeSetAtRef.current = 0;
+    setIncomingRideNotice(null);
+  }, []);
+
+  const handleAcceptedIncomingCall = useCallback((acceptedRide: Booking) => {
+    setQrScannerOpen(false);
+    setQuickMenuOpen(false);
+    setRequests((prev) => prev.filter((r) => r.id !== acceptedRide.id));
+    setTrips((prev) => [acceptedRide, ...prev.filter((tItem) => tItem.id !== acceptedRide.id)]);
+    setTab('requests');
+    window.requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: acceptedRide }));
+    });
+  }, []);
+
+  const handleGoToDocs = useCallback(() => {
+    setQrScannerOpen(false);
+    setQuickMenuOpen(false);
+    setTab('documents');
+  }, []);
 
   const activeDriverRide = useMemo(() => {
     const ongoing = trips.find((tItem) =>
@@ -4592,7 +4703,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               }}
               onTestBell={() => playNotificationBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 3)}
               incomingRideNotice={incomingRideNotice}
-              onDismissIncomingNotice={() => setIncomingRideNotice(null)}
+              onDismissIncomingNotice={handleClearIncomingNotice}
               onRefresh={loadAll}
               onGoToDocs={() => setTab('documents')}
               onGoToWallet={() => setTab('wallet')}
@@ -4761,7 +4872,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   }}
                   onTestBell={() => playNotificationBell(bellSound === 'muted' ? 'classic_bell' : bellSound, 3)}
                   incomingRideNotice={incomingRideNotice}
-                  onDismissIncomingNotice={() => setIncomingRideNotice(null)}
+                  onDismissIncomingNotice={handleClearIncomingNotice}
                   onRefresh={loadAll}
                   onGoToDocs={() => setTab('documents')}
                   onGoToWallet={() => setTab('wallet')}
@@ -5124,46 +5235,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         zones={config?.zones || []}
         demandData={demandData}
         bellSound={bellSound}
-        onChangeBellSound={(next) => {
-          setBellSound(next);
-          saveRideBellSound(next, 'partner');
-          if (next === 'muted') {
-            stopRideBell();
-          } else {
-            playNotificationBell(next, 3);
-          }
-        }}
-        onDismiss={(rideId, declined) => {
-          if (rideId && seenRequestIdsRef.current) {
-            seenRequestIdsRef.current.add(rideId);
-            try {
-              sessionStorage.setItem(
-                'pr_partner_seen_ride_alerts',
-                JSON.stringify(Array.from(seenRequestIdsRef.current).slice(-120))
-              );
-            } catch {}
-          }
-          if (declined && rideId) {
-            setRequests((prev) => prev.filter((r) => r.id !== rideId));
-          }
-          setIncomingRideNotice(null);
-        }}
-        onAcceptedRide={(acceptedRide) => {
-          setQrScannerOpen(false);
-          setQuickMenuOpen(false);
-          setRequests((prev) => prev.filter((r) => r.id !== acceptedRide.id));
-          setTrips((prev) => [acceptedRide, ...prev.filter((tItem) => tItem.id !== acceptedRide.id)]);
-          setTab('requests');
-          window.requestAnimationFrame(() => {
-            window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: acceptedRide }));
-          });
-        }}
+        onChangeBellSound={handleChangeBellSound}
+        onDismiss={handleIncomingCallDismiss}
+        onAcceptedRide={handleAcceptedIncomingCall}
         onRefresh={loadAll}
-        onGoToDocs={() => {
-          setQrScannerOpen(false);
-          setQuickMenuOpen(false);
-          setTab('documents');
-        }}
+        onGoToDocs={handleGoToDocs}
       />
 
       {Boolean(uiControls.authRequirePhoneAndWhatsapp) &&

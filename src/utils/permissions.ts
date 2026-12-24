@@ -500,7 +500,12 @@ export async function requestAppPermission(
       enableInAppNotifications();
       try {
         const res = await LocalNotifications.requestPermissions();
-        if (res.display === 'granted') return 'granted';
+        if (res.display === 'granted') {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('pr:notifications-granted', { detail: { role } }));
+          }
+          return 'granted';
+        }
       } catch {
         // fallback to native bridge
       }
@@ -586,6 +591,7 @@ export async function requestAppPermission(
     try {
       const result = await Notification.requestPermission();
       if (result === 'granted') {
+        window.dispatchEvent(new CustomEvent('pr:notifications-granted', { detail: { role } }));
         return 'granted';
       }
       if (isEmbeddedIframe()) {

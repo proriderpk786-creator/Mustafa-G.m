@@ -352,7 +352,7 @@ export function buildApiUrl(path: string): string {
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
-const EXPRESS_OFFLINE_TTL_MS = 45_000;
+const EXPRESS_OFFLINE_TTL_MS = 15_000;
 const EXPRESS_OFFLINE_STORAGE_KEY = 'pr_express_offline_until';
 let expressBackendOfflineUntil = (() => {
   try {
@@ -651,8 +651,13 @@ export function useRoleWebSocket(
   useEffect(() => {
     if (!token) return;
     const customBase = (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
-    if (token.startsWith('pr_fb_') && !customBase) {
-      return;
+    if (isLocalOnlySessionToken(token)) {
+      if (auth.currentUser) {
+        void refreshSessionTokenFromFirebase(role).catch(() => null);
+      }
+      if (!customBase || token.startsWith('pr_otp_')) {
+        return;
+      }
     }
 
     const HEARTBEAT_INTERVAL_MS = 25_000;
