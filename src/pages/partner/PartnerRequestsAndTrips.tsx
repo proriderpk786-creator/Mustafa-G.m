@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
+  BellRing,
   CalendarDays,
   Car,
   Check,
@@ -685,9 +686,24 @@ export const PartnerRequestsView: React.FC<{
     );
   }, [driverRoutes, firebaseUser?.uid, profile?.user_id]);
   const [offerDrafts, setOfferDrafts] = useState<Record<string, string>>({});
+  const [sentOfferAmounts, setSentOfferAmounts] = useState<Record<string, number>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelModalInstantRide, setCancelModalInstantRide] = useState<Booking | null>(null);
   const [locallySkippedIds, setLocallySkippedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const onPartnerOfferSent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ bookingId?: string; amountPkr?: number }>).detail;
+      if (detail?.bookingId && Number(detail.amountPkr) > 0) {
+        setSentOfferAmounts((prev) => ({
+          ...prev,
+          [detail.bookingId!]: Math.round(Number(detail.amountPkr)),
+        }));
+      }
+    };
+    window.addEventListener('pr:partner-offer-sent', onPartnerOfferSent);
+    return () => window.removeEventListener('pr:partner-offer-sent', onPartnerOfferSent);
+  }, []);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterKey>('all');
   const [driverGps, setDriverGps] = useState<{ lat: number; lng: number } | null>(() =>
     profile.current_lat && profile.current_lng
@@ -918,8 +934,17 @@ export const PartnerRequestsView: React.FC<{
 
   const handleAccept = async (bookingId: string, overrideFarePkr?: number) => {
     stopRideBell();
-    const targetRide = requests.find((r) => r.id === bookingId);
+    const targetRide = requests.find((r) => r.id === bookingId) || negotiationRide || detailsRequest;
     const isMonthly = targetRide?.booking_mode === 'schedule';
+    const finalFare =
+      Number.isFinite(Number(overrideFarePkr)) && Number(overrideFarePkr) > 0
+        ? Number(overrideFarePkr)
+        : targetRide?.proposed_fare_pkr;
+    // InDrive Offer-First Model: Instant (go_now) rides NEVER lock directly on driver accept.
+    // Always submit a pending offer so the passenger accepts before driver enters Active Trip.
+    if (targetRide?.booking_mode === 'go_now') {
+      return handleCounter(bookingId, Number(finalFare || 0));
+    }
     if (isMonthly && !approved) {
       toast.warning(
         lang === 'ur'
@@ -929,10 +954,6 @@ export const PartnerRequestsView: React.FC<{
       onGoToDocs();
       return;
     }
-    const finalFare =
-      Number.isFinite(Number(overrideFarePkr)) && Number(overrideFarePkr) > 0
-        ? Number(overrideFarePkr)
-        : targetRide?.proposed_fare_pkr;
 
     const tryCloudAcceptOrApply = async (): Promise<
       'confirmed' | 'applied' | 'already_applied' | 'permission' | 'unavailable'
@@ -980,15 +1001,7 @@ export const PartnerRequestsView: React.FC<{
       if (isExpressBackendKnownOffline() || isLocalOnlySessionToken(partnerTk)) {
         const cloudStatus = await tryCloudAcceptOrApply();
         if (cloudStatus === 'confirmed') {
-          if (targetRide && targetRide.booking_mode === 'go_now') {
-            setActiveInstantAcceptedRide({
-              ...targetRide,
-              agreed_fare_pkr: finalFare || targetRide.agreed_fare_pkr,
-              proposed_fare_pkr: finalFare || targetRide.proposed_fare_pkr,
-            });
-            setInstantRideStage('on_the_way');
-          }
-          toast.success(tr(lang, `Instant Booking ${bookingId} confirmed!`, `فوری بُکنگ ${bookingId} کنفرم ہو گئی!`));
+          toast.success(tr(lang, `Booking ${bookingId} confirmed!`, `بُکنگ ${bookingId} کنفرم ہو گئی!`));
           setDetailsRequest(null);
           onDismissIncomingNotice?.();
           await onRefresh();
@@ -1024,8 +1037,8 @@ export const PartnerRequestsView: React.FC<{
           toast.warning(
             tr(
               lang,
-              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs in Pro Partners & Docs.',
-              'آپ کی کلاؤڈ ڈرائیور تصدیق ابھی ایڈمن کے پاس پینڈنگ یا سنک ہو رہی ہے۔ ایڈمن سے پرو پارٹنرز اینڈ ڈاکس میں منظور کروائیں۔'
+              'Your partner verification is still pending or syncing. Ask Admin to approve your documents first.',
+              'آپ کی ڈرائیور تصدیق ابھی ایڈمن کے پاس پینڈنگ ہے۔ ایڈمن سے اپنے ڈاکومنٹس منظور کروائیں۔'
             )
           );
           return;
@@ -1034,6 +1047,7 @@ export const PartnerRequestsView: React.FC<{
 
       const res = await apiRequest<{
         confirmed?: boolean;
+        offerSent?: boolean;
         applied?: boolean;
         alreadyApplied?: boolean;
         awaitingAdminApproval?: boolean;
@@ -1070,37 +1084,28 @@ export const PartnerRequestsView: React.FC<{
       setDetailsRequest(null);
       onDismissIncomingNotice?.();
       if (res.confirmed) {
-        if (targetRide && targetRide.booking_mode === 'go_now') {
-          setActiveInstantAcceptedRide({
-            ...targetRide,
-            agreed_fare_pkr: finalFare || targetRide.agreed_fare_pkr,
-            proposed_fare_pkr: finalFare || targetRide.proposed_fare_pkr,
-          });
-          setInstantRideStage('on_the_way');
-        }
-        const matchedFleet = (config?.fleet || []).find(
-          (f) => f.id === targetRide?.vehicle_category_id
-        );
-        const effCommPct =
-          targetRide?.booking_mode === 'go_now'
-            ? Number(
-                targetRide?.commission_pct ??
-                  resolveInstantVehicleCommissionPct(matchedFleet, config)
-              )
-            : Number(targetRide?.commission_pct ?? config?.monthlyCommissionPct ?? 10);
+        const effCommPct = Number(targetRide?.commission_pct ?? config?.monthlyCommissionPct ?? 10);
         const effCommPkr = Math.round((Number(finalFare || 0) * effCommPct) / 100);
         toast.success(
           effCommPct <= 0
             ? tr(
                 lang,
-                `Instant Booking ${bookingId} confirmed! Instant rides are FREE (0% commission). Open Map for navigation.`,
-                `فوری رائیڈ ${bookingId} کنفرم ہو گئی! فوری رائیڈ بالکل مفت (0% کمیشن) ہے۔ نیویگیشن کے لیے میپ کھولیں۔`
+                `Booking ${bookingId} confirmed!`,
+                `رائیڈ ${bookingId} کنفرم ہو گئی!`
               )
             : tr(
                 lang,
-                `Instant Booking ${bookingId} confirmed! ${effCommPct}% commission (Rs. ${effCommPkr.toLocaleString()}) applied. Open Map for navigation.`,
-                `فوری رائیڈ ${bookingId} کنفرم ہو گئی! ${effCommPct}% کمیشن (Rs. ${effCommPkr.toLocaleString()}) لاگو ہوا۔ نیویگیشن کے لیے میپ کھولیں۔`
+                `Booking ${bookingId} confirmed! ${effCommPct}% commission (Rs. ${effCommPkr.toLocaleString()}) applied.`,
+                `رائیڈ ${bookingId} کنفرم ہو گئی! ${effCommPct}% کمیشن (Rs. ${effCommPkr.toLocaleString()}) لاگو ہوا۔`
               )
+        );
+      } else if (res.offerSent) {
+        toast.success(
+          tr(
+            lang,
+            `Offer sent to passenger for ${bookingId}! Dashboard stays free until passenger accepts.`,
+            `رائیڈ ${bookingId} کی آفر مسافر کو بھیج دی گئی! منظوری تک ڈیش بورڈ فری ہے۔`
+          )
         );
       } else if (res.applied || res.awaitingAdminApproval) {
         toast.success(
@@ -1120,15 +1125,7 @@ export const PartnerRequestsView: React.FC<{
       ) {
         const cloudStatus = await tryCloudAcceptOrApply();
         if (cloudStatus === 'confirmed') {
-          if (targetRide && targetRide.booking_mode === 'go_now') {
-            setActiveInstantAcceptedRide({
-              ...targetRide,
-              agreed_fare_pkr: finalFare || targetRide.agreed_fare_pkr,
-              proposed_fare_pkr: finalFare || targetRide.proposed_fare_pkr,
-            });
-            setInstantRideStage('on_the_way');
-          }
-          toast.success(tr(lang, `Instant Booking ${bookingId} confirmed!`, `فوری رائیڈ ${bookingId} کنفرم ہو گئی!`));
+          toast.success(tr(lang, `Booking ${bookingId} confirmed!`, `بُکنگ ${bookingId} کنفرم ہو گئی!`));
           setDetailsRequest(null);
           onDismissIncomingNotice?.();
           await onRefresh();
@@ -1164,8 +1161,8 @@ export const PartnerRequestsView: React.FC<{
           toast.warning(
             tr(
               lang,
-              'Your cloud partner verification is still pending or syncing. Ask Admin to approve/sync your docs in Pro Partners & Docs.',
-              'آپ کی کلاؤڈ ڈرائیور تصدیق ابھی ایڈمن کے پاس پینڈنگ یا سنک ہو رہی ہے۔ ایڈمن سے پرو پارٹنرز اینڈ ڈاکس میں منظور کروائیں۔'
+              'Your partner verification is still pending or syncing. Ask Admin to approve your documents first.',
+              'آپ کی ڈرائیور تصدیق ابھی ایڈمن کے پاس پینڈنگ ہے۔ ایڈمن سے اپنے ڈاکومنٹس منظور کروائیں۔'
             )
           );
           return;
@@ -1245,11 +1242,12 @@ export const PartnerRequestsView: React.FC<{
         } else {
           const cloudOffer = await sendInstantCloudOffer();
           if (cloudOffer.ok) {
+            setSentOfferAmounts((prev) => ({ ...prev, [bookingId]: amt }));
             toast.success(
               tr(
                 lang,
-                `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Waiting for passenger acceptance.`,
-                `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کی منظوری کا انتظار ہے۔`
+                `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Your dashboard stays free until passenger accepts.`,
+                `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کے قبول کرنے تک آپ کا ڈیش بورڈ فری ہے۔`
               )
             );
             if (detailsRequest?.id === bookingId) setDetailsRequest(null);
@@ -1283,6 +1281,9 @@ export const PartnerRequestsView: React.FC<{
       } else {
         await sendInstantCloudOffer().catch(() => ({ ok: false }));
       }
+      if (!isMonthlyTarget) {
+        setSentOfferAmounts((prev) => ({ ...prev, [bookingId]: amt }));
+      }
       toast.success(
         isMonthlyTarget
           ? tr(
@@ -1292,8 +1293,8 @@ export const PartnerRequestsView: React.FC<{
             )
           : tr(
               lang,
-              `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Waiting for passenger acceptance.`,
-              `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کی منظوری کا انتظار ہے۔`
+              `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Your dashboard stays free until passenger accepts.`,
+              `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کے قبول کرنے تک آپ کا ڈیش بورڈ فری ہے۔`
             )
       );
       if (detailsRequest?.id === bookingId) setDetailsRequest(null);
@@ -1335,11 +1336,12 @@ export const PartnerRequestsView: React.FC<{
       if (canCloudOfferFallback && !isMonthlyTarget) {
         const cloudOffer = await sendInstantCloudOffer().catch(() => ({ ok: false, reason: 'error' }));
         if (cloudOffer.ok) {
+          setSentOfferAmounts((prev) => ({ ...prev, [bookingId]: amt }));
           toast.success(
             tr(
               lang,
-              `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Waiting for passenger acceptance.`,
-              `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کی منظوری کا انتظار ہے۔`
+              `Offer of Rs. ${amt.toLocaleString()} sent to passenger! Your dashboard stays free until passenger accepts.`,
+              `Rs. ${amt.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کے قبول کرنے تک آپ کا ڈیش بورڈ فری ہے۔`
             )
           );
           if (detailsRequest?.id === bookingId) setDetailsRequest(null);
@@ -2274,13 +2276,13 @@ export const PartnerRequestsView: React.FC<{
         </div>
       )}
 
-      {/* 2. Unified Live Ride Requests Header + All / Go Now / Pick & Drop Inline Filter Tabs */}
+      {/* 2. Live Ride Requests Header */}
       <div className="space-y-2.5">
         <div className={`flex items-center justify-between gap-2 px-1 pb-2 border-b ${isDark ? 'border-white/10' : 'border-zinc-200/80'}`}>
           <div className="flex items-center gap-2 relative pb-1.5 -mb-[9px] border-b-2 border-[#0D0D10] dark:border-[#F4C430] min-w-0">
             <h2 className="font-display text-sm sm:text-base font-black tracking-tight uppercase text-ds-text truncate">
               {feedScope === 'instant_only'
-                ? tr(lang, 'Go Now Requests', 'گو ناؤ درخواستیں')
+                ? tr(lang, 'Go Now Rides', 'گو ناؤ رائیڈز')
                 : feedScope === 'shared_only'
                 ? tr(lang, 'Pick & Drop Requests', 'پک اینڈ ڈراپ درخواستیں')
                 : tr(lang, 'All Live Ride Requests', 'تمام لائیو رائیڈ درخواستیں')}
@@ -2297,6 +2299,43 @@ export const PartnerRequestsView: React.FC<{
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {feedScope === 'shared_only' && (
+              <button
+                type="button"
+                onClick={() => {
+                  unlockRideBellAudio();
+                  if (bellSound === 'muted') {
+                    onChangeBellSound('classic_bell');
+                  } else {
+                    onTestBell();
+                  }
+                  toast.info(
+                    bellSound === 'muted'
+                      ? tr(lang, 'Pick & Drop Bell Enabled', 'پک اینڈ ڈراپ گھنٹی آن ہو گئی')
+                      : tr(lang, 'Pick & Drop Bell Active', 'پک اینڈ ڈراپ گھنٹی فعال ہے')
+                  );
+                }}
+                aria-label={tr(lang, 'Pick & Drop Bell Alert', 'پک اینڈ ڈراپ گھنٹی الرٹ')}
+                className={`pr-no-3d pr-no-recolor px-2.5 py-1.5 rounded-full text-xs font-black whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 transition-all active:scale-95 ${
+                  bellSound === 'muted'
+                    ? isDark
+                      ? 'bg-white/5 border-white/15 text-zinc-400'
+                      : 'bg-zinc-100 border-zinc-300 text-zinc-600'
+                    : filteredRequests.length > 0
+                    ? 'bg-amber-500/15 border-amber-500/60 text-amber-700 dark:text-[#F5D266]'
+                    : isDark
+                    ? 'bg-white/8 border-[#D4A017]/40 text-[#F5D266]'
+                    : 'bg-[#FFF8E1] border-[#D4A017]/50 text-[#7A5706]'
+                }`}
+              >
+                {bellSound === 'muted' ? (
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <BellRing className={`w-3.5 h-3.5 shrink-0 ${filteredRequests.length > 0 ? 'animate-pulse' : ''}`} />
+                )}
+                <span>{bellSound === 'muted' ? tr(lang, 'Muted', 'بند') : tr(lang, 'Bell', 'گھنٹی')}</span>
+              </button>
+            )}
             {feedScope !== 'instant_only' && onOpenRoutesTab ? (
               <button
                 type="button"
@@ -2461,7 +2500,7 @@ export const PartnerRequestsView: React.FC<{
               <div className="space-y-1">
                 <h3 className={`font-display text-base font-black ${isDark ? 'text-white' : 'text-ds-text'}`}>
                   {feedScope === 'instant_only'
-                    ? tr(lang, 'Scanning for Instant Rides', 'فوری (انسٹنٹ) رائیڈز تلاش کی جا رہی ہیں')
+                    ? tr(lang, 'Scanning for Go Now Rides', 'گو ناؤ (Go Now) رائیڈز تلاش کی جا رہی ہیں')
                     : categoryFilter === 'all'
                     ? tr(lang, 'No Pick & Drop or Sharing Requests Yet', 'ابھی پک اینڈ ڈراپ یا شیئرنگ کی کوئی درخواست نہیں')
                     : tr(lang, 'No Requests in This Category', 'اس کیٹگری میں فی الحال کوئی رائیڈ نہیں')}
@@ -2470,8 +2509,8 @@ export const PartnerRequestsView: React.FC<{
                   {feedScope === 'instant_only'
                     ? tr(
                         lang,
-                        'New Instant Booking rides will appear here immediately when passengers request nearby.',
-                        'جیسے ہی کوئی مسافر فوری (انسٹنٹ) رائیڈ بُک کرے گا، وہ یہاں سب سے اوپر ظاہر ہوگی۔'
+                        'New Go Now instant rides near you will line up right here automatically.',
+                        'جیسے ہی کوئی قریبی گو ناؤ (Go Now) فوری رائیڈ آئے گی، وہ سیدھی یہاں لائن میں نظر آئے گی۔'
                       )
                     : tr(
                         lang,
@@ -2508,9 +2547,13 @@ export const PartnerRequestsView: React.FC<{
                   const myAppStatus = myApp?.status;
                   const alreadyApplied = isMonthly && myAppStatus === 'pending';
                   const wasRejected = isMonthly && myAppStatus === 'rejected';
-                  const myPendingOffer = Array.isArray((ride as any).my_offers)
+                  const apiPendingOffer = Array.isArray((ride as any).my_offers)
                     ? (ride as any).my_offers.find((o: any) => o.status === 'pending')
                     : null;
+                  const localSentOfferAmt = !isMonthly ? sentOfferAmounts[ride.id] : undefined;
+                  const myPendingOffer =
+                    apiPendingOffer ||
+                    (Number(localSentOfferAmt) > 0 ? { amount_pkr: localSentOfferAmt, status: 'pending' } : null);
                   const monthlyExpiryHours = (() => {
                     const raw = Number(config?.monthlyRequestExpiryHours);
                     if (Number.isFinite(raw) && raw >= 1) return Math.min(168, Math.round(raw));
@@ -2578,8 +2621,8 @@ export const PartnerRequestsView: React.FC<{
                           : myPendingOffer
                           ? tr(
                               lang,
-                              `Counter Offer Rs. ${Number(myPendingOffer.amount_pkr).toLocaleString()} sent`,
-                              `Rs. ${Number(myPendingOffer.amount_pkr).toLocaleString()} کی آفر بھیجی جا چکی`
+                              `Offer Rs. ${Number(myPendingOffer.amount_pkr).toLocaleString()} sent · Waiting Passenger`,
+                              `Rs. ${Number(myPendingOffer.amount_pkr).toLocaleString()} آفر بھیجی جا چکی · مسافر کا انتظار`
                             )
                           : tr(
                               lang,
@@ -3463,11 +3506,17 @@ export const PartnerRequestsView: React.FC<{
                     <Loader2 className="w-5 h-5 animate-spin shrink-0" />
                   ) : null}
                   <span>
-                    {tr(
-                      lang,
-                      `Accept for PKR ${baseFare.toLocaleString()}`,
-                      `PKR ${baseFare.toLocaleString()} میں قبول کریں`
-                    )}
+                    {isMonthlyDetail
+                      ? tr(
+                          lang,
+                          `Accept for PKR ${baseFare.toLocaleString()}`,
+                          `PKR ${baseFare.toLocaleString()} میں قبول کریں`
+                        )
+                      : tr(
+                          lang,
+                          `Accept · Send Offer PKR ${baseFare.toLocaleString()}`,
+                          `قبول / آفر بھیجیں PKR ${baseFare.toLocaleString()}`
+                        )}
                   </span>
                 </button>
 
@@ -3966,7 +4015,7 @@ export const PartnerRequestsView: React.FC<{
                     ringedRideIdsRef.current.add(rideId);
                     setNegotiationRide(null);
                     await handleCounter(rideId, chosenFare);
-                    toast.success(tr(lang, 'Sent "On my way" & accepted ride!', '"میں راستے میں ہوں" پیغام کے ساتھ رائیڈ قبول ہو گئی!'));
+                    toast.success(tr(lang, 'Sent "On my way" offer to passenger! Waiting for acceptance.', '"میں راستے میں ہوں" آفر مسافر کو بھیج دی گئی! منظوری کا انتظار ہے۔'));
                   }}
                   className="pr-no-recolor w-full py-2.5 px-3.5 rounded-xl bg-white/8 hover:bg-white/12 border border-white/15 backdrop-blur-md text-[11px] font-semibold text-zinc-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
@@ -5267,7 +5316,7 @@ export const PartnerTripsView: React.FC<{
         const cancelledCloud = await cancelAvailableRideInFirestore(tripId).catch(() => false);
         if (cancelledCloud) {
           setCancelModalTrip(null);
-          toast.info(tr(lang, 'Trip cancelled cleanly in Cloud.', 'ٹرپ کلاؤڈ پر منسوخ ہو گیا۔'));
+          toast.info(tr(lang, 'Trip cancelled cleanly.', 'ٹرپ کامیابی سے منسوخ ہو گیا۔'));
           await onRefresh();
           return;
         }
@@ -5429,8 +5478,8 @@ export const PartnerTripsView: React.FC<{
               <p className="font-bold">
                 {tr(
                   lang,
-                  'No requested rides yet. Send requests on Monthly Pick & Drop rides from Home.',
-                  'ابھی آپ نے کسی رائیڈ پر ریکویسٹ نہیں بھیجی۔ ہوم سے ماہانہ رائیڈز پر ریکویسٹ بھیجیں۔'
+                  'No requested rides yet. Send requests from Pick & Drop · Share inside Rides.',
+                  'ابھی آپ نے کسی رائیڈ پر ریکویسٹ نہیں بھیجی۔ رائیڈز میں پک اینڈ ڈراپ سیکشن سے ریکویسٹ بھیجیں۔'
                 )}
               </p>
             </motion.div>

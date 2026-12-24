@@ -722,11 +722,12 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         )
       );
     } else if (cloudPublish.reason === 'firestore_error') {
+      console.warn('[PRO RIDER AI] Live dispatch retry needed:', cloudPublish.errorMessage);
       toast.warning(
         tr(
           lang,
-          `Ride saved locally, but cloud broadcast returned an error (${cloudPublish.errorMessage || 'sync error'}). Please check internet & retry.`,
-          `رائیڈ محفوظ ہو گئی، مگر کلاؤڈ پر بھیجنے میں مسئلہ آیا (${cloudPublish.errorMessage || 'sync error'})۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔`
+          'Ride saved! Check your internet connection so all nearby drivers receive it live.',
+          'رائیڈ محفوظ ہو گئی! قریبی تمام ڈرائیورز تک لائیو بھیجنے کے لیے انٹرنیٹ کنکشن چیک کریں۔'
         )
       );
     } else {
@@ -838,7 +839,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
       await apiRequest(`/api/passenger/bookings/${activeBooking.id}/accept-offer`, {
         method: 'POST',
         role: 'passenger',
-        body: { offerId: offer.id },
+        body: { offerId: offer.id, partnerId },
       });
       await acceptViaCloud().catch(() => false);
       await finalizeAcceptedOffer();

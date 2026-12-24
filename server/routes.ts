@@ -3959,7 +3959,7 @@ export function registerAppRoutes(app: Express) {
 
   app.post('/api/passenger/bookings/:id/accept-offer', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
     const bookingId = req.params.id;
-    const { offerId } = req.body || {};
+    const { offerId, partnerId } = req.body || {};
     const booking = db
       .prepare('SELECT * FROM bookings WHERE id = ? AND passenger_id = ?')
       .get(bookingId, req.auth!.sub) as any;
@@ -3967,9 +3967,17 @@ export function registerAppRoutes(app: Express) {
       res.status(400).json({ error: 'Booking is no longer open for confirmation.' });
       return;
     }
-    const offer = db
+    let offer = db
       .prepare('SELECT * FROM booking_offers WHERE id = ? AND booking_id = ?')
-      .get(String(offerId), bookingId) as any;
+      .get(String(offerId || ''), bookingId) as any;
+    if (!offer && (partnerId || offerId)) {
+      const lookupPartnerId = String(partnerId || offerId || '').trim();
+      if (lookupPartnerId) {
+        offer = db
+          .prepare(`SELECT * FROM booking_offers WHERE booking_id = ? AND partner_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`)
+          .get(bookingId, lookupPartnerId) as any;
+      }
+    }
     if (!offer || offer.status !== 'pending') {
       res.status(404).json({ error: 'Offer not found or already resolved.' });
       return;
@@ -5836,7 +5844,8 @@ export function registerAppRoutes(app: Express) {
     const deductionMode = getSetting('commission_deduction_mode', 'on_accept');
 
     // =========================================================================
-    // CASE A: INSTANT BOOKING (go_now) -> Direct Driver Acceptance (Busy Guarded)
+    // CASE A: INSTANT BOOKING (go_now) -> InDrive Offer-First Model
+    //         Creates a pending offer so passenger approves before ride locks!
     // =========================================================================
     if (booking.booking_mode === 'go_now') {
       const activeTrip = getPartnerActiveTrip(req.auth!.sub);
@@ -5849,91 +5858,41 @@ export function registerAppRoutes(app: Express) {
         return;
       }
 
-      const rawDriverLat = Number(profile?.current_lat);
-      const rawDriverLng = Number(profile?.current_lng);
-      const hasValidDriverLoc =
-        Number.isFinite(rawDriverLat) &&
-        Number.isFinite(rawDriverLng) &&
-        Math.abs(rawDriverLat) <= 90 &&
-        Math.abs(rawDriverLng) <= 180 &&
-        (Math.abs(rawDriverLat) >= 0.001 || Math.abs(rawDriverLng) >= 0.001);
-      const driverLat = hasValidDriverLoc ? rawDriverLat : null;
-      const driverLng = hasValidDriverLoc ? rawDriverLng : null;
-
-      let updatedChanges = 0;
-      let deducted = false;
+      const offerId = genId('OFR');
       db.transaction(() => {
-        const upd = db.prepare(`
-          UPDATE bookings
-          SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
-              partner_lat = COALESCE(?, partner_lat), partner_lng = COALESCE(?, partner_lng),
-              chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
-              status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
-          WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
-        `).run(req.auth!.sub, agreed, agreed, commissionPct, commissionPkr, driverLat, driverLng, booking.id);
-        updatedChanges = upd.changes;
-        if (updatedChanges !== 1) return;
+        db.prepare(`
+          UPDATE booking_offers
+          SET status = 'rejected'
+          WHERE booking_id = ? AND partner_id = ? AND status = 'pending'
+        `).run(booking.id, req.auth!.sub);
 
-        db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND status = 'pending'`).run(booking.id);
+        db.prepare(`
+          INSERT INTO booking_offers (id, booking_id, partner_id, sender_role, amount_pkr, message, status)
+          VALUES (?, ?, ?, 'partner', ?, ?, 'pending')
+        `).run(offerId, booking.id, req.auth!.sub, agreed, `Accepted passenger fare: Rs. ${agreed.toLocaleString()}`);
 
-        if (deductionMode === 'on_accept' && availableBalancePkr >= commissionPkr) {
-          deducted = deductCommissionIfNeeded(
-            booking.id,
-            req.auth!.sub,
-            commissionPkr,
-            'wallet',
-            `Instant Booking commission (${commissionPct}%) auto-deducted for ${booking.id}`
-          );
-        }
+        db.prepare(`UPDATE bookings SET status = 'negotiating', updated_at = datetime('now') WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL`).run(booking.id);
       })();
-
-      if (updatedChanges !== 1) {
-        res.status(409).json({ error: 'This Instant booking was just confirmed by another Pro Partner.' });
-        return;
-      }
-
-      cancelRideDispatch(booking.id, req.auth!.sub);
-      refreshPartnerBusyState(req.auth!.sub);
-      const newBalancePkr = getPartnerWalletBalance(req.auth!.sub);
 
       createNotification(
         booking.passenger_id,
         'passenger',
-        'Booking Updates',
-        `Pro Partner Confirmed (${booking.id})`,
-        `${partnerUser?.full_name || 'Your Pro Partner'} (${profile.vehicle_name || 'Verified Vehicle'}) accepted your Instant Booking at Rs. ${agreed.toLocaleString()}.`,
+        'Driver Offers',
+        `Captain Offer Received (${booking.id})`,
+        `${partnerUser?.full_name || 'A Pro Partner'} (${profile.vehicle_name || 'Verified Vehicle'}) accepted your fare of Rs. ${agreed.toLocaleString()}. Review & tap Accept to confirm!`,
         booking.id
       );
 
-      notifyAdmins(
-        'Instant Booking Accepted',
-        `Instant Ride ${booking.id} Accepted Directly`,
-        `Driver ${partnerUser?.full_name || req.auth!.sub} (${partnerUser?.phone || ''}) accepted Instant Booking at Rs. ${agreed.toLocaleString()}. Commission ${commissionPct}% (Rs. ${commissionPkr.toLocaleString()}) ${deducted ? 'deducted from wallet' : 'scheduled'}.`,
-        booking.id
-      );
+      emitToUser(booking.passenger_id, 'passenger', 'booking:offer', { bookingId: booking.id, offerId, amountPkr: agreed });
+      emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
+      emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
 
-      emitToUser(booking.passenger_id, 'passenger', 'booking:updated', {
-        bookingId: booking.id,
-        status: 'confirmed',
-        partnerId: req.auth!.sub,
-        ...(driverLat !== null && driverLng !== null ? { partnerLat: driverLat, partnerLng: driverLng } : {}),
-      });
-      emitToApprovedOnlinePartners(
-        'booking:updated',
-        { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true },
-        booking.vehicle_category_id,
-        false,
-        { bookingMode: booking.booking_mode, serviceType: booking.service_type, openReach: true }
-      );
-      emitToRole('partner', 'booking:updated', { bookingId: booking.id, status: 'confirmed', partnerId: req.auth!.sub, taken: true });
-      emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'confirmed' });
-
-      res.json({
-        confirmed: true,
+      res.status(201).json({
+        confirmed: false,
+        offerSent: true,
+        offerId,
+        amountPkr: agreed,
         bookingMode: 'go_now',
-        commissionPct,
-        commissionDeductedPkr: deducted ? commissionPkr : 0,
-        availableBalancePkr: newBalancePkr,
       });
       return;
     }
@@ -6094,19 +6053,24 @@ export function registerAppRoutes(app: Express) {
     }
 
     const amt = Math.round(Number(req.body?.amountPkr));
+    const proposedFareRounded = Math.round(Number(booking.proposed_fare_pkr || 0));
     const goNowFloor =
       booking.booking_mode === 'go_now'
         ? getGoNowMinFareFloor(offerFleet || { id: booking.vehicle_category_id })
         : 0;
-    const minAllowed = Math.max(
-      goNowFloor,
-      Math.floor(booking.proposed_fare_pkr * (Number(getSetting('go_now_min_offer_pct', '80')) / 100))
+    const minAllowed = Math.min(
+      proposedFareRounded > 0 ? proposedFareRounded : Infinity,
+      Math.max(
+        goNowFloor,
+        Math.floor(booking.proposed_fare_pkr * (Number(getSetting('go_now_min_offer_pct', '80')) / 100))
+      )
     );
     const maxAllowed =
       booking.booking_mode === 'schedule'
         ? Math.ceil(booking.proposed_fare_pkr * 1.2)
         : Math.max(
             minAllowed,
+            proposedFareRounded,
             Math.ceil(booking.proposed_fare_pkr * (Math.max(120, Number(getSetting('go_now_max_offer_pct', '120'))) / 100))
           );
     if (!Number.isFinite(amt) || amt < minAllowed || amt > maxAllowed) {

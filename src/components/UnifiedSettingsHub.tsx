@@ -978,7 +978,7 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
                 <div>
                   <div className="text-sm font-bold">{tr(lang, 'Trusted Device Active', 'محفوظ ڈیوائس ایکٹیو ہے')}</div>
                   <div className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {tr(lang, 'Your session is protected with verified cloud authentication.', 'آپ کا سیشن محفوظ کلاؤڈ آتھنٹیکیشن سے محفوظ ہے۔')}
+                    {tr(lang, 'Your session is protected with verified account security.', 'آپ کا سیشن تصدیق شدہ سیکیورٹی سے محفوظ ہے۔')}
                   </div>
                 </div>
               </div>

@@ -171,8 +171,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         setCloudSyncWarning(
           tr(
             lang,
-            'Cloud broadcast inactive — outside drivers cannot see this ride until you Sign in with Google.',
-            'کلاؤڈ براڈکاسٹ فعال نہیں ہے — باہر کے ڈرائیورز کو رائیڈ بھیجنے کے لیے Google لاگ اِن درکار ہے۔'
+            'Live driver dispatch needs Google Sign-In so all nearby captains can receive your ride request.',
+            'قریبی تمام کیپٹنز تک رائیڈ بھیجنے کے لیے Google لاگ اِن ضروری ہے۔'
           )
         );
       }
@@ -291,11 +291,17 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           partnerSelfieUrl: item.partnerAvatarUrl || undefined,
           amountPkr: item.amountPkr,
         }).catch(() => false);
-        if (!cloudConfirmed && !isExpressBackendKnownOffline()) {
+        if (cloudConfirmed && !isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
           await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
             method: 'POST',
             role: 'passenger',
-            body: { offerId: item.id },
+            body: { offerId: item.id, partnerId: item.partnerId },
+          }).catch(() => {});
+        } else if (!cloudConfirmed && !isExpressBackendKnownOffline()) {
+          await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
+            method: 'POST',
+            role: 'passenger',
+            body: { offerId: item.id, partnerId: item.partnerId },
           });
         } else if (!cloudConfirmed) {
           void onRefreshBookings();
@@ -318,7 +324,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
           method: 'POST',
           role: 'passenger',
-          body: { offerId: item.id },
+          body: { offerId: item.id, partnerId: item.partnerId },
         });
         if (item.partnerId) {
           void acceptInstantOfferInFirestore(booking.id, {

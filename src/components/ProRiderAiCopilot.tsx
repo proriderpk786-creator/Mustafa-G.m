@@ -1515,7 +1515,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowThreads((v) => !v)}
-                    title={tr(lang, 'Cloud Chat History', 'محفوظ چیٹ ہسٹری')}
+                    title={tr(lang, 'Saved Chat History', 'محفوظ چیٹ ہسٹری')}
                     className="p-2 rounded-lg hover:bg-zinc-800 text-zinc-200 cursor-pointer"
                   >
                     <History className="w-4 h-4" />
@@ -1660,7 +1660,7 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between text-ds-micro font-bold">
-                  <span>{tr(lang, 'Saved Cloud Conversations', 'محفوظ کلاؤڈ گفتگو')} ({firebaseUser.email})</span>
+                  <span>{tr(lang, 'Saved Conversations', 'محفوظ گفتگو')} ({firebaseUser.email})</span>
                   <button
                     type="button"
                     onClick={() => {

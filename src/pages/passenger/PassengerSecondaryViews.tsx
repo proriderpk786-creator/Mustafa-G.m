@@ -206,6 +206,7 @@ export const PassengerBookingsView: React.FC<{
   const toast = useToast();
   const {
     driverRoutes,
+    acceptInstantOfferInFirestore,
     cancelAvailableRideInFirestore,
     submitAvailableRideRatingInFirestore,
   } = useFirebase();
@@ -422,12 +423,27 @@ export const PassengerBookingsView: React.FC<{
 
   const handleAcceptOffer = async (bookingId: string, offerId: string) => {
     setActionBusyId(offerId);
+    const bookingMatch = (bookings || []).find((b) => b.id === bookingId);
+    const offerMatch = (bookingMatch?.offers || []).find(
+      (o: any) => o.id === offerId || o.partner_id === offerId
+    );
+    const partnerId = offerMatch?.partner_id || '';
     try {
       await apiRequest(`/api/passenger/bookings/${bookingId}/accept-offer`, {
         method: 'POST',
         role: 'passenger',
-        body: { offerId },
+        body: { offerId, ...(partnerId ? { partnerId } : {}) },
       });
+      if (partnerId) {
+        void acceptInstantOfferInFirestore(bookingId, {
+          partnerId,
+          partnerName: offerMatch?.partner_name || 'Pro Partner',
+          partnerPhone: (offerMatch as any)?.partner_phone || '',
+          partnerVehicleName: offerMatch?.partner_vehicle_name || bookingMatch?.vehicle_category_name || '',
+          partnerVehicleNumber: offerMatch?.partner_vehicle_number || '',
+          amountPkr: Number(offerMatch?.amount_pkr || bookingMatch?.proposed_fare_pkr || 0),
+        }).catch(() => false);
+      }
       await onRefresh();
       setTab('active');
       toast.success(tr(lang, 'Offer accepted! Your ride is now Active.', 'آفر قبول کر لی گئی! آپ کی رائیڈ اب ایکٹیو ٹیب میں ہے۔'));

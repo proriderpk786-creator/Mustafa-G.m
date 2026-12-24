@@ -487,7 +487,7 @@ export async function apiRequest<T = any>(
   const method = (options.method || 'GET').toUpperCase();
   const isAiRoute = isServerlessAiPath(path);
   if (!isAiRoute && Date.now() < expressBackendOfflineUntil) {
-    throw new ApiRequestError('Backend API unavailable (Firebase cloud mode active).', 503, true);
+    throw new ApiRequestError('Live service fallback active.', 503, true);
   }
 
   // Deduplicate identical concurrent GET requests (eliminates burst storms on mount/focus/WS sync)

@@ -436,15 +436,18 @@ export function normalizePakistanPhoneE164(raw: string): string {
 export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): string {
   const code = String((err as any)?.code || '');
   const rawMessage = String((err as any)?.message || err || '');
+  if (code || rawMessage) {
+    console.warn(`[PRO RIDER AI] Auth (${providerName}):`, code || rawMessage);
+  }
 
   if (code === 'auth/unauthorized-domain') {
-    return `${providerName} is blocked on this domain. Add this website domain in Firebase Console → Authentication → Settings → Authorized domains. (یہ ڈومین Firebase Authorized Domains میں شامل کریں)`;
+    return 'Sign-in is temporarily restricted on this web address. Please try Google or Email sign-in, or contact PRO RIDER support. (اس ویب ایڈریس پر لاگ اِن عارضی طور پر محدود ہے، براہِ کرم Google یا ای میل سے کوشش کریں)';
   }
   if (code === 'auth/operation-not-allowed') {
-    return `${providerName} sign-in is currently disabled in Firebase Console. Enable it in Authentication → Sign-in method. (یہ سائن اِن طریقہ Firebase Console میں بند ہے)`;
+    return 'Mobile OTP sign-in is temporarily unavailable right now. Please sign in with Google or Email instead. (موبائل او ٹی پی لاگ اِن اس وقت بند ہے، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
   }
   if (code === 'auth/account-exists-with-different-credential') {
-    return 'An account already exists with the same email using Google or Email sign-in. Please sign in with Google or Email instead. (یہ ای میل پہلے سے Google یا Email سے رجسٹرڈ ہے)';
+    return 'An account already exists with this email using Google or Email sign-in. Please sign in with Google or Email instead. (یہ ای میل پہلے سے Google یا ای میل سے رجسٹرڈ ہے)';
   }
   if (code === 'auth/popup-blocked') {
     return 'Browser blocked the sign-in popup window. Please allow popups or try again.';
@@ -453,10 +456,10 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
     return `${providerName} sign-in window was closed before completing login.`;
   }
   if (code === 'auth/billing-not-enabled') {
-    return 'Firebase Blaze billing is required for SMS OTP. Please verify Blaze plan is active or sign in with Google. (SMS OTP کے لیے Firebase Blaze پلان فعال ہونا ضروری ہے)';
+    return 'SMS OTP service is temporarily unavailable. Please sign in with Google or Email to continue. (SMS OTP سروس عارضی طور پر دستیاب نہیں، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
   }
   if (code === 'auth/captcha-check-failed') {
-    return 'Security verification failed. Refresh the page and ensure this domain is listed in Firebase Authorized Domains. (سیکیورٹی تصدیق ناکام ہوئی، ڈومین چیک کریں)';
+    return 'Security verification could not complete. Please refresh the page and try again. (سیکیورٹی تصدیق مکمل نہیں ہو سکی، صفحہ ریفریش کر کے دوبارہ کوشش کریں)';
   }
   if (code === 'auth/invalid-phone-number' || code === 'auth/missing-phone-number') {
     return 'Please enter a valid Pakistan mobile number (e.g. 03125007782 or +923125007782). (درست پاکستانی موبائل نمبر درج کریں)';
@@ -480,9 +483,13 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
     return 'Password should be at least 6 characters long.';
   }
   if (code === 'auth/network-request-failed') {
-    return 'Network error while reaching authentication servers. Check internet connection.';
+    return 'Network error while signing in. Please check your internet connection. (انٹرنیٹ کنکشن چیک کریں)';
   }
-  return rawMessage || `${providerName} sign-in failed.`;
+  const lower = rawMessage.toLowerCase();
+  if (!rawMessage || lower.includes('firebase') || lower.includes('firestore') || lower.includes('auth/')) {
+    return `${providerName} sign-in could not be completed. Please try Google or Email sign-in, or check your internet connection. (لاگ اِن مکمل نہیں ہو سکا، براہِ کرم دوبارہ کوشش کریں)`;
+  }
+  return rawMessage;
 }
 
 interface FirebaseContextValue {
@@ -2918,7 +2925,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return {
           ok: false,
           reason: 'firestore_error',
-          errorMessage: String(err?.code || err?.message || 'Firestore write failed'),
+          errorMessage: 'Live sync unavailable',
         };
       } finally {
         publishingRideIdsRef.current.delete(cleanId);
@@ -4388,7 +4395,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         await runTransaction(db, async (tx) => {
           const snap = await tx.get(routeRef);
           if (!snap.exists()) {
-            throw new Error('Route not synced in Firestore');
+            throw new Error('Route is currently unavailable');
           }
           const data = snap.data() as any;
           if (data.isActive === false) {

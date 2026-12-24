@@ -1528,7 +1528,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         isLocalOnlySessionToken(passengerTkForBooking) ||
         (!passengerTkForBooking && Boolean(firebaseUser))
       ) {
-        throw new ApiRequestError('Firebase cloud dispatch active', 503, true);
+        throw new ApiRequestError('Live dispatch fallback active', 503, true);
       }
       const res = await apiRequest<{ booking: Booking }>('/api/passenger/bookings', {
         method: 'POST',
@@ -1643,10 +1643,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             }
           }
         } catch (pubErr: any) {
+          console.warn('[PRO RIDER AI] Live dispatch error:', pubErr?.message || pubErr);
           cloudPublish = {
             ok: false,
             reason: 'firestore_error',
-            errorMessage: String(pubErr?.message || 'Cloud sync failed'),
+            errorMessage: 'Live sync error',
           };
         }
         onBookingCreated?.(createdBooking);
@@ -1674,16 +1675,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           toast.warning(
             tr(
               lang,
-              `Booking ${createdBooking.id} saved on your current server only — outside drivers did NOT receive it (${
-                cloudPublish.reason === 'unauthenticated'
-                  ? 'Please Sign in with Google for Cloud dispatch'
-                  : cloudPublish.errorMessage || 'Cloud offline'
-              }).`,
-              `بُکنگ ${createdBooking.id} صرف موجودہ سرور پر محفوظ ہوئی ہے — باہر کے ڈرائیورز کو کلاؤڈ سے نہیں گئی (${
-                cloudPublish.reason === 'unauthenticated'
-                  ? 'باہر ڈرائیورز کے لیے Google لاگ اِن کریں'
-                  : cloudPublish.errorMessage || 'کلاؤڈ سیشن بند ہے'
-              })۔`
+              cloudPublish.reason === 'unauthenticated'
+                ? `Booking ${createdBooking.id} saved. Please sign in with Google so all nearby drivers can receive it live.`
+                : `Booking ${createdBooking.id} saved. Check your internet connection so nearby drivers receive it live.`,
+              cloudPublish.reason === 'unauthenticated'
+                ? `بُکنگ ${createdBooking.id} محفوظ ہو گئی۔ تمام قریبی ڈرائیورز تک لائیو بھیجنے کے لیے Google سے لاگ اِن کریں۔`
+                : `بُکنگ ${createdBooking.id} محفوظ ہو گئی۔ قریبی ڈرائیورز تک لائیو بھیجنے کے لیے انٹرنیٹ چیک کریں۔`
             )
           );
         }
@@ -1868,19 +1865,20 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             )
           );
         } else if (cloudPublish.reason === 'firestore_error') {
+          console.warn('[PRO RIDER AI] Live dispatch error:', cloudPublish.errorMessage);
           toast.warning(
             tr(
               lang,
-              `Booking ${localBooking.id} saved on this phone, but cloud dispatch returned an error (${cloudPublish.errorMessage || 'sync error'}). Please check internet & retry.`,
-              `بُکنگ ${localBooking.id} محفوظ ہو گئی، مگر کلاؤڈ پر بھیجنے میں مسئلہ آیا (${cloudPublish.errorMessage || 'sync error'})۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔`
+              `Booking ${localBooking.id} saved on this phone. Please check your internet connection & retry so nearby drivers receive it live.`,
+              `بُکنگ ${localBooking.id} محفوظ ہو گئی۔ قریبی ڈرائیورز تک لائیو بھیجنے کے لیے انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔`
             )
           );
         } else {
           toast.warning(
             tr(
               lang,
-              `Booking ${localBooking.id} saved on this phone, but cloud dispatch did not receive it. Sign in with Google or verified Email and retry.`,
-              `بُکنگ ${localBooking.id} اس فون پر محفوظ ہو گئی، مگر کلاؤڈ پر نہیں جا سکی۔ Google یا تصدیق شدہ ای میل سے لاگ اِن کریں۔`
+              `Booking ${localBooking.id} saved on this phone. Sign in with Google or verified Email so nearby drivers receive it live.`,
+              `بُکنگ ${localBooking.id} اس فون پر محفوظ ہو گئی۔ تمام قریبی ڈرائیورز تک لائیو بھیجنے کے لیے Google یا تصدیق شدہ ای میل سے لاگ اِن کریں۔`
             )
           );
         }

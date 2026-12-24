@@ -25,7 +25,7 @@ import {
   isNotFoundOrOfflineError,
 } from '../utils/api';
 import { extractShortAreaName, isInstantBookingExpired } from '../utils/bookingExpiry';
-import { isRideEligibleForPartner, resolveInstantVehicleCommissionPct } from '../utils/fleetCategory';
+import { isRideEligibleForPartner } from '../utils/fleetCategory';
 import { useInAppBackHandler } from '../utils/inAppHistory';
 import {
   playRideBell,
@@ -124,11 +124,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
 }) => {
   const { uiControls } = useTheme();
   const toast = useToast();
-  const {
-    firebaseUser,
-    acceptAvailableRideInFirestore,
-    submitInstantOfferInFirestore,
-  } = useFirebase();
+  const { firebaseUser, submitInstantOfferInFirestore } = useFirebase();
 
   const isCallAlertActive = callAlertEnabled !== false && Number(driverRingDurationSec) !== 0;
   const effectiveRingSec = !isCallAlertActive
@@ -310,132 +306,36 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
     const chosenFare = Math.max(150, Math.round(negotiatedFare));
     const partnerTk = getRoleToken('partner');
     const offlineOrLocal = isExpressBackendKnownOffline() || isLocalOnlySessionToken(partnerTk);
+    const isExactMatch = chosenFare === baseFare;
+    const offerMessage = withQuickReply
+      ? `Rs. ${chosenFare.toLocaleString()} — On my way!`
+      : isExactMatch
+      ? `Accepted passenger fare: Rs. ${chosenFare.toLocaleString()}`
+      : `Counter Offer: Rs. ${chosenFare.toLocaleString()}`;
+
+    const offerSentToast = () => {
+      window.dispatchEvent(
+        new CustomEvent('pr:partner-offer-sent', {
+          detail: { bookingId: rideId, amountPkr: chosenFare },
+        })
+      );
+      toast.success(
+        withQuickReply
+          ? tr(
+              lang,
+              `Sent "On my way" + Rs. ${chosenFare.toLocaleString()} offer to passenger! Dashboard stays free until passenger accepts.`,
+              `"میں راستے میں ہوں" کے ساتھ Rs. ${chosenFare.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کے قبول کرنے تک ڈیش بورڈ فری ہے۔`
+            )
+          : tr(
+              lang,
+              `Offer of Rs. ${chosenFare.toLocaleString()} sent to passenger! Your dashboard stays free until passenger accepts.`,
+              `Rs. ${chosenFare.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! مسافر کے قبول کرنے تک آپ کا ڈیش بورڈ فری ہے۔`
+            )
+      );
+    };
 
     try {
-      // Direct Accept when driver accepts passenger's exact proposed fare
-      if (chosenFare === baseFare) {
-        const tryCloudAccept = async () =>
-          acceptAvailableRideInFirestore(rideId, {
-            partnerName,
-            partnerPhone: partnerPhone || profile.reference_phone || '',
-            partnerVehicleName: profile.vehicle_name,
-            partnerVehicleNumber: profile.vehicle_number,
-            partnerSelfieUrl,
-            agreedFarePkr: chosenFare,
-          });
-
-        if (offlineOrLocal) {
-          const ok = await tryCloudAccept().catch(() => false);
-          if (ok) {
-            const acceptedRide: Booking = {
-              ...incomingRide,
-              status: 'confirmed',
-              agreed_fare_pkr: chosenFare,
-              proposed_fare_pkr: chosenFare,
-            };
-            toast.success(
-              withQuickReply
-                ? tr(
-                    lang,
-                    'Sent "On my way" & accepted ride! Live navigation is ready.',
-                    '"میں راستے میں ہوں" پیغام کے ساتھ رائیڈ قبول ہو گئی! لائیو میپ کھل رہا ہے۔'
-                  )
-                : tr(
-                    lang,
-                    `Instant Booking ${rideId} confirmed! Live navigation map is ready.`,
-                    `فوری رائیڈ ${rideId} کنفرم ہو گئی! لائیو نیویگیشن میپ کھل گیا۔`
-                  )
-            );
-            onDismiss(rideId, false);
-            onAcceptedRide(acceptedRide);
-            void onRefresh();
-            return;
-          }
-        }
-
-        try {
-          const res = await apiRequest<{ confirmed?: boolean }>(
-            `/api/partner/requests/${rideId}/accept`,
-            {
-              method: 'POST',
-              role: 'partner',
-              body: { cloudApproved: approved },
-            }
-          );
-          if (res?.confirmed) {
-            await tryCloudAccept().catch(() => false);
-            const acceptedRide: Booking = {
-              ...incomingRide,
-              status: 'confirmed',
-              agreed_fare_pkr: chosenFare,
-              proposed_fare_pkr: chosenFare,
-            };
-            const matchedFleet = (config?.fleet || []).find(
-              (f) => f.id === incomingRide.vehicle_category_id
-            );
-            const effCommPct = Number(
-              incomingRide.commission_pct ??
-                resolveInstantVehicleCommissionPct(matchedFleet, config)
-            );
-            toast.success(
-              withQuickReply
-                ? tr(
-                    lang,
-                    'Sent "On my way" & confirmed ride! Follow the live map to pickup.',
-                    '"میں راستے میں ہوں" پیغام کے ساتھ رائیڈ کنفرم ہو گئی! پِک اپ کے لیے میپ فالو کریں۔'
-                  )
-                : effCommPct <= 0
-                ? tr(
-                    lang,
-                    `Instant Booking ${rideId} confirmed (0% commission)! Live map opened.`,
-                    `فوری رائیڈ ${rideId} کنفرم ہو گئی (0% کمیشن)! لائیو میپ کھل گیا۔`
-                  )
-                : tr(
-                    lang,
-                    `Instant Booking ${rideId} confirmed! Live map opened.`,
-                    `فوری رائیڈ ${rideId} کنفرم ہو گئی! لائیو میپ کھل گیا۔`
-                  )
-            );
-            onDismiss(rideId, false);
-            onAcceptedRide(acceptedRide);
-            void onRefresh();
-            return;
-          }
-        } catch (err: any) {
-          if (
-            isNotFoundOrOfflineError(err) ||
-            (Boolean(firebaseUser) && err?.status !== 400 && err?.status !== 403 && err?.status !== 409)
-          ) {
-            const ok = await tryCloudAccept().catch(() => false);
-            if (ok) {
-              const acceptedRide: Booking = {
-                ...incomingRide,
-                status: 'confirmed',
-                agreed_fare_pkr: chosenFare,
-                proposed_fare_pkr: chosenFare,
-              };
-              toast.success(
-                tr(lang, `Instant Booking ${rideId} confirmed!`, `فوری رائیڈ ${rideId} کنفرم ہو گئی!`)
-              );
-              onDismiss(rideId, false);
-              onAcceptedRide(acceptedRide);
-              void onRefresh();
-              return;
-            }
-          }
-          if (err?.status === 403) {
-            toast.error(err.message || tr(lang, 'Document verification required.', 'ڈاکومنٹس کی تصدیق ضروری ہے۔'));
-            onDismiss(rideId, false);
-            onGoToDocs();
-            return;
-          }
-          toast.error(err?.message || tr(lang, 'Could not accept ride.', 'رائیڈ قبول نہیں ہو سکی۔'));
-          onDismiss(rideId, false);
-          return;
-        }
-      }
-
-      // Counter-Offer path when driver adjusted fare with -50 / +50
+      // ALWAYS send a pending offer first (InDrive offer-first model) — never lock the driver directly
       const sendCloudOffer = async () =>
         submitInstantOfferInFirestore(rideId, {
           partnerName,
@@ -444,21 +344,13 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
           partnerVehicleNumber: profile.vehicle_number || '',
           amountPkr: chosenFare,
           proposedBasePkr: baseFare,
-          message: withQuickReply
-            ? `Counter Offer: Rs. ${chosenFare.toLocaleString()} — On my way!`
-            : `Counter Offer: Rs. ${chosenFare.toLocaleString()}`,
+          message: offerMessage,
         });
 
       if (offlineOrLocal) {
         const cloudOffer = await sendCloudOffer().catch(() => ({ ok: false }));
         if (cloudOffer.ok) {
-          toast.success(
-            tr(
-              lang,
-              `Offer of Rs. ${chosenFare.toLocaleString()} sent to passenger! Waiting for confirmation.`,
-              `Rs. ${chosenFare.toLocaleString()} کی آفر مسافر کو بھیج دی گئی! منظوری کا انتظار ہے۔`
-            )
-          );
+          offerSentToast();
           onDismiss(rideId, false);
           void onRefresh();
           return;
@@ -472,33 +364,21 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
           body: {
             amountPkr: chosenFare,
             cloudApproved: approved,
-            message: withQuickReply ? 'On my way — fare offer' : undefined,
+            message: offerMessage,
           },
         });
         await sendCloudOffer().catch(() => ({ ok: false }));
-        toast.success(
-          tr(
-            lang,
-            `Offer of Rs. ${chosenFare.toLocaleString()} sent to passenger!`,
-            `Rs. ${chosenFare.toLocaleString()} کی آفر مسافر کو بھیج دی گئی!`
-          )
-        );
+        offerSentToast();
         onDismiss(rideId, false);
         void onRefresh();
       } catch (err: any) {
         if (
           isNotFoundOrOfflineError(err) ||
-          (Boolean(firebaseUser) && err?.status !== 400 && err?.status !== 403)
+          (Boolean(firebaseUser) && err?.status !== 400 && err?.status !== 403 && err?.status !== 409)
         ) {
           const cloudOffer = await sendCloudOffer().catch(() => ({ ok: false }));
           if (cloudOffer.ok) {
-            toast.success(
-              tr(
-                lang,
-                `Offer of Rs. ${chosenFare.toLocaleString()} sent to passenger!`,
-                `Rs. ${chosenFare.toLocaleString()} کی آفر مسافر کو بھیج دی گئی!`
-              )
-            );
+            offerSentToast();
             onDismiss(rideId, false);
             void onRefresh();
             return;
@@ -508,6 +388,9 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
         if (err?.status === 403) {
           onDismiss(rideId, false);
           onGoToDocs();
+        } else if (err?.status === 409) {
+          onDismiss(rideId, false);
+          void onRefresh();
         }
       }
     } finally {
@@ -733,7 +616,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
             </span>
             <span className="text-xs font-black text-white">
               {!isCounterOffer
-                ? tr(lang, 'Accept', 'قبول کریں')
+                ? tr(lang, 'Accept · Send Offer', 'قبول / آفر بھیجیں')
                 : tr(lang, `Offer ${negotiatedFare}`, `آفر ${negotiatedFare}`)}
             </span>
             <span className="text-[10px] text-emerald-300 font-bold tabular-nums">
@@ -753,8 +636,8 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
           <span className="truncate">
             {tr(
               lang,
-              'Accept & Reply ("I am arriving", "On my way")',
-              'قبول کر کے پیغام بھیجیں ("میں پہنچ رہا ہوں")'
+              'Send Offer & Reply ("I am arriving", "On my way")',
+              'آفر کے ساتھ پیغام بھیجیں ("میں پہنچ رہا ہوں")'
             )}
           </span>
         </button>
