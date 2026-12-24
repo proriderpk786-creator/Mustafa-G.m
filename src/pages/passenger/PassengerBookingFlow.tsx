@@ -1626,16 +1626,31 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         } else {
           setLastWhatsAppUrl(null);
         }
+        let cloudPublish: { ok: boolean; reason?: string; errorMessage?: string } = {
+          ok: false,
+          reason: 'unauthenticated',
+        };
+        let activeCloudUser = firebaseUser;
         try {
-          if (!firebaseUser) {
-            await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
+          if (!activeCloudUser) {
+            activeCloudUser = await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
           }
-          await publishAvailableRide(createdBooking);
-        } catch {
-          // Live backend WebSocket & push dispatch already active
+          cloudPublish = await publishAvailableRide(createdBooking);
+          if (!cloudPublish.ok && cloudPublish.reason === 'unauthenticated') {
+            activeCloudUser = await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
+            if (activeCloudUser) {
+              cloudPublish = await publishAvailableRide(createdBooking);
+            }
+          }
+        } catch (pubErr: any) {
+          cloudPublish = {
+            ok: false,
+            reason: 'firestore_error',
+            errorMessage: String(pubErr?.message || 'Cloud sync failed'),
+          };
         }
         onBookingCreated?.(createdBooking);
-        if (firebaseUser) {
+        if (activeCloudUser) {
           void syncBookingSummary({
             bookingCode: createdBooking.id,
             bookingMode: effectiveBookingMode,
@@ -1647,13 +1662,31 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             status: createdBooking.status || 'searching',
           }).catch(() => {});
         }
-        toast.success(
-          tr(
-            lang,
-            `Booking ${createdBooking.id} sent live to Pro Partners & Admin!`,
-            `بُکنگ ${createdBooking.id} ڈرائیورز اور ایڈمن کو لائیو بھیج دی گئی!`
-          )
-        );
+        if (cloudPublish.ok) {
+          toast.success(
+            tr(
+              lang,
+              `Booking ${createdBooking.id} sent live to Pro Partners & Admin!`,
+              `بُکنگ ${createdBooking.id} ڈرائیورز اور ایڈمن کو لائیو بھیج دی گئی!`
+            )
+          );
+        } else {
+          toast.warning(
+            tr(
+              lang,
+              `Booking ${createdBooking.id} saved on your current server only — outside drivers did NOT receive it (${
+                cloudPublish.reason === 'unauthenticated'
+                  ? 'Please Sign in with Google for Cloud dispatch'
+                  : cloudPublish.errorMessage || 'Cloud offline'
+              }).`,
+              `بُکنگ ${createdBooking.id} صرف موجودہ سرور پر محفوظ ہوئی ہے — باہر کے ڈرائیورز کو کلاؤڈ سے نہیں گئی (${
+                cloudPublish.reason === 'unauthenticated'
+                  ? 'باہر ڈرائیورز کے لیے Google لاگ اِن کریں'
+                  : cloudPublish.errorMessage || 'کلاؤڈ سیشن بند ہے'
+              })۔`
+            )
+          );
+        }
         // Point of Feature Activation: Request notification permission so passenger receives live arrival alerts
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
           void Notification.requestPermission().then((perm) => {

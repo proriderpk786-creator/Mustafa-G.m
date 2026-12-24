@@ -59,6 +59,7 @@ import {
   subscribeGoogleMapsKey,
 } from '../utils/mapsConfig';
 import { fetchRoadRoute } from '../utils/roadRoute';
+import { extractRealPhone, formatWhatsAppUrl } from '../utils/phonePrivacy';
 
 export interface RouteStopPin {
   label: string;
@@ -76,9 +77,11 @@ export interface PartnerMarker {
   vehicle?: string;
   vehicleCategoryId?: string;
   phone?: string;
+  whatsapp?: string;
   city?: string;
   plate?: string;
   isBusy?: boolean;
+  isOffline?: boolean;
   rating?: number;
   statusLabel?: string;
   heading?: number;
@@ -2455,7 +2458,9 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                       ? 70
                       : pm.dispatchState === 'calling' || pm.dispatchState === 'viewing'
                       ? 60
-                      : 20
+                      : pm.isOffline
+                      ? 10
+                      : 25
                   }
                   onClick={
                     isAdminMap
@@ -2479,7 +2484,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                     }
                     className={`flex flex-col items-center pointer-events-auto group focus:outline-none ${
                       isAdminMap ? 'cursor-pointer' : 'cursor-default'
-                    }`}
+                    } ${pm.isOffline ? 'opacity-75' : ''}`}
                   >
                     {!isAdminMap && pm.dispatchState === 'calling' && (
                       <span className="pr-no-recolor mb-1 px-2 py-0.5 rounded-full bg-emerald-700/95 text-white border border-emerald-300 text-[9.5px] font-extrabold whitespace-nowrap shadow-md inline-flex items-center gap-1">
@@ -2503,6 +2508,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                     <div
                       style={{ transform: `rotate(${headingDeg}deg)` }}
                       className={`transition-transform duration-300 ${
+                        pm.isOffline ? 'grayscale opacity-80' : ''
+                      } ${
                         isAdminMap ? 'group-hover:scale-110' : ''
                       } ${
                         isAdminMap && selectedPartnerMarker?.id === pm.id ? 'scale-115 drop-shadow-[0_0_8px_rgba(52,211,153,0.9)]' : ''
@@ -2513,7 +2520,18 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                     />
 
                     {isAdminMap && (
-                      <span className="mt-0.5 px-1.5 py-0.5 rounded bg-black/90 text-ds-gold-bright text-ds-3xs font-bold border border-ds-gold/60 whitespace-nowrap shadow-md">
+                      <span
+                        className={`mt-0.5 px-1.5 py-0.5 rounded text-ds-3xs font-bold border whitespace-nowrap shadow-md inline-flex items-center gap-1 ${
+                          pm.isOffline
+                            ? 'bg-zinc-900/90 text-zinc-300 border-zinc-500/70'
+                            : 'bg-black/90 text-ds-gold-bright border-ds-gold/60'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            pm.isOffline ? 'bg-zinc-400' : pm.isBusy ? 'bg-amber-400' : 'bg-emerald-400'
+                          }`}
+                        />
                         {badgeLabel}
                       </span>
                     )}
@@ -2719,19 +2737,43 @@ export const StreetMap: React.FC<StreetMapProps> = ({
         )}
 
         {/* Interactive Selected Captain Detail Card (Strictly Admin Portal) */}
-        {selectedPartnerMarker && partnerDisplayMode === 'admin_full' && !pickMode && (
-          <div className="absolute bottom-4 left-3 right-14 sm:right-auto sm:w-[22rem] z-30 rounded-2xl bg-ds-obsidian/96 backdrop-blur-md text-white border border-ds-gold-bright/70 p-3.5 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150">
+        {selectedPartnerMarker && partnerDisplayMode === 'admin_full' && !pickMode && (() => {
+          const cleanPhone = extractRealPhone(selectedPartnerMarker.phone);
+          const cleanWhatsapp = extractRealPhone(selectedPartnerMarker.whatsapp) || cleanPhone;
+          const waHref = formatWhatsAppUrl(
+            cleanWhatsapp,
+            `Assalam-o-Alaikum ${selectedPartnerMarker.name || 'Partner'}, PRO RIDER AI Admin team reaching out.`
+          );
+          const isOffline = Boolean(selectedPartnerMarker.isOffline);
+          return (
+          <div
+            className={`absolute bottom-4 left-3 right-14 sm:right-auto sm:w-[23rem] z-30 rounded-2xl bg-ds-obsidian/96 backdrop-blur-md text-white border p-3.5 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-150 ${
+              isOffline ? 'border-zinc-500/80' : 'border-ds-gold-bright/70'
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      selectedPartnerMarker.isBusy ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                      isOffline
+                        ? 'bg-zinc-400'
+                        : selectedPartnerMarker.isBusy
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400 animate-pulse'
                     }`}
                   />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-ds-gold-bright">
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
+                      isOffline ? 'text-zinc-300' : 'text-ds-gold-bright'
+                    }`}
+                  >
                     {selectedPartnerMarker.statusLabel ||
-                      (selectedPartnerMarker.isBusy ? 'On Active Trip' : 'Online & Available')}
+                      (isOffline
+                        ? 'Offline'
+                        : selectedPartnerMarker.isBusy
+                        ? 'On Active Trip'
+                        : 'Online & Available')}
                   </span>
                   {selectedPartnerMarker.rating ? (
                     <span className="text-[10px] font-bold text-amber-300">
@@ -2767,16 +2809,31 @@ export const StreetMap: React.FC<StreetMapProps> = ({
             </div>
 
             <div className="mt-2.5 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
-              {selectedPartnerMarker.phone ? (
-                <a
-                  href={`tel:${selectedPartnerMarker.phone}`}
-                  className="px-3 py-1.5 rounded-lg bg-ds-gold text-ds-text text-[11px] font-extrabold hover:bg-ds-gold-soft transition-colors font-mono"
-                >
-                  📞 {selectedPartnerMarker.phone}
-                </a>
-              ) : (
-                <span className="text-[11px] text-zinc-400">ID: {selectedPartnerMarker.id}</span>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {cleanPhone ? (
+                  <a
+                    href={`tel:${cleanPhone}`}
+                    className="px-2.5 py-1.5 rounded-lg bg-ds-gold text-ds-text text-[11px] font-extrabold hover:bg-ds-gold-soft transition-colors font-mono"
+                  >
+                    📞 {cleanPhone}
+                  </a>
+                ) : null}
+                {waHref ? (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#25D366] text-[#052e16] text-[11px] font-extrabold hover:bg-[#22c55e] transition-colors font-mono"
+                  >
+                    WhatsApp {cleanWhatsapp && cleanWhatsapp !== cleanPhone ? cleanWhatsapp : cleanWhatsapp || ''}
+                  </a>
+                ) : null}
+                {!cleanPhone && !waHref && (
+                  <span className="text-[11px] text-zinc-400">
+                    Phone / WhatsApp pending verification
+                  </span>
+                )}
+              </div>
               {onInspectPartnerInAdmin && (
                 <button
                   type="button"
@@ -2791,7 +2848,8 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {hasGoogleKey && !mapAuthError && !hideDistanceOverlay && liveRouteTarget && liveRouteTarget !== 'none' && navMetrics && !pickMode && !centerPinMode && (
           <div className="absolute bottom-4 left-3 z-20 inline-flex items-center gap-2 rounded-xl bg-ds-obsidian/95 text-white border border-ds-gold-bright/60 px-3 py-1.5 shadow-lg text-ds-micro font-bold">

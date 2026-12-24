@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const defaultDbDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.cwd();
-const DB_PATH = process.env.DATABASE_PATH
+export const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
   : path.resolve(defaultDbDir, 'prorider.db');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -647,6 +647,15 @@ export function initDatabase() {
     ['cancelled_by_role', `ALTER TABLE bookings ADD COLUMN cancelled_by_role TEXT DEFAULT ''`],
     ['cancellation_reason', `ALTER TABLE bookings ADD COLUMN cancellation_reason TEXT DEFAULT ''`],
     ['cancellation_penalty_pkr', `ALTER TABLE bookings ADD COLUMN cancellation_penalty_pkr REAL NOT NULL DEFAULT 0`],
+    ['monthly_wallet_rule', `ALTER TABLE bookings ADD COLUMN monthly_wallet_rule TEXT NOT NULL DEFAULT 'passenger_advance'`],
+    ['passenger_agreement_signed', `ALTER TABLE bookings ADD COLUMN passenger_agreement_signed INTEGER NOT NULL DEFAULT 0`],
+    ['passenger_agreement_at', `ALTER TABLE bookings ADD COLUMN passenger_agreement_at TEXT DEFAULT NULL`],
+    ['driver_agreement_signed', `ALTER TABLE bookings ADD COLUMN driver_agreement_signed INTEGER NOT NULL DEFAULT 0`],
+    ['driver_agreement_at', `ALTER TABLE bookings ADD COLUMN driver_agreement_at TEXT DEFAULT NULL`],
+    ['advance_commission_pkr', `ALTER TABLE bookings ADD COLUMN advance_commission_pkr REAL NOT NULL DEFAULT 0`],
+    ['advance_commission_paid_pkr', `ALTER TABLE bookings ADD COLUMN advance_commission_paid_pkr REAL NOT NULL DEFAULT 0`],
+    ['advance_topup_tx_id', `ALTER TABLE bookings ADD COLUMN advance_topup_tx_id TEXT DEFAULT NULL`],
+    ['contact_unlocked', `ALTER TABLE bookings ADD COLUMN contact_unlocked INTEGER NOT NULL DEFAULT 0`],
   ];
   for (const [col, sql] of bookingMigrations) {
     if (!bookingCols.has(col)) db.exec(sql);
@@ -1244,6 +1253,7 @@ function seedInitialData() {
   insertSetting.run('min_monthly_partner_wallet_pkr', '0');
   insertSetting.run('monthly_commission_pct', '10');
   insertSetting.run('monthly_escrow_mode', 'per_duty_release');
+  insertSetting.run('monthly_wallet_rule', 'passenger_advance');
   insertSetting.run('monthly_request_expiry_hours', '24');
   insertSetting.run('require_driver_proximity_for_arrived', '0');
   insertSetting.run('driver_call_alert_enabled', '1');

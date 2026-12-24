@@ -19,6 +19,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FileCheck2,
   FileText,
   Flame,
   HelpCircle,
@@ -28,6 +29,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  MessageCircle,
   MessageSquare,
   Mic,
   Minus,
@@ -48,6 +50,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Unlock,
   Users,
   Volume2,
   VolumeX,
@@ -68,12 +71,14 @@ import {
 } from '../../components/BookingMotion';
 import { CancellationReasonModal } from '../../components/CancellationReasonModal';
 import { InvoiceViewerModal } from '../../components/InvoiceViewerModal';
+import { MonthlyAgreementModal } from '../../components/MonthlyAgreementModal';
 import { MonthlyAttendanceCalendar, resolvePackageTotalDays } from '../../components/MonthlyAttendanceCalendar';
 import {
   SecureCallAndChatModal,
   formatMaskedPhone,
   type IncomingCallPayload,
 } from '../../components/SecureCallAndChatModal';
+import { formatWhatsAppUrl } from '../../utils/phonePrivacy';
 import { StreetMap, type MapFocusTarget } from '../../components/StreetMap';
 import { mapAvailableRideToBooking, useFirebase } from '../../contexts/FirebaseContext';
 import { db } from '../../firebase';
@@ -4820,13 +4825,31 @@ export const PartnerTripsView: React.FC<{
   lang?: Language;
   config?: PublicConfig | null;
   trips: Booking[];
+  requestedRides?: Booking[];
+  walletBalancePkr?: number;
+  unseenApprovedIds?: string[];
+  onMarkApprovedSeen?: (bookingId?: string) => void;
   chainedRide?: Booking | null;
   onDeclineChainedRide?: (bookingId: string) => Promise<void> | void;
-  initialTab?: 'active' | 'schedule' | 'completed' | 'cancelled';
+  initialTab?: 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled';
   gpsSharing: boolean;
   onToggleGpsSharing: () => void;
   onRefresh: () => Promise<void>;
-}> = ({ lang = 'en', config = null, trips, chainedRide = null, onDeclineChainedRide, initialTab, gpsSharing, onToggleGpsSharing, onRefresh }) => {
+}> = ({
+  lang = 'en',
+  config = null,
+  trips,
+  requestedRides = [],
+  walletBalancePkr = 0,
+  unseenApprovedIds = [],
+  onMarkApprovedSeen,
+  chainedRide = null,
+  onDeclineChainedRide,
+  initialTab,
+  gpsSharing,
+  onToggleGpsSharing,
+  onRefresh,
+}) => {
   const { isDark } = useTheme();
   const toast = useToast();
   const { firebaseUser, updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore, cancelAvailableRideInFirestore } = useFirebase();
@@ -4835,12 +4858,14 @@ export const PartnerTripsView: React.FC<{
       tItem.booking_mode === 'schedule' &&
       ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
   );
-  const [tab, setTab] = useState<'schedule' | 'active' | 'completed' | 'cancelled'>(() =>
-    initialTab || (hasScheduleTrips ? 'schedule' : 'active')
+  const [tab, setTab] = useState<'requested' | 'schedule' | 'active' | 'completed' | 'cancelled'>(() =>
+    initialTab || (unseenApprovedIds.length > 0 ? 'requested' : hasScheduleTrips ? 'schedule' : 'active')
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelModalTrip, setCancelModalTrip] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+  const [agreementModalBooking, setAgreementModalBooking] = useState<Booking | null>(null);
+  const [expandedRequestedIds, setExpandedRequestedIds] = useState<Record<string, boolean>>({});
   const [expandedCalendarId, setExpandedCalendarId] = useState<string | null>(null);
   const [expandedMapTripIds, setExpandedMapTripIds] = useState<Record<string, boolean>>({});
   const [transitionEvent, setTransitionEvent] = useState<BookingTransitionEvent | null>(null);
@@ -4863,6 +4888,7 @@ export const PartnerTripsView: React.FC<{
   const [smartRouteBusyId, setSmartRouteBusyId] = useState<string | null>(null);
   const [safetyBusyId, setSafetyBusyId] = useState<string | null>(null);
 
+  useInAppBackHandler(Boolean(agreementModalBooking), () => setAgreementModalBooking(null));
   useInAppBackHandler(Boolean(invoiceBooking), () => setInvoiceBooking(null));
   useInAppBackHandler(Boolean(secureCommTarget), () => setSecureCommTarget(null));
   useInAppBackHandler(Boolean(cancelModalTrip), () => setCancelModalTrip(null));
@@ -5069,12 +5095,24 @@ export const PartnerTripsView: React.FC<{
     },
   };
 
-  const tabLabels: Record<'schedule' | 'active' | 'completed' | 'cancelled', string> = {
+  const tabLabels: Record<'requested' | 'schedule' | 'active' | 'completed' | 'cancelled', string> = {
+    requested: tr(lang, 'Requested Rides', 'بھیجی گئی ریکویسٹس'),
     schedule: tr(lang, 'Schedule', 'ماہانہ شیڈول'),
     active: tr(lang, 'Active', 'جاری'),
     completed: tr(lang, 'Completed', 'مکمل'),
     cancelled: tr(lang, 'Cancelled', 'منسوخ'),
   };
+
+  useEffect(() => {
+    if (agreementModalBooking) {
+      const updated =
+        requestedRides.find((r) => r.id === agreementModalBooking.id) ||
+        trips.find((tItem) => tItem.id === agreementModalBooking.id);
+      if (updated) {
+        setAgreementModalBooking(updated);
+      }
+    }
+  }, [requestedRides, trips, agreementModalBooking?.id]);
 
   const handleTransition = async (id: string, nextStatus: string) => {
     const trip = trips.find((tItem) => tItem.id === id);
@@ -5266,29 +5304,40 @@ export const PartnerTripsView: React.FC<{
         </div>
 
         <div className={`w-full border-b ${isDark ? 'border-white/15' : 'border-ds-border-warm'}`}>
-          <div className="flex sm:grid sm:grid-cols-4 gap-1 overflow-x-auto no-scrollbar">
-            {(['schedule', 'active', 'completed', 'cancelled'] as const).map((tb) => {
-              const count = trips.filter((tItem) => {
-                if (isRidePurged(tItem)) return false;
-                if (tb === 'schedule') {
-                  return (
-                    tItem.booking_mode === 'schedule' &&
-                    ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
-                  );
-                }
-                if (tb === 'active') return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status);
-                if (tb === 'completed') return tItem.status === 'completed';
-                return tItem.status === 'cancelled';
-              }).length;
+          <div className="flex sm:grid sm:grid-cols-5 gap-1 overflow-x-auto no-scrollbar">
+            {(['requested', 'schedule', 'active', 'completed', 'cancelled'] as const).map((tb) => {
+              const count =
+                tb === 'requested'
+                  ? requestedRides.length
+                  : trips.filter((tItem) => {
+                      if (isRidePurged(tItem)) return false;
+                      if (tb === 'schedule') {
+                        return (
+                          tItem.booking_mode === 'schedule' &&
+                          ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
+                        );
+                      }
+                      if (tb === 'active') return ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status);
+                      if (tb === 'completed') return tItem.status === 'completed';
+                      return tItem.status === 'cancelled';
+                    }).length;
               const isSelected = tab === tb;
+              const hasUnseenRedAlert = tb === 'requested' && unseenApprovedIds.length > 0;
               return (
                 <button
                   key={tb}
                   type="button"
-                  onClick={() => setTab(tb)}
+                  onClick={() => {
+                    setTab(tb);
+                    if (tb === 'requested' && unseenApprovedIds.length > 0) {
+                      onMarkApprovedSeen?.();
+                    }
+                  }}
                   className={`relative shrink-0 pb-3 pt-2 px-2.5 sm:px-1 text-ds-micro sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                     isSelected
                       ? 'text-ds-gold font-bold'
+                      : hasUnseenRedAlert
+                      ? 'text-red-600 font-bold'
                       : isDark
                       ? 'text-zinc-400 hover:text-white'
                       : 'text-zinc-500 hover:text-ds-text'
@@ -5297,7 +5346,9 @@ export const PartnerTripsView: React.FC<{
                   <span className="truncate">{tabLabels[tb]}</span>
                   <span
                     className={`font-mono text-ds-2xs px-1.5 py-0.5 rounded-full leading-none tabular-nums shrink-0 ${
-                      isSelected
+                      hasUnseenRedAlert
+                        ? 'bg-red-600 text-white font-black ring-2 ring-red-200 animate-pulse'
+                        : isSelected
                         ? 'bg-ds-gold text-ds-text'
                         : isDark
                         ? 'bg-ds-obsidian-elevated text-zinc-300'
@@ -5363,7 +5414,235 @@ export const PartnerTripsView: React.FC<{
       )}
 
       <AnimatePresence mode="wait" initial={false}>
-        {filtered.length === 0 ? (
+        {tab === 'requested' ? (
+          requestedRides.length === 0 ? (
+            <motion.div
+              key="partner-requested-empty"
+              initial={{ opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              transition={{ duration: 0.2 }}
+              className={`rounded-3xl border p-10 text-center text-sm space-y-2 ${
+                isDark ? 'border-white/15 bg-ds-obsidian-soft text-zinc-400' : 'border-ds-border-warm bg-white text-zinc-500'
+              }`}
+            >
+              <p className="font-bold">
+                {tr(
+                  lang,
+                  'No requested rides yet. Send requests on Monthly Pick & Drop rides from Home.',
+                  'ابھی آپ نے کسی رائیڈ پر ریکویسٹ نہیں بھیجی۔ ہوم سے ماہانہ رائیڈز پر ریکویسٹ بھیجیں۔'
+                )}
+              </p>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="partner-requested-list"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              className="space-y-3"
+            >
+              {requestedRides.map((reqRide) => {
+                const isApproved = reqRide.application_status === 'approved';
+                const isRejected = reqRide.application_status === 'rejected';
+                const isExpanded = Boolean(expandedRequestedIds[reqRide.id]);
+                const isUnlocked = Boolean(reqRide.contact_unlocked);
+                const totalFare = Number(
+                  reqRide.agreed_fare_pkr || reqRide.application_proposed_fare_pkr || reqRide.total_bill_pkr || reqRide.proposed_fare_pkr || 0
+                );
+                const commPct = Number(reqRide.commission_pct ?? config?.monthlyCommissionPct ?? 10);
+                const advanceCommPkr = Number(
+                  reqRide.advance_commission_pkr || Math.round((totalFare * commPct) / 100)
+                );
+                const remainingFarePkr = Number(
+                  reqRide.remaining_driver_fare_pkr ?? Math.max(0, totalFare - advanceCommPkr)
+                );
+                const waUrl = isUnlocked
+                  ? formatWhatsAppUrl(reqRide.passenger_whatsapp || reqRide.passenger_phone)
+                  : null;
+                const toggleExpand = () => {
+                  const nextOpen = !isExpanded;
+                  setExpandedRequestedIds((prev) => ({ ...prev, [reqRide.id]: nextOpen }));
+                  if (nextOpen && isApproved) {
+                    onMarkApprovedSeen?.(reqRide.id);
+                  }
+                };
+
+                return (
+                  <div
+                    key={reqRide.id}
+                    className={`rounded-ds-2xl border-2 overflow-hidden transition-all ${
+                      isApproved
+                        ? isDark
+                          ? 'bg-ds-obsidian-soft border-red-500 shadow-[0_10px_28px_-6px_rgba(220,38,38,0.35)]'
+                          : 'bg-white border-red-600 shadow-[0_10px_28px_-6px_rgba(220,38,38,0.22)]'
+                        : isRejected
+                        ? isDark
+                          ? 'bg-ds-obsidian-soft border-white/10 opacity-75'
+                          : 'bg-white border-zinc-200 opacity-80'
+                        : isDark
+                        ? 'bg-ds-obsidian-soft border-ds-gold/40'
+                        : 'bg-white border-ds-gold/45 shadow-sm'
+                    }`}
+                  >
+                    {/* BIG RED ACCEPTED STAMP ON TOP OF COLLAPSED CARD */}
+                    {isApproved && (
+                      <button
+                        type="button"
+                        onClick={toggleExpand}
+                        className="w-full px-4 py-2.5 bg-gradient-to-r from-red-600 via-red-600 to-rose-600 text-white flex flex-wrap items-center justify-between gap-2 text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-5 h-5 shrink-0 text-white" />
+                          <span className="text-base sm:text-lg font-black tracking-wider uppercase">
+                            ACCEPTED · {tr(lang, 'RIDE APPROVED!', 'آپ کی رائیڈ لگ گئی!')}
+                          </span>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white text-red-700 text-[11px] font-black uppercase">
+                          {isUnlocked
+                            ? tr(lang, 'Contact Unlocked', 'نمبر کُھل گیا')
+                            : tr(lang, 'Tap to Open', 'تفصیل کھولیں')}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Collapsed Summary Header (Always Visible) */}
+                    <button
+                      type="button"
+                      onClick={toggleExpand}
+                      className="w-full p-4 text-left flex items-start justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`font-mono text-xs font-extrabold ${isDark ? 'text-white' : 'text-ds-text'}`}>
+                            {reqRide.id}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                              isApproved
+                                ? 'bg-red-100 text-red-800 border border-red-300'
+                                : isRejected
+                                ? 'bg-zinc-200 text-zinc-700'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}
+                          >
+                            {isApproved
+                              ? 'ACCEPTED'
+                              : isRejected
+                              ? tr(lang, 'Not Selected', 'منتخب نہیں')
+                              : tr(lang, 'Pending Review', 'منظوری زیرِ غور')}
+                          </span>
+                          {reqRide.passenger_name && (
+                            <span className={`text-xs font-bold truncate ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                              · {reqRide.passenger_name}
+                            </span>
+                          )}
+                        </div>
+                        <p dir="auto" className={`text-xs sm:text-sm font-bold line-clamp-1 ${isDark ? 'text-white' : 'text-ds-text'}`}>
+                          {extractShortAreaName(reqRide.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)} →{' '}
+                          {extractShortAreaName(reqRide.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}
+                        </p>
+                        <div className={`text-[11px] font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          {reqRide.pickup_date} · {reqRide.pickup_time}
+                          {reqRide.distance_km ? ` · ${reqRide.distance_km} km` : ''}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex flex-col items-end gap-1">
+                        <span className={`font-mono text-base font-black ${isDark ? 'text-[#F5D266]' : 'text-ds-text'}`}>
+                          Rs. {totalFare.toLocaleString()}
+                        </span>
+                        <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                          {isExpanded ? tr(lang, 'Hide', 'بند کریں') : tr(lang, 'Details', 'تفصیل')}
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                        </span>
+                      </div>
+                    </button>
+
+                    {/* Expanded Details Panel */}
+                    {isExpanded && (
+                      <div className={`px-4 pb-4 pt-2 border-t space-y-3 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
+                        <div className={`grid grid-cols-3 gap-2 rounded-xl border p-2.5 text-center ${
+                          isDark ? 'bg-white/[0.03] border-white/10' : 'bg-[#FAF8F2] border-zinc-200'
+                        }`}>
+                          <div>
+                            <div className="text-[10px] font-bold text-zinc-500">{tr(lang, 'Monthly Fare', 'ماہانہ کرایہ')}</div>
+                            <div className="font-mono text-xs font-black">Rs. {totalFare.toLocaleString()}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-bold text-amber-700">{tr(lang, `Adv (${commPct}%)`, `ایڈوانس (${commPct}%)`)}</div>
+                            <div className="font-mono text-xs font-black text-amber-700">Rs. {advanceCommPkr.toLocaleString()}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-bold text-emerald-700">{tr(lang, 'Your Balance', 'آپ کی رقم')}</div>
+                            <div className="font-mono text-xs font-black text-emerald-700">Rs. {remainingFarePkr.toLocaleString()}</div>
+                          </div>
+                        </div>
+
+                        {isApproved && (
+                          <div className="space-y-2.5">
+                            <div className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
+                              isUnlocked
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}>
+                              <div className="text-xs font-bold flex items-center gap-1.5">
+                                {isUnlocked ? <Unlock className="w-4 h-4 text-emerald-600" /> : <Lock className="w-4 h-4 text-amber-600" />}
+                                <span>
+                                  {isUnlocked
+                                    ? tr(lang, 'Agreement Signed & Passenger Contact Unlocked!', 'معاہدہ مکمل اور مسافر کا نمبر کُھل چکا ہے!')
+                                    : reqRide.driver_agreement_signed
+                                    ? tr(lang, 'You signed! Waiting for passenger agreement / escrow.', 'آپ نے سائن کر دیا! مسافر کے ایڈوانس کی تکمیل کا انتظار ہے۔')
+                                    : tr(lang, 'Sign Digital Agreement to unlock passenger phone & WhatsApp.', 'مسافر کا فون اور واٹس ایپ کھولنے کے لیے ڈیجیٹل معاہدہ سائن کریں۔')}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setAgreementModalBooking(reqRide)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text text-xs font-black shadow-xs"
+                              >
+                                <FileCheck2 className="w-3.5 h-3.5" />
+                                {reqRide.driver_agreement_signed
+                                  ? tr(lang, 'View Agreement', 'معاہدہ دیکھیں')
+                                  : tr(lang, 'Sign Agreement & Unlock', 'معاہدہ سائن اور ان لاک کریں')}
+                              </button>
+                            </div>
+
+                            {isUnlocked && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {reqRide.passenger_phone && (
+                                  <a
+                                    href={`tel:${reqRide.passenger_phone}`}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs"
+                                  >
+                                    <Phone className="w-3.5 h-3.5" />
+                                    {tr(lang, `Call ${reqRide.passenger_phone}`, `کال کریں (${reqRide.passenger_phone})`)}
+                                  </a>
+                                )}
+                                {waUrl && (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#25D366] hover:brightness-95 text-white text-xs font-extrabold shadow-xs"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    {tr(lang, 'WhatsApp Passenger', 'واٹس ایپ مسافر')}
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </motion.div>
+          )
+        ) : filtered.length === 0 ? (
           <motion.div
             key={`partner-trips-empty-${tab}`}
             initial={{ opacity: 0, y: 10, scale: 0.98 }}
@@ -5464,14 +5743,40 @@ export const PartnerTripsView: React.FC<{
                                 ? tr(lang, 'Call in App', 'ایپ کال')
                                 : tr(lang, 'Masked Call', 'محفوظ کال')}
                             </button>
-                            {trip.booking_mode === 'schedule' && trip.passenger_phone && (
-                              <a
-                                href={`tel:${trip.passenger_phone}`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-400 border-b-2 text-emerald-700 text-ds-2xs font-bold hover:bg-emerald-50"
+                            {trip.booking_mode === 'schedule' && !trip.contact_unlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => setAgreementModalBooking(trip)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text text-ds-2xs font-black shadow-xs"
                               >
-                                <Phone className="w-2.5 h-2.5" />
-                                {tr(lang, 'Phone Call', 'فون کال')}
-                              </a>
+                                <Lock className="w-2.5 h-2.5" />
+                                {tr(lang, 'Sign Agreement & Unlock Number', 'معاہدہ سائن کر کے نمبر کھولیں')}
+                              </button>
+                            ) : (
+                              <>
+                                {trip.booking_mode === 'schedule' && trip.contact_unlocked && trip.passenger_phone && (
+                                  <a
+                                    href={`tel:${trip.passenger_phone}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-400 border-b-2 text-emerald-700 text-ds-2xs font-bold hover:bg-emerald-50"
+                                  >
+                                    <Phone className="w-2.5 h-2.5" />
+                                    {tr(lang, 'Phone Call', 'فون کال')}
+                                  </a>
+                                )}
+                                {trip.booking_mode === 'schedule' &&
+                                  trip.contact_unlocked &&
+                                  formatWhatsAppUrl(trip.passenger_whatsapp || trip.passenger_phone) && (
+                                    <a
+                                      href={formatWhatsAppUrl(trip.passenger_whatsapp || trip.passenger_phone)!}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#25D366] text-white text-ds-2xs font-bold hover:brightness-95"
+                                    >
+                                      <MessageCircle className="w-2.5 h-2.5" />
+                                      {tr(lang, 'WhatsApp', 'واٹس ایپ')}
+                                    </a>
+                                  )}
+                              </>
                             )}
                             <button
                               type="button"
@@ -5822,7 +6127,7 @@ export const PartnerTripsView: React.FC<{
           peerRoleLabel={tr(lang, 'Passenger · Privacy Masked', 'مسافر · نمبر پوشیدہ')}
           maskedNumber={secureCommTarget.booking.passenger_masked_number || secureCommTarget.booking.passenger_phone}
           directPhoneNumber={
-            secureCommTarget.booking.booking_mode === 'schedule'
+            secureCommTarget.booking.booking_mode === 'schedule' && secureCommTarget.booking.contact_unlocked
               ? secureCommTarget.booking.passenger_phone || null
               : null
           }
@@ -5834,6 +6139,16 @@ export const PartnerTripsView: React.FC<{
           onClose={() => setSecureCommTarget(null)}
         />
       )}
+      <MonthlyAgreementModal
+        open={Boolean(agreementModalBooking)}
+        booking={agreementModalBooking}
+        role="partner"
+        lang={lang}
+        config={config}
+        walletBalancePkr={walletBalancePkr}
+        onClose={() => setAgreementModalBooking(null)}
+        onCompleted={onRefresh}
+      />
       <CancellationReasonModal
         isOpen={Boolean(cancelModalTrip)}
         role="partner"

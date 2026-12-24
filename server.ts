@@ -8,6 +8,7 @@ import { db, initDatabase } from './server/db.ts';
 import { registerAppRoutes } from './server/routes.ts';
 import { registerAdminRoutes } from './server/adminRoutes.ts';
 import { attachWebSocketServer } from './server/ws.ts';
+import { startAutomatedBackupScheduler } from './server/backup.ts';
 
 // Process-level resilience so one transient async error never takes down active riders
 process.on('unhandledRejection', (reason) => {
@@ -106,13 +107,57 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(compression({ threshold: 1024 }));
+  const configuredOrigins = new Set<string>(
+    `${process.env.ALLOWED_ORIGINS || ''},${process.env.APP_URL || ''}`
+      .split(',')
+      .map((s) => s.trim().toLowerCase().replace(/\/+$/, ''))
+      .filter(Boolean)
+  );
+
+  const isAllowedCorsOrigin = (originHeader: string, reqHost: string): boolean => {
+    try {
+      const parsed = new URL(originHeader);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      const originNorm = parsed.origin.toLowerCase();
+      const originHost = parsed.hostname.toLowerCase();
+      const reqHostOnly = String(reqHost || '').split(':')[0].trim().toLowerCase();
+
+      if (configuredOrigins.has(originNorm) || configuredOrigins.has(originHost)) return true;
+      if (reqHostOnly && originHost === reqHostOnly) return true;
+      if (originHost === 'localhost' || originHost === '127.0.0.1') return true;
+      if (
+        originHost === 'prorider.pk' ||
+        originHost.endsWith('.prorider.pk') ||
+        originHost === 'proriderai.com' ||
+        originHost.endsWith('.proriderai.com') ||
+        originHost === 'prorider.ai' ||
+        originHost.endsWith('.prorider.ai')
+      ) {
+        return true;
+      }
+      if (
+        originHost.endsWith('.railway.app') ||
+        originHost.endsWith('.up.railway.app') ||
+        originHost.endsWith('.run.app')
+      ) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
   app.use((req, res, next) => {
-    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
     if (reqOrigin) {
-      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
-      res.setHeader('Vary', 'Origin');
-    } else {
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      if (isAllowedCorsOrigin(reqOrigin, String(req.headers['x-forwarded-host'] || req.headers.host || ''))) {
+        res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+        res.setHeader('Vary', 'Origin');
+      } else if (req.path.startsWith('/api/')) {
+        res.status(403).json({ error: 'Cross-origin request blocked by security policy.' });
+        return;
+      }
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
@@ -120,6 +165,10 @@ async function startServer() {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
+    if (req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https')) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -268,6 +317,7 @@ async function startServer() {
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`PRO RIDER AI server listening on http://0.0.0.0:${port}`);
+    startAutomatedBackupScheduler();
   });
 
   const gracefulShutdown = () => {

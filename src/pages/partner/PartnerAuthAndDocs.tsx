@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import type { ConfirmationResult } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -34,13 +35,18 @@ import { BrandLogo, LanguageToggle, VehicleImage } from '../../components/BrandM
 import { OnboardingAuthShell } from '../../components/OnboardingAuthShell';
 import { DocumentCameraScannerModal, type DocumentOcrResult } from '../../components/DocumentCameraScannerModal';
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
-import { formatFirebaseAuthError, useFirebase } from '../../contexts/FirebaseContext';
+import {
+  formatFirebaseAuthError,
+  normalizePakistanPhoneE164,
+  useFirebase,
+} from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { formatVehicleLabel, tr, trService, trVerificationStatus } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, resolveStorageUid, setRoleToken, setStoredRoleUser } from '../../utils/api';
 import { enforceVehicleTierConstraints, getFleetCategoryShortLabel } from '../../utils/fleetCategory';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
+import { isValidMobileDigits } from '../../utils/phonePrivacy';
 import type {
   Language,
   PartnerAiVerificationSummary,
@@ -68,6 +74,8 @@ export const PartnerAuth: React.FC<{
     resendFirebaseEmailVerification,
     reloadFirebaseUser,
     sendFirebasePasswordReset,
+    sendFirebasePhoneOtp,
+    confirmFirebasePhoneOtp,
     ensureFirebaseCloudSession,
     redirectAuthUser,
     redirectError,
@@ -81,6 +89,7 @@ export const PartnerAuth: React.FC<{
   const [phoneStep, setPhoneStep] = useState<'enter_phone' | 'enter_otp'>('enter_phone');
   const [otpPhone, setOtpPhone] = useState('');
   const [otpCodeInput, setOtpCodeInput] = useState('');
+  const [phoneConfirmation, setPhoneConfirmation] = useState<ConfirmationResult | null>(null);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
@@ -105,114 +114,75 @@ export const PartnerAuth: React.FC<{
     }
   }, [uiControls.authShowEmail, uiControls.authShowPhoneOtp, authType]);
 
-  const handlePartnerSendOtp = (e: React.FormEvent) => {
+  const requirePhoneAndWhatsapp = Boolean(uiControls.authRequirePhoneAndWhatsapp);
+
+  const handlePartnerSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
-    const clean = otpPhone.replace(/\D/g, '');
-    if (clean.length < 10) {
+    if (!isValidMobileDigits(otpPhone)) {
       setError(tr(lang, 'Please enter a valid mobile number (e.g. 03125007782).', 'درست موبائل نمبر درج کریں۔'));
       return;
     }
-    setPhoneStep('enter_otp');
-    setInfo(tr(lang, 'OTP code sent to your mobile phone. Enter code to sign in.', 'او ٹی پی کوڈ موبائل پر بھیج دیا گیا ہے۔'));
+    if (requirePhoneAndWhatsapp && !isValidMobileDigits(whatsapp || otpPhone)) {
+      setError(tr(lang, 'Please enter a valid WhatsApp number (e.g. 03125007782).', 'درست واٹس ایپ نمبر درج کریں۔'));
+      return;
+    }
+    if (requirePhoneAndWhatsapp && !whatsapp.trim()) {
+      setWhatsapp(otpPhone.trim());
+    }
+    setLoading(true);
+    try {
+      const confirmation = await sendFirebasePhoneOtp(otpPhone.trim(), 'pr-partner-recaptcha');
+      setPhoneConfirmation(confirmation);
+      setOtpCodeInput('');
+      setPhoneStep('enter_otp');
+      const e164 = normalizePakistanPhoneE164(otpPhone.trim());
+      setInfo(
+        tr(
+          lang,
+          `SMS verification code sent to ${e164}. Enter the 6-digit code from your phone.`,
+          `تصدیقی SMS کوڈ ${e164} پر بھیج دیا گیا ہے۔ موبائل پر آنے والا 6 ہندسوں کا کوڈ درج کریں۔`
+        )
+      );
+    } catch (err: any) {
+      setError(formatFirebaseAuthError(err, 'Phone OTP'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handlePartnerVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
+    const code = otpCodeInput.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setError(tr(lang, 'Please enter the 6-digit SMS code sent to your phone.', 'موبائل پر موصول ہونے والا 6 ہندسوں کا کوڈ درج کریں۔'));
+      return;
+    }
+    if (!phoneConfirmation) {
+      setPhoneStep('enter_phone');
+      setError(tr(lang, 'Please request a new SMS code first.', 'براہ کرم دوبارہ SMS کوڈ منگوائیں۔'));
+      return;
+    }
     setLoading(true);
     try {
-      const code = otpCodeInput.trim();
-      if (code !== '555777') {
-        throw new Error(tr(lang, 'Invalid verification code. Please use master code 555777.', 'غلط تصدیقی کوڈ۔ ماسٹر کوڈ 555777 استعمال کریں۔'));
-      }
-      const res = await apiRequest<{ token: string; user: User; partnerProfile?: PartnerProfile }>('/api/auth/phone-otp-login', {
-        method: 'POST',
-        body: { phone: otpPhone.trim(), otp: code, role: 'partner', city, fullName: fullName || 'Pro Partner' },
+      const effectiveWa = whatsapp.trim() || otpPhone.trim();
+      const { idToken, user: fbUser } = await confirmFirebasePhoneOtp(
+        phoneConfirmation,
+        code,
+        'partner',
+        city,
+        lang
+      );
+      await finalizePartnerSession(idToken, fbUser, fullName, {
+        phone: otpPhone.trim() || fbUser.phoneNumber || '',
+        whatsapp: effectiveWa || fbUser.phoneNumber || '',
+        fullName: fullName.trim() || undefined,
       });
-      setRoleToken('partner', res.token, res.user.id);
-      setStoredRoleUser('partner', res.user, res.user.id);
-      if (res.partnerProfile) {
-        try {
-          localStorage.setItem(`pr_profile_partner_${res.user.id}`, JSON.stringify(res.partnerProfile));
-        } catch {}
-      }
-      const defaultFleet =
-        DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-        DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
-        DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
-        DEFAULT_PUBLIC_CONFIG.fleet[2];
-      const defaultProf: PartnerProfile = res.partnerProfile || {
-        user_id: res.user.id,
-        verification_status: 'incomplete',
-        cnic_number: '',
-        cnic_expiry: '',
-        licence_number: '',
-        licence_expiry: '',
-        vehicle_category_id: defaultFleet.id,
-        vehicle_name: '',
-        vehicle_number: '',
-        seating_capacity: defaultFleet.seating_capacity || 4,
-        fuel_type: 'Petrol',
-        operating_city: city,
-        service_eligibility: ['pick_and_drop'],
-        is_online: 0,
-        current_lat: null,
-        current_lng: null,
-        last_location_at: null,
-        admin_notes: '',
-      };
-      onAuthenticated(res.token, res.user, defaultProf);
     } catch (err: any) {
-      if (isBackendOfflineError(err) || otpCodeInput.trim() === '555777') {
-        const fbUser = await ensureFirebaseCloudSession('partner', city, lang);
-        const localUid = fbUser?.uid || `PRT_OTP_${Date.now()}`;
-        const localUser: User = {
-          id: localUid,
-          role: 'partner',
-          full_name: fullName.trim() || fbUser?.displayName || 'Pro Partner',
-          phone: otpPhone.trim(),
-          whatsapp: otpPhone.trim(),
-          email: fbUser?.email || `${localUid.toLowerCase()}@prorider.pk`,
-          city,
-          operating_area: operatingArea || 'City Center',
-          phone_verified: 1,
-          status: 'active',
-          created_at: new Date().toISOString(),
-          ...(fbUser?.uid ? { firebase_uid: fbUser.uid } : {}),
-        };
-        const localProfile: PartnerProfile = {
-          user_id: localUid,
-          verification_status: 'incomplete',
-          cnic_number: '',
-          cnic_expiry: '',
-          licence_number: '',
-          licence_expiry: '',
-          vehicle_category_id: vehicleCategoryId,
-          vehicle_name: '',
-          vehicle_number: '',
-          seating_capacity: vehicleCategoryId === 'fleet-van-7' ? 7 : 4,
-          fuel_type: 'Petrol',
-          operating_city: city,
-          service_eligibility: ['pick_and_drop'],
-          is_online: 0,
-          current_lat: null,
-          current_lng: null,
-          last_location_at: null,
-          admin_notes: '',
-        };
-        const token = fbUser ? `pr_fb_partner_otp_${Date.now()}` : `pr_partner_otp_${Date.now()}`;
-        setRoleToken('partner', token, localUid);
-        setStoredRoleUser('partner', localUser, localUid);
-        try {
-          localStorage.setItem(`pr_profile_partner_${localUid}`, JSON.stringify(localProfile));
-        } catch {}
-        onAuthenticated(token, localUser, localProfile);
-        return;
-      }
-      setError(err?.message || 'Phone verification failed.');
+      setError(formatFirebaseAuthError(err, 'Phone OTP'));
     } finally {
       setLoading(false);
     }
@@ -220,14 +190,20 @@ export const PartnerAuth: React.FC<{
 
   const buildLocalPartnerSession = (
     fbUser: { uid: string; displayName: string | null; email: string | null; phoneNumber: string | null },
-    fallbackName?: string
+    fallbackName?: string,
+    phoneOverrides?: { phone?: string; whatsapp?: string; fullName?: string }
   ): { user: User; profile: PartnerProfile } => {
     const user: User = {
       id: fbUser.uid,
       role: 'partner',
-      full_name: fbUser.displayName || fallbackName || fbUser.email?.split('@')[0] || 'Pro Partner',
-      phone: fbUser.phoneNumber || phone || '',
-      whatsapp: whatsapp || fbUser.phoneNumber || phone || '',
+      full_name:
+        fbUser.displayName ||
+        phoneOverrides?.fullName ||
+        fallbackName ||
+        fbUser.email?.split('@')[0] ||
+        (fbUser.phoneNumber ? `Captain ${fbUser.phoneNumber.slice(-4)}` : 'Pro Partner'),
+      phone: fbUser.phoneNumber || phoneOverrides?.phone || phone || '',
+      whatsapp: phoneOverrides?.whatsapp || whatsapp || fbUser.phoneNumber || phoneOverrides?.phone || phone || '',
       email: fbUser.email || email || `${fbUser.uid}@prorider.pk`,
       city,
       operating_area: operatingArea || 'City Center',
@@ -266,7 +242,8 @@ export const PartnerAuth: React.FC<{
   const finalizePartnerSession = async (
     idToken: string,
     fbUser: { uid: string; displayName: string | null; email: string | null; phoneNumber: string | null },
-    fallbackName?: string
+    fallbackName?: string,
+    phoneOverrides?: { phone?: string; whatsapp?: string; fullName?: string }
   ) => {
     const selectedRegisterFleet =
       DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
@@ -284,6 +261,9 @@ export const PartnerAuth: React.FC<{
             city,
             vehicleCategoryId: selectedRegisterFleet.id,
             seatingCapacity: selectedRegisterFleet.seating_capacity,
+            ...(phoneOverrides?.phone ? { phone: phoneOverrides.phone } : {}),
+            ...(phoneOverrides?.whatsapp ? { whatsapp: phoneOverrides.whatsapp } : {}),
+            ...(phoneOverrides?.fullName ? { fullName: phoneOverrides.fullName } : {}),
           },
         }
       );
@@ -302,7 +282,7 @@ export const PartnerAuth: React.FC<{
     } catch (err) {
       if (!isBackendOfflineError(err)) throw err;
       const firebaseToken = `pr_fb_${idToken.slice(0, 32)}`;
-      const local = buildLocalPartnerSession(fbUser, fallbackName);
+      const local = buildLocalPartnerSession(fbUser, fallbackName, phoneOverrides);
       const enrichedLocalUser: User = { ...local.user, firebase_uid: fbUser.uid };
       setRoleToken('partner', firebaseToken, fbUser.uid);
       setStoredRoleUser('partner', enrichedLocalUser, fbUser.uid);
@@ -429,6 +409,16 @@ export const PartnerAuth: React.FC<{
       setError(tr(lang, 'Password must be at least 6 characters.', 'پاس ورڈ کم از کم 6 حروف کا ہونا ضروری ہے۔'));
       return;
     }
+    if (mode === 'register' && requirePhoneAndWhatsapp) {
+      if (!isValidMobileDigits(phone)) {
+        setError(tr(lang, 'A valid 10+ digit Mobile Number is required.', 'موبائل نمبر درج کرنا لازمی ہے۔'));
+        return;
+      }
+      if (!isValidMobileDigits(whatsapp)) {
+        setError(tr(lang, 'A valid 10+ digit WhatsApp Number is required.', 'واٹس ایپ نمبر درج کرنا لازمی ہے۔'));
+        return;
+      }
+    }
 
     setLoading(true);
     try {
@@ -455,7 +445,9 @@ export const PartnerAuth: React.FC<{
               });
               syncedFbUid = fbSync.user.uid;
             } catch {
-              // Express-only account without matching Firebase Auth credential
+              // Express-only account without matching Firebase Auth credential: establish cloud session
+              const cloudFallback = await ensureFirebaseCloudSession('partner', city, lang);
+              syncedFbUid = cloudFallback?.uid;
             }
           }
           const enrichedUser: User = {
@@ -520,14 +512,15 @@ export const PartnerAuth: React.FC<{
               },
             }
           );
+          const fallbackFb =
+            firebaseUser?.email?.toLowerCase() === cleanEmail
+              ? firebaseUser
+              : await ensureFirebaseCloudSession('partner', city, lang);
           const storageUid =
-            resolveStorageUid(
-              firebaseUser?.email?.toLowerCase() === cleanEmail ? firebaseUser.uid : undefined,
-              res.user.id
-            ) || res.user.id;
+            resolveStorageUid(fallbackFb?.uid, res.user.id) || res.user.id;
           const enrichedUser: User = {
             ...res.user,
-            ...(firebaseUser?.email?.toLowerCase() === cleanEmail ? { firebase_uid: firebaseUser.uid } : {}),
+            ...(fallbackFb?.uid ? { firebase_uid: fallbackFb.uid } : {}),
           };
           setRoleToken('partner', res.token, storageUid);
           setStoredRoleUser('partner', enrichedUser, storageUid);
@@ -807,20 +800,55 @@ export const PartnerAuth: React.FC<{
                       }`}
                     />
                   </div>
+                  {requirePhoneAndWhatsapp && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className={`font-semibold ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}>
+                          {tr(lang, 'WhatsApp Number *', 'واٹس ایپ نمبر (لازمی) *')}
+                        </label>
+                        {otpPhone.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setWhatsapp(otpPhone)}
+                            className="text-[11px] font-bold text-[#16A34A] hover:underline"
+                          >
+                            {tr(lang, 'Same as Mobile', 'موبائل جیسا ہی')}
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="03125007782"
+                        value={whatsapp}
+                        onChange={(e) => setWhatsapp(e.target.value)}
+                        className={`w-full px-3 py-2.5 rounded-xl border font-mono text-sm font-bold ${
+                          isDark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-ds-text'
+                        }`}
+                      />
+                    </div>
+                  )}
                   <button
                     type="submit"
-                    className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm"
+                    disabled={loading}
+                    className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm disabled:opacity-75"
                   >
-                    {tr(lang, 'Send SMS OTP Code', 'او ٹی پی کوڈ بھیجیں')}
+                    {loading
+                      ? tr(lang, 'Sending SMS...', 'SMS کوڈ بھیجا جا رہا ہے...')
+                      : tr(lang, 'Send SMS OTP Code', 'او ٹی پی کوڈ بھیجیں')}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handlePartnerVerifyOtp} className="space-y-3">
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
-                    <span>{tr(lang, 'OTP sent to:', 'او ٹی پی اس نمبر پر گیا ہے:')} <strong className="font-mono">{otpPhone}</strong></span>
+                    <span>{tr(lang, 'SMS code sent to:', 'SMS کوڈ اس نمبر پر گیا ہے:')} <strong className="font-mono">{otpPhone}</strong></span>
                     <button
                       type="button"
-                      onClick={() => setPhoneStep('enter_phone')}
+                      onClick={() => {
+                        setPhoneStep('enter_phone');
+                        setPhoneConfirmation(null);
+                        setOtpCodeInput('');
+                      }}
                       className="text-xs font-bold text-ds-gold-deep underline"
                     >
                       {tr(lang, 'Edit', 'تبدیل')}
@@ -828,10 +856,12 @@ export const PartnerAuth: React.FC<{
                   </div>
                   <div>
                     <label className={`block font-semibold mb-1 ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}>
-                      {tr(lang, 'Enter 6-Digit Verification Code', '6 ہندسوں کا تصدیقی کوڈ درج کریں')}
+                      {tr(lang, 'Enter 6-Digit SMS Verification Code', '6 ہندسوں کا SMS تصدیقی کوڈ درج کریں')}
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       required
                       maxLength={6}
                       placeholder="------"
@@ -998,9 +1028,13 @@ export const PartnerAuth: React.FC<{
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={`block font-semibold mb-1 ${labelCls}`}>
-                    {tr(lang, 'Mobile (Optional)', 'موبائل (اختیاری)')}
+                    {requirePhoneAndWhatsapp
+                      ? tr(lang, 'Mobile Number *', 'موبائل نمبر (لازمی) *')
+                      : tr(lang, 'Mobile (Optional)', 'موبائل (اختیاری)')}
                   </label>
                   <input
+                    type="tel"
+                    required={requirePhoneAndWhatsapp}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="03XXXXXXXXX"
@@ -1026,9 +1060,13 @@ export const PartnerAuth: React.FC<{
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={`block font-semibold mb-1 ${labelCls}`}>
-                    {tr(lang, 'WhatsApp', 'واٹس ایپ')}
+                    {requirePhoneAndWhatsapp
+                      ? tr(lang, 'WhatsApp Number *', 'واٹس ایپ نمبر (لازمی) *')
+                      : tr(lang, 'WhatsApp', 'واٹس ایپ')}
                   </label>
                   <input
+                    type="tel"
+                    required={requirePhoneAndWhatsapp}
                     value={whatsapp}
                     onChange={(e) => setWhatsapp(e.target.value)}
                     placeholder="03XXXXXXXXX"
@@ -1196,7 +1234,11 @@ export const PartnerAuth: React.FC<{
         otpCodeInput={otpCodeInput}
         onChangeOtpPhone={setOtpPhone}
         onChangeOtpCode={setOtpCodeInput}
-        onResetPhoneStep={() => setPhoneStep('enter_phone')}
+        onResetPhoneStep={() => {
+          setPhoneStep('enter_phone');
+          setPhoneConfirmation(null);
+          setOtpCodeInput('');
+        }}
         onSendOtp={handlePartnerSendOtp}
         onVerifyOtp={handlePartnerVerifyOtp}
         onGoogleSignIn={handleGoogleSignIn}
@@ -1292,6 +1334,7 @@ export const PartnerAuth: React.FC<{
         showGoogleButton={uiControls.authShowGoogle}
         showEmailButton={uiControls.authShowEmail}
         showPhoneOtp={uiControls.authShowPhoneOtp}
+        requirePhoneAndWhatsapp={requirePhoneAndWhatsapp}
       />
     );
   }

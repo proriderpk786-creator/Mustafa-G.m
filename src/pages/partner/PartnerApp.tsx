@@ -35,6 +35,8 @@ import { DriverIncomingCallOverlay } from '../../components/DriverIncomingCallOv
 import { PartnerRoutesPanel } from '../../components/PartnerRoutesPanel';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
+import { MandatoryContactModal } from '../../components/MandatoryContactModal';
+import { hasValidContactNumbers } from '../../utils/phonePrivacy';
 import { useLiveRoadDistance } from '../../hooks/useLiveRoadDistance';
 import {
   mapAvailableRideToBooking,
@@ -387,6 +389,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const {
     firebaseUser,
     authReady,
+    ensureFirebaseCloudSession,
     signOutFirebase,
     fetchMyPartnerApplication,
     syncPartnerApplication,
@@ -453,12 +456,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       return 'trips';
     }
   });
-  const [tripsInitialTab, setTripsInitialTab] = useState<'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(() => {
+  const [tripsInitialTab, setTripsInitialTab] = useState<'requested' | 'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(() => {
     try {
       const saved =
         sessionStorage.getItem('pr_partner_trips_subtab') ||
         localStorage.getItem('pr_partner_trips_subtab');
-      if (saved === 'active' || saved === 'schedule' || saved === 'completed' || saved === 'cancelled') {
+      if (saved === 'requested' || saved === 'active' || saved === 'schedule' || saved === 'completed' || saved === 'cancelled') {
         return saved;
       }
     } catch {
@@ -500,6 +503,17 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     () => readStoredPartnerProfile(initialStorageUid)?.verification_status === 'approved'
   );
   const [trips, setTrips] = useState<Booking[]>([]);
+  const [requestedRides, setRequestedRides] = useState<Booking[]>([]);
+  const [seenApprovedRequestedIds, setSeenApprovedRequestedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`pr_partner_seen_approved_reqs_${initialStorageUid}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const ringedApprovedRequestedRef = useRef<Set<string>>(new Set());
   const [earnings, setEarnings] = useState<{
     grossEarnings: number;
     totalCommission: number;
@@ -2172,7 +2186,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           commissionDeductionMode?: string;
           requests: Booking[];
         }>('/api/partner/requests', { role: 'partner' }),
-        apiRequest<{ trips: Booking[]; isBusy?: boolean; chainedRide?: Booking | null }>('/api/partner/trips', { role: 'partner' }),
+        apiRequest<{ trips: Booking[]; requestedRides?: Booking[]; isBusy?: boolean; chainedRide?: Booking | null }>('/api/partner/trips', { role: 'partner' }),
         apiRequest<typeof earnings>('/api/partner/earnings', { role: 'partner' }),
         apiRequest<{ notifications: AppNotification[] }>('/api/partner/notifications', { role: 'partner' }),
         apiRequest<{ tickets: SupportTicket[] }>('/api/partner/support', { role: 'partner' }),
@@ -2299,6 +2313,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         }
       }
       setTrips(Array.from(mergedTripsMap.values()));
+      setRequestedRides(Array.isArray(tripRes?.requestedRides) ? tripRes.requestedRides : []);
       setServerBusy(Boolean(reqRes?.isBusy ?? tripRes?.isBusy));
       setChainedRide(reqRes?.chainedRide || tripRes?.chainedRide || null);
       if (earnRes && typeof earnRes.netEarnings === 'number') {
@@ -2712,6 +2727,69 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
   }, [requests, token, ridesSyncReady, uiControls?.broadcastAllRidesToAllDrivers]);
 
+  useEffect(() => {
+    const uid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+    if (!uid) return;
+    try {
+      const raw = localStorage.getItem(`pr_partner_seen_approved_reqs_${uid}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) setSeenApprovedRequestedIds(parsed.map(String));
+    } catch {
+      // ignore
+    }
+  }, [firebaseUser?.uid, user?.firebase_uid, user?.id]);
+
+  const markApprovedRequestedSeen = useCallback(
+    (bookingId?: string) => {
+      const uid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
+      const approvedIds = requestedRides
+        .filter((r) => r.application_status === 'approved')
+        .map((r) => r.id);
+      const idsToAdd = bookingId ? [bookingId] : approvedIds;
+      if (idsToAdd.length === 0) return;
+      setSeenApprovedRequestedIds((prev) => {
+        const next = Array.from(new Set([...prev, ...idsToAdd])).slice(-150);
+        try {
+          if (uid) localStorage.setItem(`pr_partner_seen_approved_reqs_${uid}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [firebaseUser?.uid, user?.firebase_uid, user?.id, requestedRides]
+  );
+
+  // Fire bell + browser notification + toast when a driver's Monthly request gets ACCEPTED
+  useEffect(() => {
+    if (!token || requestedRides.length === 0) return;
+    const newlyApproved = requestedRides.filter(
+      (r) =>
+        r.application_status === 'approved' &&
+        !seenApprovedRequestedIds.includes(r.id) &&
+        !ringedApprovedRequestedRef.current.has(r.id)
+    );
+    if (newlyApproved.length === 0) return;
+    newlyApproved.forEach((r) => ringedApprovedRequestedRef.current.add(r.id));
+    const latest = newlyApproved[0];
+    if (bellSoundRef.current !== 'muted') {
+      playNotificationBell(bellSoundRef.current, 3);
+    }
+    sendRideBrowserNotification(
+      `ACCEPTED · ${tr(lang, 'Your Ride Request Was Approved!', 'آپ کی رائیڈ منظور ہو گئی!')}`,
+      `${latest.pickup_address} → ${latest.dropoff_address} · Rs. ${Number(latest.agreed_fare_pkr || latest.proposed_fare_pkr || 0).toLocaleString()}`,
+      'new_ride_requests',
+      { bookingId: latest.id, url: '/?portal=partner' }
+    );
+    toast.success(
+      tr(
+        lang,
+        `ACCEPTED! Your ride ${latest.id} is approved. Open Requested Rides to sign agreement.`,
+        `آپ کی رائیڈ ${latest.id} منظور (ACCEPTED) ہو گئی! معاہدہ سائن کرنے کے لیے ریکویسٹڈ رائیڈز کھولیں۔`
+      )
+    );
+  }, [requestedRides, seenApprovedRequestedIds, token, lang, toast]);
+
   // When Driver switches Online, immediately ring any fresh unassigned Go Now ride waiting in the queue
   useEffect(() => {
     if (!token || !profile || profile.is_online !== 1 || profile.instant_booking_enabled === 0) return;
@@ -2936,6 +3014,40 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     ) {
       setRequests((prev) => prev.filter((r) => r.id !== data.bookingId));
       setIncomingRideNotice((prev) => (prev && prev.id === data.bookingId ? null : prev));
+    } else if (event === 'booking:monthly_approved' || event === 'booking:monthly_unlocked') {
+      if (bellSoundRef.current !== 'muted') {
+        playNotificationBell(bellSoundRef.current, 3);
+      }
+      if (event === 'booking:monthly_approved') {
+        toast.success(
+          tr(
+            lang,
+            `ACCEPTED! Ride ${data?.bookingId || ''} was approved for you. Check Requested Rides!`,
+            `مبارک! آپ کی رائیڈ ${data?.bookingId || ''} منظور (ACCEPTED) ہو گئی ہے۔ ریکویسٹڈ رائیڈز چیک کریں!`
+          )
+        );
+        sendRideBrowserNotification(
+          `ACCEPTED · ${tr(lang, 'Ride Request Approved!', 'آپ کی رائیڈ لگ گئی!')}`,
+          tr(lang, 'Open My Rides -> Requested Rides to sign digital agreement & unlock contact.', 'رابطہ کھولنے کے لیے مائی رائیڈز -> ریکویسٹڈ رائیڈز کھولیں۔'),
+          'new_ride_requests',
+          { bookingId: String(data?.bookingId || '') }
+        );
+      } else {
+        toast.success(
+          tr(
+            lang,
+            `Contacts Unlocked! You can now call or WhatsApp passenger on ${data?.bookingId || ''}.`,
+            `نمبر کُھل گیا! اب آپ رائیڈ ${data?.bookingId || ''} کے مسافر کو کال یا واٹس ایپ کر سکتے ہیں۔`
+          )
+        );
+        sendRideBrowserNotification(
+          tr(lang, 'Passenger Contact Unlocked!', 'مسافر کا نمبر کُھل گیا!'),
+          tr(lang, 'Both parties signed & escrow is locked. Open Requested Rides to call/WhatsApp.', 'معاہدہ مکمل اور کمیشن محفوظ ہو گیا۔ کال/واٹس ایپ کے لیے ریکویسٹڈ رائیڈز کھولیں۔'),
+          'new_ride_requests',
+          { bookingId: String(data?.bookingId || '') }
+        );
+      }
+      loadAll();
     } else if (event === 'route:seat_updated' || event === 'route:seat_booked') {
       window.dispatchEvent(new CustomEvent('pr:route-seat-updated', { detail: data }));
       loadAll();
@@ -2946,6 +3058,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         'booking:created',
         'booking:offer',
         'booking:updated',
+        'booking:monthly_approved',
+        'booking:monthly_unlocked',
         'booking:chained',
         'booking:chain_promoted',
         'partner:verification_updated',
@@ -2956,7 +3070,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
   });
 
-  // Auto-sync missed rides & presence immediately when WebSocket reconnects after background sleep or network drop
+  // Auto-sync missed rides & presence immediately when WebSocket reconnects + fallback 12s poll when WS is not open
   useEffect(() => {
     if (!token) return;
     const onWsStatus = (ev: Event) => {
@@ -2966,7 +3080,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       }
     };
     window.addEventListener('pr:ws-status', onWsStatus);
-    return () => window.removeEventListener('pr:ws-status', onWsStatus);
+
+    const fallbackPoll = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (profileRef.current?.is_online !== 1) return;
+      if (isLocalOnlySessionToken(token)) return;
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+      void loadAll();
+    }, 12_000);
+
+    return () => {
+      window.removeEventListener('pr:ws-status', onWsStatus);
+      window.clearInterval(fallbackPoll);
+    };
   }, [token, loadAll]);
 
   const pushPartnerGpsUpdate = useCallback(
@@ -3172,17 +3298,30 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const fallbackLng = Number.isFinite(Number(profile.current_lng)) && Math.abs(Number(profile.current_lng)) > 0.01
         ? Number(profile.current_lng)
         : 73.0479;
-      void updateOnlinePartnerLocationInFirestore({
-        displayName: user?.full_name || firebaseUser?.displayName || 'Pro Partner',
-        vehicleName: updatedProfile.vehicle_name || '',
-        vehicleCategoryId: updatedProfile.vehicle_category_id || '',
-        city: updatedProfile.operating_city || user?.city || 'Islamabad',
-        lat: fallbackLat,
-        lng: fallbackLng,
-        isOnline: true,
-        instantEnabled: updatedProfile.instant_booking_enabled !== 0,
-        isBusy: false,
-      });
+      const pushCloudPresenceNow = () => {
+        void updateOnlinePartnerLocationInFirestore({
+          displayName: user?.full_name || firebaseUser?.displayName || 'Pro Partner',
+          vehicleName: updatedProfile.vehicle_name || '',
+          vehicleCategoryId: updatedProfile.vehicle_category_id || '',
+          city: updatedProfile.operating_city || user?.city || 'Islamabad',
+          lat: fallbackLat,
+          lng: fallbackLng,
+          isOnline: true,
+          instantEnabled: updatedProfile.instant_booking_enabled !== 0,
+          isBusy: false,
+        });
+      };
+      if (firebaseUser) {
+        pushCloudPresenceNow();
+      } else {
+        void ensureFirebaseCloudSession(
+          'partner',
+          updatedProfile.operating_city || user?.city || 'Islamabad',
+          lang
+        ).then((fbU) => {
+          if (fbU) pushCloudPresenceNow();
+        });
+      }
 
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
@@ -3556,16 +3695,28 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const latestNotif = safeNotifications[0] || null;
   const safeRequests = Array.isArray(requests) ? requests : [];
   const safeTrips = Array.isArray(trips) ? trips : [];
+  const safeRequestedRides = Array.isArray(requestedRides) ? requestedRides : [];
+  const unseenApprovedRequestedIds = safeRequestedRides
+    .filter((r) => r.application_status === 'approved' && !seenApprovedRequestedIds.includes(r.id))
+    .map((r) => r.id);
+  const unseenApprovedRequestedCount = unseenApprovedRequestedIds.length;
   const instantRequestsCount = safeRequests.filter((r) => r.booking_mode === 'go_now').length;
   const sharedRequestsCount = safeRequests.filter((r) => r.booking_mode !== 'go_now').length;
   const activeTripsCount = safeTrips.filter((tItem) =>
     ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
   ).length;
+  const tripsBadgeTotal = unseenApprovedRequestedCount > 0 ? unseenApprovedRequestedCount : activeTripsCount;
 
-  const navItems: Array<{ id: PartnerTab; label: string; icon: any; badge?: number }> = [
+  const navItems: Array<{ id: PartnerTab; label: string; icon: any; badge?: number; alertRed?: boolean }> = [
     { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: safeRequests.length || undefined },
     { id: 'routes', label: lang === 'ur' ? 'میرا روٹ اور سیٹیں' : 'My Route & Seats', icon: RouteIcon },
-    { id: 'trips', label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: activeTripsCount || undefined },
+    {
+      id: 'trips',
+      label: tr(lang, 'Rides', 'رائیڈز'),
+      icon: Navigation,
+      badge: tripsBadgeTotal || undefined,
+      alertRed: unseenApprovedRequestedCount > 0,
+    },
     { id: 'earnings', label: t(lang, 'earnings'), icon: TrendingUp },
     { id: 'wallet', label: t(lang, 'wallet'), icon: WalletIcon },
     { id: 'vehicle', label: t(lang, 'vehicle'), icon: Car },
@@ -3636,6 +3787,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   type="button"
                   onClick={() => {
                     if (item.id === 'trips') {
+                      if (unseenApprovedRequestedCount > 0) {
+                        setTripsInitialTab('requested');
+                      }
                       setRidesSection('trips');
                     }
                     setTab(item.id);
@@ -3653,7 +3807,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge ? (
-                    <span className="font-mono text-ds-micro font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">
+                    <span
+                      className={`font-mono text-ds-micro font-bold px-1.5 py-0.5 rounded ${
+                        item.alertRed ? 'bg-red-600 text-white ring-2 ring-red-200 animate-pulse' : 'bg-red-600 text-white'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   ) : null}
@@ -4240,7 +4398,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRidesSection('trips')}
+                  onClick={() => {
+                    if (unseenApprovedRequestedCount > 0) {
+                      setTripsInitialTab('requested');
+                    }
+                    setRidesSection('trips');
+                  }}
                   className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
                     ridesSection === 'trips'
                       ? 'bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text shadow-sm'
@@ -4248,7 +4411,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   }`}
                 >
                   <span className="truncate">{tr(lang, 'My Trips & Schedule', 'میری ٹرپس و شیڈول')}</span>
-                  {activeTripsCount > 0 && (
+                  {unseenApprovedRequestedCount > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full text-ds-2xs font-black bg-red-600 text-white shadow-xs">
+                      {unseenApprovedRequestedCount} {tr(lang, 'ACCEPTED', 'منظور')}
+                    </span>
+                  ) : activeTripsCount > 0 ? (
                     <span
                       className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-black ${
                         ridesSection === 'trips'
@@ -4258,7 +4425,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     >
                       {activeTripsCount}
                     </span>
-                  )}
+                  ) : null}
                 </button>
               </div>
 
@@ -4360,6 +4527,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   lang={lang}
                   config={config}
                   trips={safeTrips}
+                  requestedRides={safeRequestedRides}
+                  walletBalancePkr={earnings.availableBalancePkr}
+                  unseenApprovedIds={unseenApprovedRequestedIds}
+                  onMarkApprovedSeen={markApprovedRequestedSeen}
                   chainedRide={chainedRide}
                   onDeclineChainedRide={async (bookingId) => {
                     try {
@@ -4373,7 +4544,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setChainedRide(null);
                     }
                   }}
-                  initialTab={tripsInitialTab}
+                  initialTab={unseenApprovedRequestedCount > 0 ? 'requested' : tripsInitialTab}
                   gpsSharing={gpsSharing}
                   onToggleGpsSharing={() => setGpsSharing((v) => !v)}
                   onRefresh={loadAll}
@@ -4524,7 +4695,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         {(
           [
             { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: safeRequests.length || undefined },
-            { kind: 'tab', id: 'trips' as PartnerTab, label: tr(lang, 'Rides', 'رائیڈز'), icon: Navigation, badge: activeTripsCount || undefined },
+            {
+              kind: 'tab',
+              id: 'trips' as PartnerTab,
+              label: tr(lang, 'Rides', 'رائیڈز'),
+              icon: Navigation,
+              badge: tripsBadgeTotal || undefined,
+              alertRed: unseenApprovedRequestedCount > 0,
+            },
             { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
             { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
             { kind: 'tab', id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
@@ -4580,6 +4758,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               type="button"
               onClick={() => {
                 if (item.id === 'trips') {
+                  if (unseenApprovedRequestedCount > 0) {
+                    setTripsInitialTab('requested');
+                  }
                   setRidesSection('trips');
                 }
                 setTab(item.id);
@@ -4600,7 +4781,13 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               <div className="relative">
                 <Icon className="w-[1.2rem] h-[1.2rem]" />
                 {'badge' in item && item.badge ? (
-                  <span className="absolute -top-1.5 -right-2 min-w-[0.95rem] h-[0.95rem] px-0.5 rounded-full bg-[#F4C430] text-[#0D0D10] text-[9px] font-black flex items-center justify-center shadow-xs">
+                  <span
+                    className={`absolute -top-1.5 -right-2 min-w-[0.95rem] h-[0.95rem] px-0.5 rounded-full text-[9px] font-black flex items-center justify-center shadow-xs ${
+                      'alertRed' in item && item.alertRed
+                        ? 'bg-red-600 text-white ring-2 ring-white'
+                        : 'bg-[#F4C430] text-[#0D0D10]'
+                    }`}
+                  >
                     {item.badge}
                   </span>
                 ) : null}
@@ -4710,6 +4897,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           setTab('documents');
         }}
       />
+
+      {Boolean(uiControls.authRequirePhoneAndWhatsapp) &&
+        Boolean(user) &&
+        !hasValidContactNumbers(user) && (
+          <MandatoryContactModal
+            user={user!}
+            role="partner"
+            lang={lang}
+            dark={isDark}
+            onSaved={(updated) => setUser(updated)}
+            onLogout={handleLogout}
+          />
+        )}
     </div>
   );
 };

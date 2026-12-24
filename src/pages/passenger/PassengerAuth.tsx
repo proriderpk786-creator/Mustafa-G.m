@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import type { ConfirmationResult } from 'firebase/auth';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,11 +18,16 @@ import heroMobilityImg from '../../assets/images/hero_mobility_pakistan_17945840
 const fallbackSedanHeroImg = STUDIO_FLEET_IMAGES.premium;
 import { BrandLogo, LanguageToggle } from '../../components/BrandMark';
 import { OnboardingAuthShell } from '../../components/OnboardingAuthShell';
-import { formatFirebaseAuthError, useFirebase } from '../../contexts/FirebaseContext';
+import {
+  formatFirebaseAuthError,
+  normalizePakistanPhoneE164,
+  useFirebase,
+} from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { tr } from '../../i18n/translations';
 import type { Language, User } from '../../types';
 import { apiRequest, isBackendOfflineError, setRoleToken, setStoredRoleUser } from '../../utils/api';
+import { isValidMobileDigits } from '../../utils/phonePrivacy';
 
 interface PassengerAuthProps {
   lang: Language;
@@ -54,6 +60,8 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     resendFirebaseEmailVerification,
     reloadFirebaseUser,
     sendFirebasePasswordReset,
+    sendFirebasePhoneOtp,
+    confirmFirebasePhoneOtp,
     ensureFirebaseCloudSession,
     redirectAuthUser,
     redirectError,
@@ -67,8 +75,10 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   const [phoneStep, setPhoneStep] = useState<'enter_phone' | 'enter_otp'>('enter_phone');
   const [otpPhone, setOtpPhone] = useState('');
   const [otpCodeInput, setOtpCodeInput] = useState('');
+  const [phoneConfirmation, setPhoneConfirmation] = useState<ConfirmationResult | null>(null);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -87,62 +97,75 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     }
   }, [uiControls.authShowEmail, uiControls.authShowPhoneOtp, authType]);
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const requirePhoneAndWhatsapp = Boolean(uiControls.authRequirePhoneAndWhatsapp);
+
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
-    const clean = otpPhone.replace(/\D/g, '');
-    if (clean.length < 10) {
+    if (!isValidMobileDigits(otpPhone)) {
       setError(tr(lang, 'Please enter a valid mobile number (e.g. 03125007782).', 'درست موبائل نمبر درج کریں۔'));
       return;
     }
-    setPhoneStep('enter_otp');
-    setInfo(tr(lang, 'OTP code sent to your mobile phone. Enter code to sign in.', 'او ٹی پی کوڈ موبائل پر بھیج دیا گیا ہے۔'));
+    if (requirePhoneAndWhatsapp && !isValidMobileDigits(whatsapp || otpPhone)) {
+      setError(tr(lang, 'Please enter a valid WhatsApp number (e.g. 03125007782).', 'درست واٹس ایپ نمبر درج کریں۔'));
+      return;
+    }
+    if (requirePhoneAndWhatsapp && !whatsapp.trim()) {
+      setWhatsapp(otpPhone.trim());
+    }
+    setLoading(true);
+    try {
+      const confirmation = await sendFirebasePhoneOtp(otpPhone.trim(), 'pr-passenger-recaptcha');
+      setPhoneConfirmation(confirmation);
+      setOtpCodeInput('');
+      setPhoneStep('enter_otp');
+      const e164 = normalizePakistanPhoneE164(otpPhone.trim());
+      setInfo(
+        tr(
+          lang,
+          `SMS verification code sent to ${e164}. Enter the 6-digit code from your phone.`,
+          `تصدیقی SMS کوڈ ${e164} پر بھیج دیا گیا ہے۔ موبائل پر آنے والا 6 ہندسوں کا کوڈ درج کریں۔`
+        )
+      );
+    } catch (err: any) {
+      setError(formatFirebaseAuthError(err, 'Phone OTP'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
+    const code = otpCodeInput.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setError(tr(lang, 'Please enter the 6-digit SMS code sent to your phone.', 'موبائل پر موصول ہونے والا 6 ہندسوں کا کوڈ درج کریں۔'));
+      return;
+    }
+    if (!phoneConfirmation) {
+      setPhoneStep('enter_phone');
+      setError(tr(lang, 'Please request a new SMS code first.', 'براہ کرم دوبارہ SMS کوڈ منگوائیں۔'));
+      return;
+    }
     setLoading(true);
     try {
-      const code = otpCodeInput.trim();
-      if (code !== '555777') {
-        throw new Error(tr(lang, 'Invalid verification code. Please use master code 555777.', 'غلط تصدیقی کوڈ۔ ماسٹر کوڈ 555777 استعمال کریں۔'));
-      }
-      const res = await apiRequest<{ token: string; user: User }>('/api/auth/phone-otp-login', {
-        method: 'POST',
-        body: { phone: otpPhone.trim(), otp: code, role: 'passenger', city, fullName: fullName || 'Passenger' },
+      const effectiveWa = whatsapp.trim() || otpPhone.trim();
+      const { idToken, user: fbUser } = await confirmFirebasePhoneOtp(
+        phoneConfirmation,
+        code,
+        'passenger',
+        city,
+        lang
+      );
+      await finalizeSession(idToken, fbUser, fullName, {
+        phone: otpPhone.trim() || fbUser.phoneNumber || '',
+        whatsapp: effectiveWa || fbUser.phoneNumber || '',
+        fullName: fullName.trim() || undefined,
       });
-      setRoleToken('passenger', res.token, res.user.id);
-      setStoredRoleUser('passenger', res.user, res.user.id);
-      onAuthenticated(res.token, res.user);
     } catch (err: any) {
-      if (isBackendOfflineError(err) || otpCodeInput.trim() === '555777') {
-        const fbUser = await ensureFirebaseCloudSession('passenger', city, lang);
-        const localUid = fbUser?.uid || `USR_OTP_${Date.now()}`;
-        const localUser: User = {
-          id: localUid,
-          role: 'passenger',
-          full_name: fullName.trim() || fbUser?.displayName || 'Phone User',
-          phone: otpPhone.trim(),
-          whatsapp: otpPhone.trim(),
-          email: fbUser?.email || `${localUid.toLowerCase()}@prorider.pk`,
-          city,
-          phone_verified: 1,
-          notify_push: 1,
-          notify_sms: 1,
-          status: 'active',
-          created_at: new Date().toISOString(),
-          ...(fbUser?.uid ? { firebase_uid: fbUser.uid } : {}),
-        };
-        const token = fbUser ? `pr_fb_otp_${Date.now()}` : `pr_otp_${Date.now()}`;
-        setRoleToken('passenger', token, localUid);
-        setStoredRoleUser('passenger', localUser, localUid);
-        onAuthenticated(token, localUser);
-        return;
-      }
-      setError(err?.message || 'Phone verification failed.');
+      setError(formatFirebaseAuthError(err, 'Phone OTP'));
     } finally {
       setLoading(false);
     }
@@ -155,13 +178,19 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       email: string | null;
       phoneNumber: string | null;
     },
-    fallbackName?: string
+    fallbackName?: string,
+    phoneOverrides?: { phone?: string; whatsapp?: string; fullName?: string }
   ): User => ({
     id: fbUser.uid,
     role: 'passenger',
-    full_name: fbUser.displayName || fallbackName || fbUser.email?.split('@')[0] || 'Verified Passenger',
-    phone: fbUser.phoneNumber || phone || '',
-    whatsapp: fbUser.phoneNumber || phone || '',
+    full_name:
+      fbUser.displayName ||
+      phoneOverrides?.fullName ||
+      fallbackName ||
+      fbUser.email?.split('@')[0] ||
+      (fbUser.phoneNumber ? `Rider ${fbUser.phoneNumber.slice(-4)}` : 'Verified Passenger'),
+    phone: fbUser.phoneNumber || phoneOverrides?.phone || phone || '',
+    whatsapp: phoneOverrides?.whatsapp || fbUser.phoneNumber || phoneOverrides?.phone || phone || '',
     email: fbUser.email || email || `${fbUser.uid}@prorider.pk`,
     city,
     phone_verified: 1,
@@ -174,12 +203,20 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   const finalizeSession = async (
     idToken: string,
     fbUser: { uid: string; displayName: string | null; email: string | null; phoneNumber: string | null },
-    fallbackName?: string
+    fallbackName?: string,
+    phoneOverrides?: { phone?: string; whatsapp?: string; fullName?: string }
   ) => {
     try {
       const res = await apiRequest<{ token: string; user: User }>('/api/auth/google/firebase', {
         method: 'POST',
-        body: { idToken, role: 'passenger', city },
+        body: {
+          idToken,
+          role: 'passenger',
+          city,
+          ...(phoneOverrides?.phone ? { phone: phoneOverrides.phone } : {}),
+          ...(phoneOverrides?.whatsapp ? { whatsapp: phoneOverrides.whatsapp } : {}),
+          ...(phoneOverrides?.fullName ? { fullName: phoneOverrides.fullName } : {}),
+        },
       });
       const enrichedUser: User = { ...res.user, firebase_uid: fbUser.uid };
       setRoleToken('passenger', res.token, fbUser.uid);
@@ -191,7 +228,10 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         throw err;
       }
       const firebaseSessionToken = `pr_fb_${idToken.slice(0, 32)}`;
-      const localUser: User = { ...buildFirebaseUserRecord(fbUser, fallbackName), firebase_uid: fbUser.uid };
+      const localUser: User = {
+        ...buildFirebaseUserRecord(fbUser, fallbackName, phoneOverrides),
+        firebase_uid: fbUser.uid,
+      };
       setRoleToken('passenger', firebaseSessionToken, fbUser.uid);
       setStoredRoleUser('passenger', localUser, fbUser.uid);
       onAuthenticated(firebaseSessionToken, localUser);
@@ -285,6 +325,16 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       setError(tr(lang, 'Please enter your full name.', 'اپنا پورا نام درج کریں۔'));
       return;
     }
+    if (mode === 'register' && requirePhoneAndWhatsapp) {
+      if (!isValidMobileDigits(phone)) {
+        setError(tr(lang, 'A valid 10+ digit Mobile Number is required.', 'موبائل نمبر درج کرنا لازمی ہے۔'));
+        return;
+      }
+      if (!isValidMobileDigits(whatsapp)) {
+        setError(tr(lang, 'A valid 10+ digit WhatsApp Number is required.', 'واٹس ایپ نمبر درج کرنا لازمی ہے۔'));
+        return;
+      }
+    }
 
     setLoading(true);
     try {
@@ -303,7 +353,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
             body: {
               fullName,
               phone: phone.trim(),
-              whatsapp: phone.trim(),
+              whatsapp: whatsapp.trim() || phone.trim(),
               email: cleanEmail,
               city,
               password,
@@ -336,16 +386,20 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 body: {
                   fullName,
                   phone: phone.trim(),
-                  whatsapp: phone.trim(),
+                  whatsapp: whatsapp.trim() || phone.trim(),
                   email: cleanEmail,
                   city,
                   password,
                   acceptedPolicy: true,
                 },
               });
+              const fallbackFb =
+                firebaseUser?.email?.toLowerCase() === cleanEmail
+                  ? firebaseUser
+                  : await ensureFirebaseCloudSession('passenger', city, lang);
               const syncedUser: User = {
                 ...expressRes.user,
-                ...(firebaseUser?.email?.toLowerCase() === cleanEmail ? { firebase_uid: firebaseUser.uid } : {}),
+                ...(fallbackFb?.uid ? { firebase_uid: fallbackFb.uid } : {}),
               };
               const storageUid = syncedUser.firebase_uid || syncedUser.id;
               setRoleToken('passenger', expressRes.token, storageUid);
@@ -384,7 +438,9 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               });
               syncedFbUid = fbSync.user.uid;
             } catch {
-              // Express-only credential without matching Firebase Auth account
+              // Express-only credential without matching Firebase Auth account: establish cloud session
+              const cloudFallback = await ensureFirebaseCloudSession('passenger', city, lang);
+              syncedFbUid = cloudFallback?.uid;
             }
           }
           const enrichedUser: User = {
@@ -679,20 +735,53 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                   />
                 </div>
               </div>
+              {requirePhoneAndWhatsapp && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-zinc-700">
+                      {tr(lang, 'WhatsApp Number *', 'واٹس ایپ نمبر (لازمی) *')}
+                    </label>
+                    {otpPhone.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setWhatsapp(otpPhone)}
+                        className="text-[11px] font-bold text-emerald-700 hover:underline"
+                      >
+                        {tr(lang, 'Same as Mobile', 'موبائل جیسا ہی')}
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="03125007782"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-zinc-300 font-mono text-sm font-bold bg-white"
+                  />
+                </div>
+              )}
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm flex items-center justify-center gap-2"
+                disabled={loading}
+                className="w-full py-3.5 rounded-2xl pr-gold-cta font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-75"
               >
-                {tr(lang, 'Send SMS OTP Code', 'او ٹی پی کوڈ بھیجیں')}
+                {loading
+                  ? tr(lang, 'Sending SMS...', 'SMS کوڈ بھیجا جا رہا ہے...')
+                  : tr(lang, 'Send SMS OTP Code', 'او ٹی پی کوڈ بھیجیں')}
               </button>
             </form>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-3">
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
-                <span>{tr(lang, 'OTP sent to:', 'او ٹی پی اس نمبر پر گیا ہے:')} <strong className="font-mono">{otpPhone}</strong></span>
+                <span>{tr(lang, 'SMS code sent to:', 'SMS کوڈ اس نمبر پر گیا ہے:')} <strong className="font-mono">{otpPhone}</strong></span>
                 <button
                   type="button"
-                  onClick={() => setPhoneStep('enter_phone')}
+                  onClick={() => {
+                    setPhoneStep('enter_phone');
+                    setPhoneConfirmation(null);
+                    setOtpCodeInput('');
+                  }}
                   className="text-xs font-bold text-ds-gold-deep underline"
                 >
                   {tr(lang, 'Edit', 'تبدیل')}
@@ -700,10 +789,12 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-zinc-700 mb-1">
-                  {tr(lang, 'Enter 6-Digit Verification Code', '6 ہندسوں کا تصدیقی کوڈ درج کریں')}
+                  {tr(lang, 'Enter 6-Digit SMS Verification Code', '6 ہندسوں کا SMS تصدیقی کوڈ درج کریں')}
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   maxLength={6}
                   placeholder="------"
@@ -772,7 +863,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                 role: 'passenger',
                 full_name: fullName.trim() || firebaseUser?.displayName || email.split('@')[0] || 'Passenger',
                 phone: phone.trim() || '',
-                whatsapp: phone.trim() || '',
+                whatsapp: whatsapp.trim() || phone.trim() || '',
                 email: email.trim() || firebaseUser?.email || `${localUid}@prorider.pk`,
                 city,
                 phone_verified: 1,
@@ -844,10 +935,13 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-zinc-700 mb-1">
-                    {tr(lang, 'Mobile (Optional)', 'موبائل نمبر (اختیاری)')}
+                    {requirePhoneAndWhatsapp
+                      ? tr(lang, 'Mobile Number *', 'موبائل نمبر (لازمی) *')
+                      : tr(lang, 'Mobile (Optional)', 'موبائل نمبر (اختیاری)')}
                   </label>
                   <input
                     type="tel"
+                    required={requirePhoneAndWhatsapp}
                     placeholder="03XXXXXXXXX"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
@@ -869,6 +963,21 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
                     <option value="Karachi">{tr(lang, 'Karachi', 'کراچی')}</option>
                   </select>
                 </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">
+                  {requirePhoneAndWhatsapp
+                    ? tr(lang, 'WhatsApp Number *', 'واٹس ایپ نمبر (لازمی) *')
+                    : tr(lang, 'WhatsApp (Optional)', 'واٹس ایپ نمبر (اختیاری)')}
+                </label>
+                <input
+                  type="tel"
+                  required={requirePhoneAndWhatsapp}
+                  placeholder="03XXXXXXXXX"
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 font-mono"
+                />
               </div>
             </>
           )}
@@ -1029,7 +1138,11 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         otpCodeInput={otpCodeInput}
         onChangeOtpPhone={setOtpPhone}
         onChangeOtpCode={setOtpCodeInput}
-        onResetPhoneStep={() => setPhoneStep('enter_phone')}
+        onResetPhoneStep={() => {
+          setPhoneStep('enter_phone');
+          setPhoneConfirmation(null);
+          setOtpCodeInput('');
+        }}
         onSendOtp={handleSendOtp}
         onVerifyOtp={handleVerifyOtp}
         onGoogleSignIn={handleGoogleSignIn}
@@ -1043,6 +1156,8 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         onChangeFullName={setFullName}
         phone={phone}
         onChangePhone={setPhone}
+        whatsapp={whatsapp}
+        onChangeWhatsapp={setWhatsapp}
         city={city}
         onChangeCity={setCity}
         onSubmitEmail={handleEmailSubmit}
@@ -1060,7 +1175,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
             role: 'passenger',
             full_name: fullName.trim() || fbUser?.displayName || email.split('@')[0] || 'Passenger',
             phone: phone.trim() || '',
-            whatsapp: phone.trim() || '',
+            whatsapp: whatsapp.trim() || phone.trim() || '',
             email: email.trim() || fbUser?.email || `${localUid}@prorider.pk`,
             city,
             phone_verified: 1,
@@ -1086,6 +1201,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         showGoogleButton={uiControls.authShowGoogle}
         showEmailButton={uiControls.authShowEmail}
         showPhoneOtp={uiControls.authShowPhoneOtp}
+        requirePhoneAndWhatsapp={requirePhoneAndWhatsapp}
       />
     );
   }

@@ -2237,6 +2237,35 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
                     </div>
                   </div>
 
+                  {/* Digital Agreement & Contact Unlock Status */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center pt-1">
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'Passenger Sign', 'مسافر دستخط')}</span>
+                      <strong className={`text-xs font-extrabold ${activeSelectedBooking.passenger_agreement_signed ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {activeSelectedBooking.passenger_agreement_signed ? tr(lang, 'Signed', 'دستخط شدہ') : tr(lang, 'Pending', 'باقی')}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'Driver Sign', 'ڈرائیور دستخط')}</span>
+                      <strong className={`text-xs font-extrabold ${activeSelectedBooking.driver_agreement_signed ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {activeSelectedBooking.driver_agreement_signed ? tr(lang, 'Signed', 'دستخط شدہ') : tr(lang, 'Pending', 'باقی')}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'Adv. Commission', 'ایڈوانس کمیشن')}</span>
+                      <strong className="font-mono text-xs text-ds-text">
+                        Rs. {Number(activeSelectedBooking.advance_commission_paid_pkr || 0).toLocaleString()} /{' '}
+                        {Number(activeSelectedBooking.advance_commission_pkr || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl bg-white border border-zinc-200 p-2">
+                      <span className="text-ds-2xs text-zinc-500 block">{tr(lang, 'Contacts', 'نمبرز')}</span>
+                      <strong className={`text-xs font-extrabold ${activeSelectedBooking.contact_unlocked ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {activeSelectedBooking.contact_unlocked ? tr(lang, 'Unlocked', 'ان لاک') : tr(lang, 'Locked', 'لاک')}
+                      </strong>
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <input
                       type="number"

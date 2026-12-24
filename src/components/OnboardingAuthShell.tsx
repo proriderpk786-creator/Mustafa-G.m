@@ -148,6 +148,7 @@ export interface OnboardingAuthShellProps {
   showGoogleButton?: boolean;
   showEmailButton?: boolean;
   showPhoneOtp?: boolean;
+  requirePhoneAndWhatsapp?: boolean;
 }
 
 const SwipeHandIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -468,6 +469,7 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   showGoogleButton = true,
   showEmailButton = true,
   showPhoneOtp = true,
+  requirePhoneAndWhatsapp = false,
 }) => {
   const { isDark } = useTheme();
   const isEditorial = variant === 'editorial-cream';
@@ -1999,7 +2001,12 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <input
                             type="tel"
-                            placeholder={tr(lang, 'Mobile Number', 'موبائل نمبر')}
+                            required={requirePhoneAndWhatsapp}
+                            placeholder={
+                              requirePhoneAndWhatsapp
+                                ? tr(lang, 'Mobile Number *', 'موبائل نمبر (لازمی) *')
+                                : tr(lang, 'Mobile Number', 'موبائل نمبر')
+                            }
                             value={phone}
                             onChange={(e) => onChangePhone(e.target.value)}
                             className={`w-full px-3.5 py-2.5 rounded-xl border font-mono ${inputBg}`}
@@ -2016,17 +2023,23 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                           </select>
                         </div>
 
+                        {onChangeWhatsapp && (
+                          <input
+                            type="tel"
+                            required={requirePhoneAndWhatsapp}
+                            placeholder={
+                              requirePhoneAndWhatsapp
+                                ? tr(lang, 'WhatsApp Number *', 'واٹس ایپ نمبر (لازمی) *')
+                                : tr(lang, 'WhatsApp Number (Optional)', 'واٹس ایپ نمبر (اختیاری)')
+                            }
+                            value={whatsapp || ''}
+                            onChange={(e) => onChangeWhatsapp(e.target.value)}
+                            className={`w-full px-3.5 py-2.5 rounded-xl border font-mono ${inputBg}`}
+                          />
+                        )}
+
                         {role === 'partner' && (
                           <div className="space-y-2">
-                            {onChangeWhatsapp && (
-                              <input
-                                type="tel"
-                                placeholder={tr(lang, 'WhatsApp Number', 'واٹس ایپ نمبر')}
-                                value={whatsapp || ''}
-                                onChange={(e) => onChangeWhatsapp(e.target.value)}
-                                className={`w-full px-3.5 py-2.5 rounded-xl border font-mono ${inputBg}`}
-                              />
-                            )}
                             {onChangeOperatingArea && (
                               <input
                                 type="text"
@@ -2229,19 +2242,55 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                       className="flex-1 px-3.5 py-3 text-sm font-mono font-bold bg-transparent focus:outline-none"
                     />
                   </div>
+                  {requirePhoneAndWhatsapp && onChangeWhatsapp && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-zinc-500">
+                          {tr(lang, 'WhatsApp Number *', 'واٹس ایپ نمبر (لازمی) *')}
+                        </label>
+                        {otpPhone.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => onChangeWhatsapp(otpPhone)}
+                            className="text-[11px] font-bold text-[#16A34A] hover:underline cursor-pointer"
+                          >
+                            {tr(lang, 'Same as Mobile', 'موبائل جیسا ہی')}
+                          </button>
+                        )}
+                      </div>
+                      <div
+                        dir="ltr"
+                        className={`flex items-center rounded-xl border overflow-hidden ${inputBg}`}
+                      >
+                        <span className="px-3 py-2.5 border-e text-xs font-bold bg-[#25D366]/10 border-zinc-200 dark:border-zinc-700 text-[#16A34A]">
+                          WA
+                        </span>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="03XX-XXXXXXX"
+                          value={whatsapp || ''}
+                          onChange={(e) => onChangeWhatsapp(e.target.value)}
+                          className="flex-1 px-3.5 py-2.5 text-sm font-mono font-bold bg-transparent focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
                   <button
                     type="submit"
                     disabled={loading}
-                    className="pr-no-recolor w-full min-h-[46px] py-2.5 rounded-xl bg-[#FFB800] hover:bg-[#f0ad00] text-[#0D0D10] font-extrabold text-sm cursor-pointer"
+                    className="pr-no-recolor w-full min-h-[46px] py-2.5 rounded-xl bg-[#FFB800] hover:bg-[#f0ad00] text-[#0D0D10] font-extrabold text-sm disabled:opacity-75 cursor-pointer"
                   >
-                    {tr(lang, 'Send Verification Code', 'تصدیقی کوڈ حاصل کریں')}
+                    {loading
+                      ? tr(lang, 'Sending SMS...', 'SMS کوڈ بھیجا جا رہا ہے...')
+                      : tr(lang, 'Send Verification Code', 'تصدیقی کوڈ حاصل کریں')}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={onVerifyOtp} className="space-y-3">
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
                     <span className="truncate">
-                      {tr(lang, 'Code sent to:', 'کوڈ اس نمبر پر گیا:')}{' '}
+                      {tr(lang, 'SMS code sent to:', 'SMS کوڈ اس نمبر پر گیا:')}{' '}
                       <strong className="font-mono">{otpPhone}</strong>
                     </span>
                     <button
@@ -2254,9 +2303,11 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                   </div>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     required
                     maxLength={6}
-                    placeholder={tr(lang, 'Enter 6-digit code', '6 ہندسوں کا کوڈ درج کریں')}
+                    placeholder={tr(lang, 'Enter 6-digit SMS code', '6 ہندسوں کا SMS کوڈ درج کریں')}
                     value={otpCodeInput}
                     onChange={(e) => onChangeOtpCode(e.target.value)}
                     className={`w-full px-4 py-3 rounded-xl border font-mono text-center tracking-widest text-base font-bold ${inputBg}`}

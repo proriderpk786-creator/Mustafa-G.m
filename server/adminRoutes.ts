@@ -4,15 +4,21 @@ import { db } from './db.ts';
 import { requireRole, type AuthedRequest } from './auth.ts';
 import { emitToAll, emitToRole, emitToUser, getWsHealthMetrics, normalizeFleetCategoryId } from './ws.ts';
 import { getDispatchHealthSnapshot } from './dispatchQueue.ts';
-import { getPushSubscriptionStats, sendPushBroadcastAll } from './push.ts';
+import { getPushSubscriptionStats, sendPushBroadcastAll, sendPushToUser } from './push.ts';
 import {
   buildMonthlySchedulePayload,
+  computeMonthlyAgreementFinancials,
+  invalidatePublicConfigCache,
   purgeExpiredBookings,
+  refundMonthlyAdvanceIfEligible,
   refreshPartnerBusyState,
   resolveMonthlyCommissionRate,
+  resolveMonthlyWalletRule,
   settleVerifiedMonthlyDays,
+  syncMonthlyContactUnlock,
 } from './routes.ts';
 import { runAdminAiAssistantInteraction } from './gemini.ts';
+import { createDatabaseBackup, getSafeBackupFilePath, listDatabaseBackups } from './backup.ts';
 
 function genId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
@@ -89,7 +95,7 @@ export function registerAdminRoutes(app: Express) {
 
     const onlinePartners = db
       .prepare(`
-        SELECT u.id, u.full_name, u.city, pp.vehicle_name, pp.vehicle_number, pp.vehicle_category_id, pp.current_lat, pp.current_lng, pp.last_location_at
+        SELECT u.id, u.full_name, u.phone, u.whatsapp, u.city, pp.vehicle_name, pp.vehicle_number, pp.vehicle_category_id, pp.current_lat, pp.current_lng, pp.last_location_at, pp.is_busy
         FROM partner_profiles pp
         JOIN users u ON u.id = pp.user_id
         WHERE pp.verification_status = 'approved' AND pp.is_online = 1
@@ -234,14 +240,27 @@ export function registerAdminRoutes(app: Express) {
         const preferMapped = statusPriority(mapped.verification_status) > statusPriority(existing.verification_status);
         const primary = preferMapped ? mapped : existing;
         const secondary = preferMapped ? existing : mapped;
-        const mergedPhone =
-          primary.phone && !String(primary.phone).startsWith('G-') && !String(primary.phone).startsWith('E-')
-            ? primary.phone
-            : secondary.phone || primary.phone;
+        const isRealNum = (v?: string | null) => {
+          const s = String(v || '').trim();
+          return Boolean(s && !s.startsWith('G-') && !s.startsWith('E-') && !s.startsWith('P-') && !s.startsWith('R-') && s.replace(/\D/g, '').length >= 7);
+        };
+        const mergedPhone = isRealNum(primary.phone)
+          ? primary.phone
+          : isRealNum(secondary.phone)
+          ? secondary.phone
+          : primary.phone || secondary.phone;
+        const mergedWhatsapp = isRealNum(primary.whatsapp)
+          ? primary.whatsapp
+          : isRealNum(secondary.whatsapp)
+          ? secondary.whatsapp
+          : isRealNum(mergedPhone)
+          ? mergedPhone
+          : '';
         dedupMap.set(matchKey, {
           ...secondary,
           ...primary,
           phone: mergedPhone,
+          whatsapp: mergedWhatsapp,
           email: primary.email || secondary.email,
           wallet_balance_pkr: Math.max(Number(existing.wallet_balance_pkr || 0), Number(mapped.wallet_balance_pkr || 0)),
           documents: Array.from(mergedDocsMap.values()),
@@ -483,8 +502,14 @@ export function registerAdminRoutes(app: Express) {
 
     const enriched = bookings.map((b) => {
       const applications = appsStmt.all(b.id) as any[];
+      const fin = computeMonthlyAgreementFinancials(b);
       return {
         ...b,
+        monthly_wallet_rule: fin.walletRule,
+        advance_commission_pkr: fin.advanceCommissionPkr,
+        advance_commission_paid_pkr: fin.advancePaidPkr,
+        remaining_driver_fare_pkr: fin.remainingDriverFarePkr,
+        contact_unlocked: fin.shouldUnlock ? 1 : Number(b.contact_unlocked || 0),
         applications,
         total_applicants_count: applications.filter((a) => a.status === 'pending').length,
       };
@@ -561,9 +586,20 @@ export function registerAdminRoutes(app: Express) {
       db.prepare(`
         UPDATE bookings
         SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+            advance_commission_pkr = CASE WHEN booking_mode = 'schedule' THEN ? ELSE advance_commission_pkr END,
+            monthly_wallet_rule = CASE WHEN booking_mode = 'schedule' THEN ? ELSE monthly_wallet_rule END,
             status = 'confirmed', confirmed_at = COALESCE(confirmed_at, datetime('now')), updated_at = datetime('now')
         WHERE id = ?
-      `).run(targetPartnerId, agreed, agreed, commPct, commissionPkr, bookingId);
+      `).run(
+        targetPartnerId,
+        agreed,
+        agreed,
+        commPct,
+        commissionPkr,
+        commissionPkr,
+        resolveMonthlyWalletRule(),
+        bookingId
+      );
 
       db.prepare(`
         UPDATE monthly_duty_logs
@@ -586,6 +622,7 @@ export function registerAdminRoutes(app: Express) {
       db.prepare(`UPDATE booking_offers SET status = 'rejected' WHERE booking_id = ? AND status = 'pending'`).run(bookingId);
     })();
 
+    const unlockRes = syncMonthlyContactUnlock(bookingId);
     refreshPartnerBusyState(targetPartnerId);
 
     db.prepare(`
@@ -595,7 +632,7 @@ export function registerAdminRoutes(app: Express) {
       genId('NTF'),
       booking.passenger_id,
       `Monthly Driver Assigned (${bookingId})`,
-      `Admin approved ${partnerUser.full_name} (${partnerUser.vehicle_name || 'Verified Vehicle'} • ${partnerUser.phone}) for your booking at Rs. ${agreed.toLocaleString()}.`,
+      `Admin approved ${partnerUser.full_name} (${partnerUser.vehicle_name || 'Verified Vehicle'}) for your booking at Rs. ${agreed.toLocaleString()}.${unlockRes.unlocked ? ' Direct Phone & WhatsApp unlocked!' : ' Sign Digital Agreement & hold Advance Commission to unlock Phone & WhatsApp.'}`,
       bookingId
     );
 
@@ -605,8 +642,8 @@ export function registerAdminRoutes(app: Express) {
     `).run(
       genId('NTF'),
       targetPartnerId,
-      `Booking ${bookingId} Approved by Admin!`,
-      `Admin approved your application for Monthly ${booking.service_type.replaceAll('_', ' ')} at Rs. ${agreed.toLocaleString()}. Check My Trips to start.`,
+      `ACCEPTED · Booking ${bookingId} Approved!`,
+      `Admin approved your request for Monthly ${booking.service_type.replaceAll('_', ' ')} (${booking.pickup_address} → ${booking.dropoff_address}) at Rs. ${agreed.toLocaleString()}. Open Requested Rides to sign Agreement & unlock Passenger contact!`,
       bookingId
     );
 
@@ -625,11 +662,33 @@ export function registerAdminRoutes(app: Express) {
     }
 
     emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId, status: 'confirmed' });
-    emitToUser(targetPartnerId, 'partner', 'booking:updated', { bookingId, status: 'confirmed' });
+    emitToUser(targetPartnerId, 'partner', 'booking:monthly_approved', {
+      bookingId,
+      status: 'confirmed',
+      agreedFarePkr: agreed,
+      pickupAddress: booking.pickup_address,
+      dropoffAddress: booking.dropoff_address,
+    });
+    emitToUser(targetPartnerId, 'partner', 'booking:updated', { bookingId, status: 'confirmed', monthlyApproved: true });
+    emitToUser(targetPartnerId, 'partner', 'notification:new', {
+      title: `ACCEPTED · Booking ${bookingId} Approved!`,
+      bookingId,
+    });
     emitToAll('booking:updated', { bookingId, status: 'confirmed' });
 
+    void sendPushToUser(targetPartnerId, 'partner', {
+      title: `🎉 ACCEPTED! آپ کی رائیڈ لگ گئی (${bookingId})`,
+      body: `${booking.pickup_address} → ${booking.dropoff_address} · Rs. ${agreed.toLocaleString()} — Requested Rides کھولیں!`,
+      url: '/?portal=partner&tab=trips&subtab=requested',
+      bookingId,
+      urgent: true,
+      playSound: true,
+      callAlertEnabled: true,
+      ringDurationSec: 5,
+    });
+
     logAdminAudit(req, 'APPROVE_MONTHLY_PARTNER', 'success', `Assigned partner ${partnerUser.full_name} (${targetPartnerId}) to booking ${bookingId}`);
-    res.json({ approved: true, partnerId: targetPartnerId });
+    res.json({ approved: true, partnerId: targetPartnerId, contactUnlocked: unlockRes.unlocked });
   });
 
   app.post('/api/admin/bookings/:id/applications/:appId/reject', requireRole('admin'), (req: AuthedRequest, res: Response) => {
@@ -1269,11 +1328,13 @@ function logAdminAudit(
       res.status(400).json({ error: 'Completed bookings cannot be cancelled.' });
       return;
     }
+    let refundedAdvancePkr = 0;
     db.transaction(() => {
       db.prepare(`
         UPDATE bookings
         SET status = 'cancelled',
             cancelled_at = COALESCE(cancelled_at, datetime('now')),
+            cancelled_by_role = 'admin',
             chained_partner_id = NULL,
             chained_after_booking_id = NULL,
             chained_score = NULL,
@@ -1291,7 +1352,28 @@ function logAdminAudit(
             updated_at = datetime('now')
         WHERE chained_after_booking_id = ?
       `).run(existing.id);
+
+      if (existing.booking_mode === 'schedule') {
+        refundedAdvancePkr = refundMonthlyAdvanceIfEligible(existing, 'admin');
+      }
     })();
+
+    if (refundedAdvancePkr > 0) {
+      db.prepare(`
+        INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+        VALUES (?, ?, 'passenger', 'Wallet Refund', ?, ?, ?)
+      `).run(
+        genId('NTF'),
+        existing.passenger_id,
+        `100% Advance Commission Refunded (+Rs. ${refundedAdvancePkr.toLocaleString()})`,
+        `Rs. ${refundedAdvancePkr.toLocaleString()} advance commission for ${existing.id} was refunded 100% to your wallet.`,
+        existing.id
+      );
+      emitToUser(existing.passenger_id, 'passenger', 'wallet:updated', {
+        bookingId: existing.id,
+        refundedAdvancePkr,
+      });
+    }
 
     let partnerBusy = false;
     if (existing.partner_id) {
@@ -1307,8 +1389,8 @@ function logAdminAudit(
       status: 'cancelled',
     });
     emitToRole('admin', 'booking:updated', { bookingId: existing.id, status: 'cancelled' });
-    logAdminAudit(req, 'ADMIN_CANCEL_BOOKING', 'success', `Admin cancelled booking ${existing.id}`);
-    res.json({ cancelled: true, status: 'cancelled' });
+    logAdminAudit(req, 'ADMIN_CANCEL_BOOKING', 'success', `Admin cancelled booking ${existing.id}${refundedAdvancePkr > 0 ? ` (100% advance Rs. ${refundedAdvancePkr} refunded)` : ''}`);
+    res.json({ cancelled: true, status: 'cancelled', refundedAdvancePkr });
   });
 
   app.delete('/api/admin/bookings/:id', requireRole('admin'), (req: AuthedRequest, res: Response) => {
@@ -1351,6 +1433,7 @@ function logAdminAudit(
         upsert.run('theme_updated_at', String(Date.now()));
       }
     })();
+    invalidatePublicConfigCache();
     logAdminAudit(req, 'UPDATE_PLATFORM_SETTINGS', 'success', `Updated ${Object.keys(updates).length} platform settings`);
     emitToAll('config:updated', { updatedAt: Date.now() });
     res.json({ updated: true });
@@ -1576,32 +1659,100 @@ function logAdminAudit(
     const cleanNote = String(adminNote || '').trim().slice(0, 500);
     const reviewer = String(req.auth?.email || 'Super Admin');
 
-    db.prepare(`
-      UPDATE wallet_transactions
-      SET status = ?,
-          admin_note = ?,
-          reviewed_by = ?,
-          reviewed_at = datetime('now')
-      WHERE id = ? AND status = 'pending'
-    `).run(nextStatus, cleanNote, reviewer, tx.id);
+    let appliedBookingId: string | null = null;
+    let appliedEscrowPkr = 0;
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE wallet_transactions
+        SET status = ?,
+            admin_note = ?,
+            reviewed_by = ?,
+            reviewed_at = datetime('now')
+        WHERE id = ? AND status = 'pending'
+      `).run(nextStatus, cleanNote, reviewer, tx.id);
+
+      if (action === 'approved' && tx.role === 'passenger') {
+        const linkedBooking = (db
+          .prepare(`SELECT * FROM bookings WHERE advance_topup_tx_id = ?`)
+          .get(tx.id) ||
+          (tx.booking_id
+            ? db.prepare(`SELECT * FROM bookings WHERE id = ? AND passenger_id = ?`).get(tx.booking_id, tx.user_id)
+            : null)) as any;
+
+        if (linkedBooking && linkedBooking.booking_mode === 'schedule' && !['cancelled', 'completed'].includes(linkedBooking.status)) {
+          const fin = computeMonthlyAgreementFinancials(linkedBooking);
+          const needed = Math.max(0, fin.advanceCommissionPkr - fin.advancePaidPkr);
+          const holdAmt = Math.min(Number(tx.amount_pkr || 0), needed);
+          if (holdAmt > 0) {
+            const debitId = genId('WTX');
+            const debitRef = `ADV-ESC-${crypto.randomInt(100000, 999999)}`;
+            db.prepare(`
+              INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+              VALUES (?, ?, ?, 'passenger', ?, 'debit', ?, 'wallet', 'confirmed', ?)
+            `).run(
+              debitId,
+              debitRef,
+              tx.user_id,
+              linkedBooking.id,
+              holdAmt,
+              `Auto-held Monthly Advance Commission Escrow (${fin.commPct}% — 100% Refundable before route starts) from approved ${tx.tx_ref}`
+            );
+            db.prepare(`
+              UPDATE bookings
+              SET advance_commission_pkr = ?,
+                  advance_commission_paid_pkr = COALESCE(advance_commission_paid_pkr, 0) + ?,
+                  escrow_balance_pkr = COALESCE(escrow_balance_pkr, 0) + ?,
+                  escrow_commission_pkr = COALESCE(escrow_commission_pkr, 0) + ?,
+                  amount_paid_pkr = COALESCE(amount_paid_pkr, 0) + ?,
+                  payment_status = CASE WHEN COALESCE(amount_paid_pkr, 0) + ? >= COALESCE(total_bill_pkr, 0) THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+                  updated_at = datetime('now')
+              WHERE id = ?
+            `).run(fin.advanceCommissionPkr, holdAmt, holdAmt, holdAmt, holdAmt, holdAmt, linkedBooking.id);
+            appliedBookingId = linkedBooking.id;
+            appliedEscrowPkr = holdAmt;
+          }
+        }
+      }
+    })();
+
+    const unlockRes = appliedBookingId ? syncMonthlyContactUnlock(appliedBookingId) : { unlocked: false, justUnlocked: false };
 
     const ntfTitle =
       action === 'approved'
-        ? `Top-Up Approved (+Rs. ${Number(tx.amount_pkr).toLocaleString()})`
+        ? appliedBookingId
+          ? `Advance Escrow Approved (+Rs. ${Number(tx.amount_pkr).toLocaleString()})`
+          : `Top-Up Approved (+Rs. ${Number(tx.amount_pkr).toLocaleString()})`
         : `Top-Up Rejected (Rs. ${Number(tx.amount_pkr).toLocaleString()})`;
     const ntfBody =
       action === 'approved'
-        ? `Super Admin verified your ${tx.tx_ref} (TID: ${tx.tid_ref || 'N/A'}) and credited Rs. ${Number(tx.amount_pkr).toLocaleString()}.${cleanNote ? ` Note: ${cleanNote}` : ''}`
+        ? appliedBookingId
+          ? `Super Admin verified your ${tx.tx_ref} (TID: ${tx.tid_ref || 'N/A'}) and locked Rs. ${appliedEscrowPkr.toLocaleString()} Advance Commission for ${appliedBookingId}.${unlockRes.unlocked ? ' Direct Driver Phone & WhatsApp unlocked!' : ''}`
+          : `Super Admin verified your ${tx.tx_ref} (TID: ${tx.tid_ref || 'N/A'}) and credited Rs. ${Number(tx.amount_pkr).toLocaleString()}.${cleanNote ? ` Note: ${cleanNote}` : ''}`
         : `Your top-up request ${tx.tx_ref} was declined.${cleanNote ? ` Reason: ${cleanNote}` : ' Please contact support.'}`;
 
     db.prepare(`
-      INSERT INTO notifications (id, user_id, role, category, title, body)
-      VALUES (?, ?, ?, 'Payment Updates', ?, ?)
-    `).run(genId('NTF'), tx.user_id, tx.role, ntfTitle, ntfBody);
+      INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+      VALUES (?, ?, ?, 'Payment Updates', ?, ?, ?)
+    `).run(genId('NTF'), tx.user_id, tx.role, ntfTitle, ntfBody, appliedBookingId);
 
-    emitToUser(tx.user_id, tx.role, 'notification:new', { title: ntfTitle });
-    logAdminAudit(req, 'REVIEW_WALLET_TOPUP', 'success', `${action.toUpperCase()} ${tx.tx_ref} (${tx.role} ${tx.user_id}) Rs. ${tx.amount_pkr}`);
-    res.json({ ok: true, status: nextStatus });
+    emitToUser(tx.user_id, tx.role, 'notification:new', { title: ntfTitle, bookingId: appliedBookingId });
+    if (appliedBookingId) {
+      const bUpdated = db.prepare(`SELECT passenger_id, partner_id FROM bookings WHERE id = ?`).get(appliedBookingId) as any;
+      if (bUpdated?.partner_id) {
+        emitToUser(String(bUpdated.partner_id), 'partner', 'booking:updated', {
+          bookingId: appliedBookingId,
+          contactUnlocked: unlockRes.unlocked,
+        });
+      }
+      emitToUser(tx.user_id, 'passenger', 'booking:updated', {
+        bookingId: appliedBookingId,
+        contactUnlocked: unlockRes.unlocked,
+      });
+      emitToRole('admin', 'booking:updated', { bookingId: appliedBookingId, contactUnlocked: unlockRes.unlocked });
+    }
+    logAdminAudit(req, 'REVIEW_WALLET_TOPUP', 'success', `${action.toUpperCase()} ${tx.tx_ref} (${tx.role} ${tx.user_id}) Rs. ${tx.amount_pkr}${appliedBookingId ? ` -> Escrow ${appliedBookingId}` : ''}`);
+    res.json({ ok: true, status: nextStatus, appliedBookingId, appliedEscrowPkr, contactUnlocked: unlockRes.unlocked });
   });
 
   app.post('/api/admin/settlements/:id/pay', requireRole('admin'), (req: AuthedRequest, res: Response) => {
@@ -2325,5 +2476,37 @@ function logAdminAudit(
     }));
 
     res.json({ logs });
+  });
+
+  app.get('/api/admin/backups', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    try {
+      const backups = listDatabaseBackups();
+      res.json({ backups, maxRetained: 7 });
+    } catch {
+      res.status(500).json({ error: 'Could not read backups list.' });
+    }
+  });
+
+  app.post('/api/admin/backups/create', requireRole('admin'), async (_req: AuthedRequest, res: Response) => {
+    try {
+      const created = await createDatabaseBackup();
+      res.json({ ok: true, backup: created, backups: listDatabaseBackups() });
+    } catch {
+      res.status(500).json({ error: 'Could not create database backup.' });
+    }
+  });
+
+  app.get('/api/admin/backups/download/:filename', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const fileName = String(req.params.filename || '').trim();
+    const safePath = getSafeBackupFilePath(fileName);
+    if (!safePath) {
+      res.status(400).json({ error: 'Invalid backup filename.' });
+      return;
+    }
+    res.download(safePath, fileName, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ error: 'Backup file not found.' });
+      }
+    });
   });
 }

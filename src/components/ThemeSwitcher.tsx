@@ -1196,6 +1196,12 @@ export const ThemePreferencesPanel: React.FC<ThemePreferencesPanelProps> = ({
               onChange={(v) => updateControl('authShowPhoneOtp', v)}
             />
             <AdminToggleRow
+              label={tr(lang, 'Require Phone & WhatsApp', 'فون اور واٹس ایپ نمبر لازمی کریں')}
+              desc={tr(lang, 'Every user & driver MUST provide Mobile and WhatsApp numbers to enter', 'آن کرنے پر ہر مسافر اور ڈرائیور کے لیے موبائل اور واٹس ایپ نمبر لازمی ہو گا')}
+              checked={Boolean(draftControls.authRequirePhoneAndWhatsapp)}
+              onChange={(v) => updateControl('authRequirePhoneAndWhatsapp', v)}
+            />
+            <AdminToggleRow
               label={tr(lang, 'Facebook Sign-In (Coming Soon)', 'فیس بک بٹن (جلد آ رہا ہے)')}
               desc={tr(lang, 'Show Facebook Coming Soon button inside login', 'لاگ اِن کارڈ میں فیس بک کا بٹن دکھائیں')}
               checked={draftControls.authShowFacebookComingSoon}

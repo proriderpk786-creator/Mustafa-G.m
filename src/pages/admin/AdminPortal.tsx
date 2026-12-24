@@ -74,6 +74,7 @@ import {
 } from '../../utils/api';
 import { isRidePurged, isScheduledPendingExpired, purgeAllLocalRidesCache } from '../../utils/bookingExpiry';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
+import { extractRealPhone } from '../../utils/phonePrivacy';
 import { playNotificationBell } from '../../utils/rideBell';
 import type {
   AppThemeId,
@@ -794,6 +795,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     signOutFirebase,
     adminAvailableRides,
     onlinePartners: cloudOnlinePartners,
+    allPartnerLocationsCloud,
     fetchAllAvailableRidesForAdmin,
     fetchAllPartnerApplicationsForAdmin,
     reviewPartnerApplicationInFirestore,
@@ -1018,6 +1020,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [partnerNotes, setPartnerNotes] = useState<Record<string, string>>({});
   const [partnerFilter, setPartnerFilter] = useState<'all' | 'pending' | 'approved' | 'other'>('all');
   const [partnerSearchQuery, setPartnerSearchQuery] = useState('');
+  const [adminMapFilter, setAdminMapFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [walletTopups, setWalletTopups] = useState<any[]>([]);
   const [topupAdminNotes, setTopupAdminNotes] = useState<Record<string, string>>({});
   const [topupFilter, setTopupFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -3254,7 +3257,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           const liveOnTripRides = bookings.filter((b) =>
             ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
           );
-          const mergedOnlineMapMarkers = (() => {
+          const mergedAllMapMarkers = (() => {
             type EnrichedMarker = {
               id: string;
               name: string;
@@ -3263,13 +3266,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               vehicle: string;
               vehicleCategoryId?: string;
               phone?: string;
+              whatsapp?: string;
               city?: string;
               plate?: string;
               isBusy?: boolean;
+              isOffline?: boolean;
               rating?: number;
               statusLabel?: string;
             };
-            const normPhone = (val?: string | null) => String(val || '').replace(/\D+/g, '').slice(-10);
+            const normPhone = (val?: string | null) => {
+              const real = extractRealPhone(val);
+              return real ? real.replace(/\D+/g, '').slice(-10) : '';
+            };
             const normName = (val?: string | null) =>
               String(val || '')
                 .trim()
@@ -3281,7 +3289,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 .toLowerCase()
                 .replace(/[^a-z0-9]/g, '');
 
-            // Build lookup from full partners list so every map marker gets complete phone/plate/city info
+            // Build lookup from full partners list so every map marker gets complete phone/whatsapp/plate/city info
             const partnerLookup = new Map<string, any>();
             for (const pt of partners || []) {
               const keys = [
@@ -3289,6 +3297,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 pt.cloud_uid,
                 pt.id,
                 normPhone(pt.phone),
+                normPhone(pt.whatsapp),
                 normName(pt.full_name),
               ].filter(Boolean);
               for (const k of keys) {
@@ -3323,13 +3332,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               results.push(candidate);
             };
 
-            // 1. Prefer live Express backend onlinePartners (richer fields: phone, plate, rating, is_busy)
+            // 1. Live Express backend onlinePartners (richer fields: phone, whatsapp, plate, rating, is_busy)
             for (const p of overview.onlinePartners || []) {
               if (!p?.current_lat || !p?.current_lng) continue;
               const matchPt =
                 partnerLookup.get(String(p.id || '')) ||
                 partnerLookup.get(normPhone(p.phone)) ||
                 partnerLookup.get(normName(p.full_name));
+              const realPhone =
+                extractRealPhone(p.phone) ||
+                extractRealPhone(matchPt?.phone) ||
+                extractRealPhone(matchPt?.reference_phone) ||
+                undefined;
+              const realWhatsapp =
+                extractRealPhone(p.whatsapp) ||
+                extractRealPhone(matchPt?.whatsapp) ||
+                realPhone;
               tryUpsert(
                 {
                   id: String(p.id),
@@ -3338,10 +3356,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   lng: Number(p.current_lng),
                   vehicle: p.vehicle_name || matchPt?.vehicle_name || 'Pro Partner',
                   vehicleCategoryId: p.vehicle_category_id || matchPt?.vehicle_category_id,
-                  phone: p.phone || matchPt?.phone || undefined,
+                  phone: realPhone,
+                  whatsapp: realWhatsapp,
                   city: p.operating_city || matchPt?.operating_city || undefined,
                   plate: p.vehicle_number || matchPt?.vehicle_number || undefined,
                   isBusy: Boolean(p.is_busy),
+                  isOffline: false,
                   rating: typeof p.avg_rating === 'number' ? p.avg_rating : undefined,
                   statusLabel: p.is_busy
                     ? tr(lang, 'On Active Trip', 'جاری ٹرپ پر')
@@ -3351,12 +3371,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               );
             }
 
-            // 2. Add any additional Firestore live online partners not already represented above
-            for (const cp of cloudOnlinePartners || []) {
-              if (!cp?.isOnline || !cp.lat || !cp.lng) continue;
+            // 2. Live & Offline/Inactive Firestore partner locations (fresh => Online, stale/offline => Offline)
+            const cloudPool =
+              allPartnerLocationsCloud && allPartnerLocationsCloud.length > 0
+                ? allPartnerLocationsCloud
+                : cloudOnlinePartners || [];
+            const sortedCloudPool = [...cloudPool].sort((a, b) => Number(Boolean(b?.isOnline)) - Number(Boolean(a?.isOnline)));
+            for (const cp of sortedCloudPool) {
+              if (!cp?.lat || !cp?.lng) continue;
               const matchPt =
                 partnerLookup.get(String(cp.uid || '')) ||
                 partnerLookup.get(normName(cp.displayName));
+              const isCloudOnline = Boolean(cp.isOnline);
+              const realPhone =
+                extractRealPhone(matchPt?.phone) ||
+                extractRealPhone(matchPt?.reference_phone) ||
+                undefined;
+              const realWhatsapp =
+                extractRealPhone(matchPt?.whatsapp) ||
+                realPhone;
               tryUpsert(
                 {
                   id: String(cp.uid),
@@ -3365,11 +3398,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   lng: Number(cp.lng),
                   vehicle: cp.vehicleName || matchPt?.vehicle_name || 'Pro Partner',
                   vehicleCategoryId: cp.vehicleCategoryId || matchPt?.vehicle_category_id,
-                  phone: matchPt?.phone || undefined,
+                  phone: realPhone,
+                  whatsapp: realWhatsapp,
                   city: cp.city || matchPt?.operating_city || undefined,
                   plate: matchPt?.vehicle_number || undefined,
-                  isBusy: Boolean(cp.isBusy),
-                  statusLabel: cp.isBusy
+                  isBusy: isCloudOnline ? Boolean(cp.isBusy) : false,
+                  isOffline: !isCloudOnline,
+                  statusLabel: !isCloudOnline
+                    ? tr(lang, 'Offline', 'آف لائن')
+                    : cp.isBusy
                     ? tr(lang, 'On Active Trip', 'جاری ٹرپ پر')
                     : tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
                 },
@@ -3377,14 +3414,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               );
             }
 
-            // 3. Fallback: include partners marked is_online in loaded partner directory if coordinates exist
+            // 3. Include ALL partners (both Online & Offline) from loaded directory if coordinates exist
             for (const pt of partners || []) {
-              if (!pt?.is_online) continue;
-              const pLat = Number(pt.current_lat);
-              const pLng = Number(pt.current_lng);
+              const pLat = Number(pt?.current_lat);
+              const pLng = Number(pt?.current_lng);
               if (!Number.isFinite(pLat) || !Number.isFinite(pLng) || (Math.abs(pLat) < 0.01 && Math.abs(pLng) < 0.01)) {
                 continue;
               }
+              const isOnlinePt = Boolean(pt?.is_online);
+              const realPhone =
+                extractRealPhone(pt.phone) ||
+                extractRealPhone(pt.reference_phone) ||
+                undefined;
+              const realWhatsapp =
+                extractRealPhone(pt.whatsapp) ||
+                realPhone;
               tryUpsert(
                 {
                   id: String(pt.cloud_uid || pt.user_id || pt.id),
@@ -3393,11 +3437,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   lng: pLng,
                   vehicle: pt.vehicle_name || 'Pro Partner',
                   vehicleCategoryId: pt.vehicle_category_id,
-                  phone: pt.phone || undefined,
+                  phone: realPhone,
+                  whatsapp: realWhatsapp,
                   city: pt.operating_city || undefined,
                   plate: pt.vehicle_number || undefined,
-                  isBusy: false,
-                  statusLabel: tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
+                  isBusy: isOnlinePt ? Boolean(pt.is_busy) : false,
+                  isOffline: !isOnlinePt,
+                  rating: typeof pt.avg_rating === 'number' ? pt.avg_rating : undefined,
+                  statusLabel: !isOnlinePt
+                    ? tr(lang, 'Offline', 'آف لائن')
+                    : pt.is_busy
+                    ? tr(lang, 'On Active Trip', 'جاری ٹرپ پر')
+                    : tr(lang, 'Online & Available', 'آن لائن اور دستیاب'),
                 },
                 [pt.cloud_uid, pt.user_id, pt.id].filter(Boolean)
               );
@@ -3405,6 +3456,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
             return results;
           })();
+          const onlineMapCount = mergedAllMapMarkers.filter((m) => !m.isOffline).length;
+          const offlineMapCount = mergedAllMapMarkers.filter((m) => m.isOffline).length;
+          const visibleAdminMapMarkers =
+            adminMapFilter === 'online'
+              ? mergedAllMapMarkers.filter((m) => !m.isOffline)
+              : adminMapFilter === 'offline'
+              ? mergedAllMapMarkers.filter((m) => m.isOffline)
+              : mergedAllMapMarkers;
 
           return (
           <div className="space-y-6">
@@ -3603,6 +3662,132 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               );
             })()}
 
+            {(() => {
+              const requirePhoneActive = Boolean(currentUiControls.authRequirePhoneAndWhatsapp);
+              const toggleRequirePhoneWhatsapp = async (nextVal: boolean) => {
+                const nowTs = Date.now();
+                const nextUiControls = {
+                  ...currentUiControls,
+                  authRequirePhoneAndWhatsapp: nextVal,
+                };
+                try {
+                  await runAdminApi(() =>
+                    apiRequest('/api/admin/theme', {
+                      method: 'PUT',
+                      role: 'admin',
+                      body: {
+                        themeId: adminDefaultConfig.themeId,
+                        homeLayout: adminDefaultConfig.homeLayout,
+                        authLayout: adminDefaultConfig.authLayout,
+                        forceGlobal: true,
+                        uiControls: nextUiControls,
+                      },
+                    })
+                  );
+                } catch (backendErr: any) {
+                  if (!isNotFoundOrOfflineError(backendErr)) {
+                    toast.error(backendErr?.message || tr(lang, 'Could not update Phone & WhatsApp requirement.', 'فون اور واٹس ایپ سوئچ اپڈیٹ نہ ہو سکا۔'));
+                    return;
+                  }
+                }
+                await savePublicLayoutConfigToFirestore({
+                  themeId: adminDefaultConfig.themeId,
+                  homeLayout: adminDefaultConfig.homeLayout,
+                  authLayout: adminDefaultConfig.authLayout,
+                  forceGlobal: true,
+                  clientUpdatedAtMs: nowTs,
+                  uiControls: nextUiControls,
+                }).catch(() => false);
+                window.dispatchEvent(
+                  new CustomEvent('pr:apply-local-config', {
+                    detail: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      updatedAt: nowTs,
+                      uiControls: nextUiControls,
+                    },
+                  })
+                );
+                await onRefreshConfig?.();
+                window.dispatchEvent(new Event('pr:refresh-config'));
+                toast.success(
+                  nextVal
+                    ? tr(lang, 'Mandatory Phone & WhatsApp ON — every Passenger & Driver must enter both numbers!', 'فون اور واٹس ایپ نمبر لازمی آن ہو گیا — اب ہر صارف اور ڈرائیور کو دونوں نمبر دینے ہوں گے!')
+                    : tr(lang, 'Mandatory Phone & WhatsApp turned OFF.', 'فون اور واٹس ایپ نمبر کی پابندی آف کر دی گئی ہے۔')
+                );
+              };
+              return (
+                <div
+                  className={`rounded-2xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs ${
+                    requirePhoneActive
+                      ? 'border-ds-gold bg-amber-50/75'
+                      : 'border-zinc-200 bg-white'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <PhoneCall className={`w-4 h-4 ${requirePhoneActive ? 'text-ds-gold-dark' : 'text-zinc-400'}`} />
+                      <span className="text-sm font-extrabold text-ds-text">
+                        {tr(
+                          lang,
+                          'Require Mobile Phone & WhatsApp on Login',
+                          'لاگ ان پر موبائل فون اور واٹس ایپ نمبر لازمی کریں'
+                        )}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-black uppercase ${
+                          requirePhoneActive
+                            ? 'bg-ds-gold text-ds-text'
+                            : 'bg-zinc-200 text-zinc-700'
+                        }`}
+                      >
+                        {requirePhoneActive ? tr(lang, 'ON · Mandatory', 'آن · لازمی') : tr(lang, 'OFF · Optional', 'آف · اختیاری')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-600">
+                      {requirePhoneActive
+                        ? tr(
+                            lang,
+                            'Passengers & Drivers cannot enter without providing BOTH a real Mobile number and a WhatsApp number (applies to Phone, Email & Google login).',
+                            'کوئی بھی مسافر یا ڈرائیور اصلی موبائل نمبر اور واٹس ایپ نمبر دیے بغیر ایپ میں داخل نہیں ہو سکتا (گوگل، ای میل اور فون لاگ ان سب پر لاگو ہے)۔'
+                          )
+                        : tr(
+                            lang,
+                            'Turn ON to force every Passenger & Pro Partner to submit both Mobile and WhatsApp numbers before using the app.',
+                            'اسے آن کرنے پر ہر مسافر اور ڈرائیور کے لیے لاگ ان کے وقت موبائل نمبر اور واٹس ایپ نمبر دینا لازمی ہو جائے گا۔'
+                          )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void toggleRequirePhoneWhatsapp(true)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all ${
+                        requirePhoneActive
+                          ? 'bg-ds-gold border-ds-gold-dark text-ds-text shadow-sm'
+                          : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {tr(lang, 'ON (Required)', 'آن (لازمی)')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleRequirePhoneWhatsapp(false)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all ${
+                        !requirePhoneActive
+                          ? 'bg-ds-obsidian border-zinc-900 text-ds-gold shadow-sm'
+                          : 'bg-white border-zinc-300 text-zinc-700 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {tr(lang, 'OFF (Optional)', 'آف (اختیاری)')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {Number(overview?.kpis?.pendingMonthlyAppsCount || 0) > 0 && (
               <div className="rounded-2xl border-2 border-ds-gold bg-amber-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -3765,7 +3950,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <h2 className="font-display text-base font-bold">
                   {tr(lang, 'Live Operational Street Map (Demand Zones & Active Partners)', 'لائیو آپریشنل اسٹریٹ میپ (ڈیمانڈ زونز اور فعال پارٹنرز)')}
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {!firebaseUser?.emailVerified && (
                     <button
                       type="button"
@@ -3776,17 +3961,48 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </button>
                   )}
                   <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
-                    {mergedOnlineMapMarkers.length} {tr(lang, 'Online', 'آن لائن')}
+                    {onlineMapCount} {tr(lang, 'Online', 'آن لائن')}
                   </span>
+                  <span className="text-xs font-mono font-bold text-zinc-600 bg-zinc-100 border border-zinc-300 px-2.5 py-1 rounded-md">
+                    {offlineMapCount} {tr(lang, 'Offline', 'آف لائن')}
+                  </span>
+                  <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-[11px] font-bold">
+                    {(
+                      [
+                        ['all', tr(lang, 'All', 'سب')],
+                        ['online', tr(lang, 'Online', 'آن لائن')],
+                        ['offline', tr(lang, 'Offline', 'آف لائن')],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setAdminMapFilter(key)}
+                        className={`px-2 py-1 rounded-md transition-colors ${
+                          adminMapFilter === key
+                            ? 'bg-ds-obsidian text-ds-gold shadow-xs'
+                            : 'text-zinc-600 hover:text-ds-text'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
               <StreetMap
                 zones={zones}
-                partnerMarkers={mergedOnlineMapMarkers}
+                partnerMarkers={visibleAdminMapMarkers}
                 partnerDisplayMode="admin_full"
                 onInspectPartnerInAdmin={(pm) => {
                   setPartnerFilter('all');
-                  setPartnerSearchQuery(pm.phone || pm.name || pm.plate || '');
+                  setPartnerSearchQuery(
+                    extractRealPhone(pm.phone) ||
+                      extractRealPhone(pm.whatsapp) ||
+                      pm.name ||
+                      pm.plate ||
+                      ''
+                  );
                   setTab('partners');
                 }}
                 heightClass="h-[28.75rem]"

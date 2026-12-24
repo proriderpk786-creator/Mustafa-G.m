@@ -55,6 +55,7 @@ import {
   Star,
   Sun,
   Trash2,
+  Unlock,
   User as UserIcon,
   UserCheck,
   Users,
@@ -84,6 +85,8 @@ import {
   type IncomingCallPayload,
 } from '../../components/SecureCallAndChatModal';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
+import { MonthlyAgreementModal } from '../../components/MonthlyAgreementModal';
+import { formatWhatsAppUrl } from '../../utils/phonePrivacy';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePickerModal } from '../../components/ThemeSwitcher';
 import {
@@ -166,13 +169,15 @@ export const PassengerBookingsView: React.FC<{
   passengerName: string;
   lang?: Language;
   config?: PublicConfig | null;
+  walletBalancePkr?: number;
+  onlineDriversCount?: number;
   initialTab?: 'pending' | 'active' | 'completed' | 'cancelled';
   livePartnerLocations?: Record<string, { lat: number; lng: number }>;
   passengerLiveLocation?: { lat: number; lng: number } | null;
   onRefresh: () => Promise<void>;
   onOpenSupport: (bookingId: string) => void;
   onOpenDriverRoutes?: () => void;
-}> = ({ bookings, passengerName, lang = 'en', config = null, initialTab, livePartnerLocations = {}, passengerLiveLocation = null, onRefresh, onOpenSupport, onOpenDriverRoutes }) => {
+}> = ({ bookings, passengerName, lang = 'en', config = null, walletBalancePkr = 0, onlineDriversCount = 0, initialTab, livePartnerLocations = {}, passengerLiveLocation = null, onRefresh, onOpenSupport, onOpenDriverRoutes }) => {
   const { isDark } = useTheme();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -270,6 +275,7 @@ export const PassengerBookingsView: React.FC<{
   }, [detailsBooking?.id]);
   const [shareBooking, setShareBooking] = useState<Booking | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+  const [agreementBooking, setAgreementBooking] = useState<Booking | null>(null);
   const [trackingBooking, setTrackingBooking] = useState<Booking | null>(null);
   const [trackingNavMetrics, setTrackingNavMetrics] = useState<{
     distanceKm: number;
@@ -804,22 +810,64 @@ export const PassengerBookingsView: React.FC<{
                   ? formatShortcutDaysRange(b.schedule_days, lang)
                   : tr(lang, 'TODAY', 'آج');
 
+
+
+
+
+                const autoMatched = isMonthly && isPending
+                  ? findBestMatchesForBooking(b, driverRoutes || [])
+                  : [];
+                const availableDriversTotal = Math.max(
+                  Number(b.available_drivers_count || 0),
+                  onlineDriversCount + autoMatched.length
+                );
+                const totalFareNum = Math.max(
+                  0,
+                  Math.round(Number(b.agreed_fare_pkr || b.total_bill_pkr || b.proposed_fare_pkr || 0))
+                );
+                const commPctNum =
+                  Number(b.commission_pct) > 0 && Number(b.commission_pct) <= 50
+                    ? Number(b.commission_pct)
+                    : Number(config?.monthlyCommissionPct ?? 10);
+                const advCommPkr =
+                  Number(b.advance_commission_pkr || 0) > 0
+                    ? Math.round(Number(b.advance_commission_pkr))
+                    : Math.round((totalFareNum * commPctNum) / 100);
+                const advPaidNum = Math.round(
+                  Math.max(Number(b.advance_commission_paid_pkr || 0), Number(b.escrow_commission_pkr || 0))
+                );
+                const remainingDriverNum =
+                  Number(b.remaining_driver_fare_pkr || 0) > 0
+                    ? Math.round(Number(b.remaining_driver_fare_pkr))
+                    : Math.max(0, totalFareNum - advCommPkr);
+                const isContactUnlocked = isMonthly && Boolean(b.contact_unlocked) && Boolean(b.partner_phone);
+                const directWaHref = isContactUnlocked
+                  ? formatWhatsAppUrl(
+                      b.partner_whatsapp || b.partner_phone,
+                      lang === 'ur'
+                        ? `السلام علیکم! PRO RIDER منتھلی رائیڈ (${b.id}) کے لیے رابطہ کر رہا ہوں۔`
+                        : `Assalam-o-Alaikum! Calling regarding PRO RIDER Monthly Ride (${b.id}).`
+                    )
+                  : '';
+
                 const clearStatusLabel = isPending
                   ? driverResponsesCount > 0
-                    ? tr(lang, `${driverResponsesCount} CAPTAIN(S) READY`, `${driverResponsesCount} کیپٹن دستیاب`)
-                    : tr(lang, 'SEARCHING DRIVERS', 'ڈرائیورز کی تلاش جاری')
+                    ? tr(lang, `${driverResponsesCount} Request(s) Ready`, `${driverResponsesCount} ریکویسٹس آگئیں`)
+                    : tr(lang, 'Finding Drivers', 'ڈرائیورز تلاش جاری')
                   : isActive
-                  ? tr(lang, 'CAPTAIN CONFIRMED', 'کیپٹن کنفرم')
+                  ? isContactUnlocked
+                    ? tr(lang, 'Unlocked', 'ان لاک')
+                    : tr(lang, 'Confirmed', 'کنفرم')
                   : b.status === 'completed'
-                  ? tr(lang, 'COMPLETED', 'مکمل')
+                  ? tr(lang, 'Completed', 'مکمل')
                   : isExpired60h
-                  ? tr(lang, 'EXPIRED (24H)', 'مدت ختم')
-                  : tr(lang, 'CANCELLED', 'منسوخ');
+                  ? tr(lang, 'Expired', 'مدت ختم')
+                  : tr(lang, 'Cancelled', 'منسوخ');
 
                 return (
                   <div
                     style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                    className={`pr-raised-card rounded-2xl border p-3 sm:p-3.5 space-y-2 ${
+                    className={`pr-raised-card rounded-2xl border p-3.5 space-y-3 ${
                       isDark
                         ? 'bg-ds-obsidian-soft border-white/15 text-zinc-100'
                         : 'bg-white border-zinc-200 text-ds-text'
@@ -829,274 +877,213 @@ export const PassengerBookingsView: React.FC<{
                         : ''
                     }`}
                   >
-                    {/* Compact Header Row: Booking ID + Type + Window | Gender + Status */}
-                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/80 dark:border-white/10">
-                      <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
-                        <span className={`font-mono text-[11.5px] font-extrabold ${isDark ? 'text-white' : 'text-ds-text'}`}>
-                          {b.id}
-                        </span>
-                        <span className={`text-[10.5px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          · {isMonthly ? tr(lang, 'Monthly', 'ماہانہ') : tr(lang, 'Instant', 'فوری')}
-                        </span>
-                        {(instantWindowInfo.active || windowInfo.active) && (
-                          <span className="text-[10px] font-mono text-zinc-500">
-                            · {instantWindowInfo.active ? instantWindowInfo.label : windowInfo.label}
+                    {/* 1. Clean Top Header: ID · Service Type · Fare */}
+                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-white/10">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`font-mono text-xs font-black ${isDark ? 'text-white' : 'text-ds-text'}`}>
+                            {b.id}
                           </span>
-                        )}
+                          <span className={`text-[11px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                            · {isMonthly ? tr(lang, 'Monthly Pick & Drop', 'ماہانہ پک اینڈ ڈراپ') : tr(lang, 'Instant Ride', 'فوری رائیڈ')}
+                          </span>
+                          <span
+                            style={{
+                              backgroundColor: isFemale
+                                ? 'var(--pr-female-accent, #EC4899)'
+                                : 'var(--pr-male-accent, #2563EB)',
+                              color: '#FFFFFF',
+                            }}
+                            className="pr-no-recolor px-1.5 py-0.5 rounded text-[9.5px] font-black uppercase"
+                          >
+                            {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')}
+                          </span>
+                        </div>
+                        <div className={`text-[11px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          {vehicleLabel} · {b.distance_km || '10'} km · {simpleTimeSummary}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span
-                          style={{
-                            backgroundColor: isFemale
-                              ? 'var(--pr-female-accent, #EC4899)'
-                              : 'var(--pr-male-accent, #2563EB)',
-                            color: '#FFFFFF',
-                          }}
-                          className="pr-no-recolor px-1.5 py-0.5 rounded text-[9.5px] font-black uppercase tracking-wide"
-                        >
-                          {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')}
-                        </span>
-                        <span
-                          className={`inline-block text-[9.5px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                            isPending
-                              ? driverResponsesCount > 0
-                                ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                : 'border-zinc-300 bg-zinc-100 text-ds-text dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
-                              : isActive
-                              ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                              : b.status === 'completed'
-                              ? 'border-zinc-400 bg-zinc-100 text-ds-text dark:border-zinc-600 dark:bg-zinc-800 dark:text-white'
-                              : 'border-red-500/50 bg-red-500/10 text-red-600 dark:text-red-400'
+                      <div className="text-end shrink-0 space-y-0.5">
+                        <div className={`font-display text-lg sm:text-xl font-black tracking-tight tabular-nums leading-none ${
+                          isDark ? 'text-white' : 'text-ds-text'
+                        }`}>
+                          Rs. {totalFareNum.toLocaleString()}
+                        </div>
+                        <div
+                          className={`text-[10.5px] font-extrabold ${
+                            isContactUnlocked || isActive
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : isPending && driverResponsesCount > 0
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : isDark
+                              ? 'text-zinc-400'
+                              : 'text-zinc-600'
                           }`}
                         >
                           {clearStatusLabel}
-                        </span>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Compact Single-Line Fare & Meta */}
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className={`font-display text-lg sm:text-xl font-black tracking-tight tabular-nums leading-none ${
-                        isDark ? 'text-white' : 'text-ds-text'
-                      }`}>
-                        Rs. {Number(b.agreed_fare_pkr || b.total_bill_pkr).toLocaleString()}
-                      </div>
-                      <div className={`text-[11px] font-semibold text-end truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                        {vehicleLabel} · {b.distance_km || '10'} {tr(lang, 'km', 'کلومیٹر')} · {trPaymentStatus(lang, b.payment_status)}
-                      </div>
-                    </div>
-
-                    {/* Ultra-Compact A -> B Route & Schedule Strip */}
-                    <div
-                      style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                      className={`pr-raised-box rounded-xl border px-2.5 py-2 space-y-1.5 ${
-                        isDark ? 'bg-ds-obsidian-elevated border-white/15' : 'bg-zinc-50/70 border-zinc-200'
-                      }`}
-                    >
+                    {/* 2. Simple A -> B Route */}
+                    <div className="space-y-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                          <p dir="auto" className="text-xs font-extrabold leading-tight truncate">
+                          <p dir="auto" className="font-extrabold truncate">
                             {extractShortAreaName(b.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)}
                           </p>
                         </div>
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                          isDark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-zinc-200 text-ds-text'
-                        }`}>
+                        <span className={`font-mono text-[10.5px] font-bold shrink-0 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                           {pickupTimeText}
                         </span>
                       </div>
-
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                          <p dir="auto" className="text-xs font-extrabold leading-tight truncate">
+                          <p dir="auto" className="font-extrabold truncate">
                             {extractShortAreaName(b.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}
                           </p>
                         </div>
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                          isDark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-zinc-200 text-ds-text'
-                        }`}>
-                          {dropoffTimeText}
-                        </span>
-                      </div>
-
-                      <div className={`pt-1.5 border-t flex items-center justify-between gap-2 ${
-                        isDark ? 'border-white/10' : 'border-zinc-200/80'
-                      }`}>
-                        <div className="flex items-center gap-1 min-w-0 text-[11px] font-bold">
-                          <Clock className="w-3 h-3 shrink-0 text-emerald-500" />
-                          <span className="truncate">{simpleTimeSummary}</span>
-                          {isMonthly && (
-                            <span className={`shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                              · {b.return_journey ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')}
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          style={
-                            isDark
-                              ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
-                              : { backgroundColor: '#0D0D10', color: '#FFFFFF' }
-                          }
-                          className="pr-no-recolor inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-black tracking-wide shrink-0"
-                        >
-                          <CalendarDays className="w-2.5 h-2.5 shrink-0" />
-                          <span>{shortcutDaysBadge}</span>
+                        <span className={`font-mono text-[10.5px] font-bold shrink-0 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                          {dropoffTimeText} · {shortcutDaysBadge}
                         </span>
                       </div>
                     </div>
 
-                    {/* Concise 1-Line Captain / Status Strip */}
-                    {b.partner_name ? (
-                      <div className={`rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 text-xs ${
-                        isDark ? 'bg-[#171820] border-white/15' : 'bg-white border-zinc-200'
+                    {/* 3. Crystal-Clear Driver Availability & Requests Counter Strip */}
+                    <div
+                      className={`grid grid-cols-2 rounded-xl border overflow-hidden ${
+                        isDark ? 'bg-white/[0.04] border-white/15' : 'bg-[#FAF8F2] border-amber-200/85'
+                      }`}
+                    >
+                      <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className={`text-[10.5px] font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                            {tr(lang, 'Available Drivers', 'دستیاب ڈرائیورز')}
+                          </div>
+                          <div className="font-display text-lg font-black tabular-nums leading-tight">
+                            {availableDriversTotal}
+                          </div>
+                        </div>
+                        <Users className="w-4 h-4 text-[#D4A017] shrink-0" />
+                      </div>
+                      <div className={`px-3 py-2.5 flex items-center justify-between gap-2 border-s ${
+                        isDark ? 'border-white/15' : 'border-amber-200/85'
+                      }`}>
+                        <div className="min-w-0">
+                          <div className={`text-[10.5px] font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                            {tr(lang, 'Driver Requests', 'ڈرائیور ریکویسٹس')}
+                          </div>
+                          <div className={`font-display text-lg font-black tabular-nums leading-tight ${
+                            driverResponsesCount > 0 ? 'text-emerald-600 dark:text-emerald-400' : ''
+                          }`}>
+                            {driverResponsesCount}
+                          </div>
+                        </div>
+                        <CarFront className={`w-4 h-4 shrink-0 ${driverResponsesCount > 0 ? 'text-emerald-500' : 'text-zinc-400'}`} />
+                      </div>
+                    </div>
+
+                    {/* 4. Assigned Captain & Monthly Agreement / Contact Unlock */}
+                    {b.partner_name && (
+                      <div className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                        isDark ? 'bg-[#171820] border-white/15' : 'bg-zinc-50 border-zinc-200'
                       }`}>
                         <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-ds-obsidian overflow-hidden flex items-center justify-center shrink-0 border border-emerald-500/40">
+                          <div className="w-8 h-8 rounded-full bg-ds-obsidian overflow-hidden flex items-center justify-center shrink-0 border border-emerald-500/40">
                             {b.partner_selfie_url ? (
                               <img src={b.partner_selfie_url} alt={b.partner_name} className="w-full h-full object-cover" />
                             ) : (
-                              <UserIcon className="w-3.5 h-3.5 text-white" />
+                              <UserIcon className="w-4 h-4 text-white" />
                             )}
                           </div>
                           <div className="min-w-0 leading-tight">
-                            <div className="font-bold text-xs truncate">{b.partner_name}</div>
-                            <div className={`text-[10.5px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                            <div className="font-bold truncate">{b.partner_name}</div>
+                            <div className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                               {b.partner_vehicle_name || vehicleLabel}
                               {b.partner_vehicle_number ? ` · ${b.partner_vehicle_number}` : ''}
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isActive && isMonthly && (
-                            <button
-                              type="button"
-                              onClick={() => setSecureCommTarget({ booking: b, tab: 'call', autoStartCall: true })}
-                              className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-extrabold inline-flex items-center gap-1 shadow-xs"
+                        {isContactUnlocked ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <a
+                              href={`tel:${b.partner_phone}`}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1"
                             >
                               <Phone className="w-3 h-3" />
                               <span>{tr(lang, 'Call', 'کال')}</span>
-                            </button>
-                          )}
-                          <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
-                            {trBookingStatus(lang, b.status)}
-                          </span>
-                        </div>
-                      </div>
-                    ) : isPending && driverResponsesCount > 0 ? (
-                      <div className="rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                        <Users className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {tr(
-                            lang,
-                            `${driverResponsesCount} Captain(s) ready — Tap Details to view & choose`,
-                            `${driverResponsesCount} کیپٹن دستیاب ہیں — انتخاب کے لیے تفصیل کھولیں`
-                          )}
-                        </span>
-                      </div>
-                    ) : isPending ? (
-                      <div className={`text-[11px] font-medium px-0.5 truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                        {tr(
-                          lang,
-                          'Open 24h · Waiting for captains · Tap Details below',
-                          '24 گھنٹے فعال · ڈرائیورز کا انتظار ہے · نیچے تفصیل دیکھیں'
-                        )}
-                      </div>
-                    ) : null}
-
-                    {/* Monthly Pick & Drop Auto-Matched Route Preview + Direct Admin Phone Contact */}
-                    {isMonthly && (() => {
-                      const autoMatched = isPending
-                        ? findBestMatchesForBooking(b, driverRoutes || [])
-                        : [];
-                      const topMatch = autoMatched[0] || null;
-                      return (
-                        <div className="space-y-1.5 pt-0.5">
-                          {topMatch && (
-                            <div
-                              className={`rounded-xl border px-2.5 py-2 space-y-1 ${
-                                isDark
-                                  ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
-                                  : 'bg-emerald-50/85 border-emerald-300 text-emerald-950'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
-                                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 truncate">
-                                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                                  <span className="truncate">{formatMatchScoreBadgeText(topMatch, lang)}</span>
-                                </span>
-                                <span className="font-mono text-[10px] shrink-0">
-                                  {topMatch.seatsAvailable} {tr(lang, 'seats', 'سیٹ')}
-                                </span>
-                              </div>
-                              <div className="text-[11px] font-bold truncate">
-                                {topMatch.partnerName} · {topMatch.partnerVehicleName}
-                                {autoMatched.length > 1
-                                  ? ` (+${autoMatched.length - 1} ${tr(lang, 'more', 'مزید')})`
-                                  : ''}
-                              </div>
-                            </div>
-                          )}
-
-                          <div
-                            className={`rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 ${
-                              isDark
-                                ? 'bg-white/[0.04] border-white/15'
-                                : 'bg-amber-50/70 border-amber-200/90'
-                            }`}
-                          >
-                            <span className={`text-[10.5px] font-bold truncate ${isDark ? 'text-amber-200' : 'text-amber-950'}`}>
-                              {tr(lang, `Admin Helpline: ${adminContact.displayPhone}`, `ایڈمن رابطہ: ${adminContact.displayPhone}`)}
-                            </span>
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            </a>
+                            {directWaHref && (
                               <a
-                                href={adminContact.telHref}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-extrabold"
-                              >
-                                <Phone className="w-3 h-3" />
-                                <span>{tr(lang, 'Call Admin', 'ایڈمن کال')}</span>
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  triggerExternalUrl(
-                                    adminContact.buildWhatsappUrl(
-                                      `Assalam-o-Alaikum Admin, I need help with my Monthly Pick & Drop booking ${b.id} (${b.pickup_address} -> ${b.dropoff_address}, Time: ${b.pickup_time || ''}).`
-                                    )
-                                  )
-                                }
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-extrabold ${
-                                  isDark
-                                    ? 'bg-zinc-900 border-emerald-500/40 text-emerald-300'
-                                    : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
-                                }`}
+                                href={directWaHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[36px] px-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-extrabold inline-flex items-center gap-1"
                               >
                                 <MessageSquare className="w-3 h-3" />
-                                <span>WhatsApp</span>
-                              </button>
-                            </div>
+                                <span>WA</span>
+                              </a>
+                            )}
                           </div>
-                        </div>
-                      );
-                    })()}
+                        ) : isMonthly ? (
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            {tr(lang, 'Number Locked', 'نمبر لاک')}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
 
-                    {/* Compact Action Footer */}
-                    <div className="flex items-center gap-2 pt-0.5">
+                    {/* 5. Monthly Advance Commission & Digital Agreement Strip */}
+                    {isMonthly && b.status !== 'cancelled' && b.status !== 'completed' && (
+                      <div
+                        className={`rounded-xl border px-3 py-2.5 space-y-2 ${
+                          isContactUnlocked
+                            ? 'bg-emerald-500/10 border-emerald-500/40'
+                            : isDark
+                            ? 'bg-amber-950/25 border-amber-500/35'
+                            : 'bg-amber-50/80 border-amber-300/80'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold">
+                            {tr(lang, `Advance (${commPctNum}%):`, `ایڈوانس (${commPctNum}%):`)}{' '}
+                            <strong className="font-mono">Rs. {advCommPkr.toLocaleString()}</strong>
+                            {advPaidNum >= advCommPkr ? ' ✅' : b.advance_topup_status === 'pending' ? ' ⏳' : ''}
+                          </span>
+                          <span className={`font-semibold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                            {tr(lang, 'Driver Balance:', 'ڈرائیور بقایا:')}{' '}
+                            <strong className="font-mono">Rs. {remainingDriverNum.toLocaleString()}</strong>
+                          </span>
+                        </div>
+
+                        {!isContactUnlocked && (
+                          <button
+                            type="button"
+                            onClick={() => setAgreementBooking(b)}
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] hover:brightness-105 text-[#0D0D10] text-xs font-black flex items-center justify-center gap-1.5 shadow-xs"
+                          >
+                            <FileCheck2 className="w-4 h-4 shrink-0" />
+                            <span>
+                              {advPaidNum >= advCommPkr && b.passenger_agreement_signed
+                                ? tr(lang, 'Agreement Signed · View Status', 'معاہدہ مکمل · اسٹیٹس دیکھیں')
+                                : tr(lang, 'Sign Agreement & Unlock Driver Number', 'معاہدہ سائن کریں اور ڈرائیور نمبر کھولیں')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 6. Simple Primary Action Footer */}
+                    <div className="flex items-center gap-2">
                       {isActive && ['on_the_way', 'arrived', 'started'].includes(b.status) && (
                         <button
                           type="button"
                           onClick={() => setTrackingBooking(b)}
-                          style={
-                            !isDark
-                              ? {
-                                  backgroundColor: 'var(--pr-btn-secondary-bg, #FFFFFF)',
-                                  color: 'var(--pr-btn-secondary-text, #0D0D10)',
-                                }
-                              : undefined
-                          }
-                          className={`pr-no-recolor px-3 py-2 rounded-xl border-2 text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 transition-all shadow-xs active:scale-[0.98] ${
+                          className={`min-h-[44px] px-3.5 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 ${
                             isDark ? 'bg-ds-obsidian-elevated border-white/25 text-white' : 'bg-white border-ds-obsidian text-ds-text'
                           }`}
                         >
@@ -1109,22 +1096,19 @@ export const PassengerBookingsView: React.FC<{
                         onClick={() => setDetailsBooking(b)}
                         style={
                           isDark
-                            ? {
-                                backgroundColor: '#FFFFFF',
-                                color: '#0D0D10',
-                              }
+                            ? { backgroundColor: '#FFFFFF', color: '#0D0D10' }
                             : {
                                 backgroundColor: 'var(--pr-btn-primary-bg, #0D0D10)',
                                 color: 'var(--pr-btn-primary-text, #FFFFFF)',
                               }
                         }
-                        className="pr-no-recolor w-full py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                        className="pr-no-recolor w-full min-h-[44px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
                       >
                         <FileText className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">
                           {isPending && driverResponsesCount > 0
-                            ? tr(lang, `View Details & Captains (${driverResponsesCount})`, `تفصیل اور کیپٹنز (${driverResponsesCount})`)
-                            : tr(lang, 'View Full Details & Options', 'مکمل تفصیل اور آپشنز')}
+                            ? tr(lang, `Choose Captain (${driverResponsesCount} Requests)`, `ڈرائیور منتخب کریں (${driverResponsesCount})`)
+                            : tr(lang, 'Open Ride Details', 'تفصیل کھولیں')}
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
@@ -1773,19 +1757,41 @@ export const PassengerBookingsView: React.FC<{
                           <span>{isMonthly ? tr(lang, 'Call in App', 'ایپ کال') : tr(lang, 'Masked Call', 'محفوظ کال')}</span>
                         </button>
                       )}
-                      {isActive && isMonthly && dbBooking.partner_phone && (
-                        <a
-                          href={`tel:${dbBooking.partner_phone}`}
-                          className={`min-h-ds-touch px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
-                            isDark
-                              ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
-                              : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                          }`}
+                      {isActive && isMonthly && dbBooking.contact_unlocked && dbBooking.partner_phone ? (
+                        <>
+                          <a
+                            href={`tel:${dbBooking.partner_phone}`}
+                            className={`min-h-ds-touch px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
+                              isDark
+                                ? 'bg-zinc-900 border-emerald-500/45 text-emerald-300 hover:bg-zinc-800'
+                                : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                            <span>{tr(lang, 'Phone Call', 'فون کال')}</span>
+                          </a>
+                          {formatWhatsAppUrl(dbBooking.partner_whatsapp || dbBooking.partner_phone) && (
+                            <a
+                              href={formatWhatsAppUrl(dbBooking.partner_whatsapp || dbBooking.partner_phone)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-ds-touch px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>{tr(lang, 'WhatsApp', 'واٹس ایپ')}</span>
+                            </a>
+                          )}
+                        </>
+                      ) : isActive && isMonthly ? (
+                        <button
+                          type="button"
+                          onClick={() => setAgreementBooking(dbBooking)}
+                          className="min-h-ds-touch px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#0D0D10] text-xs font-extrabold flex items-center justify-center gap-1.5"
                         >
-                          <Phone className="w-3.5 h-3.5" />
-                          <span>{tr(lang, 'Phone Call', 'ذاتی فون کال')}</span>
-                        </a>
-                      )}
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>{tr(lang, 'Unlock Phone / WA', 'نمبر ان لاک کریں')}</span>
+                        </button>
+                      ) : null}
                       {isActive && (
                         <button
                           type="button"
@@ -1844,10 +1850,24 @@ export const PassengerBookingsView: React.FC<{
                     <p className={`text-[11px] leading-snug ${isDark ? 'text-amber-200/90' : 'text-amber-950/85'}`}>
                       {tr(
                         lang,
-                        'Pay strictly via PRO RIDER AI schedule/escrow — direct off-app cash or private deals are not covered.',
-                        'پیمنٹ صرف ایپ شیڈول/ایسکرو کے ذریعے کریں — ڈائریکٹ لین دین کی ذمہ داری کمپنی پر نہیں ہوگی۔'
+                        'Advance commission (100% refundable before route starts) locks inside PRO RIDER Escrow and unlocks direct Driver Phone & WhatsApp after agreement.',
+                        'ایڈوانس کمیشن (روٹ شروع ہونے سے پہلے 100% ریفنڈیبل) ایپ ایسکرو میں محفوظ رہتا ہے اور ایگریمنٹ کے بعد ڈرائیور کا نمبر کھل جاتا ہے۔'
                       )}
                     </p>
+                    {dbBooking.status !== 'cancelled' && dbBooking.status !== 'completed' && (
+                      <button
+                        type="button"
+                        onClick={() => setAgreementBooking(dbBooking)}
+                        className="w-full min-h-ds-touch px-3 py-2 rounded-xl bg-gradient-to-r from-[#D4A017] to-[#F4C430] text-[#0D0D10] font-extrabold text-xs flex items-center justify-center gap-1.5 hover:brightness-105"
+                      >
+                        <FileCheck2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          {dbBooking.contact_unlocked
+                            ? tr(lang, 'Agreement Signed & Contact Unlocked', 'معاہدہ مکمل اور نمبر ان لاک ہے')
+                            : tr(lang, 'Open Digital Agreement & Commission Escrow', 'ڈیجیٹل ایگریمنٹ اور کمیشن والٹ کھولیں')}
+                        </span>
+                      </button>
+                    )}
                     {isActive && dbBooking.payment_status !== 'PAID' && (
                       <button
                         type="button"
@@ -2183,6 +2203,21 @@ export const PassengerBookingsView: React.FC<{
         passengerName={passengerName}
         lang={lang}
         onClose={() => setInvoiceBooking(null)}
+      />
+
+      <MonthlyAgreementModal
+        open={Boolean(agreementBooking)}
+        role="passenger"
+        booking={
+          agreementBooking
+            ? bookings.find((x) => x.id === agreementBooking.id) || agreementBooking
+            : null
+        }
+        lang={lang}
+        config={config}
+        walletBalancePkr={walletBalancePkr}
+        onClose={() => setAgreementBooking(null)}
+        onCompleted={onRefresh}
       />
 
       {trackingBooking && (() => {

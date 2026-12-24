@@ -438,10 +438,10 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
   const rawMessage = String((err as any)?.message || err || '');
 
   if (code === 'auth/unauthorized-domain') {
-    return `${providerName} sign-in is completing security verification. Please use Email & Password or Quick Sign-in below. (براہ کرم نیچے ای میل اور پاس ورڈ استعمال کریں)`;
+    return `${providerName} is blocked on this domain. Add this website domain in Firebase Console → Authentication → Settings → Authorized domains. (یہ ڈومین Firebase Authorized Domains میں شامل کریں)`;
   }
   if (code === 'auth/operation-not-allowed') {
-    return `${providerName} sign-in is currently unavailable. Please try another sign-in method. (یہ سائن اِن طریقہ فی الحال دستیاب نہیں ہے)`;
+    return `${providerName} sign-in is currently disabled in Firebase Console. Enable it in Authentication → Sign-in method. (یہ سائن اِن طریقہ Firebase Console میں بند ہے)`;
   }
   if (code === 'auth/account-exists-with-different-credential') {
     return 'An account already exists with the same email using Google or Email sign-in. Please sign in with Google or Email instead. (یہ ای میل پہلے سے Google یا Email سے رجسٹرڈ ہے)';
@@ -453,19 +453,22 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
     return `${providerName} sign-in window was closed before completing login.`;
   }
   if (code === 'auth/billing-not-enabled') {
-    return 'SMS verification is temporarily unavailable. Please sign in with Google or Email. (ایس ایم ایس سروس فی الحال دستیاب نہیں، Google یا ای میل استعمال کریں)';
+    return 'Firebase Blaze billing is required for SMS OTP. Please verify Blaze plan is active or sign in with Google. (SMS OTP کے لیے Firebase Blaze پلان فعال ہونا ضروری ہے)';
   }
-  if (code === 'auth/invalid-phone-number') {
-    return 'Please enter a valid Pakistan mobile number (e.g. 03125007782 or +923125007782).';
+  if (code === 'auth/captcha-check-failed') {
+    return 'Security verification failed. Refresh the page and ensure this domain is listed in Firebase Authorized Domains. (سیکیورٹی تصدیق ناکام ہوئی، ڈومین چیک کریں)';
+  }
+  if (code === 'auth/invalid-phone-number' || code === 'auth/missing-phone-number') {
+    return 'Please enter a valid Pakistan mobile number (e.g. 03125007782 or +923125007782). (درست پاکستانی موبائل نمبر درج کریں)';
   }
   if (code === 'auth/invalid-verification-code') {
-    return 'Incorrect 6-digit SMS verification code. Please check and try again.';
+    return 'Incorrect 6-digit SMS verification code. Please check and try again. (غلط 6 ہندسوں کا SMS کوڈ)';
   }
-  if (code === 'auth/code-expired') {
-    return 'Verification code expired. Please request a new OTP code.';
+  if (code === 'auth/code-expired' || code === 'auth/session-expired') {
+    return 'Verification code expired. Please request a new SMS OTP code. (کوڈ کی مدت ختم ہو گئی، نیا کوڈ منگوائیں)';
   }
-  if (code === 'auth/too-many-requests') {
-    return 'Too many attempts. Please wait a few minutes before requesting another code.';
+  if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
+    return 'Too many SMS OTP attempts right now. Please wait a few minutes and try again. (زیادہ کوششوں کی وجہ سے کچھ دیر انتظار کریں)';
   }
   if (code === 'auth/email-already-in-use') {
     return 'This email address is already registered. Please switch to Sign In instead.';
@@ -729,6 +732,7 @@ interface FirebaseContextValue {
     explicitDayNumber?: number
   ) => Promise<{ days: MonthlyAttendanceDay[]; dayNumber: number; shift: AttendanceShift }>;
   onlinePartners: OnlinePartnerCloud[];
+  allPartnerLocationsCloud: OnlinePartnerCloud[];
   onlinePartnersMap: Record<string, OnlinePartnerCloud>;
   updateOnlinePartnerLocationInFirestore: (input: {
     displayName: string;
@@ -906,6 +910,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [myWalletCloud, setMyWalletCloud] = useState<WalletBalanceCloud | null>(null);
   const [myTopupRequestsCloud, setMyTopupRequestsCloud] = useState<WalletTopupRequestCloud[]>([]);
   const [onlinePartners, setOnlinePartners] = useState<OnlinePartnerCloud[]>([]);
+  const [allPartnerLocationsCloud, setAllPartnerLocationsCloud] = useState<OnlinePartnerCloud[]>([]);
   const [driverRoutes, setDriverRoutes] = useState<DriverRoute[]>([]);
   const [driverRoutesSyncReady, setDriverRoutesSyncReady] = useState(false);
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
@@ -1192,7 +1197,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           // non-fatal
         }
         return cred.user;
-      } catch {
+      } catch (err: any) {
+        console.warn('[PRO RIDER AI] Anonymous Firebase cloud sign-in failed:', err?.code || err?.message || err);
         return null;
       }
     },
@@ -1746,29 +1752,34 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     );
 
+    const FRESH_ONLINE_MS = 4 * 60 * 1000;
+    const annotateOnlinePartners = (rawDocs: OnlinePartnerCloud[]) => {
+      const nowMs = Date.now();
+      return rawDocs.map((p) => {
+        const rawUpdated = (p as any).updatedAt;
+        const updatedMs =
+          typeof rawUpdated?.toDate === 'function'
+            ? rawUpdated.toDate().getTime()
+            : typeof rawUpdated === 'string'
+            ? Date.parse(rawUpdated)
+            : NaN;
+        const isFresh = Number.isFinite(updatedMs) && nowMs - updatedMs <= FRESH_ONLINE_MS;
+        return {
+          ...p,
+          isOnline: Boolean(p.isOnline) && isFresh,
+        };
+      });
+    };
+
     const unsubOnlinePartners = onSnapshot(
       query(collection(db, 'online_partners'), where('isOnline', '==', true), limit(300)),
       (snap) => {
-        const FRESH_ONLINE_MS = 45 * 60 * 1000;
-        const nowMs = Date.now();
-        const list = snap.docs
+        const rawList = snap.docs
           .map((d) => ({ ...(d.data() as OnlinePartnerCloud), uid: d.data().uid || d.id }))
-          .filter((p) => {
-            if (!Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) return false;
-            const rawUpdated = (p as any).updatedAt;
-            const updatedMs =
-              typeof rawUpdated?.toDate === 'function'
-                ? rawUpdated.toDate().getTime()
-                : typeof rawUpdated === 'string'
-                ? Date.parse(rawUpdated)
-                : NaN;
-            // Exclude stale ghost drivers whose browser closed hours/days ago without toggling offline
-            if (Number.isFinite(updatedMs) && nowMs - updatedMs > FRESH_ONLINE_MS) {
-              return false;
-            }
-            return true;
-          });
-        setOnlinePartners(list);
+          .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+        const annotatedAll = annotateOnlinePartners(rawList);
+        setAllPartnerLocationsCloud(annotatedAll);
+        setOnlinePartners(annotatedAll.filter((p) => p.isOnline));
       },
       (err) => {
         if (isFirestoreQuotaOrOfflineError(err)) {
@@ -1778,6 +1789,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       }
     );
+
+    const staleSweepTimer = window.setInterval(() => {
+      setAllPartnerLocationsCloud((prev) => {
+        if (!prev.length) return prev;
+        const refreshed = annotateOnlinePartners(prev);
+        setOnlinePartners(refreshed.filter((p) => p.isOnline));
+        return refreshed;
+      });
+    }, 60_000);
 
     const unsubDriverRoutes = onSnapshot(
       query(collection(db, 'driver_routes'), limit(25)),
@@ -1867,6 +1887,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     return () => {
+      window.clearInterval(staleSweepTimer);
       unsubWallet();
       unsubTopups();
       unsubPartnerApp();
@@ -2033,9 +2054,16 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } catch {
         // ignore
       }
+      (window as any).__prRecaptchaVerifier = undefined;
     }
-    const containerEl = document.getElementById(recaptchaContainerId);
-    if (containerEl) containerEl.innerHTML = '';
+    const prevEl = document.getElementById(recaptchaContainerId);
+    if (prevEl && prevEl.parentNode) {
+      prevEl.parentNode.removeChild(prevEl);
+    }
+    const freshContainer = document.createElement('div');
+    freshContainer.id = recaptchaContainerId;
+    freshContainer.style.display = 'none';
+    document.body.appendChild(freshContainer);
 
     const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
       size: 'invisible',
@@ -2820,7 +2848,6 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const serviceType = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(booking?.service_type)
         ? booking.service_type
         : 'pick_and_drop';
-      const cleanPhone = String(booking?.passenger_phone || activeUser.phoneNumber || '').trim().slice(0, 32);
       const paymentStatus = booking?.payment_status === 'PAID' ? 'PAID' : 'UNPAID';
       try {
         const rideRef = doc(db, 'available_rides', cleanId);
@@ -2852,7 +2879,6 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             String(booking?.passenger_name || activeUser.displayName || 'Passenger')
               .trim()
               .slice(0, 120) || 'Passenger',
-          ...(cleanPhone ? { passengerPhone: cleanPhone } : {}),
           partnerId: null,
           bookingMode,
           serviceType,
@@ -4698,6 +4724,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleRideAttendanceDay,
         recordQrShiftAttendanceDay,
         onlinePartners,
+        allPartnerLocationsCloud,
         onlinePartnersMap,
         updateOnlinePartnerLocationInFirestore,
         clearOnlinePartnerInFirestore,

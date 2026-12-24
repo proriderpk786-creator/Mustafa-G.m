@@ -69,6 +69,15 @@ import {
   evaluateOnboardingVerification,
   isCategoryUpgradeAttempt,
 } from './vehicleCategoryEngine.ts';
+import { extractRealPhone } from '../src/utils/phonePrivacy.ts';
+
+let cachedPublicConfigJson = '';
+let cachedPublicConfigAt = 0;
+
+export function invalidatePublicConfigCache(): void {
+  cachedPublicConfigJson = '';
+  cachedPublicConfigAt = 0;
+}
 
 function maskPhoneNumber(rawPhone?: string | null, bookingId?: string | null): string {
   const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -429,6 +438,200 @@ export function resolveMonthlyCommissionRate(): number {
   return Math.min(50, Math.max(0, raw));
 }
 
+export type MonthlyWalletRule = 'passenger_advance' | 'driver_wallet' | 'both';
+
+export function resolveMonthlyWalletRule(): MonthlyWalletRule {
+  const raw = String(getSetting('monthly_wallet_rule', 'passenger_advance') || 'passenger_advance').trim();
+  if (raw === 'driver_wallet' || raw === 'both') return raw;
+  return 'passenger_advance';
+}
+
+export function getPassengerWalletBalance(passengerId: string): number {
+  const rows = db
+    .prepare(`SELECT type, amount_pkr, status FROM wallet_transactions WHERE user_id = ? AND role = 'passenger'`)
+    .all(passengerId) as Array<{ type: string; amount_pkr: number; status: string }>;
+  const confirmedCredits = rows
+    .filter((t) => t.status === 'confirmed' && t.type === 'credit')
+    .reduce((s, t) => s + Number(t.amount_pkr || 0), 0);
+  const confirmedDebits = rows
+    .filter((t) => t.status === 'confirmed' && t.type === 'debit')
+    .reduce((s, t) => s + Number(t.amount_pkr || 0), 0);
+  return Math.max(0, confirmedCredits - confirmedDebits);
+}
+
+export function computeMonthlyAgreementFinancials(booking: any) {
+  const totalFarePkr = Math.max(
+    0,
+    Math.round(Number(booking?.agreed_fare_pkr || booking?.total_bill_pkr || booking?.proposed_fare_pkr || 0))
+  );
+  const commPct =
+    Number(booking?.commission_pct) > 0 && Number(booking?.commission_pct) <= 50
+      ? Number(booking.commission_pct)
+      : resolveMonthlyCommissionRate();
+  const storedAdv = Math.round(Number(booking?.advance_commission_pkr || 0));
+  const advanceCommissionPkr = storedAdv > 0 ? storedAdv : Math.round((totalFarePkr * commPct) / 100);
+  const advancePaidPkr = Math.max(
+    0,
+    Math.round(
+      Math.max(Number(booking?.advance_commission_paid_pkr || 0), Number(booking?.escrow_commission_pkr || 0))
+    )
+  );
+  const remainingDriverFarePkr = Math.max(0, totalFarePkr - advanceCommissionPkr);
+  const walletRule = (
+    booking?.monthly_wallet_rule === 'driver_wallet' || booking?.monthly_wallet_rule === 'both'
+      ? booking.monthly_wallet_rule
+      : resolveMonthlyWalletRule()
+  ) as MonthlyWalletRule;
+  const passengerSigned = Number(booking?.passenger_agreement_signed || 0) === 1;
+  const driverSigned = Number(booking?.driver_agreement_signed || 0) === 1;
+  const passengerAdvancePaid =
+    advanceCommissionPkr <= 0 ||
+    advancePaidPkr >= advanceCommissionPkr ||
+    Number(booking?.escrow_balance_pkr || 0) >= advanceCommissionPkr;
+
+  const driverWalletSatisfied = Boolean(booking?.partner_id) && (
+    walletRule === 'passenger_advance'
+      ? true
+      : Number(booking?.commission_deducted || 0) === 1 ||
+        getPartnerWalletBalance(String(booking.partner_id)) >=
+          Math.max(Number(getSetting('min_monthly_partner_wallet_pkr', '0')) || 0, advanceCommissionPkr)
+  );
+
+  let walletRequirementSatisfied = false;
+  if (walletRule === 'passenger_advance') {
+    walletRequirementSatisfied = passengerAdvancePaid;
+  } else if (walletRule === 'driver_wallet') {
+    walletRequirementSatisfied = driverWalletSatisfied;
+  } else {
+    walletRequirementSatisfied = passengerAdvancePaid && driverWalletSatisfied;
+  }
+
+  const shouldUnlock =
+    String(booking?.booking_mode || '') === 'schedule' &&
+    Boolean(booking?.partner_id) &&
+    passengerSigned &&
+    driverSigned &&
+    walletRequirementSatisfied;
+
+  return {
+    totalFarePkr,
+    commPct,
+    advanceCommissionPkr,
+    advancePaidPkr,
+    remainingDriverFarePkr,
+    walletRule,
+    passengerSigned,
+    driverSigned,
+    passengerAdvancePaid,
+    driverWalletSatisfied,
+    walletRequirementSatisfied,
+    shouldUnlock,
+  };
+}
+
+export function syncMonthlyContactUnlock(bookingId: string): { unlocked: boolean; justUnlocked: boolean } {
+  const b = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(bookingId) as any;
+  if (!b || b.booking_mode !== 'schedule') {
+    return { unlocked: false, justUnlocked: false };
+  }
+  const wasUnlocked = Number(b.contact_unlocked || 0) === 1;
+  const fin = computeMonthlyAgreementFinancials(b);
+  const nextUnlocked = fin.shouldUnlock ? 1 : 0;
+
+  db.prepare(`
+    UPDATE bookings
+    SET advance_commission_pkr = CASE WHEN advance_commission_pkr <= 0 THEN ? ELSE advance_commission_pkr END,
+        contact_unlocked = ?,
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(fin.advanceCommissionPkr, nextUnlocked, bookingId);
+
+  const justUnlocked = !wasUnlocked && nextUnlocked === 1;
+  if (justUnlocked && b.partner_id) {
+    createNotification(
+      b.passenger_id,
+      'passenger',
+      'Agreement Unlocked',
+      `Direct Driver Contact Unlocked (${bookingId})`,
+      `Agreement & Advance Commission (Rs. ${fin.advanceCommissionPkr.toLocaleString()}) confirmed. Driver Phone & WhatsApp are now unlocked!`,
+      bookingId
+    );
+    createNotification(
+      String(b.partner_id),
+      'partner',
+      'Agreement Unlocked',
+      `Passenger Contact Unlocked (${bookingId})`,
+      `Digital Agreement signed & Commission Wallet verified. Passenger Phone & WhatsApp are now unlocked!`,
+      bookingId
+    );
+    notifyAdmins(
+      'Monthly Agreement Unlocked',
+      `Agreement + Commission Verified (${bookingId})`,
+      `Both parties signed Agreement & Advance Commission Rs. ${fin.advanceCommissionPkr.toLocaleString()} is secured. Direct Phone & WhatsApp unlocked.`,
+      bookingId
+    );
+    emitToUser(b.passenger_id, 'passenger', 'booking:monthly_unlocked', { bookingId });
+    emitToUser(String(b.partner_id), 'partner', 'booking:monthly_unlocked', { bookingId });
+    emitToRole('admin', 'booking:updated', { bookingId, contactUnlocked: true });
+    void sendPushToUser(String(b.partner_id), 'partner', {
+      title: `✅ رابطہ ان لاک ہو گیا (${bookingId})`,
+      body: 'معاہدہ اور کمیشن مکمل! مسافر کا فون اور واٹس ایپ نمبر اب کھل گیا ہے۔',
+      url: '/?portal=partner&tab=trips',
+      bookingId,
+      urgent: true,
+      playSound: true,
+    });
+  }
+
+  return { unlocked: nextUnlocked === 1, justUnlocked };
+}
+
+export function refundMonthlyAdvanceIfEligible(booking: any, cancelledBy: 'passenger' | 'partner' | 'admin'): number {
+  if (!booking || booking.booking_mode !== 'schedule') return 0;
+  const releasedPkr = Math.max(0, Number(booking.escrow_released_pkr || 0));
+  const verifiedDaysRow = db
+    .prepare(
+      `SELECT COUNT(*) AS c FROM monthly_duty_logs
+       WHERE booking_id = ? AND ((driver_completed = 1 AND passenger_confirmed = 1) OR admin_verified = 1)`
+    )
+    .get(booking.id) as { c: number } | undefined;
+  if (releasedPkr > 0 || Number(verifiedDaysRow?.c || 0) > 0) {
+    return 0;
+  }
+
+  const refundableAdvance = Math.max(
+    0,
+    Math.round(Number(booking.advance_commission_paid_pkr || 0) || Number(booking.escrow_balance_pkr || 0))
+  );
+  if (refundableAdvance <= 0) return 0;
+
+  const txId = genId('WTX');
+  const txRef = `REF-ADV-${crypto.randomInt(100000, 999999)}`;
+  db.prepare(`
+    INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+    VALUES (?, ?, ?, 'passenger', ?, 'credit', ?, 'wallet', 'confirmed', ?)
+  `).run(
+    txId,
+    txRef,
+    booking.passenger_id,
+    booking.id,
+    refundableAdvance,
+    `100% Refundable Advance Guarantee: Rs. ${refundableAdvance.toLocaleString()} refunded to wallet after ${cancelledBy} cancellation before route start (${booking.id})`
+  );
+
+  db.prepare(`
+    UPDATE bookings
+    SET advance_commission_paid_pkr = 0,
+        escrow_balance_pkr = 0,
+        escrow_commission_pkr = 0,
+        contact_unlocked = 0,
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(booking.id);
+
+  return refundableAdvance;
+}
+
 export function resolveMonthlyExpiryHours(): number {
   const raw = Number(getSetting('monthly_request_expiry_hours', '24'));
   if (!Number.isFinite(raw) || raw < 1) return 24;
@@ -742,8 +945,6 @@ export function registerAppRoutes(app: Express) {
   // ===========================================================================
   // PUBLIC CONFIGURATION & MARKETING DATA (10s RAM-cached for 10k+ users)
   // ===========================================================================
-  let cachedPublicConfigJson = '';
-  let cachedPublicConfigAt = 0;
   const PUBLIC_CONFIG_CACHE_TTL_MS = 10_000;
 
   app.get('/api/public/config', (req: Request, res: Response) => {
@@ -787,6 +988,7 @@ export function registerAppRoutes(app: Express) {
       minMonthlyPartnerWalletPkr: Number(getSetting('min_monthly_partner_wallet_pkr', '0')),
       monthlyCommissionPct: resolveMonthlyCommissionRate(),
       monthlyEscrowMode: getSetting('monthly_escrow_mode', 'per_duty_release'),
+      monthlyWalletRule: resolveMonthlyWalletRule(),
       monthlyRequestExpiryHours: resolveMonthlyExpiryHours(),
       requireDriverProximityForArrived: getSetting('require_driver_proximity_for_arrived', '0') === '1',
       driverCancelEnabled: getSetting('driver_cancel_enabled', '0') === '1',
@@ -2655,8 +2857,9 @@ export function registerAppRoutes(app: Express) {
   });
 
   app.post('/api/auth/phone-otp-login', (req: Request, res: Response) => {
-    const { phone, otp, role, fullName, city } = req.body || {};
+    const { phone, whatsapp, otp, role, fullName, city } = req.body || {};
     const rawPhone = String(phone || '').trim();
+    const cleanWhatsapp = String(whatsapp || rawPhone).trim();
     const cleanOtp = String(otp || '').trim();
     const cleanRole = role === 'partner' ? 'partner' : 'passenger';
     if (!rawPhone || !cleanOtp) {
@@ -2682,7 +2885,7 @@ export function registerAppRoutes(app: Express) {
           cleanRole,
           name,
           rawPhone,
-          rawPhone,
+          cleanWhatsapp,
           `${id.toLowerCase()}@prorider.pk`,
           userCity
         );
@@ -2695,7 +2898,13 @@ export function registerAppRoutes(app: Express) {
       })();
       user = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
     } else {
-      db.prepare('UPDATE users SET phone_verified = 1 WHERE id = ?').run(user.id);
+      db.prepare(`
+        UPDATE users
+        SET phone_verified = 1,
+            whatsapp = CASE WHEN ? != '' THEN ? ELSE whatsapp END
+        WHERE id = ?
+      `).run(cleanWhatsapp, cleanWhatsapp, user.id);
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) as any;
     }
 
     const token = signAuthToken({ sub: user.id, role: cleanRole, email: user.email || '' });
@@ -2756,6 +2965,72 @@ export function registerAppRoutes(app: Express) {
       }
     }
     res.json({ user, partnerProfile });
+  });
+
+  app.post('/api/user/contact-numbers', requireAuth, (req: AuthedRequest, res: Response) => {
+    const cleanPhone = String(req.body?.phone || '').trim().slice(0, 24);
+    const cleanWhatsapp = String(req.body?.whatsapp || '').trim().slice(0, 24);
+    const phoneDigits = cleanPhone.replace(/\D/g, '');
+    const waDigits = cleanWhatsapp.replace(/\D/g, '');
+    const isSynthetic = (s: string) => /^(G-|P-|R-|E-|USR_|PRT_|FB_|OTP_)/i.test(s);
+
+    if (!cleanPhone || isSynthetic(cleanPhone) || phoneDigits.length < 10 || phoneDigits.length > 15) {
+      res.status(400).json({ error: 'Please enter a valid 10–15 digit Mobile Number (e.g. 03XXXXXXXXX).' });
+      return;
+    }
+    if (!cleanWhatsapp || isSynthetic(cleanWhatsapp) || waDigits.length < 10 || waDigits.length > 15) {
+      res.status(400).json({ error: 'Please enter a valid 10–15 digit WhatsApp Number (e.g. 03XXXXXXXXX).' });
+      return;
+    }
+
+    const myRole = req.auth!.role;
+    const myId = req.auth!.sub;
+    const oppositeRole = myRole === 'partner' ? 'passenger' : 'partner';
+
+    const crossConflict =
+      oppositeRole && myRole !== 'admin' ? findUserByNormalizedPhone(oppositeRole, cleanPhone) : null;
+    if (crossConflict && crossConflict.id !== myId) {
+      res.status(409).json({
+        error: `This mobile number is already registered on a ${oppositeRole} account.`,
+      });
+      return;
+    }
+
+    const sameRoleConflict = findUserByNormalizedPhone(myRole, cleanPhone);
+    if (sameRoleConflict && sameRoleConflict.id !== myId) {
+      res.status(409).json({
+        error: 'This mobile number is already linked to another account. Please use your own number.',
+      });
+      return;
+    }
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE users
+        SET phone = ?, whatsapp = ?, phone_verified = 1
+        WHERE id = ?
+      `).run(cleanPhone, cleanWhatsapp, myId);
+
+      if (myRole === 'partner') {
+        db.prepare(`
+          UPDATE partner_profiles
+          SET reference_phone = COALESCE(NULLIF(reference_phone, ''), ?)
+          WHERE user_id = ?
+        `).run(cleanWhatsapp, myId);
+      }
+    })();
+
+    const updatedUser = db
+      .prepare(
+        'SELECT id, role, full_name, phone, whatsapp, email, city, operating_area, phone_verified, notify_push, notify_sms, status, created_at FROM users WHERE id = ?'
+      )
+      .get(myId);
+
+    if (!updatedUser) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    res.json({ ok: true, user: updatedUser });
   });
 
   app.patch('/api/auth/profile', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -2837,6 +3112,7 @@ export function registerAppRoutes(app: Express) {
                fc.image_url AS vehicle_image_url,
                u.full_name AS partner_name,
                COALESCE(u.phone, '') AS partner_phone,
+               COALESCE(u.whatsapp, '') AS partner_whatsapp,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
                COALESCE(
@@ -2848,16 +3124,42 @@ export function registerAppRoutes(app: Express) {
                NULLIF(COALESCE(NULLIF(b.partner_lng, 0), NULLIF(pp.current_lng, 0)), 0) AS partner_lng,
                br.rating AS my_rating,
                br.comment AS my_rating_comment,
-               (SELECT COUNT(*) FROM booking_applications ba WHERE ba.booking_id = b.id AND ba.status = 'pending') AS total_applicants_count
+               (SELECT COUNT(*) FROM booking_applications ba WHERE ba.booking_id = b.id AND ba.status = 'pending') AS total_applicants_count,
+               wt_adv.status AS advance_topup_status,
+               wt_adv.tx_ref AS advance_topup_tx_ref,
+               wt_adv.payment_method AS advance_topup_method
         FROM bookings b
         JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
         LEFT JOIN users u ON u.id = b.partner_id
         LEFT JOIN partner_profiles pp ON pp.user_id = b.partner_id
         LEFT JOIN booking_ratings br ON br.booking_id = b.id
+        LEFT JOIN wallet_transactions wt_adv ON wt_adv.id = b.advance_topup_tx_id
         WHERE b.passenger_id = ?
         ORDER BY b.created_at DESC
       `)
       .all(req.auth!.sub);
+
+    const onlineApprovedPartnersCount = Number(
+      (
+        db
+          .prepare(
+            `SELECT COUNT(*) AS c FROM partner_profiles pp
+             JOIN users u ON u.id = pp.user_id
+             WHERE pp.verification_status = 'approved'
+               AND pp.is_online = 1
+               AND COALESCE(u.status, 'active') != 'suspended'`
+          )
+          .get() as { c?: number } | undefined
+      )?.c || 0
+    );
+    const activeMatchedDriverRoutesCount = Number(
+      (
+        db
+          .prepare(`SELECT COUNT(*) AS c FROM driver_routes WHERE is_active = 1`)
+          .get() as { c?: number } | undefined
+      )?.c || 0
+    );
+    const totalAvailableDriversCount = onlineApprovedPartnersCount + activeMatchedDriverRoutesCount;
 
     const offersStmt = db.prepare(`
       SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number,
@@ -2915,7 +3217,14 @@ export function registerAppRoutes(app: Express) {
       const mapViewport = isConfirmedActive
         ? computeRecommendedMapViewport(paxLat, paxLng, r.partner_lat, r.partner_lng)
         : null;
-      const mappedApps = (appsStmt.all(r.id) as any[]).map((a) => ({
+      const fin = computeMonthlyAgreementFinancials(r);
+      const isContactUnlocked = r.booking_mode === 'schedule' && Boolean(r.partner_id) && fin.shouldUnlock;
+      const realPhone = isContactUnlocked ? extractRealPhone(r.partner_phone) : '';
+      const realWhatsapp = isContactUnlocked ? extractRealPhone(r.partner_whatsapp || r.partner_phone) : '';
+      const bookingApps = appsStmt.all(r.id) as any[];
+      const bookingOffers = offersStmt.all(r.id) as any[];
+
+      const mappedApps = bookingApps.map((a) => ({
         id: a.id,
         booking_id: a.booking_id,
         partner_id: a.partner_id,
@@ -2926,7 +3235,12 @@ export function registerAppRoutes(app: Express) {
         created_at: a.created_at,
         reviewed_at: a.reviewed_at,
         partner_name: a.partner_name,
-        partner_phone: a.partner_phone_raw ? maskPhoneNumber(a.partner_phone_raw, r.id) : '',
+        partner_phone:
+          isContactUnlocked && a.partner_id === r.partner_id && realPhone
+            ? realPhone
+            : a.partner_phone_raw
+            ? maskPhoneNumber(a.partner_phone_raw, r.id)
+            : '',
         partner_selfie_url: a.partner_selfie_url || '',
         partner_vehicle_name: a.partner_vehicle_name || '',
         partner_vehicle_number: a.partner_vehicle_number || '',
@@ -2937,14 +3251,27 @@ export function registerAppRoutes(app: Express) {
         completed_trips: Number(a.completed_trips || 0),
         avg_rating: a.avg_rating,
       }));
+      const pendingRequestsOffersCount =
+        mappedApps.filter((a) => a.status !== 'rejected').length +
+        bookingOffers.filter((o) => o.sender_role === 'partner' && o.status === 'pending').length;
+
       return {
         ...r,
         partner_masked_number: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
-        partner_phone: r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
+        partner_phone: isContactUnlocked && realPhone ? realPhone : r.partner_id ? maskPhoneNumber(r.partner_phone, r.id) : '',
+        partner_whatsapp: isContactUnlocked ? realWhatsapp : '',
+        contact_unlocked: isContactUnlocked ? 1 : 0,
+        monthly_wallet_rule: fin.walletRule,
+        advance_commission_pkr: fin.advanceCommissionPkr,
+        advance_commission_paid_pkr: fin.advancePaidPkr,
+        remaining_driver_fare_pkr: fin.remainingDriverFarePkr,
+        commission_pct: fin.commPct,
+        available_drivers_count: totalAvailableDriversCount,
+        requests_offers_count: pendingRequestsOffersCount,
         map_viewport: mapViewport,
         schedule_days: JSON.parse(r.schedule_days_json || '[]'),
         applications: mappedApps,
-        offers: offersStmt.all(r.id),
+        offers: bookingOffers,
         transactions: txStmt.all(r.id, req.auth!.sub),
       };
     });
@@ -3676,11 +4003,24 @@ export function registerAppRoutes(app: Express) {
       const upd = db.prepare(`
         UPDATE bookings
         SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+            advance_commission_pkr = CASE WHEN booking_mode = 'schedule' THEN ? ELSE advance_commission_pkr END,
+            monthly_wallet_rule = CASE WHEN booking_mode = 'schedule' THEN ? ELSE monthly_wallet_rule END,
             partner_lat = COALESCE(?, partner_lat), partner_lng = COALESCE(?, partner_lng),
             chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
             status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
         WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
-      `).run(offer.partner_id, offer.amount_pkr, offer.amount_pkr, commissionPct, commissionPkr, driverLat, driverLng, bookingId);
+      `).run(
+        offer.partner_id,
+        offer.amount_pkr,
+        offer.amount_pkr,
+        commissionPct,
+        commissionPkr,
+        commissionPkr,
+        resolveMonthlyWalletRule(),
+        driverLat,
+        driverLng,
+        bookingId
+      );
       updatedChanges = upd.changes;
       if (updatedChanges !== 1) return;
 
@@ -3711,6 +4051,24 @@ export function registerAppRoutes(app: Express) {
     if (updatedChanges !== 1) {
       res.status(409).json({ error: 'This booking was already confirmed by another driver.' });
       return;
+    }
+
+    if (booking.booking_mode === 'schedule') {
+      syncMonthlyContactUnlock(bookingId);
+      emitToUser(offer.partner_id, 'partner', 'booking:monthly_approved', {
+        bookingId,
+        agreedFarePkr: offer.amount_pkr,
+        pickupAddress: booking.pickup_address,
+        dropoffAddress: booking.dropoff_address,
+      });
+      void sendPushToUser(offer.partner_id, 'partner', {
+        title: `🎉 رائیڈ لگ گئی! (${bookingId})`,
+        body: `${booking.pickup_address} → ${booking.dropoff_address} · Rs. ${Number(offer.amount_pkr || 0).toLocaleString()} — Requested Rides میں ایگریمنٹ سائن کریں!`,
+        url: '/?portal=partner&tab=trips&subtab=requested',
+        bookingId,
+        urgent: true,
+        playSound: true,
+      });
     }
 
     cancelRideDispatch(bookingId, offer.partner_id);
@@ -3885,12 +4243,18 @@ export function registerAppRoutes(app: Express) {
     const elapsedSinceAcceptSec =
       booking.partner_id && acceptedAtMs !== null ? Math.max(0, Math.floor((Date.now() - acceptedAtMs) / 1000)) : 0;
     const penaltyPkr =
-      penaltyEnabled && Boolean(booking.partner_id) && elapsedSinceAcceptSec >= graceSec ? configuredPenalty : 0;
+      booking.booking_mode !== 'schedule' &&
+      penaltyEnabled &&
+      Boolean(booking.partner_id) &&
+      elapsedSinceAcceptSec >= graceSec
+        ? configuredPenalty
+        : 0;
 
     const releasedChained = db
       .prepare(`SELECT id FROM bookings WHERE chained_after_booking_id = ? AND status IN ('searching', 'negotiating')`)
       .all(booking.id) as Array<{ id: string }>;
 
+    let refundedAdvancePkr = 0;
     db.transaction(() => {
       db.prepare(`
         UPDATE bookings
@@ -3916,6 +4280,10 @@ export function registerAppRoutes(app: Express) {
             updated_at = datetime('now')
         WHERE chained_after_booking_id = ?
       `).run(booking.id);
+
+      if (booking.booking_mode === 'schedule') {
+        refundedAdvancePkr = refundMonthlyAdvanceIfEligible(booking, 'passenger');
+      }
 
       if (penaltyPkr > 0) {
         const txId = genId('WTX');
@@ -4030,15 +4398,29 @@ export function registerAppRoutes(app: Express) {
     if (releasedChained.length > 0) {
       runPredictiveChainAssignment();
     }
+    if (refundedAdvancePkr > 0) {
+      createNotification(
+        booking.passenger_id,
+        'passenger',
+        'Wallet Refund',
+        `100% Advance Commission Refunded (+Rs. ${refundedAdvancePkr.toLocaleString()})`,
+        `Rs. ${refundedAdvancePkr.toLocaleString()} advance commission for ${booking.id} was refunded 100% to your wallet because the route had not started.`,
+        booking.id
+      );
+      emitToUser(booking.passenger_id, 'passenger', 'wallet:updated', {
+        bookingId: booking.id,
+        refundedAdvancePkr,
+      });
+    }
     notifyAdmins(
       'Booking Cancelled by Passenger',
-      `Booking ${booking.id} Cancelled (${penaltyPkr > 0 ? `Penalty Rs. ${penaltyPkr}` : 'No Penalty'})`,
-      `Passenger cancelled ${booking.id}. Reason: ${reason}.`,
+      `Booking ${booking.id} Cancelled (${penaltyPkr > 0 ? `Penalty Rs. ${penaltyPkr}` : refundedAdvancePkr > 0 ? `Advance Refund Rs. ${refundedAdvancePkr}` : 'No Penalty'})`,
+      `Passenger cancelled ${booking.id}. Reason: ${reason}.${refundedAdvancePkr > 0 ? ` 100% Advance Commission Rs. ${refundedAdvancePkr.toLocaleString()} refunded to wallet.` : ''}`,
       booking.id
     );
     cancelRideDispatch(booking.id);
     emitToRole('admin', 'booking:updated', { bookingId: booking.id, status: 'cancelled' });
-    res.json({ cancelled: true, penaltyPkr, elapsedSinceAcceptSec, reason });
+    res.json({ cancelled: true, penaltyPkr, refundedAdvancePkr, elapsedSinceAcceptSec, reason });
   });
 
   app.post('/api/passenger/bookings/:id/boost-fare', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -4153,6 +4535,172 @@ export function registerAppRoutes(app: Express) {
     );
     emitToRole('admin', 'wallet:topup_requested', { id: txId, txRef, role: 'passenger', amountPkr: amt });
     res.status(201).json({ id: txId, txRef, amountPkr: amt, status: 'pending', tidRef: cleanTid });
+  });
+
+  app.post('/api/passenger/bookings/:id/monthly-agreement', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
+    const bookingId = req.params.id;
+    const booking = db
+      .prepare('SELECT * FROM bookings WHERE id = ? AND passenger_id = ?')
+      .get(bookingId, req.auth!.sub) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Monthly booking not found.' });
+      return;
+    }
+    if (booking.booking_mode !== 'schedule') {
+      res.status(400).json({ error: 'Digital Agreement is only required for Monthly Pick & Drop bookings.' });
+      return;
+    }
+    if (['cancelled', 'completed'].includes(booking.status)) {
+      res.status(400).json({ error: 'This booking is no longer active.' });
+      return;
+    }
+
+    const { paymentMode, amountPkr, method, tidRef, proofDataUrl } = req.body || {};
+    const mode = paymentMode === 'wallet' || paymentMode === 'tid' ? paymentMode : 'sign_only';
+    const fin = computeMonthlyAgreementFinancials(booking);
+    const remainingNeeded = Math.max(0, fin.advanceCommissionPkr - fin.advancePaidPkr);
+
+    const paxUser = db.prepare('SELECT full_name, phone FROM users WHERE id = ?').get(req.auth!.sub) as any;
+    let submittedTopupRef = '';
+
+    try {
+      db.transaction(() => {
+        db.prepare(`
+          UPDATE bookings
+          SET passenger_agreement_signed = 1,
+              passenger_agreement_at = COALESCE(passenger_agreement_at, datetime('now')),
+              advance_commission_pkr = ?,
+              monthly_wallet_rule = ?,
+              updated_at = datetime('now')
+          WHERE id = ?
+        `).run(fin.advanceCommissionPkr, fin.walletRule, bookingId);
+
+        if (mode === 'wallet' && remainingNeeded > 0) {
+          const bal = getPassengerWalletBalance(req.auth!.sub);
+          if (bal < remainingNeeded) {
+            throw new Error(
+              `WALLET_LOW:Wallet balance Rs. ${bal.toLocaleString()} is less than required Advance Commission Rs. ${remainingNeeded.toLocaleString()}. Please submit JazzCash/EasyPaisa TID.`
+            );
+          }
+          const txId = genId('WTX');
+          const txRef = `ADV-ESC-${crypto.randomInt(100000, 999999)}`;
+          db.prepare(`
+            INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description)
+            VALUES (?, ?, ?, 'passenger', ?, 'debit', ?, 'wallet', 'confirmed', ?)
+          `).run(
+            txId,
+            txRef,
+            req.auth!.sub,
+            bookingId,
+            remainingNeeded,
+            `Monthly Advance Commission Escrow Hold (${fin.commPct}% of Rs. ${fin.totalFarePkr.toLocaleString()} — 100% Refundable before route starts) for ${bookingId}`
+          );
+          db.prepare(`
+            UPDATE bookings
+            SET advance_commission_paid_pkr = COALESCE(advance_commission_paid_pkr, 0) + ?,
+                escrow_balance_pkr = COALESCE(escrow_balance_pkr, 0) + ?,
+                escrow_commission_pkr = COALESCE(escrow_commission_pkr, 0) + ?,
+                amount_paid_pkr = COALESCE(amount_paid_pkr, 0) + ?,
+                payment_status = CASE WHEN COALESCE(amount_paid_pkr, 0) + ? >= COALESCE(total_bill_pkr, 0) THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+                updated_at = datetime('now')
+            WHERE id = ?
+          `).run(remainingNeeded, remainingNeeded, remainingNeeded, remainingNeeded, remainingNeeded, bookingId);
+        } else if (mode === 'tid' && remainingNeeded > 0) {
+          const cleanTid = String(tidRef || '').trim().slice(0, 80);
+          if (cleanTid.length < 3) {
+            throw new Error('TID_INVALID:Please enter a valid JazzCash / EasyPaisa / Bank Transaction ID (TID).');
+          }
+          const payAmt = Math.max(remainingNeeded, Math.round(Number(amountPkr || remainingNeeded)));
+          if (!Number.isFinite(payAmt) || payAmt < remainingNeeded || payAmt > 250000) {
+            throw new Error(
+              `AMOUNT_INVALID:Submitted amount must be at least Rs. ${remainingNeeded.toLocaleString()}.`
+            );
+          }
+          const pm = ['jazzcash', 'easypaisa', 'bank_transfer'].includes(method) ? method : 'jazzcash';
+          const cleanProof = typeof proofDataUrl === 'string' ? proofDataUrl.slice(0, 450000) : '';
+          const txId = genId('WTX');
+          const txRef = `ADV-TID-${crypto.randomInt(100000, 999999)}`;
+          submittedTopupRef = txRef;
+          db.prepare(`
+            INSERT INTO wallet_transactions (id, tx_ref, user_id, role, booking_id, type, amount_pkr, payment_method, status, description, tid_ref, proof_data_url)
+            VALUES (?, ?, ?, 'passenger', ?, 'credit', ?, ?, 'pending', ?, ?, ?)
+          `).run(
+            txId,
+            txRef,
+            req.auth!.sub,
+            bookingId,
+            payAmt,
+            pm,
+            `Monthly Advance Commission Escrow via ${pm.toUpperCase()} (TID: ${cleanTid}) for ${bookingId}`,
+            cleanTid,
+            cleanProof
+          );
+          db.prepare(`
+            UPDATE bookings
+            SET advance_topup_tx_id = ?,
+                updated_at = datetime('now')
+            WHERE id = ?
+          `).run(txId, bookingId);
+        }
+      })();
+    } catch (err: any) {
+      const msg = String(err?.message || 'Could not process agreement.');
+      const cleaned = msg.replace(/^[A-Z_]+:/, '');
+      res.status(400).json({ error: cleaned });
+      return;
+    }
+
+    const unlockRes = syncMonthlyContactUnlock(bookingId);
+    const updatedBooking = db.prepare(`SELECT * FROM bookings WHERE id = ?`).get(bookingId) as any;
+
+    if (mode === 'tid') {
+      notifyAdmins(
+        'Monthly Advance Commission TID',
+        `Advance Commission TID Pending (${bookingId})`,
+        `${paxUser?.full_name || 'Passenger'} (${paxUser?.phone || ''}) signed Agreement and submitted ${String(method || 'jazzcash').toUpperCase()} TID ${String(tidRef || '').trim()} (${submittedTopupRef}) for Rs. ${remainingNeeded.toLocaleString()}. Approve to unlock direct contact!`,
+        bookingId
+      );
+      emitToRole('admin', 'wallet:topup_requested', { bookingId, txRef: submittedTopupRef, role: 'passenger' });
+    } else if (mode === 'wallet') {
+      notifyAdmins(
+        'Monthly Advance Commission Locked',
+        `Agreement & Advance Secured (${bookingId})`,
+        `${paxUser?.full_name || 'Passenger'} signed Digital Agreement & locked Rs. ${fin.advanceCommissionPkr.toLocaleString()} Advance Commission in Escrow.`,
+        bookingId
+      );
+    } else {
+      notifyAdmins(
+        'Monthly Agreement Signed',
+        `Passenger Signed Agreement (${bookingId})`,
+        `${paxUser?.full_name || 'Passenger'} signed Digital Agreement for ${bookingId}.`,
+        bookingId
+      );
+    }
+
+    if (updatedBooking?.partner_id) {
+      createNotification(
+        String(updatedBooking.partner_id),
+        'partner',
+        'Agreement Update',
+        `Passenger Signed Monthly Agreement (${bookingId})`,
+        unlockRes.unlocked
+          ? `Agreement & Commission verified! Passenger Phone & WhatsApp are now unlocked.`
+          : mode === 'wallet'
+          ? `Passenger signed Agreement & locked Advance Commission! Open Requested Rides / My Trips to sign your Agreement and unlock Passenger Phone.`
+          : `Passenger signed Digital Agreement${mode === 'tid' ? ' & submitted Commission TID for verification' : ''}.`,
+        bookingId
+      );
+      emitToUser(String(updatedBooking.partner_id), 'partner', 'booking:updated', { bookingId });
+    }
+
+    emitToUser(req.auth!.sub, 'passenger', 'booking:updated', { bookingId, contactUnlocked: unlockRes.unlocked });
+    emitToRole('admin', 'booking:updated', { bookingId, contactUnlocked: unlockRes.unlocked });
+    res.json({
+      ok: true,
+      contactUnlocked: unlockRes.unlocked,
+      submittedTopupRef: submittedTopupRef || null,
+      booking: updatedBooking,
+    });
   });
 
   app.post('/api/passenger/bookings/:id/pay', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -5668,6 +6216,7 @@ export function registerAppRoutes(app: Express) {
                fc.name AS vehicle_category_name,
                u.full_name AS passenger_name,
                u.phone AS passenger_phone,
+               COALESCE(u.whatsapp, '') AS passenger_whatsapp,
                br.rating AS trip_rating,
                br.comment AS trip_rating_comment
         FROM bookings b
@@ -5678,12 +6227,70 @@ export function registerAppRoutes(app: Express) {
         ORDER BY b.updated_at DESC
       `)
       .all(req.auth!.sub) as any[];
-    const trips = rows.map((r) => ({
-      ...r,
-      passenger_masked_number: maskPhoneNumber(r.passenger_phone, r.id),
-      passenger_phone: maskPhoneNumber(r.passenger_phone, r.id),
-      schedule_days: JSON.parse(r.schedule_days_json || '[]'),
-    }));
+    const trips = rows.map((r) => {
+      const fin = computeMonthlyAgreementFinancials(r);
+      const isContactUnlocked = r.booking_mode === 'schedule' && fin.shouldUnlock;
+      const realPhone = isContactUnlocked ? extractRealPhone(r.passenger_phone) : '';
+      const realWa = isContactUnlocked ? extractRealPhone(r.passenger_whatsapp || r.passenger_phone) : '';
+      return {
+        ...r,
+        passenger_masked_number: maskPhoneNumber(r.passenger_phone, r.id),
+        passenger_phone: isContactUnlocked && realPhone ? realPhone : maskPhoneNumber(r.passenger_phone, r.id),
+        passenger_whatsapp: isContactUnlocked ? realWa : '',
+        contact_unlocked: isContactUnlocked ? 1 : 0,
+        monthly_wallet_rule: fin.walletRule,
+        advance_commission_pkr: fin.advanceCommissionPkr,
+        advance_commission_paid_pkr: fin.advancePaidPkr,
+        remaining_driver_fare_pkr: fin.remainingDriverFarePkr,
+        commission_pct: fin.commPct,
+        schedule_days: JSON.parse(r.schedule_days_json || '[]'),
+      };
+    });
+
+    const requestedRows = db
+      .prepare(`
+        SELECT b.*,
+               fc.name AS vehicle_category_name,
+               u.full_name AS passenger_name,
+               u.phone AS passenger_phone,
+               COALESCE(u.whatsapp, '') AS passenger_whatsapp,
+               ba.id AS application_id,
+               ba.status AS application_status,
+               ba.proposed_fare_pkr AS application_proposed_fare_pkr,
+               ba.note AS application_note,
+               ba.created_at AS application_created_at,
+               ba.reviewed_at AS application_reviewed_at
+        FROM booking_applications ba
+        JOIN bookings b ON b.id = ba.booking_id
+        JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
+        JOIN users u ON u.id = b.passenger_id
+        WHERE ba.partner_id = ?
+        ORDER BY CASE WHEN ba.status = 'approved' THEN 0 WHEN ba.status = 'pending' THEN 1 ELSE 2 END,
+                 COALESCE(ba.reviewed_at, ba.created_at) DESC
+        LIMIT 80
+      `)
+      .all(req.auth!.sub) as any[];
+
+    const requestedRides = requestedRows.map((r) => {
+      const fin = computeMonthlyAgreementFinancials(r);
+      const isApprovedMine = r.application_status === 'approved' && r.partner_id === req.auth!.sub;
+      const isContactUnlocked = r.booking_mode === 'schedule' && isApprovedMine && fin.shouldUnlock;
+      const realPhone = isContactUnlocked ? extractRealPhone(r.passenger_phone) : '';
+      const realWa = isContactUnlocked ? extractRealPhone(r.passenger_whatsapp || r.passenger_phone) : '';
+      return {
+        ...r,
+        passenger_masked_number: maskPhoneNumber(r.passenger_phone, r.id),
+        passenger_phone: isContactUnlocked && realPhone ? realPhone : maskPhoneNumber(r.passenger_phone, r.id),
+        passenger_whatsapp: isContactUnlocked ? realWa : '',
+        contact_unlocked: isContactUnlocked ? 1 : 0,
+        monthly_wallet_rule: fin.walletRule,
+        advance_commission_pkr: fin.advanceCommissionPkr,
+        advance_commission_paid_pkr: fin.advancePaidPkr,
+        remaining_driver_fare_pkr: fin.remainingDriverFarePkr,
+        commission_pct: fin.commPct,
+        schedule_days: JSON.parse(r.schedule_days_json || '[]'),
+      };
+    });
 
     const activeTrip = getPartnerActiveTrip(req.auth!.sub);
     const chainedRow = db
@@ -5726,9 +6333,84 @@ export function registerAppRoutes(app: Express) {
 
     res.json({
       trips,
+      requestedRides,
       isBusy: Boolean(activeTrip),
       activeTripId: activeTrip?.id || null,
       chainedRide,
+    });
+  });
+
+  app.post('/api/partner/trips/:id/monthly-agreement', requireRole('partner'), (req: AuthedRequest, res: Response) => {
+    const bookingId = req.params.id;
+    const booking = db
+      .prepare('SELECT * FROM bookings WHERE id = ? AND partner_id = ?')
+      .get(bookingId, req.auth!.sub) as any;
+    if (!booking) {
+      res.status(404).json({ error: 'Confirmed monthly booking not found for your driver account.' });
+      return;
+    }
+    if (booking.booking_mode !== 'schedule') {
+      res.status(400).json({ error: 'Digital Agreement applies to Monthly Pick & Drop bookings.' });
+      return;
+    }
+    if (['cancelled', 'completed'].includes(booking.status)) {
+      res.status(400).json({ error: 'This booking is no longer active.' });
+      return;
+    }
+
+    const fin = computeMonthlyAgreementFinancials(booking);
+    const minMonthlyPartnerWalletPkr = Number(getSetting('min_monthly_partner_wallet_pkr', '0')) || 0;
+    const driverRequiredBal = Math.max(minMonthlyPartnerWalletPkr, fin.advanceCommissionPkr);
+
+    if (fin.walletRule === 'driver_wallet' || fin.walletRule === 'both') {
+      const driverBal = getPartnerWalletBalance(req.auth!.sub);
+      if (Number(booking.commission_deducted || 0) !== 1 && driverBal < driverRequiredBal) {
+        res.status(400).json({
+          error: `Driver Wallet balance Rs. ${driverBal.toLocaleString()} is below required Rs. ${driverRequiredBal.toLocaleString()}. Please top up your Wallet first.`,
+        });
+        return;
+      }
+    }
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE bookings
+        SET driver_agreement_signed = 1,
+            driver_agreement_at = COALESCE(driver_agreement_at, datetime('now')),
+            advance_commission_pkr = ?,
+            monthly_wallet_rule = ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(fin.advanceCommissionPkr, fin.walletRule, bookingId);
+    })();
+
+    const unlockRes = syncMonthlyContactUnlock(bookingId);
+    const driverUser = db.prepare('SELECT full_name, phone FROM users WHERE id = ?').get(req.auth!.sub) as any;
+
+    createNotification(
+      booking.passenger_id,
+      'passenger',
+      'Agreement Update',
+      `Driver Signed Digital Agreement (${bookingId})`,
+      unlockRes.unlocked
+        ? `${driverUser?.full_name || 'Your driver'} signed the Digital Agreement. Direct Phone & WhatsApp are now unlocked!`
+        : `${driverUser?.full_name || 'Your driver'} signed the Digital Agreement! Complete your Agreement & Advance Commission to unlock direct contact.`,
+      bookingId
+    );
+    notifyAdmins(
+      'Driver Signed Agreement',
+      `Driver Signed Monthly Agreement (${bookingId})`,
+      `Driver ${driverUser?.full_name || req.auth!.sub} signed Digital Agreement for ${bookingId}.${unlockRes.unlocked ? ' Contacts unlocked!' : ''}`,
+      bookingId
+    );
+
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId, contactUnlocked: unlockRes.unlocked });
+    emitToUser(req.auth!.sub, 'partner', 'booking:updated', { bookingId, contactUnlocked: unlockRes.unlocked });
+    emitToRole('admin', 'booking:updated', { bookingId, contactUnlocked: unlockRes.unlocked });
+
+    res.json({
+      ok: true,
+      contactUnlocked: unlockRes.unlocked,
     });
   });
 
@@ -6943,9 +7625,22 @@ If a field is not present in this specific image, return empty string "" for tha
 
       if (!existing) {
         const newId = genId(targetRole === 'passenger' ? 'PSG' : 'PRT');
-        const syntheticPhone = rawPhone || `G-${fbUser.localId?.slice(0, 14) || crypto.randomBytes(4).toString('hex')}`;
+        const bodyPhone = req.body?.phone ? String(req.body.phone).trim() : '';
+        const bodyWhatsapp = req.body?.whatsapp ? String(req.body.whatsapp).trim() : '';
+        const bodyFullName = req.body?.fullName ? String(req.body.fullName).trim() : '';
+        const initialRealPhone =
+          rawPhone ||
+          (bodyPhone && !/^(G-|P-|R-|E-)/i.test(bodyPhone) && bodyPhone.replace(/\D/g, '').length >= 10
+            ? bodyPhone
+            : '');
+        const initialWhatsapp =
+          (bodyWhatsapp && !/^(G-|P-|R-|E-)/i.test(bodyWhatsapp) && bodyWhatsapp.replace(/\D/g, '').length >= 10
+            ? bodyWhatsapp
+            : '') || initialRealPhone;
+        const syntheticPhone = initialRealPhone || `G-${fbUser.localId?.slice(0, 14) || crypto.randomBytes(4).toString('hex')}`;
         const safeName = (
           fbUser.displayName ||
+          bodyFullName ||
           (rawEmail ? rawEmail.split('@')[0] : '') ||
           (rawPhone ? `User ${rawPhone.slice(-4)}` : 'Pro Rider User')
         ).trim();
@@ -6960,11 +7655,11 @@ If a field is not present in this specific image, return empty string "" for tha
             targetRole,
             safeName,
             syntheticPhone,
-            rawPhone,
+            initialWhatsapp,
             cleanEmail,
             hashPassword(crypto.randomBytes(24).toString('hex')),
             chosenCity,
-            hasVerifiedPhone ? 1 : 0
+            hasVerifiedPhone || initialRealPhone ? 1 : 0
           );
 
           if (targetRole === 'partner') {

@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Eye,
   Loader2,
   MapPin,
   PhoneCall,
@@ -99,7 +98,11 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   onRefreshBookings,
 }) => {
   const {
+    firebaseUser,
+    availableRides,
     onlinePartners,
+    ensureFirebaseCloudSession,
+    publishAvailableRide,
     subscribeInstantOffersForRide,
     acceptInstantOfferInFirestore,
     rejectInstantOfferInFirestore,
@@ -109,6 +112,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const toast = useToast();
   const [partnerMarkers, setPartnerMarkers] = useState<NearbyDriver[]>([]);
   const [cloudOffers, setCloudOffers] = useState<InstantOfferCloud[]>([]);
+  const [cloudSyncWarning, setCloudSyncWarning] = useState<string | null>(null);
+  const cloudRetryAttemptedRef = useRef<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_SEARCH_SECONDS);
   const [isTimedOut, setIsTimedOut] = useState(false);
   const [currentFare, setCurrentFare] = useState(
@@ -135,6 +140,48 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       unsub();
     };
   }, [booking?.id, subscribeInstantOffersForRide]);
+
+  // Verify ride is actually published to Firebase Cloud so outside drivers can see it
+  useEffect(() => {
+    const rideId = String(booking?.id || '').trim();
+    if (!rideId || !['searching', 'negotiating'].includes(String(booking?.status || 'searching'))) {
+      setCloudSyncWarning(null);
+      return;
+    }
+    const alreadyInCloud = availableRides.some((r) => r.id === rideId);
+    if (alreadyInCloud) {
+      setCloudSyncWarning(null);
+      return;
+    }
+    if (cloudRetryAttemptedRef.current === rideId) return;
+    cloudRetryAttemptedRef.current = rideId;
+
+    let active = true;
+    void (async () => {
+      let activeUser = firebaseUser;
+      if (!activeUser) {
+        activeUser = await ensureFirebaseCloudSession('passenger', 'Islamabad', lang).catch(() => null);
+      }
+      if (!active) return;
+      const res = await publishAvailableRide(booking);
+      if (!active) return;
+      if (res.ok) {
+        setCloudSyncWarning(null);
+      } else {
+        setCloudSyncWarning(
+          tr(
+            lang,
+            'Cloud broadcast inactive — outside drivers cannot see this ride until you Sign in with Google.',
+            'کلاؤڈ براڈکاسٹ فعال نہیں ہے — باہر کے ڈرائیورز کو رائیڈ بھیجنے کے لیے Google لاگ اِن درکار ہے۔'
+          )
+        );
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [booking, availableRides, firebaseUser, ensureFirebaseCloudSession, publishAvailableRide, lang]);
 
   // Merge Firestore live offers + backend offers + pending captain applications so NO incoming offer is ever missed
   const incomingOffers = useMemo<UnifiedCaptainOffer[]>(() => {
@@ -529,16 +576,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       }
       const totalVisible = Math.min(displayedCaptains.length, 8);
       const activeCallIdx = totalVisible > 0 ? cycle % totalVisible : 0;
-      let state: 'calling' | 'viewing' | 'notified';
-      if (totalVisible === 1) {
-        // Keep the sole online captain in active calling state most of the time so passenger never thinks calling stopped
-        state = cycle % 3 === 2 ? 'viewing' : 'calling';
-      } else if (idx === activeCallIdx) {
-        state = 'calling';
-      } else {
-        const phase = (idx + cycle) % 3;
-        state = phase === 0 ? 'calling' : phase === 1 ? 'viewing' : 'notified';
-      }
+      const state: 'calling' | 'notified' =
+        totalVisible === 1 || idx === activeCallIdx ? 'calling' : 'notified';
       return {
         ...cap,
         dispatchState: state,
@@ -552,9 +591,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   }, [displayedCaptains, captainDispatchFeed]);
 
   const callingCaptains = captainDispatchFeed.filter((c) => c.dispatchState === 'calling');
-  const viewingCaptains = captainDispatchFeed.filter((c) => c.dispatchState === 'viewing');
   const callingCount = callingCaptains.length;
-  const viewingCount = viewingCaptains.length;
 
   // Sync latest booking fare if changed externally
   useEffect(() => {
@@ -851,7 +888,13 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
             : 'px-0 sm:px-4 pb-0 sm:pb-4'
         }`}
       >
-        {(viewingCaptains.length > 0 || callingCaptains.length > 0) && incomingOffers.length === 0 && (
+        {cloudSyncWarning && (
+          <div className="w-full max-w-lg mb-1.5 px-3.5 py-2 rounded-2xl border border-amber-500/60 bg-amber-500/15 backdrop-blur-xl text-amber-900 dark:text-amber-200 text-[11.5px] font-bold flex items-center gap-2 shadow-sm">
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="leading-snug">{cloudSyncWarning}</span>
+          </div>
+        )}
+        {callingCaptains.length > 0 && incomingOffers.length === 0 && (
           <button
             type="button"
             onClick={() => setSheetExpanded((v) => !v)}
@@ -864,27 +907,15 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
             <div className="min-w-0 flex items-center gap-2 text-start">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span className="text-[12.5px] font-bold truncate">
-                {viewingCaptains.length > 0
-                  ? viewingCaptains.length === 1
-                    ? tr(
-                        lang,
-                        `${formatShortCaptainName(viewingCaptains[0].name)} is viewing your request`,
-                        `${formatShortCaptainName(viewingCaptains[0].name)} آپ کی درخواست دیکھ رہے ہیں`
-                      )
-                    : tr(
-                        lang,
-                        `${formatShortCaptainName(viewingCaptains[0].name)} & ${viewingCaptains.length - 1} other${viewingCaptains.length > 2 ? 's' : ''} viewing your request`,
-                        `${formatShortCaptainName(viewingCaptains[0].name)} اور ${viewingCaptains.length - 1} دیگر درخواست دیکھ رہے ہیں`
-                      )
-                  : tr(
-                      lang,
-                      `Calling ${formatShortCaptainName(callingCaptains[0].name)}…`,
-                      `${formatShortCaptainName(callingCaptains[0].name)} کو کال جا رہی ہے…`
-                    )}
+                {tr(
+                  lang,
+                  `Alerting ${formatShortCaptainName(callingCaptains[0].name)}${displayedCaptains.length > 1 ? ` & ${displayedCaptains.length - 1} online` : ''}…`,
+                  `${formatShortCaptainName(callingCaptains[0].name)}${displayedCaptains.length > 1 ? ` اور ${displayedCaptains.length - 1} دیگر` : ''} کو رائیڈ الرٹ بھیجا جا رہا ہے…`
+                )}
               </span>
             </div>
             <div className="flex items-center -space-x-1.5 shrink-0">
-              {[...viewingCaptains, ...callingCaptains].slice(0, 3).map((cap) => (
+              {callingCaptains.slice(0, 3).map((cap) => (
                 <div
                   key={`strip-${cap.id}`}
                   className="w-6 h-6 rounded-full border-2 border-white dark:border-[#12151E] bg-zinc-200 dark:bg-zinc-800 text-[10px] font-black flex items-center justify-center overflow-hidden shadow-xs"
@@ -998,8 +1029,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                   {displayedCaptains.length > 0
                     ? tr(
                         lang,
-                        `Calling ${callingCount} · Viewing ${viewingCount} · ${displayedCaptains.length} Online`,
-                        `کال ${callingCount} · دیکھ رہے ${viewingCount} · ${displayedCaptains.length} آن لائن`
+                        `Alerting ${callingCount} · ${displayedCaptains.length} Online`,
+                        `الرٹ ${callingCount} · ${displayedCaptains.length} آن لائن`
                       )
                     : tr(lang, `Live Radar ON · ${requestedCategoryLabel}`, `لائیو ریڈار آن · ${requestedCategoryLabel}`)}
                 </span>
@@ -1017,7 +1048,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                 <div className="flex gap-2 overflow-x-auto pr-hide-scrollbar pb-0.5 snap-x">
                   {captainDispatchFeed.map((cap) => {
                     const isCalling = cap.dispatchState === 'calling';
-                    const isViewing = cap.dispatchState === 'viewing';
+                    const isOffer = cap.dispatchState === 'offer';
                     return (
                       <div
                         key={cap.id}
@@ -1026,7 +1057,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                             ? isDark
                               ? 'bg-emerald-950/45 border-emerald-500/55'
                               : 'bg-emerald-50/90 border-emerald-300'
-                            : isViewing
+                            : isOffer
                             ? isDark
                               ? 'bg-amber-950/35 border-ds-gold/50'
                               : 'bg-amber-50 border-amber-300'
@@ -1039,15 +1070,15 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                           className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
                             isCalling
                               ? 'bg-emerald-600 text-white shadow-sm'
-                              : isViewing
+                              : isOffer
                               ? 'bg-ds-gold-bright text-ds-text'
                               : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
                           }`}
                         >
                           {isCalling ? (
                             <PhoneCall className="w-3.5 h-3.5 animate-bounce" />
-                          ) : isViewing ? (
-                            <Eye className="w-3.5 h-3.5" />
+                          ) : isOffer ? (
+                            <Zap className="w-3.5 h-3.5" />
                           ) : (
                             <CarFront className="w-3.5 h-3.5" />
                           )}
@@ -1061,16 +1092,14 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                             className={`block text-[10px] font-bold truncate ${
                               isCalling
                                 ? 'text-emerald-600 dark:text-emerald-400'
-                                : isViewing
+                                : isOffer
                                 ? 'text-ds-gold-deep dark:text-ds-gold-bright'
                                 : 'text-zinc-500 dark:text-zinc-400'
                             }`}
                           >
                             {isCalling
-                              ? tr(lang, `Ringing · ${cap.distanceKm} km`, `کال جا رہی ہے · ${cap.distanceKm} km`)
-                              : isViewing
-                              ? tr(lang, `Viewing · ${cap.distanceKm} km`, `دیکھ رہا ہے · ${cap.distanceKm} km`)
-                              : cap.dispatchState === 'offer'
+                              ? tr(lang, `Alerting · ${cap.distanceKm} km`, `الرٹ جا رہا ہے · ${cap.distanceKm} km`)
+                              : isOffer
                               ? tr(lang, `Offer Rs ${cap.offerAmountPkr || ''} · ${cap.distanceKm} km`, `آفر Rs ${cap.offerAmountPkr || ''} · ${cap.distanceKm} km`)
                               : tr(lang, `Notified · ${cap.distanceKm} km`, `اطلاع بھیجی · ${cap.distanceKm} km`)}
                           </span>

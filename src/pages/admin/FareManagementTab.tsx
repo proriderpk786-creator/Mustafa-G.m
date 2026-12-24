@@ -106,6 +106,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
     commission_deduction_mode: settings.commission_deduction_mode || 'on_accept',
     monthly_commission_pct: settings.monthly_commission_pct || '10',
     monthly_escrow_mode: settings.monthly_escrow_mode || 'per_duty_release',
+    monthly_wallet_rule: settings.monthly_wallet_rule || 'passenger_advance',
     monthly_request_expiry_hours: settings.monthly_request_expiry_hours || '24',
     require_driver_proximity_for_arrived: settings.require_driver_proximity_for_arrived || '0',
     min_lock_economy:
@@ -179,6 +180,7 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
       commission_deduction_mode: settings.commission_deduction_mode || prev.commission_deduction_mode || 'on_accept',
       monthly_commission_pct: settings.monthly_commission_pct || prev.monthly_commission_pct || '10',
       monthly_escrow_mode: settings.monthly_escrow_mode || prev.monthly_escrow_mode || 'per_duty_release',
+      monthly_wallet_rule: settings.monthly_wallet_rule || prev.monthly_wallet_rule || 'passenger_advance',
       monthly_request_expiry_hours:
         settings.monthly_request_expiry_hours || prev.monthly_request_expiry_hours || '24',
       require_driver_proximity_for_arrived:
@@ -1319,6 +1321,28 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   >
                     <option value="per_duty_release">{tr(lang, 'Per-Duty Daily Release (Escrow Hold)', 'روزانہ ڈیوٹی تصدیق پر ادائیگی (ایسکرو)')}</option>
                     <option value="manual_admin">{tr(lang, 'Admin Manual Release', 'ایڈمن دستی ریلیز')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">
+                    {tr(lang, 'Commission Wallet Unlock Rule', 'نمبر کھولنے کی کمیشن پالیسی')}
+                  </label>
+                  <select
+                    value={localSettings.monthly_wallet_rule || 'passenger_advance'}
+                    onChange={(e) =>
+                      setLocalSettings((s) => ({ ...s, monthly_wallet_rule: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDD5C1] bg-white font-semibold text-xs"
+                  >
+                    <option value="passenger_advance">
+                      {tr(lang, 'Passenger Advance Commission (Recommended)', 'مسافر ایڈوانس کمیشن (بہترین)')}
+                    </option>
+                    <option value="driver_wallet">
+                      {tr(lang, 'Driver Commission Wallet Check', 'ڈرائیور کمیشن والیٹ شرط')}
+                    </option>
+                    <option value="both">
+                      {tr(lang, 'Both (Passenger Advance + Driver Wallet)', 'دونوں (مسافر ایڈوانس + ڈرائیور والیٹ)')}
+                    </option>
                   </select>
                 </div>
                 <div>

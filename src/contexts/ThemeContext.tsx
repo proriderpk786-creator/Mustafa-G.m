@@ -937,6 +937,7 @@ export const ThemeProvider: React.FC<{
       authShowGoogle: raw.authShowGoogle !== false,
       authShowEmail: raw.authShowEmail !== false,
       authShowPhoneOtp: raw.authShowPhoneOtp !== false,
+      authRequirePhoneAndWhatsapp: Boolean(raw.authRequirePhoneAndWhatsapp),
       authShowFacebookComingSoon: Boolean(raw.authShowFacebookComingSoon),
       authShowComingSoonFooter: Boolean(raw.authShowComingSoonFooter),
       authShowHeroBannerText: Boolean(raw.authShowHeroBannerText),

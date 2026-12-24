@@ -14,6 +14,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   authShowGoogle: true,
   authShowEmail: true,
   authShowPhoneOtp: true,
+  authRequirePhoneAndWhatsapp: false,
   authShowFacebookComingSoon: false,
   authShowComingSoonFooter: false,
   authShowHeroBannerText: false,

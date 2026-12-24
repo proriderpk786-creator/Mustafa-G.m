@@ -10,6 +10,7 @@ import {
   resolveMarkerHeadingDeg,
 } from '../utils/mapVehicleSvg';
 import { fetchRoadRoute } from '../utils/roadRoute';
+import { extractRealPhone } from '../utils/phonePrivacy';
 import {
   PAKISTAN_ARTERIAL_CORRIDORS,
   PAKISTAN_EXPRESS_AREA_LABELS,
@@ -1117,15 +1118,17 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
           statusPillHtml = `<div style="margin-bottom:3px;background:#d8f328;color:#0d0d10;border:1px solid #84cc16;border-radius:9999px;padding:2px 7px;font-size:9.5px;font-weight:900;white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,0.25);">${escapeHtml(offerAmt)}${shortName}</div>`;
         }
 
+        const isOffline = Boolean(pm.isOffline);
+        const dotColor = isOffline ? '#9ca3af' : pm.isBusy ? '#f59e0b' : '#34d399';
         const adminBadgeHtml = isAdmin
-          ? `<span style="margin-top:2px;background:rgba(13,13,16,0.92);color:#f4c430;border:1px solid rgba(244,196,48,0.55);border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${escapeHtml(formatLeafletPartnerBadge(pm, partnerDisplayMode))}</span>`
+          ? `<span style="margin-top:2px;display:inline-flex;align-items:center;gap:4px;background:${isOffline ? 'rgba(24,24,27,0.88)' : 'rgba(13,13,16,0.92)'};color:${isOffline ? '#d4d4d8' : '#f4c430'};border:1px solid ${isOffline ? 'rgba(161,161,170,0.55)' : 'rgba(244,196,48,0.55)'};border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);"><span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};display:inline-block;"></span>${escapeHtml(formatLeafletPartnerBadge(pm, partnerDisplayMode))}</span>`
           : '';
 
         const pIcon = L.divIcon({
           className: 'custom-div-icon',
-          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:${isAdmin ? 'pointer' : 'default'};">
+          html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:${isAdmin ? 'pointer' : 'default'};${isOffline ? 'opacity:0.75;' : ''}">
             ${statusPillHtml}
-            <div style="transform:rotate(${headingDeg}deg);transition:transform 0.4s ease;">${vehicleSvg}</div>
+            <div style="transform:rotate(${headingDeg}deg);transition:transform 0.4s ease;${isOffline ? 'filter:grayscale(85%);' : ''}">${vehicleSvg}</div>
             ${adminBadgeHtml}
           </div>`,
           iconSize: [0, 0],
@@ -1133,15 +1136,17 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         });
         const marker = L.marker([pm.lat, pm.lng], {
           icon: pIcon,
-          zIndexOffset: dispatchState === 'offer' ? 640 : dispatchState === 'calling' || dispatchState === 'viewing' ? 610 : 400,
+          zIndexOffset: dispatchState === 'offer' ? 640 : dispatchState === 'calling' || dispatchState === 'viewing' ? 610 : isOffline ? 220 : 400,
         }).addTo(layerGroup);
         if (isAdmin) {
           marker.on('click', () => {
             onPartnerSelectRef.current?.(pm);
           });
           if (!onPartnerSelectRef.current) {
+            const safePhone = extractRealPhone(pm.phone);
+            const safeWa = extractRealPhone(pm.whatsapp);
             marker.bindPopup(
-              `<b>${escapeHtml(pm.name || 'Pro Partner')}</b><br/>${escapeHtml(pm.vehicle || pm.vehicleName || '')}${pm.phone ? `<br/>${escapeHtml(pm.phone)}` : ''}`
+              `<b>${escapeHtml(pm.name || 'Pro Partner')}</b><br/>${escapeHtml(pm.vehicle || pm.vehicleName || '')}${safePhone ? `<br/>📞 ${escapeHtml(safePhone)}` : ''}${safeWa ? `<br/>WhatsApp: ${escapeHtml(safeWa)}` : ''}`
             );
           }
         }

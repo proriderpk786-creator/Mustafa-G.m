@@ -876,6 +876,7 @@ service cloud.firestore {
         && isValidAvailableRide(incoming(), rideId)
         && incoming().passengerId == request.auth.uid
         && incoming().status in ['searching', 'negotiating']
+        && (!('passengerPhone' in incoming()) || incoming().passengerPhone == null || incoming().passengerPhone == '')
         && (!('partnerId' in incoming()) || incoming().partnerId == null)
         && incoming().updatedAt == request.time;
       allow update: if isValidId(rideId)
@@ -893,10 +894,14 @@ service cloud.firestore {
               (
                 existing().passengerId == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status', 'agreedFarePkr', 'proposedFarePkr',
+                  'status', 'agreedFarePkr', 'proposedFarePkr', 'passengerPhone',
                   'partnerId', 'partnerName', 'partnerPhone', 'partnerVehicleName', 'partnerVehicleNumber', 'partnerSelfieUrl',
                   'paymentStatus', 'updatedAt'
                 ])
+                && (
+                  !incoming().diff(existing()).affectedKeys().hasAny(['passengerPhone'])
+                  || ('partnerId' in incoming() && incoming().partnerId != null)
+                )
               ) ||
               (
                 existing().status in ['searching', 'negotiating']

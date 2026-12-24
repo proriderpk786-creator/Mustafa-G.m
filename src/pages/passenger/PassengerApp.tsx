@@ -33,6 +33,8 @@ import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../
 import { DrawerBellPicker, DrawerSubPageContent, type DrawerPageId } from '../../components/DrawerSubScreens';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
+import { MandatoryContactModal } from '../../components/MandatoryContactModal';
+import { hasValidContactNumbers } from '../../utils/phonePrivacy';
 import { useLiveRoadDistance } from '../../hooks/useLiveRoadDistance';
 import {
   computeVoiceEstimate,
@@ -3373,6 +3375,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 config={config}
                 bookings={safeBookings}
                 passengerName={effectiveUser.full_name}
+                walletBalancePkr={wallet.balancePkr}
+                onlineDriversCount={Object.keys(onlinePartnersMap || {}).length}
                 initialTab={bookingsSubTab}
                 livePartnerLocations={mergedLivePartnerLocations}
                 passengerLiveLocation={passengerLiveLocation}
@@ -3941,6 +3945,19 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           </div>
         </div>
       )}
+
+      {Boolean(uiControls.authRequirePhoneAndWhatsapp) &&
+        Boolean(user) &&
+        !hasValidContactNumbers(user) && (
+          <MandatoryContactModal
+            user={user!}
+            role="passenger"
+            lang={lang}
+            dark={isDark}
+            onSaved={(updated) => setUser(updated)}
+            onLogout={handleLogout}
+          />
+        )}
     </div>
   );
 };
