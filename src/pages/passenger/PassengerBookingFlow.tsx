@@ -78,6 +78,7 @@ import { StreetMap } from '../../components/StreetMap';
 import { LookingForCaptainFullScreenView } from './LookingForCaptainFullScreenView';
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { isValidPakistanMapPoint } from '../../utils/pakistanGeo';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trDay, trService } from '../../i18n/translations';
@@ -315,7 +316,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       const persisted = readPersistedPassengerFlow();
       const step = persisted?.currentStep;
       if (typeof step === 'number' && step >= 1 && step <= 6) {
-        if (step >= 3 && (!persisted?.dropoff || !Number.isFinite(persisted.dropoff.lat))) {
+        if (step >= 3 && !isValidPakistanMapPoint(persisted?.dropoff)) {
           return 2;
         }
         return step as BookingStep;
@@ -329,11 +330,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     try {
       if (!sessionStorage.getItem('pr_initial_service')) {
         const persisted = readPersistedPassengerFlow();
-        if (
-          persisted?.pickup &&
-          Number.isFinite(persisted.pickup.lat) &&
-          Number.isFinite(persisted.pickup.lng)
-        ) {
+        if (persisted?.pickup && isValidPakistanMapPoint(persisted.pickup)) {
           return persisted.pickup;
         }
       }
@@ -350,11 +347,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     try {
       if (!sessionStorage.getItem('pr_initial_service')) {
         const persisted = readPersistedPassengerFlow();
-        if (
-          persisted?.dropoff &&
-          Number.isFinite(persisted.dropoff.lat) &&
-          Number.isFinite(persisted.dropoff.lng)
-        ) {
+        if (persisted?.dropoff && isValidPakistanMapPoint(persisted.dropoff)) {
           return persisted.dropoff;
         }
       }
@@ -472,8 +465,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         bookingMode,
         serviceType,
         currentStep: stepToPersist,
-        pickup,
-        dropoff,
+        pickup: isValidPakistanMapPoint(pickup) ? pickup : null,
+        dropoff: isValidPakistanMapPoint(dropoff) ? dropoff : null,
         pickupTime,
         dropoffTime,
         selectedPackageDays,
@@ -783,6 +776,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const onVoicePrepare = (ev: Event) => {
       const draft = (ev as CustomEvent<VoicePreparedRideDraft>).detail;
       if (!draft) return;
+      if (!isValidPakistanMapPoint(draft.pickup) || !isValidPakistanMapPoint(draft.dropoff)) return;
       userTouchedPickupRef.current = true;
       userTouchedDropoffRef.current = true;
       setViewActiveTripTab(false);
@@ -5189,14 +5183,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     {liveStage === 'pending'
                       ? tr(
                           lang,
-                          `Your ${trService(lang, liveConfirmed?.service_type || serviceType)} booking stays open in My Rides for ${monthlyExpiryHours} hours. Any Captains who accept are routed with full ride & vehicle details to the Admin Panel—once Admin confirms your Captain, your ride begins.`,
-                          `آپ کی ${trService(lang, liveConfirmed?.service_type || serviceType)} بُکنگ ${monthlyExpiryHours} گھنٹے تک رائیڈز میں سرچنگ پر رہے گی۔ جتنے بھی کیپٹن اسے قبول کریں گے، ان کی اور رائیڈ کی مکمل تفصیل ایڈمن پینل پر جائے گی اور ایڈمن کے کنفرم کرنے کے بعد رائیڈ شروع ہو گی۔`
+                          `Your ${trService(lang, liveConfirmed?.service_type || serviceType)} booking stays open in My Rides for ${monthlyExpiryHours} hours. As soon as a Captain accepts or sends a fare offer, just tap Confirm Captain in My Rides — your ride locks immediately and the 22/26-day schedule calendar opens for both of you.`,
+                          `آپ کی ${trService(lang, liveConfirmed?.service_type || serviceType)} بُکنگ ${monthlyExpiryHours} گھنٹے تک رائیڈز میں کھلی رہے گی۔ جونہی کوئی کیپٹن قبول کرے یا آفر بھیجے، آپ رائیڈز میں جا کر صرف "کیپٹن کنفرم کریں" پر کلک کریں — رائیڈ فوراً کنفرم ہو کر آپ دونوں کا کیلنڈر کھل جائے گا۔`
                         )
                       : liveStage === 'active'
                       ? tr(
                           lang,
-                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} has been confirmed by Admin for your ride.` : 'A verified Pro Partner has confirmed your ride.'} Open Active rides to track live arrival.`,
-                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} کو ایڈمن نے آپ کی رائیڈ کے لیے کنفرم کر دیا ہے۔` : 'تصدیق شدہ پرو پارٹنر آپ کی رائیڈ کے لیے کنفرم ہو چکا ہے۔'} لائیو ٹریکنگ کے لیے ایکٹیو رائیڈز کھولیں۔`
+                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} is confirmed for your ride.` : 'A verified Pro Partner is confirmed for your ride.'} Open Active rides to view your schedule calendar or track live arrival.`,
+                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} آپ کی رائیڈ کے لیے کنفرم ہو چکے ہیں۔` : 'تصدیق شدہ پرو پارٹنر آپ کی رائیڈ کے لیے کنفرم ہو چکا ہے۔'} کیلنڈر یا لائیو ٹریکنگ کے لیے ایکٹیو رائیڈز کھولیں۔`
                         )
                       : liveStage === 'cancelled'
                       ? tr(

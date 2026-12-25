@@ -110,7 +110,12 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
         const guardKey = `pr_chunk_reload_${moduleKey}`;
         if (!sessionStorage.getItem(guardKey)) {
           sessionStorage.setItem(guardKey, '1');
-          window.location.reload();
+          const applyUpdate = (window as any).__prApplyAppUpdate;
+          if (typeof applyUpdate === 'function') {
+            void applyUpdate(`chunk-${moduleKey}`);
+          } else {
+            window.location.reload();
+          }
           return new Promise<{ default: T }>(() => {});
         }
       } catch {

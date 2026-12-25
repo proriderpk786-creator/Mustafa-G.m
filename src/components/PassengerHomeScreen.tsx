@@ -72,6 +72,7 @@ import { useToast } from '../contexts/ToastContext';
 import { apiRequest } from '../utils/api';
 import { extractShortAreaName } from '../utils/bookingExpiry';
 import { useInAppBackHandler } from '../utils/inAppHistory';
+import { isInsidePakistanCoords, isValidPakistanMapPoint } from '../utils/pakistanGeo';
 import { fetchRoadRoute } from '../utils/roadRoute';
 import {
   calculateGoNowEstimate,
@@ -327,9 +328,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     () => fleetCategories[0]?.id || 'fleet-economy'
   );
   const [pickup, setPickup] = useState<MapPoint | null>(
-    initialPickup && !isPlaceholderFaizabad(initialPickup) ? initialPickup : null
+    initialPickup && !isPlaceholderFaizabad(initialPickup) && isValidPakistanMapPoint(initialPickup)
+      ? initialPickup
+      : null
   );
-  const [dropoff, setDropoff] = useState<MapPoint | null>(initialDropoff);
+  const [dropoff, setDropoff] = useState<MapPoint | null>(
+    initialDropoff && isValidPakistanMapPoint(initialDropoff) ? initialDropoff : null
+  );
   const [routeResult, setRouteResult] = useState<RouteResult | null>(null);
   const [locating, setLocating] = useState<boolean>(false);
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
@@ -443,7 +448,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     const seenPlaces = new Set<string>();
     const addPlace = (label?: string, lat?: number, lng?: number, subLabel?: string, badge?: string) => {
       const clean = (label || '').trim();
-      if (!clean || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+      if (!clean || !isInsidePakistanCoords(lat, lng)) return;
       const key = clean.toLowerCase().slice(0, 64);
       if (seenPlaces.has(key)) return;
       seenPlaces.add(key);
@@ -507,10 +512,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       if (
         b.pickup_address &&
         b.dropoff_address &&
-        Number.isFinite(Number(b.pickup_lat)) &&
-        Number.isFinite(Number(b.pickup_lng)) &&
-        Number.isFinite(Number(b.dropoff_lat)) &&
-        Number.isFinite(Number(b.dropoff_lng))
+        isInsidePakistanCoords(b.pickup_lat, b.pickup_lng) &&
+        isInsidePakistanCoords(b.dropoff_lat, b.dropoff_lng)
       ) {
         const tripKey = `${b.pickup_address.toLowerCase().trim()}__${b.dropoff_address.toLowerCase().trim()}`;
         if (!seenTrips.has(tripKey) && tripShortcuts.length < 6) {
@@ -677,7 +680,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
       const raw = localStorage.getItem('pr_passenger_saved_places');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const pkSaved = parsed.filter((p: any) => isInsidePakistanCoords(p?.lat, p?.lng));
+          if (pkSaved.length > 0) return pkSaved;
+        }
       }
     } catch {
       // ignore storage failure
@@ -1227,8 +1233,11 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         }>(
           `/api/map/search?q=${encodeURIComponent(norm)}&lat=${anchor.lat}&lng=${anchor.lng}`
         );
-        const top = Array.isArray(res?.results) && res.results.length > 0 ? res.results[0] : null;
-        if (top && Number.isFinite(top.lat) && Number.isFinite(top.lng)) {
+        const pkResults = (Array.isArray(res?.results) ? res.results : []).filter((r) =>
+          isInsidePakistanCoords(r.lat, r.lng)
+        );
+        const top = pkResults.length > 0 ? pkResults[0] : null;
+        if (top && isInsidePakistanCoords(top.lat, top.lng)) {
           return {
             label: sanitizePakistanAreaLabel(top.label),
             lat: Number(top.lat),
@@ -1411,8 +1420,11 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           }>(
             `/api/map/search?q=${encodeURIComponent(spoken)}&lat=${searchPinCoords[0]}&lng=${searchPinCoords[1]}`
           );
-          const top = Array.isArray(res?.results) && res.results.length > 0 ? res.results[0] : null;
-          if (top && Number.isFinite(top.lat) && Number.isFinite(top.lng)) {
+          const pkResults = (Array.isArray(res?.results) ? res.results : []).filter((r) =>
+            isInsidePakistanCoords(r.lat, r.lng)
+          );
+          const top = pkResults.length > 0 ? pkResults[0] : null;
+          if (top && isInsidePakistanCoords(top.lat, top.lng)) {
             const pt: MapPoint = { label: top.label, lat: top.lat, lng: top.lng };
             setSearchPinCoords([pt.lat, pt.lng]);
             setSearchPinLabel(pt.label);
@@ -1761,6 +1773,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
   const launchDestinationDirectly = useCallback(
     (dest: MapPoint) => {
+      if (!isValidPakistanMapPoint(dest)) return;
       userManuallyPickedPickupRef.current = true;
       const readyPickup =
         pickup ||
@@ -1848,8 +1861,11 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           }>(
             `/api/map/search?q=${encodeURIComponent(spoken)}&lat=${originLat}&lng=${originLng}`
           );
-          const top = Array.isArray(res?.results) && res.results.length > 0 ? res.results[0] : null;
-          if (top && Number.isFinite(top.lat) && Number.isFinite(top.lng)) {
+          const pkResults = (Array.isArray(res?.results) ? res.results : []).filter((r) =>
+            isInsidePakistanCoords(r.lat, r.lng)
+          );
+          const top = pkResults.length > 0 ? pkResults[0] : null;
+          if (top && isInsidePakistanCoords(top.lat, top.lng)) {
             setClassicMicFeedback(null);
             launchDestinationDirectly({ label: top.label, lat: top.lat, lng: top.lng });
             return;
@@ -1934,7 +1950,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     for (const b of [...(Array.isArray(passengerBookings) ? passengerBookings : [])].sort((a, b2) =>
       String(b2.created_at || '').localeCompare(String(a.created_at || ''))
     )) {
-      if (!b?.dropoff_address || !Number.isFinite(Number(b.dropoff_lat)) || !Number.isFinite(Number(b.dropoff_lng))) {
+      if (!b?.dropoff_address || !isInsidePakistanCoords(b.dropoff_lat, b.dropoff_lng)) {
         continue;
       }
       const short = extractShortAreaName(b.dropoff_address, '', lang) || b.dropoff_address.split(',')[0].trim();
@@ -2024,7 +2040,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             controlsLayout="side-rail"
             sideRailClass="left-3 top-[28%] -translate-y-1/2"
             onMapPick={async (lat, lng) => {
-              if (fullSearchStep) return;
+              if (fullSearchStep || !isInsidePakistanCoords(lat, lng)) return;
               const instant = getInstantPakistanAreaLabel(lat, lng);
               setDropoff({ label: instant, lat, lng });
               setVehicleStripOpen(true);
@@ -2957,6 +2973,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           };
 
           const moveProLiteToConfirm = (confirmedDropoff: MapPoint) => {
+            if (!isValidPakistanMapPoint(confirmedDropoff)) return;
             setDropoff(confirmedDropoff);
             setProLiteDropoffDraft(confirmedDropoff);
             setLiteSearchFocused(false);
@@ -3511,6 +3528,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       : undefined
                   }
                   onMapPick={async (lat, lng) => {
+                    if (!isInsidePakistanCoords(lat, lng)) return;
                     const instant = getInstantPakistanAreaLabel(lat, lng);
                     const picked: MapPoint = { label: instant, lat, lng };
                     if (liteMapTarget === 'pickup') {
@@ -5150,6 +5168,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 expressRailPositionClass="right-3 bottom-[13.75rem]"
                 lang={lang}
                 onMapPick={async (lat, lng) => {
+                  if (!isInsidePakistanCoords(lat, lng)) return;
                   const instant = getInstantPakistanAreaLabel(lat, lng);
                   setDropoff({ label: instant, lat, lng });
                   setCourierMode(false);

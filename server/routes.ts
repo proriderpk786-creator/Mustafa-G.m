@@ -1538,6 +1538,14 @@ export function registerAppRoutes(app: Express) {
     const apiKey = resolveServerMapsKey();
     let results: Array<{ id: string; label: string; lat: number; lng: number }> = [];
 
+    const isInsidePakistan = (lat: number, lng: number) =>
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= 23.5 &&
+      lat <= 37.3 &&
+      lng >= 60.8 &&
+      lng <= 77.6;
+
     // 1. Try Google Places API if key exists and billing is not in cooldown
     if (apiKey && Date.now() > googleGeocodeDeniedUntil) {
       try {
@@ -1574,7 +1582,7 @@ export function registerAppRoutes(app: Express) {
             label: item.formattedAddress || item.displayName?.text || q,
             lat: Number(item.location?.latitude),
             lng: Number(item.location?.longitude),
-          })).filter((x: any) => Number.isFinite(x.lat) && Number.isFinite(x.lng));
+          })).filter((x: any) => isInsidePakistan(x.lat, x.lng));
         }
       } catch {
         // Fall through
@@ -1602,7 +1610,7 @@ export function registerAppRoutes(app: Express) {
             label: String(item.display_name || '').split(',').slice(0, 4).join(',').trim() || q,
             lat: Number(item.lat),
             lng: Number(item.lon),
-          })).filter((x: any) => Number.isFinite(x.lat) && Number.isFinite(x.lng));
+          })).filter((x: any) => isInsidePakistan(x.lat, x.lng));
         }
       } catch {
         // Fall through
@@ -4168,50 +4176,147 @@ export function registerAppRoutes(app: Express) {
     }
 
     const partnerUser = db
-      .prepare(`SELECT u.full_name, pp.vehicle_name, pp.vehicle_number FROM users u LEFT JOIN partner_profiles pp ON pp.user_id = u.id WHERE u.id = ?`)
+      .prepare(`SELECT u.full_name, u.phone, pp.vehicle_name, pp.vehicle_number, pp.current_lat, pp.current_lng FROM users u LEFT JOIN partner_profiles pp ON pp.user_id = u.id WHERE u.id = ?`)
       .get(appRow.partner_id) as any;
 
+    const chosenFare = Math.max(1, Math.round(Number(appRow.proposed_fare_pkr || booking.proposed_fare_pkr || 0)));
+    const fleet = db
+      .prepare('SELECT commission_pct, commission_enabled FROM fleet_categories WHERE id = ?')
+      .get(booking.vehicle_category_id) as any;
+    const commissionPct =
+      booking.booking_mode === 'schedule'
+        ? resolveMonthlyCommissionRate()
+        : resolveCommissionRate(Number(fleet?.commission_pct || 0), fleet?.commission_enabled);
+    const commissionPkr = Math.round((chosenFare * commissionPct) / 100);
+    const rawDriverLat = Number(partnerUser?.current_lat);
+    const rawDriverLng = Number(partnerUser?.current_lng);
+    const hasValidDriverLoc =
+      Number.isFinite(rawDriverLat) &&
+      Number.isFinite(rawDriverLng) &&
+      rawDriverLat >= 23.5 &&
+      rawDriverLat <= 37.3 &&
+      rawDriverLng >= 60.8 &&
+      rawDriverLng <= 77.6;
+    const driverLat = hasValidDriverLoc ? rawDriverLat : null;
+    const driverLng = hasValidDriverLoc ? rawDriverLng : null;
+
+    let updatedChanges = 0;
     db.transaction(() => {
-      db.prepare(`
-        UPDATE booking_applications
-        SET note = TRIM(REPLACE(COALESCE(note, ''), '[PASSENGER_SELECTED]', '')),
-            updated_at = datetime('now')
-        WHERE booking_id = ? AND id != ?
-      `).run(bookingId, appRow.id);
+      const upd = db
+        .prepare(
+          `UPDATE bookings
+           SET partner_id = ?, agreed_fare_pkr = ?, total_bill_pkr = ?, commission_pct = ?, commission_pkr = ?,
+               advance_commission_pkr = CASE WHEN booking_mode = 'schedule' THEN ? ELSE advance_commission_pkr END,
+               monthly_wallet_rule = CASE WHEN booking_mode = 'schedule' THEN ? ELSE monthly_wallet_rule END,
+               partner_lat = COALESCE(?, partner_lat), partner_lng = COALESCE(?, partner_lng),
+               chained_partner_id = NULL, chained_after_booking_id = NULL, chained_score = NULL, chained_assigned_at = NULL,
+               status = 'confirmed', confirmed_at = datetime('now'), updated_at = datetime('now')
+           WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL`
+        )
+        .run(
+          appRow.partner_id,
+          chosenFare,
+          chosenFare,
+          commissionPct,
+          commissionPkr,
+          commissionPkr,
+          resolveMonthlyWalletRule(),
+          driverLat,
+          driverLng,
+          bookingId
+        );
+      updatedChanges = upd.changes;
+      if (updatedChanges !== 1) return;
 
       const cleanPrevNote = String(appRow.note || '').replace(/\[PASSENGER_SELECTED\]/g, '').trim();
-      const updatedNote = cleanPrevNote ? `[PASSENGER_SELECTED] ${cleanPrevNote}` : '[PASSENGER_SELECTED] Passenger preferred captain';
+      const updatedNote = cleanPrevNote ? `[PASSENGER_SELECTED] ${cleanPrevNote}` : '[PASSENGER_SELECTED] Confirmed by passenger';
       db.prepare(`
         UPDATE booking_applications
-        SET note = ?, updated_at = datetime('now')
+        SET status = 'approved', note = ?, reviewed_at = datetime('now'), updated_at = datetime('now')
         WHERE id = ?
       `).run(updatedNote.slice(0, 240), appRow.id);
+      db.prepare(`
+        UPDATE booking_applications
+        SET status = 'rejected', reviewed_at = datetime('now'), updated_at = datetime('now')
+        WHERE booking_id = ? AND id != ? AND status = 'pending'
+      `).run(bookingId, appRow.id);
+      db.prepare(`
+        UPDATE booking_offers
+        SET status = 'accepted'
+        WHERE booking_id = ? AND partner_id = ? AND status = 'pending'
+      `).run(bookingId, appRow.partner_id);
+      db.prepare(`
+        UPDATE booking_offers
+        SET status = 'rejected'
+        WHERE booking_id = ? AND partner_id != ? AND status = 'pending'
+      `).run(bookingId, appRow.partner_id);
     })();
 
-    const chosenFare = Number(appRow.proposed_fare_pkr || booking.proposed_fare_pkr || 0);
+    if (updatedChanges !== 1) {
+      res.status(409).json({ error: 'This booking was already confirmed by another driver.' });
+      return;
+    }
+
+    if (booking.booking_mode === 'schedule') {
+      syncMonthlyContactUnlock(bookingId);
+      emitToUser(appRow.partner_id, 'partner', 'booking:monthly_approved', {
+        bookingId,
+        agreedFarePkr: chosenFare,
+        pickupAddress: booking.pickup_address,
+        dropoffAddress: booking.dropoff_address,
+      });
+      void sendPushToUser(appRow.partner_id, 'partner', {
+        title: `🎉 ماہانہ رائیڈ کنفرم ہو گئی! (${bookingId})`,
+        body: `${booking.pickup_address} → ${booking.dropoff_address} · Rs. ${chosenFare.toLocaleString()} — اب دونوں کا کیلنڈر کھل گیا ہے!`,
+        url: '/?portal=partner&tab=trips&subtab=schedule',
+        bookingId,
+        urgent: true,
+        playSound: true,
+      });
+    }
+
+    cancelRideDispatch(bookingId, appRow.partner_id);
+    refreshPartnerBusyState(appRow.partner_id);
+
     notifyAdmins(
-      'Passenger Captain Selection',
-      `Passenger Selected Captain for ${bookingId}`,
-      `Passenger chose ${partnerUser?.full_name || 'Pro Partner'} (${partnerUser?.vehicle_name || 'Registered Vehicle'} • ${partnerUser?.vehicle_number || '-'}) at Rs. ${chosenFare.toLocaleString()}. Approve & Assign in Admin Bookings to finalize.`,
+      'Monthly Booking Confirmed',
+      `Monthly Booking ${bookingId} Confirmed Directly`,
+      `Passenger directly confirmed ${partnerUser?.full_name || 'Pro Partner'} (${partnerUser?.vehicle_name || 'Registered Vehicle'} • ${partnerUser?.vehicle_number || '-'}) at Rs. ${chosenFare.toLocaleString()}.`,
       bookingId
     );
     createNotification(
       appRow.partner_id,
       'partner',
+      'Booking Confirmations',
+      `Monthly Ride Confirmed (${bookingId})`,
+      `Passenger confirmed you at Rs. ${chosenFare.toLocaleString()}. Your 22/26-day schedule calendar is now active!`,
+      bookingId
+    );
+    createNotification(
+      booking.passenger_id,
+      'passenger',
       'Booking Updates',
-      `Passenger Selected You (${bookingId})`,
-      `Passenger selected your profile for Monthly ride ${bookingId} at Rs. ${chosenFare.toLocaleString()}. Admin is completing final confirmation.`,
+      `Monthly Ride Confirmed (${bookingId})`,
+      `${partnerUser?.full_name || 'Your Pro Partner'} is confirmed at Rs. ${chosenFare.toLocaleString()}. Open Active Rides to view your calendar.`,
       bookingId
     );
 
-    emitToRole('admin', 'booking:application', {
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', {
       bookingId,
+      status: 'confirmed',
+      partnerId: appRow.partner_id,
+      ...(driverLat !== null && driverLng !== null ? { partnerLat: driverLat, partnerLng: driverLng } : {}),
+    });
+    emitToUser(appRow.partner_id, 'partner', 'booking:updated', { bookingId, status: 'confirmed', partnerBusy: true });
+    emitToRole('partner', 'booking:updated', { bookingId, status: 'confirmed', partnerId: appRow.partner_id, taken: true });
+    emitToRole('admin', 'booking:updated', { bookingId, status: 'confirmed' });
+    res.json({
+      selected: true,
+      confirmed: true,
       applicationId: appRow.id,
       partnerId: appRow.partner_id,
-      passengerSelected: true,
+      agreedFarePkr: chosenFare,
     });
-    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId, status: booking.status });
-    res.json({ selected: true, applicationId: appRow.id, partnerId: appRow.partner_id });
   });
 
   app.post('/api/passenger/bookings/:id/reject-offer', requireRole('passenger'), (req: AuthedRequest, res: Response) => {
@@ -5950,7 +6055,8 @@ export function registerAppRoutes(app: Express) {
 
     // =========================================================================
     // CASE B: MONTHLY BOOKING (schedule: Pick & Drop, Ride Share, Fuel Share)
-    //         -> Submit Partner Application to Admin (NO direct confirmation!)
+    //         -> Direct 2-click alignment: save application (for Admin oversight)
+    //            AND create a live pending offer so Passenger confirms directly!
     // =========================================================================
     const minMonthlyWallet = Math.max(0, Number(getSetting('min_monthly_partner_wallet_pkr', '0')));
     if (minMonthlyWallet > 0 && availableBalancePkr < minMonthlyWallet) {
@@ -5971,8 +6077,9 @@ export function registerAppRoutes(app: Express) {
       res.json({
         confirmed: false,
         applied: true,
+        offerSent: true,
         alreadyApplied: true,
-        awaitingAdminApproval: true,
+        awaitingPassengerConfirmation: true,
         applicationId: existingApp.id,
       });
       return;
@@ -5988,21 +6095,41 @@ export function registerAppRoutes(app: Express) {
         : null;
 
     const applicationId = existingApp?.id || genId('APP');
+    const offerId = genId('OFR');
     const appNote = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 240) : '';
 
-    if (existingApp) {
+    db.transaction(() => {
+      if (existingApp) {
+        db.prepare(`
+          UPDATE booking_applications
+          SET status = 'pending', note = ?, proposed_fare_pkr = ?, distance_to_pickup_km = ?, wallet_balance_snapshot_pkr = ?, reviewed_at = NULL, updated_at = datetime('now')
+          WHERE id = ?
+        `).run(appNote, agreed, distToPickup, availableBalancePkr, applicationId);
+      } else {
+        db.prepare(`
+          INSERT INTO booking_applications (
+            id, booking_id, partner_id, status, note, proposed_fare_pkr, distance_to_pickup_km, wallet_balance_snapshot_pkr
+          ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+        `).run(applicationId, booking.id, req.auth!.sub, appNote, agreed, distToPickup, availableBalancePkr);
+      }
+
       db.prepare(`
-        UPDATE booking_applications
-        SET status = 'pending', note = ?, proposed_fare_pkr = ?, distance_to_pickup_km = ?, wallet_balance_snapshot_pkr = ?, reviewed_at = NULL, updated_at = datetime('now')
-        WHERE id = ?
-      `).run(appNote, agreed, distToPickup, availableBalancePkr, applicationId);
-    } else {
+        UPDATE booking_offers
+        SET status = 'rejected'
+        WHERE booking_id = ? AND partner_id = ? AND status = 'pending'
+      `).run(booking.id, req.auth!.sub);
+
       db.prepare(`
-        INSERT INTO booking_applications (
-          id, booking_id, partner_id, status, note, proposed_fare_pkr, distance_to_pickup_km, wallet_balance_snapshot_pkr
-        ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
-      `).run(applicationId, booking.id, req.auth!.sub, appNote, agreed, distToPickup, availableBalancePkr);
-    }
+        INSERT INTO booking_offers (id, booking_id, partner_id, sender_role, amount_pkr, message, status)
+        VALUES (?, ?, ?, 'partner', ?, ?, 'pending')
+      `).run(offerId, booking.id, req.auth!.sub, agreed, appNote || `Accepted monthly fare: Rs. ${agreed.toLocaleString()}`);
+
+      db.prepare(`
+        UPDATE bookings
+        SET status = 'negotiating', updated_at = datetime('now')
+        WHERE id = ? AND status IN ('searching', 'negotiating') AND partner_id IS NULL
+      `).run(booking.id);
+    })();
 
     const totalApps = (
       db.prepare(`SELECT COUNT(*) as c FROM booking_applications WHERE booking_id = ? AND status = 'pending'`).get(booking.id) as { c: number }
@@ -6011,19 +6138,20 @@ export function registerAppRoutes(app: Express) {
     notifyAdmins(
       'Monthly Application',
       `Monthly Partner Request: ${booking.id}`,
-      `Driver ${partnerUser?.full_name || 'Pro Partner'} | Phone: ${partnerUser?.phone || 'N/A'} | Vehicle: ${profile.vehicle_name || fleet?.name || 'Registered'} (${profile.vehicle_number || '-'}) | Wallet: Rs. ${availableBalancePkr.toLocaleString()} applied for Monthly ${booking.service_type.replaceAll('_', ' ')} (${totalApps} applicant${totalApps === 1 ? '' : 's'}). Review & Approve in Admin Bookings.`,
+      `Driver ${partnerUser?.full_name || 'Pro Partner'} | Phone: ${partnerUser?.phone || 'N/A'} | Vehicle: ${profile.vehicle_name || fleet?.name || 'Registered'} (${profile.vehicle_number || '-'}) | Wallet: Rs. ${availableBalancePkr.toLocaleString()} applied for Monthly ${booking.service_type.replaceAll('_', ' ')} (${totalApps} applicant${totalApps === 1 ? '' : 's'}). Passenger can confirm directly (Admin may monitor/override anytime).`,
       booking.id
     );
 
     createNotification(
       booking.passenger_id,
       'passenger',
-      'Booking Updates',
-      `Pro Partner Applied (${booking.id})`,
-      `A verified Pro Partner applied for your monthly ${booking.service_type.replaceAll('_', ' ')} request. Admin is finalizing your driver assignment.`,
+      'Driver Offers',
+      `Captain Accepted Monthly Ride (${booking.id})`,
+      `${partnerUser?.full_name || 'A verified Pro Partner'} (${profile.vehicle_name || 'Verified Vehicle'}) accepted your monthly fare of Rs. ${agreed.toLocaleString()}. Tap Confirm Captain in My Rides to start immediately!`,
       booking.id
     );
 
+    emitToUser(booking.passenger_id, 'passenger', 'booking:offer', { bookingId: booking.id, offerId, amountPkr: agreed });
     emitToRole('admin', 'booking:application', {
       bookingId: booking.id,
       applicationId,
@@ -6033,12 +6161,14 @@ export function registerAppRoutes(app: Express) {
       partnerVehicle: profile.vehicle_name || '',
       totalApplicants: totalApps,
     });
-    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: booking.status });
+    emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
 
     res.status(201).json({
       confirmed: false,
       applied: true,
-      awaitingAdminApproval: true,
+      offerSent: true,
+      offerId,
+      awaitingPassengerConfirmation: true,
       applicationId,
       totalApplicants: totalApps,
     });
@@ -6185,7 +6315,7 @@ export function registerAppRoutes(app: Express) {
       notifyAdmins(
         'Monthly Counter Offer',
         `Monthly Counter Offer: ${booking.id}`,
-        `Driver ${partnerUser?.full_name || 'Pro Partner'} (${profile.vehicle_name || 'Vehicle'} • ${profile.vehicle_number || '-'}) sent a counter offer of Rs. ${amt.toLocaleString()} (base Rs. ${Number(booking.proposed_fare_pkr).toLocaleString()}). Review with Passenger & Admin.`,
+        `Driver ${partnerUser?.full_name || 'Pro Partner'} (${profile.vehicle_name || 'Vehicle'} • ${profile.vehicle_number || '-'}) sent a counter offer of Rs. ${amt.toLocaleString()} (base Rs. ${Number(booking.proposed_fare_pkr).toLocaleString()}). Passenger can confirm directly.`,
         booking.id
       );
 

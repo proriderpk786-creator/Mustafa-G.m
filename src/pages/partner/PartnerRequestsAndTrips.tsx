@@ -1013,6 +1013,15 @@ export const PartnerRequestsView: React.FC<{
             proposedFarePkr: finalFare,
             walletBalanceSnapshotPkr: walletBalancePkr,
           });
+          await submitInstantOfferInFirestore(bookingId, {
+            partnerName,
+            partnerPhone: partnerPhone || profile.reference_phone || '',
+            partnerVehicleName: profile.vehicle_name || '',
+            partnerVehicleNumber: profile.vehicle_number || '',
+            amountPkr: Number(finalFare || targetRide?.proposed_fare_pkr || 500),
+            proposedBasePkr: Number(targetRide?.proposed_fare_pkr || finalFare || 500),
+            message: `Accepted monthly fare: Rs. ${Number(finalFare || 0).toLocaleString()}`,
+          }).catch(() => ({ ok: false }));
           if (applyRes.alreadyApplied) return 'already_applied';
           if (applyRes.ok) return 'applied';
           if (applyRes.reason === 'permission') return 'permission';
@@ -1052,8 +1061,8 @@ export const PartnerRequestsView: React.FC<{
           toast.success(
             tr(
               lang,
-              `Application sent to Admin for ${bookingId}. Your phone & vehicle details are queued for Admin approval.`,
-              `ماہانہ بُکنگ ${bookingId} کے لیے آپ کی درخواست ایڈمن کو بھیج دی گئی ہے۔ ایڈمن کی منظوری کا انتظار کریں۔`
+              `Sent directly to passenger for ${bookingId}! As soon as they tap Confirm, both calendars unlock.`,
+              `ماہانہ رائیڈ ${bookingId} کی آفر مسافر کو بھیج دی گئی! مسافر کے 1 کلک کنفرم کرتے ہی دونوں کا کیلنڈر کھل جائے گا۔`
             )
           );
           setDetailsRequest(null);
@@ -1065,8 +1074,8 @@ export const PartnerRequestsView: React.FC<{
           toast.info(
             tr(
               lang,
-              `You have already applied for ${bookingId}. Awaiting Admin approval.`,
-              `آپ بُکنگ ${bookingId} کے لیے پہلے ہی درخواست جمع کروا چکے ہیں۔`
+              `You have already sent your offer for ${bookingId}. Waiting for passenger confirmation.`,
+              `آپ بُکنگ ${bookingId} کے لیے پہلے ہی قبولیت بھیج چکے ہیں۔ مسافر کی تصدیق کا انتظار کریں۔`
             )
           );
           setDetailsRequest(null);
@@ -1108,7 +1117,7 @@ export const PartnerRequestsView: React.FC<{
           partnerSelfieUrl,
           agreedFarePkr: finalFare,
         }).catch(() => false);
-      } else if (res.applied || res.awaitingAdminApproval) {
+      } else if (res.applied || res.awaitingAdminApproval || res.offerSent) {
         await applyToMonthlyRideInFirestore(bookingId, {
           partnerName,
           partnerPhone: partnerPhone || profile.reference_phone || '',
@@ -1121,6 +1130,17 @@ export const PartnerRequestsView: React.FC<{
           proposedFarePkr: finalFare,
           walletBalanceSnapshotPkr: walletBalancePkr,
         }).catch(() => ({ ok: false }));
+        if (isMonthly) {
+          await submitInstantOfferInFirestore(bookingId, {
+            partnerName,
+            partnerPhone: partnerPhone || profile.reference_phone || '',
+            partnerVehicleName: profile.vehicle_name || '',
+            partnerVehicleNumber: profile.vehicle_number || '',
+            amountPkr: Number(finalFare || targetRide?.proposed_fare_pkr || 500),
+            proposedBasePkr: Number(targetRide?.proposed_fare_pkr || finalFare || 500),
+            message: `Accepted monthly fare: Rs. ${Number(finalFare || 0).toLocaleString()}`,
+          }).catch(() => ({ ok: false }));
+        }
       }
       setDetailsRequest(null);
       onDismissIncomingNotice?.();
@@ -1140,6 +1160,14 @@ export const PartnerRequestsView: React.FC<{
                 `رائیڈ ${bookingId} کنفرم ہو گئی! ${effCommPct}% کمیشن (Rs. ${effCommPkr.toLocaleString()}) لاگو ہوا۔`
               )
         );
+      } else if (isMonthly) {
+        toast.success(
+          tr(
+            lang,
+            `Offer sent directly to passenger for ${bookingId}! Once they tap Confirm, both calendars start.`,
+            `ماہانہ رائیڈ ${bookingId} کی آفر مسافر کو بھیج دی گئی! مسافر کے 1 کلک کنفرم کرنے پر دونوں کا کیلنڈر شروع ہو جائے گا۔`
+          )
+        );
       } else if (res.offerSent) {
         toast.success(
           tr(
@@ -1152,8 +1180,8 @@ export const PartnerRequestsView: React.FC<{
         toast.success(
           tr(
             lang,
-            `Application sent to Admin for ${bookingId}. Your phone & vehicle details are queued for Admin approval.`,
-            `ماہانہ بُکنگ ${bookingId} کے لیے آپ کی درخواست اور نمبر ایڈمن کو بھیج دیا گیا ہے۔ ایڈمن کی منظوری کا انتظار کریں۔`
+            `Offer sent to passenger for ${bookingId}! Waiting for 1-click confirmation.`,
+            `ماہانہ بُکنگ ${bookingId} کی درخواست مسافر کو بھیج دی گئی ہے۔`
           )
         );
       }
@@ -1305,20 +1333,23 @@ export const PartnerRequestsView: React.FC<{
         body: { amountPkr: amt, cloudApproved: approved },
       });
       if (isMonthlyTarget) {
-        await applyToMonthlyRideInFirestore(bookingId, {
-          partnerName,
-          partnerPhone: partnerPhone || profile.reference_phone || '',
-          partnerWhatsapp: partnerWhatsapp || partnerPhone || '',
-          partnerEmail: partnerEmail || '',
-          partnerCity: profile.operating_city || 'Islamabad',
-          partnerVehicleName: profile.vehicle_name,
-          partnerVehicleNumber: profile.vehicle_number,
-          partnerSeatingCapacity: profile.seating_capacity || 4,
-          proposedFarePkr: amt,
-          walletBalanceSnapshotPkr: walletBalancePkr,
-          note: `Counter Offer: Rs. ${amt.toLocaleString()}`,
-          allowUpdate: true,
-        }).catch(() => ({ ok: false }));
+        await Promise.all([
+          applyToMonthlyRideInFirestore(bookingId, {
+            partnerName,
+            partnerPhone: partnerPhone || profile.reference_phone || '',
+            partnerWhatsapp: partnerWhatsapp || partnerPhone || '',
+            partnerEmail: partnerEmail || '',
+            partnerCity: profile.operating_city || 'Islamabad',
+            partnerVehicleName: profile.vehicle_name,
+            partnerVehicleNumber: profile.vehicle_number,
+            partnerSeatingCapacity: profile.seating_capacity || 4,
+            proposedFarePkr: amt,
+            walletBalanceSnapshotPkr: walletBalancePkr,
+            note: `Counter Offer: Rs. ${amt.toLocaleString()}`,
+            allowUpdate: true,
+          }).catch(() => ({ ok: false })),
+          sendInstantCloudOffer().catch(() => ({ ok: false })),
+        ]);
       } else {
         await sendInstantCloudOffer().catch(() => ({ ok: false }));
       }

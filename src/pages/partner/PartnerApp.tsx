@@ -753,22 +753,38 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
 
       try {
         if (isMonthly) {
-          const applyRes = await applyToMonthlyRideInFirestore(bookingId, {
-            partnerName: user.full_name,
-            partnerPhone: user.phone || profile?.reference_phone || '',
-            partnerWhatsapp: user.whatsapp || user.phone || '',
-            partnerEmail: user.email || '',
-            partnerCity: profile?.operating_city || user.city || 'Islamabad',
-            partnerVehicleName: profile?.vehicle_name,
-            partnerVehicleNumber: profile?.vehicle_number,
-            partnerSeatingCapacity: profile?.seating_capacity || 4,
-            proposedFarePkr: finalFare,
-          });
+          await apiRequest(`/api/partner/requests/${bookingId}/accept`, {
+            method: 'POST',
+            role: 'partner',
+            body: { cloudApproved: approved },
+          }).catch(() => {});
+          const [applyRes] = await Promise.all([
+            applyToMonthlyRideInFirestore(bookingId, {
+              partnerName: user.full_name,
+              partnerPhone: user.phone || profile?.reference_phone || '',
+              partnerWhatsapp: user.whatsapp || user.phone || '',
+              partnerEmail: user.email || '',
+              partnerCity: profile?.operating_city || user.city || 'Islamabad',
+              partnerVehicleName: profile?.vehicle_name,
+              partnerVehicleNumber: profile?.vehicle_number,
+              partnerSeatingCapacity: profile?.seating_capacity || 4,
+              proposedFarePkr: finalFare,
+            }),
+            submitInstantOfferInFirestore(bookingId, {
+              partnerName: user.full_name,
+              partnerPhone: user.phone || profile?.reference_phone || '',
+              partnerVehicleName: profile?.vehicle_name || '',
+              partnerVehicleNumber: profile?.vehicle_number || '',
+              amountPkr: Number(finalFare || targetRide?.proposed_fare_pkr || 500),
+              proposedBasePkr: Number(targetRide?.proposed_fare_pkr || finalFare || 500),
+              message: `Accepted monthly fare: Rs. ${Number(finalFare || 0).toLocaleString()}`,
+            }).catch(() => ({ ok: false })),
+          ]);
           if (applyRes.ok || applyRes.alreadyApplied) {
             setIncomingRideNotice(null);
             await loadAll();
             window.dispatchEvent(new CustomEvent('pr:voice-partner-accepted', { detail: targetRide }));
-            return { ok: true, status: 'applied', bookingId };
+            return { ok: true, status: 'offer_sent', bookingId };
           }
         } else {
           let expressSent = false;

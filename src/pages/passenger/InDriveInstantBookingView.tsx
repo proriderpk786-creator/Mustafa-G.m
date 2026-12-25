@@ -33,6 +33,7 @@ import {
   type IncomingCallPayload,
 } from '../../components/SecureCallAndChatModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { isValidPakistanMapPoint } from '../../utils/pakistanGeo';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
@@ -259,6 +260,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     const onVoicePrepare = (ev: Event) => {
       const draft = (ev as CustomEvent<VoicePreparedRideDraft>).detail;
       if (!draft || draft.bookingMode !== 'go_now') return;
+      if (!isValidPakistanMapPoint(draft.pickup) || !isValidPakistanMapPoint(draft.dropoff)) return;
       userTouchedPickupRef.current = true;
       setPickup(draft.pickup);
       setDropoff(draft.dropoff);

@@ -9,6 +9,7 @@ import {
   isLikelyGoogleBillingOrAuthError,
   markGoogleClientMapsBlocked,
 } from '../utils/mapsConfig';
+import { isInsidePakistanCoords } from '../utils/pakistanGeo';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
 export interface RecentPlaceOption {
@@ -68,7 +69,7 @@ export function readStoredLastGps(): { lat: number; lng: number } | null {
     const parsed = JSON.parse(raw) as { lat?: number; lng?: number };
     const lat = Number(parsed?.lat);
     const lng = Number(parsed?.lng);
-    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= 23.5 && lat <= 37.3 && lng >= 60.8 && lng <= 77.6) {
+    if (isInsidePakistanCoords(lat, lng)) {
       return { lat, lng };
     }
   } catch {
@@ -78,7 +79,7 @@ export function readStoredLastGps(): { lat: number; lng: number } | null {
 }
 
 export function writeStoredLastGps(lat: number, lng: number): void {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  if (!isInsidePakistanCoords(lat, lng)) return;
   try {
     const payload = JSON.stringify({ lat, lng, ts: Date.now() });
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LAST_GPS_STORAGE_KEY, payload);
@@ -519,9 +520,10 @@ const LocationAutocompleteInner: React.FC<
     if (!recentPlaces || recentPlaces.length === 0) return [];
     const trimmed = query.trim().toLowerCase();
     const showingAllOnFocus = !trimmed || (value?.label && trimmed === value.label.trim().toLowerCase());
+    const pkRecent = recentPlaces.filter((p) => p && isInsidePakistanCoords(p.lat, p.lng));
     const filtered = showingAllOnFocus
-      ? recentPlaces
-      : recentPlaces.filter(
+      ? pkRecent
+      : pkRecent.filter(
           (p) =>
             p.label.toLowerCase().includes(trimmed) ||
             (p.subLabel && p.subLabel.toLowerCase().includes(trimmed))
@@ -663,9 +665,12 @@ const LocationAutocompleteInner: React.FC<
             results: Array<{ id: string; label: string; lat: number; lng: number }>;
           }>(`/api/map/search?q=${encodeURIComponent(trimmed)}${biasParams}`, { timeoutMs: 2500 });
           if (!cancelled && Array.isArray(res.results) && res.results.length > 0) {
-            setResults(mergeWithLocal(res.results));
-            setLoading(false);
-            return;
+            const pkResults = res.results.filter((x) => isInsidePakistanCoords(x.lat, x.lng));
+            if (pkResults.length > 0) {
+              setResults(mergeWithLocal(pkResults));
+              setLoading(false);
+              return;
+            }
           }
         } catch {
           // Fall through to direct browser Photon / Nominatim search
@@ -705,7 +710,7 @@ const LocationAutocompleteInner: React.FC<
                 lng: Array.isArray(coords) ? Number(coords[0]) : NaN,
               };
             })
-            .filter((x) => x.label.length > 0 && Number.isFinite(x.lat) && Number.isFinite(x.lng));
+            .filter((x) => x.label.length > 0 && isInsidePakistanCoords(x.lat, x.lng));
           if (!cancelled && photonList.length > 0) {
             setResults(mergeWithLocal(photonList));
             setLoading(false);
@@ -738,7 +743,7 @@ const LocationAutocompleteInner: React.FC<
               lat: Number(item.lat),
               lng: Number(item.lon),
             }))
-            .filter((x) => x.label.length > 0 && Number.isFinite(x.lat) && Number.isFinite(x.lng));
+            .filter((x) => x.label.length > 0 && isInsidePakistanCoords(x.lat, x.lng));
           if (!cancelled && nomList.length > 0) {
             setResults(mergeWithLocal(nomList));
             setLoading(false);
@@ -773,6 +778,15 @@ const LocationAutocompleteInner: React.FC<
         if (place.location) {
           const lat = place.location.lat();
           const lng = place.location.lng();
+          if (!isInsidePakistanCoords(lat, lng)) {
+            setErrorMsg(
+              lang === 'ur'
+                ? 'صرف پاکستان کے اندر کی لوکیشن منتخب کی جا سکتی ہے۔'
+                : 'Only locations inside Pakistan can be selected.'
+            );
+            setLoading(false);
+            return;
+          }
           const displayLabel = place.formattedAddress || place.displayName || item.label;
           onSelect({ label: displayLabel, lat, lng });
           setQuery(displayLabel);
@@ -794,6 +808,14 @@ const LocationAutocompleteInner: React.FC<
     const latNum = Number(item.lat);
     const lngNum = Number(item.lng);
     if (Number.isFinite(latNum) && Number.isFinite(lngNum)) {
+      if (!isInsidePakistanCoords(latNum, lngNum)) {
+        setErrorMsg(
+          lang === 'ur'
+            ? 'صرف پاکستان کے اندر کی لوکیشن منتخب کی جا سکتی ہے۔'
+            : 'Only locations inside Pakistan can be selected.'
+        );
+        return;
+      }
       onSelect({ label: item.label, lat: latNum, lng: lngNum });
       setQuery(item.label);
       setOpen(false);

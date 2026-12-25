@@ -1,6 +1,7 @@
 import type { Booking, FleetCategory, MapPoint, PublicConfig, RouteResult, ServiceType } from '../types';
 import { calculateGoNowEstimate, getGoNowMinFareFloor, getGoNowRatePerKm } from './instantFarePricing';
 import { calculateMonthlyScheduleFare } from './scheduledFarePricing';
+import { isInsidePakistanCoords } from './pakistanGeo';
 
 export interface FrequentRouteSummary {
   pickupAddress: string;
@@ -1300,14 +1301,15 @@ export async function resolvePakistanPlaceQuery(
   if (coordMatch) {
     const lat = Number(coordMatch[1]);
     const lng = Number(coordMatch[2]);
-    if (isValidFiniteCoord(lat, lng)) {
+    if (isInsidePakistanCoords(lat, lng)) {
       const label = await reverseGeocodeCoordinates(lat, lng);
       return { label, lat, lng };
     }
+    return null;
   }
 
   const isInsidePakistan = (lat: number, lng: number) =>
-    isValidFiniteCoord(lat, lng) && lat >= 23.5 && lat <= 37.3 && lng >= 60.8 && lng <= 77.6;
+    isValidFiniteCoord(lat, lng) && isInsidePakistanCoords(lat, lng);
 
   // Detect explicit city mention across ALL of Pakistan so queries stay anchored to the right city
   const mentionedCities: string[] = [];

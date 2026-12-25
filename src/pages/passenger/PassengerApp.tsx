@@ -33,6 +33,7 @@ import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../
 import { DrawerBellPicker, DrawerSubPageContent, type DrawerPageId } from '../../components/DrawerSubScreens';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
+import { isInsidePakistanCoords } from '../../utils/pakistanGeo';
 import { MandatoryContactModal } from '../../components/MandatoryContactModal';
 import { hasValidContactNumbers } from '../../utils/phonePrivacy';
 import { useLiveRoadDistance } from '../../hooks/useLiveRoadDistance';
@@ -860,11 +861,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         const res = await apiRequest<{
           results?: Array<{ id: string; label: string; lat: number; lng: number }>;
         }>(searchUrl);
-        const matches = (res?.results || []).slice(0, 6).map((r) => ({
-          label: r.label,
-          lat: r.lat,
-          lng: r.lng,
-        }));
+        const matches = (res?.results || [])
+          .filter((r) => isInsidePakistanCoords(r.lat, r.lng))
+          .slice(0, 6)
+          .map((r) => ({
+            label: r.label,
+            lat: r.lat,
+            lng: r.lng,
+          }));
         return {
           ok: true,
           query: q,

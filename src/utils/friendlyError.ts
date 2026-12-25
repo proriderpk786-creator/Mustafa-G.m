@@ -35,6 +35,10 @@ const FRIENDLY_MESSAGES: Record<string, { en: string; ur: string }> = {
     en: 'A temporary technical issue occurred. Please try again, or share this code with support. (Code: PR-E105)',
     ur: 'عارضی تکنیکی مسئلہ آ گیا ہے۔ براہِ کرم دوبارہ کوشش کریں، مسئلہ رہے تو یہ کوڈ سپورٹ کو بھیجیں۔ (کوڈ: PR-E105)',
   },
+  'PR-E198': {
+    en: 'A newer version of the app was just updated. Tap Reload App to load the latest screen. (Code: PR-E198)',
+    ur: 'ایپ ابھی اپ ڈیٹ ہوئی ہے۔ نیا ورژن کھولنے کے لیے "دوبارہ لوڈ کریں" دبائیں۔ (کوڈ: PR-E198)',
+  },
   'PR-E199': {
     en: 'Something unexpected happened on this screen. Please reload and try again. (Code: PR-E199)',
     ur: 'اس اسکرین پر عارضی خرابی آ گئی ہے۔ براہِ کرم ایپ دوبارہ لوڈ کریں۔ (کوڈ: PR-E199)',
@@ -43,6 +47,13 @@ const FRIENDLY_MESSAGES: Record<string, { en: string; ur: string }> = {
 
 function classifyErrorCode(raw: string): string {
   const lower = raw.toLowerCase();
+  if (
+    /failed to fetch dynamically imported module|importing a module script failed|loading chunk|loading css chunk/.test(
+      lower
+    )
+  ) {
+    return 'PR-E198';
+  }
   if (
     /missing or insufficient permissions|permission[-_ ]denied|\bforbidden\b|\b403\b/.test(lower)
   ) {

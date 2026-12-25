@@ -22,16 +22,57 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     const lang = detectPreferredLanguage();
-    const sanitized = sanitizeUserFacingError(error, lang, 'PR-E199');
+    const rawMsg = error instanceof Error ? error.message : String(error || '');
+    const isChunkMismatch =
+      /failed to fetch dynamically imported module|importing a module script failed|loading chunk|loading css chunk/i.test(
+        rawMsg
+      );
+    const sanitized = sanitizeUserFacingError(
+      error,
+      lang,
+      isChunkMismatch ? 'PR-E198' : 'PR-E199'
+    );
     return {
       hasError: true,
       friendlyMessage: sanitized.message,
-      errorCode: sanitized.code || 'PR-E199',
+      errorCode: sanitized.code || (isChunkMismatch ? 'PR-E198' : 'PR-E199'),
     };
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    const rawMsg = error instanceof Error ? error.message : String(error || '');
+    const errName = error instanceof Error ? error.name : 'Error';
     console.error(`[PR-DIAG ${this.state.errorCode}] UI Boundary:`, error, info.componentStack);
+    try {
+      localStorage.setItem(
+        'pr_last_crash_diag',
+        JSON.stringify({
+          code: this.state.errorCode,
+          name: errName.slice(0, 60),
+          message: rawMsg.slice(0, 200),
+          path: typeof window !== 'undefined' ? window.location.pathname : '',
+          ts: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // ignore storage failure
+    }
+    if (this.state.errorCode === 'PR-E198' && typeof window !== 'undefined') {
+      try {
+        const lastAuto = Number(sessionStorage.getItem('pr_eb_autoreload_ts') || '0');
+        if (Date.now() - lastAuto > 30_000) {
+          sessionStorage.setItem('pr_eb_autoreload_ts', String(Date.now()));
+          const applyUpdate = (window as any).__prApplyAppUpdate;
+          if (typeof applyUpdate === 'function') {
+            void applyUpdate('eb-auto');
+            return;
+          }
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
 
   render() {
@@ -70,6 +111,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 onClick={() => {
                   this.setState({ hasError: false, friendlyMessage: '', errorCode: 'PR-E199' });
                   this.props.onReset?.();
+                  const applyUpdate =
+                    typeof window !== 'undefined' ? (window as any).__prApplyAppUpdate : undefined;
+                  if (typeof applyUpdate === 'function') {
+                    void applyUpdate('eb-reload');
+                    return;
+                  }
                   window.location.reload();
                 }}
                 className="flex items-center justify-center gap-2 py-3 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-ds-gold-soft"

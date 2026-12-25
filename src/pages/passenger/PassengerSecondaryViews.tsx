@@ -506,22 +506,43 @@ export const PassengerBookingsView: React.FC<{
 
   const handleSelectApplicant = async (bookingId: string, applicationId: string, partnerId: string) => {
     setActionBusyId(applicationId || partnerId);
+    const bookingMatch = (bookings || []).find((b) => b.id === bookingId);
+    const appMatch = (bookingMatch?.applications || []).find(
+      (a: any) => a.id === applicationId || a.partner_id === partnerId
+    );
     try {
-      await apiRequest(`/api/passenger/bookings/${bookingId}/select-applicant`, {
-        method: 'POST',
-        role: 'passenger',
-        body: { applicationId, partnerId },
-      });
+      const res = await apiRequest<{ confirmed?: boolean; agreedFarePkr?: number }>(
+        `/api/passenger/bookings/${bookingId}/select-applicant`,
+        {
+          method: 'POST',
+          role: 'passenger',
+          body: { applicationId, partnerId },
+        }
+      );
+      if (partnerId) {
+        void acceptInstantOfferInFirestore(bookingId, {
+          partnerId,
+          partnerName: appMatch?.partner_name || 'Pro Partner',
+          partnerPhone: (appMatch as any)?.partner_phone || '',
+          partnerVehicleName: appMatch?.partner_vehicle_name || bookingMatch?.vehicle_category_name || '',
+          partnerVehicleNumber: appMatch?.partner_vehicle_number || '',
+          amountPkr: Number(
+            res?.agreedFarePkr || appMatch?.proposed_fare_pkr || bookingMatch?.proposed_fare_pkr || 0
+          ),
+        }).catch(() => false);
+      }
+      await onRefresh();
+      setDetailsBooking(null);
+      setTab('active');
       toast.success(
         tr(
           lang,
-          'Captain selected & sent to Admin for final confirmation!',
-          'کیپٹن منتخب کر کے حتمی منظوری کے لیے ایڈمن کو بھیج دیا گیا!'
+          'Captain confirmed! Your monthly schedule calendar is now active.',
+          'کیپٹن کنفرم ہو گیا! اب آپ کی ماہانہ رائیڈ اور کیلنڈر ایکٹیو ٹیب میں کھل گئے ہیں۔'
         )
       );
-      await onRefresh();
     } catch (err: any) {
-      toast.error(err?.message || tr(lang, 'Unable to select captain.', 'کیپٹن منتخب نہیں ہو سکا۔'));
+      toast.error(err?.message || tr(lang, 'Unable to confirm captain.', 'کیپٹن کنفرم نہیں ہو سکا۔'));
     } finally {
       setActionBusyId(null);
     }
@@ -1681,28 +1702,27 @@ export const PassengerBookingsView: React.FC<{
                                     </button>
                                   </>
                                 ) : dc.applicationId ? (
-                                  dc.passengerSelected ? (
-                                    <div className="w-full rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-center gap-1.5">
-                                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                      <span>{tr(lang, 'Selected by You · Sent to Admin for Final Confirmation', 'آپ نے منتخب کر لیا · ایڈمن کی حتمی منظوری جاری ہے')}</span>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={actionBusyId === busyKey}
-                                      onClick={() => handleSelectApplicant(dbBooking.id, dc.applicationId!, dc.partnerId)}
-                                      style={{
-                                        backgroundColor: isFemaleDetail
-                                          ? 'var(--pr-female-accent, #EC4899)'
-                                          : 'var(--pr-male-accent, #2563EB)',
-                                        color: '#FFFFFF',
-                                      }}
-                                      className="pr-no-recolor w-full min-h-ds-touch px-3 py-2 rounded-xl text-white text-xs font-extrabold shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5"
-                                    >
-                                      <Check className="w-4 h-4 shrink-0" />
-                                      <span>{tr(lang, 'Select Captain → Send to Admin', 'کیپٹن منتخب کریں · ایڈمن کو بھیجیں')}</span>
-                                    </button>
-                                  )
+                                  <button
+                                    type="button"
+                                    disabled={actionBusyId === busyKey}
+                                    onClick={() => handleSelectApplicant(dbBooking.id, dc.applicationId!, dc.partnerId)}
+                                    style={{
+                                      backgroundColor: isFemaleDetail
+                                        ? 'var(--pr-female-accent, #EC4899)'
+                                        : 'var(--pr-male-accent, #2563EB)',
+                                      color: '#FFFFFF',
+                                    }}
+                                    className="pr-no-recolor w-full min-h-ds-touch px-3 py-2 rounded-xl text-white text-xs font-extrabold shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5"
+                                  >
+                                    <Check className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      {tr(
+                                        lang,
+                                        `Confirm Captain (Rs. ${dc.farePkr.toLocaleString()})`,
+                                        `کیپٹن کنفرم کریں (Rs. ${dc.farePkr.toLocaleString()})`
+                                      )}
+                                    </span>
+                                  </button>
                                 ) : null}
                               </div>
                             </div>
