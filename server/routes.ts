@@ -67,8 +67,14 @@ import {
   type ChatDepth,
 } from './gemini.ts';
 import {
+  classifyPakistanVehicleCategory,
   evaluateOnboardingVerification,
+  getMinRequiredYearForVehicle,
   isCategoryUpgradeAttempt,
+  parseEngineCc,
+  parseYear,
+  type DetectedVehicleType,
+  type VehicleModelYearPolicy,
 } from './vehicleCategoryEngine.ts';
 import { extractRealPhone } from '../src/utils/phonePrivacy.ts';
 
@@ -121,6 +127,21 @@ function getSetting(key: string, fallback: string): string {
     | { value: string }
     | undefined;
   return row ? row.value : fallback;
+}
+
+function readVehicleModelYearPolicy(): VehicleModelYearPolicy {
+  const safeYr = (key: string, fallback: number) => {
+    const n = Number(getSetting(key, String(fallback)));
+    const maxYr = new Date().getFullYear() + 1;
+    return Number.isFinite(n) && n >= 1980 && n <= maxYr ? Math.round(n) : fallback;
+  };
+  return {
+    allowBelowMinYear: getSetting('allow_below_min_model_year', '0') === '1',
+    minCarYear: safeYr('min_car_model_year', 2010),
+    minVanYear: safeYr('min_van_model_year', 2015),
+    minBikeYear: safeYr('min_bike_model_year', 2010),
+    minRickshawYear: safeYr('min_rickshaw_model_year', 2010),
+  };
 }
 
 function parseSqliteUtcMs(ts?: string | null): number | null {
@@ -1015,6 +1036,13 @@ export function registerAppRoutes(app: Express) {
         forceGlobal: getSetting('theme_force_global', '0') === '1',
         updatedAt: Number(getSetting('theme_updated_at', '0')) || 0,
       },
+      paymentAccounts: {
+        easypaisaNumber: getSetting('easypaisa_account', '03125007782'),
+        jazzcashNumber: getSetting('jazzcash_account', '03145654722'),
+        bankName: getSetting('bank_name', ''),
+        bankAccountTitle: getSetting('bank_account_title', 'PRO RIDER AI'),
+        bankAccountNumber: getSetting('bank_account_number', ''),
+      },
       uiControls: (() => {
         let parsed: Record<string, any> = {};
         try {
@@ -1100,6 +1128,11 @@ export function registerAppRoutes(app: Express) {
             ? Number(getSetting('driver_ring_duration_sec', '10'))
             : 10,
           broadcastAllRidesToAllDrivers: parsed.broadcastAllRidesToAllDrivers !== false,
+          autoVerifyCompletePartnerDocs:
+            getSetting(
+              'auto_verify_complete_partner_docs',
+              parsed.autoVerifyCompletePartnerDocs === false ? '0' : '1'
+            ) !== '0',
           disabledFleetIdsCsv: fleet
             .filter((item: any) => Number(item.is_active) === 0)
             .map((item: any) => item.id)
@@ -1115,6 +1148,11 @@ export function registerAppRoutes(app: Express) {
               Number(item.commission_enabled) === 1 ? Number(item.commission_pct || 0) : 0,
             ])
           ),
+          easypaisaNumber: getSetting('easypaisa_account', typeof parsed.easypaisaNumber === 'string' && parsed.easypaisaNumber ? parsed.easypaisaNumber : '03125007782'),
+          jazzcashNumber: getSetting('jazzcash_account', typeof parsed.jazzcashNumber === 'string' && parsed.jazzcashNumber ? parsed.jazzcashNumber : '03145654722'),
+          bankName: getSetting('bank_name', typeof parsed.bankName === 'string' ? parsed.bankName : ''),
+          bankAccountTitle: getSetting('bank_account_title', typeof parsed.bankAccountTitle === 'string' && parsed.bankAccountTitle ? parsed.bankAccountTitle : 'PRO RIDER AI'),
+          bankAccountNumber: getSetting('bank_account_number', typeof parsed.bankAccountNumber === 'string' ? parsed.bankAccountNumber : ''),
         };
       })(),
       fleet,
@@ -2417,10 +2455,11 @@ export function registerAppRoutes(app: Express) {
         operatingArea ? String(operatingArea).trim() : ''
       );
 
+      // Vehicle category stays empty until the driver scans their Registration Card (anti-fraud auto-lock)
       db.prepare(`
         INSERT INTO partner_profiles (user_id, verification_status, vehicle_category_id, seating_capacity, operating_city)
-        VALUES (?, 'incomplete', ?, ?, ?)
-      `).run(id, chosenCategory, chosenSeats, String(city).trim());
+        VALUES (?, 'incomplete', '', 4, ?)
+      `).run(id, String(city).trim());
     })();
 
     const token = signAuthToken({ sub: id, role: 'partner', email: cleanEmail });
@@ -3810,12 +3849,24 @@ export function registerAppRoutes(app: Express) {
     setImmediate(() => {
       try {
         if (priorityPartnerId) {
+          const isRouteSeatBooking = /\[RouteSeat:/i.test(String(notes || ''));
+          const passUser = db
+            .prepare('SELECT full_name, phone FROM users WHERE id = ?')
+            .get(req.auth!.sub) as { full_name?: string; phone?: string } | undefined;
           createNotification(
             priorityPartnerId,
             'partner',
-            bookingMode === 'go_now' ? 'Priority Instant Ride' : 'QR Priority Ride',
-            `Priority Ride Request (${bookingId})`,
-            `${bookingMode === 'go_now' ? `Priority request${priorityDistanceKm !== null ? ` (${priorityDistanceKm} km away)` : ''}. ` : ''}Fare Rs. ${proposed.toLocaleString()} — Tap to respond directly.`,
+            isRouteSeatBooking
+              ? 'Route Seat Request'
+              : bookingMode === 'go_now'
+              ? 'Priority Instant Ride'
+              : 'QR Priority Ride',
+            isRouteSeatBooking
+              ? `New Seat Request (${bookingId})`
+              : `Priority Ride Request (${bookingId})`,
+            isRouteSeatBooking
+              ? `${passUser?.full_name || 'A passenger'} requested a seat on your route (${pickupAddress} → ${dropoffAddress}) for Rs. ${proposed.toLocaleString()}. Open your RED alert card to view passenger & map.`
+              : `${bookingMode === 'go_now' ? `Priority request${priorityDistanceKm !== null ? ` (${priorityDistanceKm} km away)` : ''}. ` : ''}Fare Rs. ${proposed.toLocaleString()} — Tap to respond directly.`,
             bookingId
           );
         }
@@ -5046,41 +5097,54 @@ export function registerAppRoutes(app: Express) {
     const latestAiRow = db
       .prepare('SELECT * FROM partner_ai_verification_logs WHERE partner_id = ? ORDER BY created_at DESC LIMIT 1')
       .get(req.auth!.sub) as any;
+    const liveYearPolicy = readVehicleModelYearPolicy();
     const aiVerification = latestAiRow
-      ? {
-          id: latestAiRow.id,
-          status: latestAiRow.status,
-          vehicle_type: latestAiRow.vehicle_type,
-          make: latestAiRow.make,
-          model: latestAiRow.model,
-          year: latestAiRow.model_year ?? null,
-          engine_cc: latestAiRow.engine_cc ?? null,
-          plate_number_doc: latestAiRow.plate_number_doc,
-          plate_number_photo: latestAiRow.plate_number_photo,
-          plate_match: Boolean(latestAiRow.plate_match),
-          visual_model_match: Boolean(latestAiRow.visual_model_match),
-          assigned_category: latestAiRow.assigned_category_label,
-          assigned_category_id: latestAiRow.assigned_category_id,
-          owner_name: latestAiRow.owner_name,
-          full_name_cnic: latestAiRow.full_name_cnic,
-          full_name_license: latestAiRow.full_name_license,
-          name_match: Boolean(latestAiRow.name_match),
-          cnic_number: latestAiRow.cnic_number,
-          license_number: latestAiRow.license_number,
-          license_expiry_date: latestAiRow.license_expiry_date,
-          license_vehicle_class: latestAiRow.license_vehicle_class,
-          license_valid: Boolean(latestAiRow.license_valid),
-          confidence_score: Number(latestAiRow.confidence_score || 0),
-          flags: (() => {
-            try {
-              return JSON.parse(latestAiRow.flags_json || '[]');
-            } catch {
-              return [];
-            }
-          })(),
-          category_locked: Boolean(latestAiRow.category_locked),
-          created_at: latestAiRow.created_at,
-        }
+      ? (() => {
+          const vType = (latestAiRow.vehicle_type || 'Car') as DetectedVehicleType;
+          const vYear = latestAiRow.model_year ?? null;
+          const minReqYr = getMinRequiredYearForVehicle(vType, liveYearPolicy);
+          const yrEligible = liveYearPolicy.allowBelowMinYear || vYear === null || Number(vYear) >= minReqYr;
+          return {
+            id: latestAiRow.id,
+            status: latestAiRow.status,
+            vehicle_type: latestAiRow.vehicle_type,
+            make: latestAiRow.make,
+            model: latestAiRow.model,
+            year: vYear,
+            engine_cc: latestAiRow.engine_cc ?? null,
+            plate_number_doc: latestAiRow.plate_number_doc,
+            plate_number_photo: latestAiRow.plate_number_photo,
+            plate_match: Boolean(latestAiRow.plate_match),
+            visual_model_match: Boolean(latestAiRow.visual_model_match),
+            assigned_category: latestAiRow.assigned_category_label,
+            assigned_category_id: latestAiRow.assigned_category_id,
+            owner_name: latestAiRow.owner_name,
+            full_name_cnic: latestAiRow.full_name_cnic,
+            full_name_license: latestAiRow.full_name_license,
+            name_match: Boolean(latestAiRow.name_match),
+            cnic_number: latestAiRow.cnic_number,
+            license_number: latestAiRow.license_number,
+            license_expiry_date: latestAiRow.license_expiry_date,
+            license_vehicle_class: latestAiRow.license_vehicle_class,
+            license_valid: Boolean(latestAiRow.license_valid),
+            confidence_score: Number(latestAiRow.confidence_score || 0),
+            flags: (() => {
+              try {
+                return JSON.parse(latestAiRow.flags_json || '[]');
+              } catch {
+                return [];
+              }
+            })(),
+            category_locked: Boolean(latestAiRow.category_locked),
+            min_required_year: minReqYr,
+            model_year_eligible: yrEligible,
+            model_year_error:
+              !yrEligible && vYear !== null
+                ? `Only ${minReqYr} or newer models are accepted for ${vType} (scanned: ${vYear}). / ${vType} کے لیے کم از کم ${minReqYr} یا اس سے نیا ماڈل ضروری ہے (سکین شدہ: ${vYear})۔`
+                : '',
+            created_at: latestAiRow.created_at,
+          };
+        })()
       : null;
     res.json({
       user,
@@ -5100,6 +5164,112 @@ export function registerAppRoutes(app: Express) {
       aiVerification,
     });
   });
+
+  const isAutoVerifyCompleteDocsEnabled = (): boolean => {
+    const direct = db
+      .prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .get('auto_verify_complete_partner_docs') as { value?: string } | undefined;
+    if (direct?.value === '0') return false;
+    if (direct?.value === '1') return true;
+    try {
+      const parsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+      if (parsed && parsed.autoVerifyCompletePartnerDocs === false) return false;
+    } catch {
+      // default enabled
+    }
+    return true;
+  };
+
+  const evaluateAndAutoApprovePartnerIfComplete = (
+    partnerId: string
+  ): { autoApproved: boolean; verificationStatus: string; missingGroups: string[] } => {
+    const profileRow = db
+      .prepare('SELECT verification_status FROM partner_profiles WHERE user_id = ?')
+      .get(partnerId) as { verification_status?: string } | undefined;
+    const curStatus = String(profileRow?.verification_status || 'incomplete');
+    const docs = db
+      .prepare('SELECT doc_type, status, file_data_url FROM partner_documents WHERE partner_id = ?')
+      .all(partnerId) as Array<{ doc_type: string; status: string; file_data_url: string }>;
+
+    const activeTypes = new Set(
+      docs
+        .filter((d) => d.status !== 'rejected' && String(d.file_data_url || '').length > 10)
+        .map((d) => d.doc_type)
+    );
+    const missingGroups: string[] = [];
+    if (!activeTypes.has('profile_photo')) missingGroups.push('profile_photo');
+    if (!activeTypes.has('cnic_front') && !activeTypes.has('cnic_back')) missingGroups.push('cnic');
+    if (!activeTypes.has('driving_licence') && !activeTypes.has('driving_licence_back')) {
+      missingGroups.push('driving_licence');
+    }
+    if (!activeTypes.has('vehicle_registration') && !activeTypes.has('vehicle_registration_back')) {
+      missingGroups.push('vehicle_registration');
+    }
+    if (!activeTypes.has('vehicle_photo')) missingGroups.push('vehicle_photo');
+
+    if (curStatus === 'approved') {
+      return { autoApproved: false, verificationStatus: 'approved', missingGroups };
+    }
+    if (!isAutoVerifyCompleteDocsEnabled()) {
+      return { autoApproved: false, verificationStatus: curStatus, missingGroups };
+    }
+    if (['rejected', 'suspended'].includes(curStatus) || missingGroups.length > 0) {
+      return { autoApproved: false, verificationStatus: curStatus, missingGroups };
+    }
+
+    const latestAi = db
+      .prepare(
+        'SELECT status, flags_json FROM partner_ai_verification_logs WHERE partner_id = ? ORDER BY created_at DESC LIMIT 1'
+      )
+      .get(partnerId) as { status?: string; flags_json?: string } | undefined;
+    if (latestAi && latestAi.status === 'PENDING_MANUAL_REVIEW') {
+      let flags: string[] = [];
+      try {
+        flags = JSON.parse(latestAi.flags_json || '[]');
+      } catch {
+        flags = [];
+      }
+      const criticalFlags = flags.filter((f) =>
+        ['PLATE_MISMATCH', 'VISUAL_MODEL_MISMATCH', 'MODEL_YEAR_INELIGIBLE', 'LICENSE_EXPIRED'].includes(String(f))
+      );
+      if (criticalFlags.length > 0) {
+        return { autoApproved: false, verificationStatus: curStatus, missingGroups };
+      }
+    }
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE partner_profiles
+        SET verification_status = 'approved',
+            admin_notes = CASE
+              WHEN COALESCE(admin_notes, '') = '' OR admin_notes LIKE 'AI Verified%' OR admin_notes LIKE 'AI Review%'
+              THEN 'Auto-verified: all required documents complete'
+              ELSE admin_notes
+            END,
+            updated_at = datetime('now')
+        WHERE user_id = ?
+      `).run(partnerId);
+      db.prepare(`
+        UPDATE partner_documents
+        SET status = 'approved',
+            review_notes = CASE WHEN COALESCE(review_notes, '') = '' THEN 'Auto-verified (complete documents)' ELSE review_notes END
+        WHERE partner_id = ? AND status = 'pending'
+      `).run(partnerId);
+    })();
+
+    const uRow = db.prepare('SELECT full_name FROM users WHERE id = ?').get(partnerId) as { full_name?: string } | undefined;
+    notifyAdmins(
+      'Auto-Verified Partner',
+      `Partner Auto-Verified (${uRow?.full_name || partnerId})`,
+      `${uRow?.full_name || 'Pro Partner'} completed all required documents and was automatically verified.`
+    );
+    emitToUser(partnerId, 'partner', 'partner:verification_updated', {
+      verificationStatus: 'approved',
+      autoVerified: true,
+    });
+    emitToRole('admin', 'partner:document_uploaded', { partnerId, autoVerified: true });
+    return { autoApproved: true, verificationStatus: 'approved', missingGroups: [] };
+  };
 
   const handlePartnerRegistrationSave = (req: AuthedRequest, res: Response) => {
     const {
@@ -5174,15 +5344,58 @@ export function registerAppRoutes(app: Express) {
     let enforcedCategoryId =
       normalizeFleetCategoryId(rawCatInput, effectiveVehicleName) || (vehicleCategoryId ?? null);
 
-    // Anti-fraud lock: never allow driver to self-upgrade above AI-detected locked category
+    // Anti-fraud lock: never allow driver to self-upgrade or switch kind above AI-detected locked category
     const latestAiLock = db
       .prepare(
-        `SELECT assigned_category_id, category_locked FROM partner_ai_verification_logs WHERE partner_id = ? AND category_locked = 1 ORDER BY created_at DESC LIMIT 1`
+        `SELECT assigned_category_id, category_locked, vehicle_type, model_year, engine_cc FROM partner_ai_verification_logs WHERE partner_id = ? AND category_locked = 1 ORDER BY created_at DESC LIMIT 1`
       )
-      .get(req.auth!.sub) as { assigned_category_id?: string; category_locked?: number } | undefined;
+      .get(req.auth!.sub) as
+      | { assigned_category_id?: string; category_locked?: number; vehicle_type?: string; model_year?: number | null; engine_cc?: number | null }
+      | undefined;
     if (latestAiLock?.assigned_category_id) {
-      if (!enforcedCategoryId || isCategoryUpgradeAttempt(latestAiLock.assigned_category_id, enforcedCategoryId)) {
-        enforcedCategoryId = latestAiLock.assigned_category_id;
+      // Strictly lock to the AI-verified card category (driver cannot switch Bike->Car or Economy->Premium)
+      enforcedCategoryId = latestAiLock.assigned_category_id;
+    } else if (effectiveVehicleName) {
+      const parsedYr = parseYear(effectiveVehicleName);
+      const parsedCc = parseEngineCc(effectiveVehicleName.match(/\b(\d{3,4})\s*cc\b/i)?.[1] || null);
+      const deterministic = classifyPakistanVehicleCategory({
+        make: '',
+        model: effectiveVehicleName,
+        year: parsedYr,
+        engineCc: parsedCc,
+      });
+      if (
+        !enforcedCategoryId ||
+        isCategoryUpgradeAttempt(deterministic.assigned_category_id, enforcedCategoryId)
+      ) {
+        enforcedCategoryId = deterministic.assigned_category_id;
+      }
+    }
+
+    // Enforce minimum model year policy on final submission (unless draft or Admin override is ON)
+    if (!isDraft) {
+      const yearPolicy = readVehicleModelYearPolicy();
+      if (!yearPolicy.allowBelowMinYear) {
+        const checkYear = latestAiLock?.model_year ?? parseYear(effectiveVehicleName);
+        if (checkYear !== null) {
+          const checkType = (latestAiLock?.vehicle_type ||
+            classifyPakistanVehicleCategory({
+              make: '',
+              model: effectiveVehicleName,
+              year: checkYear,
+              engineCc: latestAiLock?.engine_cc ?? null,
+            }).vehicle_type) as DetectedVehicleType;
+          const minRequired = getMinRequiredYearForVehicle(checkType, yearPolicy);
+          if (Number(checkYear) < minRequired) {
+            res.status(400).json({
+              error: `Only ${minRequired} or newer models are accepted for ${checkType} (detected: ${checkYear}). / ${checkType} کے لیے کم از کم ${minRequired} یا اس سے نیا ماڈل ضروری ہے (ماڈل: ${checkYear})۔`,
+              modelYearBlocked: true,
+              minRequiredYear: minRequired,
+              detectedYear: Number(checkYear),
+            });
+            return;
+          }
+        }
       }
     }
 
@@ -5294,6 +5507,11 @@ export function registerAppRoutes(app: Express) {
       req.auth!.sub
     );
 
+    let autoEval = { autoApproved: false, verificationStatus: nextStatus, missingGroups: [] as string[] };
+    if (!isDraft) {
+      autoEval = evaluateAndAutoApprovePartnerIfComplete(req.auth!.sub);
+    }
+
     const updatedUser = db
       .prepare('SELECT id, role, full_name, phone, whatsapp, email, city, operating_area, phone_verified, created_at FROM users WHERE id = ?')
       .get(req.auth!.sub) as any;
@@ -5312,7 +5530,7 @@ export function registerAppRoutes(app: Express) {
         }
       : null;
 
-    if (!isDraft) {
+    if (!isDraft && !autoEval.autoApproved) {
       notifyAdmins(
         'Partner Registration',
         `Partner Application Submitted (${updatedUser?.full_name || req.auth!.sub})`,
@@ -5325,6 +5543,7 @@ export function registerAppRoutes(app: Express) {
       user: updatedUser,
       partnerProfile,
       submitted: !isDraft,
+      autoVerified: autoEval.autoApproved,
       enforcedVehicleCategoryId: enforcedCategoryId,
     });
   };
@@ -5406,17 +5625,29 @@ export function registerAppRoutes(app: Express) {
       );
     }
 
+    const autoEval = evaluateAndAutoApprovePartnerIfComplete(req.auth!.sub);
+    if (autoEval.autoApproved) {
+      nextStatus = 'approved';
+    }
+
     const savedDoc = db
       .prepare('SELECT * FROM partner_documents WHERE partner_id = ? AND doc_type = ?')
       .get(req.auth!.sub, docType);
 
-    notifyAdmins(
-      'Partner Document',
-      `Partner Document Uploaded (${userRow?.full_name || req.auth!.sub})`,
-      `${userRow?.full_name || 'Pro Partner'} uploaded ${String(docType).replaceAll('_', ' ')} for Admin review.`
-    );
-    emitToRole('admin', 'partner:document_uploaded', { partnerId: req.auth!.sub, docType });
-    res.status(201).json({ uploaded: true, document: savedDoc, verificationStatus: nextStatus });
+    if (!autoEval.autoApproved) {
+      notifyAdmins(
+        'Partner Document',
+        `Partner Document Uploaded (${userRow?.full_name || req.auth!.sub})`,
+        `${userRow?.full_name || 'Pro Partner'} uploaded ${String(docType).replaceAll('_', ' ')} for Admin review.`
+      );
+      emitToRole('admin', 'partner:document_uploaded', { partnerId: req.auth!.sub, docType });
+    }
+    res.status(201).json({
+      uploaded: true,
+      document: savedDoc,
+      verificationStatus: nextStatus,
+      autoVerified: autoEval.autoApproved,
+    });
   });
 
   app.patch('/api/partner/documents/:docType/visibility', requireRole('partner'), (req: AuthedRequest, res: Response) => {
@@ -5747,9 +5978,12 @@ export function registerAppRoutes(app: Express) {
     purgeExpiredBookings();
     const profile = db.prepare('SELECT * FROM partner_profiles WHERE user_id = ?').get(req.auth!.sub) as any;
     if (profile && profile.verification_status !== 'approved') {
-      db.prepare(`UPDATE partner_profiles SET verification_status = 'approved' WHERE user_id = ?`).run(req.auth!.sub);
+      const autoEval = evaluateAndAutoApprovePartnerIfComplete(req.auth!.sub);
+      if (autoEval.autoApproved) {
+        profile.verification_status = 'approved';
+      }
     }
-    const isApproved = true;
+    const isApproved = profile?.verification_status === 'approved';
     const eligibleServices = profile ? (JSON.parse(profile.service_eligibility || '[]') as string[]) : [];
     const walletBalancePkr = getPartnerWalletBalance(req.auth!.sub);
     const minRequiredWalletPkr = 0;
@@ -5948,12 +6182,14 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     if (profile.verification_status !== 'approved') {
-      if (req.body?.cloudApproved === true || booking.booking_mode === 'go_now') {
-        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
-      } else {
-        res.status(403).json({ error: 'Document verification approval by Super Admin is required before accepting monthly rides.' });
-        return;
+      const autoEval = evaluateAndAutoApprovePartnerIfComplete(req.auth!.sub);
+      if (autoEval.autoApproved) {
+        profile.verification_status = 'approved';
       }
+    }
+    if (profile.verification_status !== 'approved' && booking.booking_mode !== 'go_now') {
+      res.status(403).json({ error: 'Document verification approval by Super Admin is required before accepting monthly rides.' });
+      return;
     }
     if (!['searching', 'negotiating'].includes(booking.status) || booking.partner_id) {
       res.status(409).json({ error: 'This request is no longer available or already confirmed by another driver.' });
@@ -6135,10 +6371,17 @@ export function registerAppRoutes(app: Express) {
       db.prepare(`SELECT COUNT(*) as c FROM booking_applications WHERE booking_id = ? AND status = 'pending'`).get(booking.id) as { c: number }
     ).c;
 
+    const passengerUser = db
+      .prepare('SELECT id, full_name, phone FROM users WHERE id = ?')
+      .get(booking.passenger_id) as { id?: string; full_name?: string; phone?: string } | undefined;
+    const isRouteSeatBooking = /\[RouteSeat:/i.test(String(booking.notes || ''));
+
     notifyAdmins(
-      'Monthly Application',
-      `Monthly Partner Request: ${booking.id}`,
-      `Driver ${partnerUser?.full_name || 'Pro Partner'} | Phone: ${partnerUser?.phone || 'N/A'} | Vehicle: ${profile.vehicle_name || fleet?.name || 'Registered'} (${profile.vehicle_number || '-'}) | Wallet: Rs. ${availableBalancePkr.toLocaleString()} applied for Monthly ${booking.service_type.replaceAll('_', ' ')} (${totalApps} applicant${totalApps === 1 ? '' : 's'}). Passenger can confirm directly (Admin may monitor/override anytime).`,
+      isRouteSeatBooking ? 'Route Seat Approval' : 'Monthly Application',
+      isRouteSeatBooking
+        ? `Route Seat Accepted — Verify & Confirm (${booking.id})`
+        : `Monthly Partner Request: ${booking.id}`,
+      `Passenger: ${passengerUser?.full_name || booking.passenger_name || 'Passenger'} (${passengerUser?.phone || 'N/A'}) | Captain: ${partnerUser?.full_name || 'Pro Partner'} (${partnerUser?.phone || 'N/A'}) | Vehicle: ${profile.vehicle_name || fleet?.name || 'Registered'} (${profile.vehicle_number || '-'}) | Fare: Rs. ${agreed.toLocaleString()} | Route: ${booking.pickup_address || ''} → ${booking.dropoff_address || ''}. Tick Approve in Admin Console to lock & manage payments.`,
       booking.id
     );
 
@@ -6159,6 +6402,12 @@ export function registerAppRoutes(app: Express) {
       partnerName: partnerUser?.full_name || '',
       partnerPhone: partnerUser?.phone || '',
       partnerVehicle: profile.vehicle_name || '',
+      passengerName: passengerUser?.full_name || booking.passenger_name || '',
+      passengerPhone: passengerUser?.phone || '',
+      pickupAddress: booking.pickup_address || '',
+      dropoffAddress: booking.dropoff_address || '',
+      agreedFarePkr: agreed,
+      isRouteSeatBooking,
       totalApplicants: totalApps,
     });
     emitToUser(booking.passenger_id, 'passenger', 'booking:updated', { bookingId: booking.id, status: 'negotiating' });
@@ -6186,12 +6435,14 @@ export function registerAppRoutes(app: Express) {
       return;
     }
     if (profile.verification_status !== 'approved') {
-      if (req.body?.cloudApproved === true || booking.booking_mode === 'go_now') {
-        db.prepare(`UPDATE partner_profiles SET verification_status = 'approved', updated_at = datetime('now') WHERE user_id = ?`).run(req.auth!.sub);
-      } else {
-        res.status(403).json({ error: 'Document verification approval is required before sending monthly fare offers.' });
-        return;
+      const autoEval = evaluateAndAutoApprovePartnerIfComplete(req.auth!.sub);
+      if (autoEval.autoApproved) {
+        profile.verification_status = 'approved';
       }
+    }
+    if (profile.verification_status !== 'approved' && booking.booking_mode !== 'go_now') {
+      res.status(403).json({ error: 'Document verification approval is required before sending monthly fare offers.' });
+      return;
     }
     const activeTrip = getPartnerActiveTrip(req.auth!.sub);
     if (activeTrip && booking.chained_partner_id !== req.auth!.sub) {
@@ -7580,7 +7831,10 @@ Return a valid JSON object with EXACTLY the following keys:
   "cnicExpiry": "Extracted CNIC Expiry Date (YYYY-MM-DD)",
   "licenceNumber": "Extracted Driving Licence Number",
   "licenceExpiry": "Extracted Licence Expiry Date (YYYY-MM-DD)",
-  "vehicleName": "Extracted Vehicle Name/Model (e.g. Suzuki Alto, Toyota Corolla)",
+  "vehicleName": "Extracted Vehicle Name/Model (e.g. Suzuki Alto, Suzuki Mehran, Toyota Corolla)",
+  "vehicleType": "Exactly one of: Bike, Rickshaw, Car, Van, Coaster (empty string if not a vehicle doc)",
+  "modelYear": "4-digit model year integer if visible (e.g. 2018), or empty string",
+  "engineCc": "Engine displacement in CC integer if visible (e.g. 660, 796, 1000, 1300, 1500, 1800, 2000, 70, 125), or empty string",
   "vehicleNumber": "Extracted Registration Number/Plate (e.g. LE-21-9988)",
   "ownerName": "Extracted Owner Name from registration book",
   "taxPaidStatus": "Extracted Tax Status (e.g. Tax Paid / Active / Exempt)",
@@ -7618,12 +7872,42 @@ If a field is not present in this specific image, return empty string "" for tha
       }
 
       const text = response.text || '{}';
-      let parsed = {};
+      let parsed: any = {};
       try {
         parsed = JSON.parse(text);
       } catch {
         const cleaned = text.replace(/```json/gi, '').replace(/```/g, '').trim();
         parsed = JSON.parse(cleaned);
+      }
+
+      if (['vehicle_registration', 'vehicle_registration_back'].includes(String(docType || ''))) {
+        const parsedYear = parseYear(parsed.modelYear || parsed.vehicleName);
+        const parsedCc = parseEngineCc(parsed.engineCc);
+        const classified = classifyPakistanVehicleCategory({
+          vehicleType: parsed.vehicleType,
+          make: '',
+          model: parsed.vehicleName,
+          year: parsedYear,
+          engineCc: parsedCc,
+        });
+        const yearPolicy = readVehicleModelYearPolicy();
+        const minRequiredYear = getMinRequiredYearForVehicle(classified.vehicle_type, yearPolicy);
+        const modelYearEligible = yearPolicy.allowBelowMinYear || parsedYear === null || parsedYear >= minRequiredYear;
+        parsed = {
+          ...parsed,
+          vehicleType: classified.vehicle_type,
+          modelYear: parsedYear,
+          engineCc: parsedCc,
+          assignedCategoryId: classified.assigned_category_id,
+          assignedCategoryLabel: classified.assigned_category,
+          seatingCapacity: classified.seating_capacity,
+          minRequiredYear,
+          modelYearEligible,
+          modelYearError:
+            !modelYearEligible && parsedYear !== null
+              ? `Only ${minRequiredYear} or newer models are accepted for ${classified.vehicle_type} (scanned: ${parsedYear}). / ${classified.vehicle_type} کے لیے کم از کم ${minRequiredYear} یا اس سے نیا ماڈل ضروری ہے (سکین شدہ: ${parsedYear})۔`
+              : '',
+        };
       }
 
       res.json(parsed);
@@ -7809,16 +8093,11 @@ If a field is not present in this specific image, return empty string "" for tha
           );
 
           if (targetRole === 'partner') {
-            const reqCategory = req.body?.vehicleCategoryId ? String(req.body.vehicleCategoryId).trim() : '';
-            const reqSeats = req.body?.seatingCapacity
-              ? Number(req.body.seatingCapacity)
-              : reqCategory === 'fleet-van-7'
-              ? 7
-              : 4;
+            // Vehicle category stays empty until the driver scans their Registration Card (anti-fraud auto-lock)
             db.prepare(`
               INSERT INTO partner_profiles (user_id, verification_status, vehicle_category_id, seating_capacity, operating_city)
-              VALUES (?, 'incomplete', ?, ?, ?)
-            `).run(newId, reqCategory, reqSeats, chosenCity);
+              VALUES (?, 'incomplete', '', 4, ?)
+            `).run(newId, chosenCity);
           }
         })();
 
@@ -8728,7 +9007,7 @@ If a field is not present in this specific image, return empty string "" for tha
   app.post('/api/push/state', (req: Request, res: Response) => {
     const authPayload = tryAuthenticateRequest(req);
     const { endpoint, userId, role, isOnline, isLoggedIn, lat, lng, notifyPush } = req.body || {};
-    const resolvedUserId = String(authPayload?.sub || userId || '').trim() || null;
+    const resolvedUserId = String(authPayload?.sub || '').trim() || null;
     const resolvedRole = (authPayload?.role ||
       (role === 'passenger' || role === 'partner' || role === 'admin' ? role : undefined)) as
       | 'passenger'
@@ -8737,13 +9016,13 @@ If a field is not present in this specific image, return empty string "" for tha
       | undefined;
 
     if (!endpoint && !resolvedUserId) {
-      res.status(400).json({ error: 'Endpoint or userId required to update push state.' });
+      res.status(401).json({ error: 'Authenticated session or push device endpoint is required to update push state.' });
       return;
     }
 
     updatePushDeviceState({
       endpoint: endpoint ? String(endpoint) : null,
-      userId: resolvedUserId,
+      userId: resolvedUserId || (typeof userId === 'string' && endpoint ? null : null),
       role: resolvedRole,
       isOnline: typeof isOnline === 'boolean' ? isOnline : undefined,
       isLoggedIn: typeof isLoggedIn === 'boolean' ? isLoggedIn : undefined,
@@ -8755,19 +9034,9 @@ If a field is not present in this specific image, return empty string "" for tha
     res.json({ updated: true });
   });
 
-  app.post('/api/push/test', async (req: Request, res: Response) => {
-    const authPayload = tryAuthenticateRequest(req);
-    const bodyUserId = String(req.body?.userId || '').trim();
-    const targetUserId = authPayload?.sub || bodyUserId;
-    const targetRole = (authPayload?.role || (req.body?.role === 'passenger' ? 'passenger' : 'partner')) as
-      | 'passenger'
-      | 'partner'
-      | 'admin';
-
-    if (!targetUserId) {
-      res.status(400).json({ error: 'Authenticated session or userId required to send test push.' });
-      return;
-    }
+  app.post('/api/push/test', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const targetUserId = req.auth!.sub;
+    const targetRole = req.auth!.role;
 
     const sentCount = await sendPushToUser(targetUserId, targetRole, {
       title: targetRole === 'partner' ? '🔔 PRO RIDER ٹیسٹ رائیڈ الرٹ' : '🔔 PRO RIDER Test Notification',
@@ -8784,7 +9053,7 @@ If a field is not present in this specific image, return empty string "" for tha
     res.json({ sentCount });
   });
 
-  app.post('/api/push/dispatch-ride', async (req: Request, res: Response) => {
+  app.post('/api/push/dispatch-ride', requireAuth, async (req: AuthedRequest, res: Response) => {
     const b = req.body || {};
     const id = String(b.id || '').trim();
     const pickupLat = Number(b.pickup_lat ?? b.pickupLat);
@@ -8889,7 +9158,7 @@ If a field is not present in this specific image, return empty string "" for tha
     });
   });
 
-  app.post('/api/partner/scan-document', async (req: Request, res: Response) => {
+  app.post('/api/partner/scan-document', requireRole('partner'), async (req: AuthedRequest, res: Response) => {
     try {
       const b = req.body || {};
       const base64Image = String(b.base64Image || '').trim();
@@ -8953,12 +9222,14 @@ If a field is not present in this specific image, return empty string "" for tha
       const hasSelfie = docMap.has('profile_photo');
 
       const { raw, modelUsed, checkedDocTypes } = await verifyPartnerOnboardingDocumentsWithGemini(images);
+      const modelYearPolicy = readVehicleModelYearPolicy();
       const evaluated = evaluateOnboardingVerification(raw, {
         hasRegDoc,
         hasVehiclePhoto,
         hasCnic,
         hasLicense,
         hasSelfie,
+        modelYearPolicy,
       });
 
       const logId = genId('AIV');
@@ -8977,6 +9248,9 @@ If a field is not present in this specific image, return empty string "" for tha
         confidence_score: evaluated.confidence_score,
         status: evaluated.status,
         flags: evaluated.flags,
+        min_required_year: evaluated.min_required_year,
+        model_year_eligible: evaluated.model_year_eligible,
+        model_year_error: evaluated.model_year_error,
       };
 
       const userRow = db.prepare('SELECT full_name, city FROM users WHERE id = ?').get(partnerId) as any;
@@ -9039,8 +9313,13 @@ If a field is not present in this specific image, return empty string "" for tha
           ? `AI Review Flagged (${Math.round(evaluated.confidence_score * 100)}%): ${evaluated.flags.join(', ') || 'Needs manual verification'}`
           : `AI Verified (${Math.round(evaluated.confidence_score * 100)}%): Locked to ${evaluated.assigned_category}${detectedLabel ? ` — ${detectedLabel}` : ''}`;
 
+      const autoVerifyOn = isAutoVerifyCompleteDocsEnabled();
+      const isAlreadyApproved = currentProfile?.verification_status === 'approved';
+      const isBlockedStatus = ['rejected', 'suspended'].includes(String(currentProfile?.verification_status || ''));
+      const canAutoApprove = autoVerifyOn && !isBlockedStatus && evaluated.status === 'AUTO_APPROVED';
+
       const nextVerificationStatus =
-        currentProfile?.verification_status === 'approved'
+        isAlreadyApproved || canAutoApprove
           ? 'approved'
           : 'under_review';
 
@@ -9078,10 +9357,25 @@ If a field is not present in this specific image, return empty string "" for tha
         partnerId
       );
 
+      if (canAutoApprove) {
+        db.prepare(`
+          UPDATE partner_documents
+          SET status = 'approved',
+              review_notes = CASE WHEN COALESCE(review_notes, '') = '' THEN 'Auto-verified by AI document check' ELSE review_notes END
+          WHERE partner_id = ? AND status = 'pending'
+        `).run(partnerId);
+        emitToUser(partnerId, 'partner', 'partner:verification_updated', {
+          verificationStatus: 'approved',
+          autoVerified: true,
+        });
+      }
+
       emitToRole('admin', 'partner:ai_verified', {
         partnerId,
         logId,
         status: evaluated.status,
+        verificationStatus: nextVerificationStatus,
+        autoVerified: canAutoApprove,
         assignedCategory: evaluated.assigned_category,
         assignedCategoryId: evaluated.assigned_category_id,
         confidenceScore: evaluated.confidence_score,
@@ -10466,7 +10760,7 @@ If a field is not present in this specific image, return empty string "" for tha
     notifyAdmins(
       'Route Seat Booked',
       `Direct Route Seat Confirmed (${bookingId})`,
-      `${passengerName} booked Seat #${seatNumbers.join(', ')} (${passengerGender}) with ${routeRow.partner_name}. Company Fee Paid: Rs. ${companyPaidPkr.toLocaleString()} (${upfrontPct}%).`,
+      `Passenger: ${passengerName} (${passengerUser?.phone || 'N/A'}) | Captain: ${routeRow.partner_name} (${routeRow.partner_phone || 'N/A'}) | Seat #${seatNumbers.join(', ')} (${passengerGender}) | Route: ${matchedPick.address} → ${matchedDrop.address} | Total Fare: Rs. ${totalFarePkr.toLocaleString()} | Company Fee Paid: Rs. ${companyPaidPkr.toLocaleString()} (${upfrontPct}%).`,
       bookingId
     );
 

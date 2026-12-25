@@ -147,15 +147,26 @@ export function registerAdminRoutes(app: Express) {
       `)
       .all() as any[];
 
-    const docsStmt = db.prepare('SELECT * FROM partner_documents WHERE partner_id = ?');
+    const docsStmt = db.prepare(`
+      SELECT id, partner_id, doc_type, file_name,
+             '' AS file_data_url,
+             CASE WHEN LENGTH(COALESCE(file_data_url, '')) > 10 THEN 1 ELSE 0 END AS has_file,
+             status, expiry_date, is_public, review_notes, uploaded_at
+      FROM partner_documents
+      WHERE partner_id = ?
+    `);
     const aiLogStmt = db.prepare(
       'SELECT * FROM partner_ai_verification_logs WHERE partner_id = ? ORDER BY created_at DESC LIMIT 1'
     );
     const normalizePhone = (raw?: string | null) => {
       const d = String(raw || '').replace(/\D+/g, '');
-      if (d.startsWith('92') && d.length >= 11) return `0${d.slice(2)}`;
-      return d.length >= 10 ? d : '';
+      const normalized = d.startsWith('92') && d.length >= 11 ? `0${d.slice(2)}` : d;
+      if (normalized.length < 10) return '';
+      if (/^0+$/.test(normalized) || /^030{8,9}$/.test(normalized)) return '';
+      return normalized;
     };
+    const isSyntheticEmail = (em: string) =>
+      !em || em.endsWith('@prorider.pk') || em.endsWith('@phone.prorider.pk');
     const statusPriority = (s?: string) =>
       s === 'approved' ? 5 : s === 'under_review' ? 4 : s === 'documents_pending' ? 3 : s === 'incomplete' ? 2 : 1;
 
@@ -215,19 +226,32 @@ export function registerAdminRoutes(app: Express) {
         service_eligibility: JSON.parse(p.service_eligibility || '[]'),
         pending_vehicle_review: p.pending_vehicle_review ? JSON.parse(p.pending_vehicle_review) : null,
         documents: docs,
+        docs_count: docs.length,
         ai_verification: aiVerification,
       };
       const emailKey = String(mapped.email || '').trim().toLowerCase();
+      const realEmailKey = !isSyntheticEmail(emailKey) ? emailKey : '';
       const phoneKey = normalizePhone(mapped.phone);
+      const emailMatchedKey = realEmailKey ? emailToKey.get(realEmailKey) || '' : '';
+      const phoneCandidateKey = phoneKey ? phoneToKey.get(phoneKey) || '' : '';
+      const phoneCandidateRow = phoneCandidateKey ? dedupMap.get(phoneCandidateKey) : null;
+      const phoneCandidateRealEmail =
+        phoneCandidateRow && !isSyntheticEmail(String(phoneCandidateRow.email || '').trim().toLowerCase())
+          ? String(phoneCandidateRow.email).trim().toLowerCase()
+          : '';
+      const safePhoneMatch =
+        Boolean(phoneCandidateKey) &&
+        (!realEmailKey || !phoneCandidateRealEmail || realEmailKey === phoneCandidateRealEmail);
+
       const matchKey =
-        (emailKey && emailToKey.get(emailKey)) ||
-        (phoneKey && phoneToKey.get(phoneKey)) ||
+        emailMatchedKey ||
+        (safePhoneMatch ? phoneCandidateKey : '') ||
         mapped.user_id;
 
       const existing = dedupMap.get(matchKey);
       if (!existing) {
         dedupMap.set(matchKey, mapped);
-        if (emailKey) emailToKey.set(emailKey, matchKey);
+        if (realEmailKey) emailToKey.set(realEmailKey, matchKey);
         if (phoneKey) phoneToKey.set(phoneKey, matchKey);
       } else {
         const mergedDocsMap = new Map<string, any>();
@@ -256,6 +280,7 @@ export function registerAdminRoutes(app: Express) {
           : isRealNum(mergedPhone)
           ? mergedPhone
           : '';
+        const mergedDocs = Array.from(mergedDocsMap.values());
         dedupMap.set(matchKey, {
           ...secondary,
           ...primary,
@@ -263,14 +288,27 @@ export function registerAdminRoutes(app: Express) {
           whatsapp: mergedWhatsapp,
           email: primary.email || secondary.email,
           wallet_balance_pkr: Math.max(Number(existing.wallet_balance_pkr || 0), Number(mapped.wallet_balance_pkr || 0)),
-          documents: Array.from(mergedDocsMap.values()),
+          documents: mergedDocs,
+          docs_count: mergedDocs.length,
         });
-        if (emailKey && !emailToKey.has(emailKey)) emailToKey.set(emailKey, matchKey);
+        if (realEmailKey && !emailToKey.has(realEmailKey)) emailToKey.set(realEmailKey, matchKey);
         if (phoneKey && !phoneToKey.has(phoneKey)) phoneToKey.set(phoneKey, matchKey);
       }
     }
 
     res.json({ partners: Array.from(dedupMap.values()) });
+  });
+
+  app.get('/api/admin/partners/:id/documents', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const partnerId = String(req.params.id || '').trim();
+    if (!partnerId) {
+      res.status(400).json({ error: 'Partner ID is required.' });
+      return;
+    }
+    const documents = db
+      .prepare('SELECT * FROM partner_documents WHERE partner_id = ? ORDER BY uploaded_at DESC')
+      .all(partnerId);
+    res.json({ partnerId, documents });
   });
 
   app.post('/api/admin/partners/:id/review', requireRole('admin'), (req: AuthedRequest, res: Response) => {
@@ -1578,6 +1616,7 @@ function logAdminAudit(
           ? Number(raw.driverRingDurationSec)
           : 10,
         broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
+        autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
         disabledFleetIdsCsv:
           typeof raw.disabledFleetIdsCsv === 'string'
             ? raw.disabledFleetIdsCsv.trim().slice(0, 600)
@@ -1596,6 +1635,36 @@ function logAdminAudit(
                   .map(([k, v]) => [String(k).slice(0, 40), Math.max(0, Math.min(50, Number(v) || 0))])
               )
             : {},
+        easypaisaNumber:
+          typeof raw.easypaisaNumber === 'string'
+            ? raw.easypaisaNumber.trim().slice(0, 32)
+            : typeof existingControls.easypaisaNumber === 'string'
+            ? existingControls.easypaisaNumber
+            : '03125007782',
+        jazzcashNumber:
+          typeof raw.jazzcashNumber === 'string'
+            ? raw.jazzcashNumber.trim().slice(0, 32)
+            : typeof existingControls.jazzcashNumber === 'string'
+            ? existingControls.jazzcashNumber
+            : '03145654722',
+        bankName:
+          typeof raw.bankName === 'string'
+            ? raw.bankName.trim().slice(0, 80)
+            : typeof existingControls.bankName === 'string'
+            ? existingControls.bankName
+            : '',
+        bankAccountTitle:
+          typeof raw.bankAccountTitle === 'string'
+            ? raw.bankAccountTitle.trim().slice(0, 80)
+            : typeof existingControls.bankAccountTitle === 'string'
+            ? existingControls.bankAccountTitle
+            : 'PRO RIDER AI',
+        bankAccountNumber:
+          typeof raw.bankAccountNumber === 'string'
+            ? raw.bankAccountNumber.trim().slice(0, 64)
+            : typeof existingControls.bankAccountNumber === 'string'
+            ? existingControls.bankAccountNumber
+            : '',
       };
     }
 
@@ -1608,9 +1677,19 @@ function logAdminAudit(
       upsert.run('theme_updated_at', String(updatedAt));
       if (sanitizedUiControls) {
         upsert.run('ui_controls_json', JSON.stringify(sanitizedUiControls));
+        upsert.run(
+          'auto_verify_complete_partner_docs',
+          sanitizedUiControls.autoVerifyCompletePartnerDocs !== false ? '1' : '0'
+        );
+        if (sanitizedUiControls.easypaisaNumber) upsert.run('easypaisa_account', sanitizedUiControls.easypaisaNumber);
+        if (sanitizedUiControls.jazzcashNumber) upsert.run('jazzcash_account', sanitizedUiControls.jazzcashNumber);
+        upsert.run('bank_name', sanitizedUiControls.bankName || '');
+        upsert.run('bank_account_title', sanitizedUiControls.bankAccountTitle || 'PRO RIDER AI');
+        upsert.run('bank_account_number', sanitizedUiControls.bankAccountNumber || '');
       }
     })();
 
+    invalidatePublicConfigCache();
     const themeConfig = {
       themeId: nextTheme,
       homeLayout: nextHome,
@@ -1766,6 +1845,42 @@ function logAdminAudit(
     }
     logAdminAudit(req, 'REVIEW_WALLET_TOPUP', 'success', `${action.toUpperCase()} ${tx.tx_ref} (${tx.role} ${tx.user_id}) Rs. ${tx.amount_pkr}${appliedBookingId ? ` -> Escrow ${appliedBookingId}` : ''}`);
     res.json({ ok: true, status: nextStatus, appliedBookingId, appliedEscrowPkr, contactUnlocked: unlockRes.unlocked });
+  });
+
+  app.post('/api/admin/wallet-topups/:id/send-receipt', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const { receiptNote, receiptRef } = req.body || {};
+    const tx = db
+      .prepare(`SELECT * FROM wallet_transactions WHERE id = ?`)
+      .get(req.params.id) as any;
+    if (!tx) {
+      res.status(404).json({ error: 'Transaction not found.' });
+      return;
+    }
+    const cleanRef = String(receiptRef || `RCT-${String(Date.now()).slice(-6)}`).trim().slice(0, 48);
+    const cleanNote = String(receiptNote || '').trim().slice(0, 380);
+    const mergedAdminNote = cleanNote
+      ? `Official Receipt ${cleanRef}: ${cleanNote}`
+      : `Official Receipt ${cleanRef} issued by Super Admin`;
+
+    db.prepare(`
+      UPDATE wallet_transactions
+      SET admin_note = ?,
+          reviewed_by = COALESCE(reviewed_by, ?),
+          reviewed_at = COALESCE(reviewed_at, datetime('now'))
+      WHERE id = ?
+    `).run(mergedAdminNote, String(req.auth?.email || 'Super Admin'), tx.id);
+
+    const ntfTitle = `Official Receipt Issued (${cleanRef}) · Rs. ${Number(tx.amount_pkr || 0).toLocaleString()}`;
+    const ntfBody = `Super Admin sent an official payment receipt (${cleanRef}) for ${tx.tx_ref}${tx.tid_ref ? ` (TID: ${tx.tid_ref})` : ''}.${cleanNote ? ` Note: ${cleanNote}` : ''} Open your Wallet History to view/download the receipt PDF.`;
+
+    db.prepare(`
+      INSERT INTO notifications (id, user_id, role, category, title, body, booking_id)
+      VALUES (?, ?, ?, 'Payment Updates', ?, ?, ?)
+    `).run(genId('NTF'), tx.user_id, tx.role, ntfTitle, ntfBody, tx.booking_id || null);
+
+    emitToUser(tx.user_id, tx.role, 'notification:new', { title: ntfTitle, receiptRef: cleanRef, txId: tx.id });
+    logAdminAudit(req, 'SEND_OFFICIAL_RECEIPT', 'success', `Sent ${cleanRef} to ${tx.role} ${tx.user_id} for ${tx.tx_ref}`);
+    res.json({ ok: true, receiptRef: cleanRef, adminNote: mergedAdminNote });
   });
 
   app.post('/api/admin/settlements/:id/pay', requireRole('admin'), (req: AuthedRequest, res: Response) => {

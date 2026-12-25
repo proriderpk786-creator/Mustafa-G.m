@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDown,
@@ -60,7 +60,9 @@ import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import { apiRequest, isBackendOfflineError, isNotFoundOrOfflineError } from '../../utils/api';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
-import { downloadWalletStatementPdf } from '../../utils/pdfGenerator';
+import { formatPkAccountNumber, useOfficialPaymentAccounts } from '../../utils/paymentAccounts';
+import { downloadWalletReceiptPdf, downloadWalletStatementPdf } from '../../utils/pdfGenerator';
+import { navigateApp, switchToPortal, useInAppBackHandler } from '../../utils/inAppHistory';
 import type { RideBellSoundId } from '../../utils/rideBell';
 import type {
   Language,
@@ -109,6 +111,7 @@ export const PartnerFinanceView: React.FC<{
   const [withdrawMethod, setWithdrawMethod] = useState<'bank_transfer' | 'jazzcash' | 'easypaisa'>('bank_transfer');
   const [accountDetails, setAccountDetails] = useState('');
   const [busy, setBusy] = useState(false);
+  const paymentAccounts = useOfficialPaymentAccounts();
 
   const handleSelectProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -456,10 +459,15 @@ export const PartnerFinanceView: React.FC<{
                       <div className="text-ds-2xs text-zinc-500 truncate">
                         {(tx.payment_method || tx.type || 'WALLET').toUpperCase()} · {tx.tx_ref}
                       </div>
+                      {tx.admin_note && (
+                        <div className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400 truncate mt-0.5">
+                          {tx.admin_note}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
+                  <div className="text-right shrink-0 space-y-1">
                     <div
                       className={`font-mono text-xs sm:text-sm font-bold tabular-nums ${
                         isCredit ? 'text-emerald-500' : 'text-rose-500'
@@ -467,7 +475,33 @@ export const PartnerFinanceView: React.FC<{
                     >
                       {isCredit ? '+' : '-'} Rs. {Number(tx.amount_pkr).toLocaleString()}
                     </div>
-                    <div className="text-ds-2xs text-zinc-500 capitalize">{statusLabel}</div>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <span className="text-ds-2xs text-zinc-500 capitalize">{statusLabel}</span>
+                      {(isCredit || tx.status === 'confirmed') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadWalletReceiptPdf({
+                              txRef: tx.tx_ref,
+                              tidRef: tx.tid_ref,
+                              userName: partnerName,
+                              roleLabel: 'Partner',
+                              amountPkr: Number(tx.amount_pkr || 0),
+                              method: tx.payment_method || 'wallet',
+                              status: tx.status,
+                              description: tx.description,
+                              adminNote: tx.admin_note,
+                              reviewedBy: tx.reviewed_by,
+                              dateIso: tx.created_at,
+                            });
+                            toast.success(tr(lang, 'Official receipt PDF downloaded.', 'آفیشل رسید پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
+                          }}
+                          className="px-2 py-0.5 rounded-md border border-ds-gold/50 bg-ds-gold/15 text-[10px] font-extrabold text-ds-gold hover:bg-ds-gold/25"
+                        >
+                          {tr(lang, 'Receipt', 'رسید')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -597,8 +631,28 @@ export const PartnerFinanceView: React.FC<{
                   <div className="font-bold text-ds-gold-soft">
                     {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
                   </div>
-                  <div className="font-mono text-xs">
-                    JazzCash / EasyPaisa: <strong className="text-white">0312-5007782</strong>
+                  <div className="font-mono text-xs space-y-0.5">
+                    <div>
+                      EasyPaisa: <strong className="text-white">{formatPkAccountNumber(paymentAccounts.easypaisaNumber)}</strong>
+                    </div>
+                    <div>
+                      JazzCash: <strong className="text-white">{formatPkAccountNumber(paymentAccounts.jazzcashNumber)}</strong>
+                    </div>
+                    {topupMethod === 'bank_transfer' && (
+                      <div>
+                        {tr(lang, 'Bank:', 'بینک:')}{' '}
+                        {paymentAccounts.bankAccountNumber ? (
+                          <strong className="text-emerald-300">
+                            {paymentAccounts.bankName ? `${paymentAccounts.bankName} · ` : ''}
+                            {paymentAccounts.bankAccountNumber} ({paymentAccounts.bankAccountTitle})
+                          </strong>
+                        ) : (
+                          <span className="text-amber-300">
+                            {tr(lang, 'Use EasyPaisa / JazzCash above or ask Admin.', 'اوپر دیے گئے EasyPaisa / JazzCash پر بھیجیں یا ایڈمن سے بینک تفصیل لیں۔')}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -948,6 +1002,52 @@ export const PartnerProfileView: React.FC<{
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const docSlotInputRef = useRef<HTMLInputElement | null>(null);
   const pendingDocSlotRef = useRef<PartnerDocument['doc_type']>('cnic_front');
+
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [subScreen, drawerPage]);
+
+  useInAppBackHandler(subScreen !== 'main', () => {
+    setSubScreen('main');
+  });
+
+  useInAppBackHandler(drawerPage !== 'main', () => {
+    setDrawerPage(drawerPage === 'bell' ? 'settings' : 'main');
+  });
+
+  useInAppBackHandler(docsModalOpen, () => {
+    setDocsModalOpen(false);
+  });
+
+  useInAppBackHandler(qrModalOpen, () => {
+    setQrModalOpen(false);
+  });
+
+  useInAppBackHandler(editingOpen, () => {
+    setEditingOpen(false);
+  });
+
+  useInAppBackHandler(previewOpen, () => {
+    setPreviewOpen(false);
+  });
+
+  useInAppBackHandler(Boolean(activeDocType), () => {
+    setActiveDocType(null);
+  });
+
+  useInAppBackHandler(Boolean(activeMediaBox), () => {
+    setActiveMediaBox(null);
+  });
+
+  useInAppBackHandler(Boolean(scannerDocType), () => {
+    setScannerDocType(null);
+  });
 
   const resolvedAvatar = avatarUrl || profilePhotoDoc?.file_data_url || '';
   const resolvedCover = coverPhotoUrl || vehiclePhotoDoc?.file_data_url || '';
@@ -1881,10 +1981,7 @@ export const PartnerProfileView: React.FC<{
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  window.history.pushState({}, '', '/delete-account');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
-                }}
+                onClick={() => navigateApp('/delete-account')}
                 className={dangerBtnClass}
               >
                 <Trash2 className="w-4 h-4" />
@@ -2294,8 +2391,7 @@ export const PartnerProfileView: React.FC<{
                 if (onSwitchToPassenger) {
                   onSwitchToPassenger();
                 } else {
-                  window.history.pushState({}, '', '/passenger');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  switchToPortal('passenger');
                 }
               }}
               className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[50px] px-4 py-3 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"

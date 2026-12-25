@@ -1144,3 +1144,142 @@ export function downloadWalletStatementPdf(
 
   doc.save(`PRO-RIDER-Statement-${Date.now()}.pdf`);
 }
+
+export function downloadWalletReceiptPdf(input: {
+  receiptRef?: string;
+  txRef: string;
+  tidRef?: string;
+  userName: string;
+  roleLabel: string;
+  amountPkr: number;
+  method: string;
+  status: string;
+  description?: string;
+  adminNote?: string;
+  reviewedBy?: string;
+  dateIso?: string;
+}) {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 42;
+  const contentWidth = pageWidth - margin * 2;
+  const receiptId = toPdfSafeText(input.receiptRef || `RCT-${String(input.txRef || Date.now()).slice(-6)}`);
+
+  // Obsidian Header + Gold Accent Bar
+  doc.setFillColor(13, 13, 16);
+  doc.rect(0, 0, pageWidth, 108, 'F');
+  doc.setFillColor(212, 160, 23);
+  doc.rect(0, 108, pageWidth, 4, 'F');
+
+  doc.setDrawColor(212, 160, 23);
+  doc.setLineWidth(2);
+  doc.circle(margin + 22, 54, 19, 'S');
+  doc.setTextColor(244, 196, 48);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.text('PR', margin + 22, 58.5, { align: 'center' });
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(17);
+  doc.text('PRO RIDER AI — OFFICIAL PAYMENT RECEIPT', margin + 52, 48);
+  doc.setTextColor(244, 196, 48);
+  doc.setFontSize(9.5);
+  doc.text(`RECEIPT #${receiptId}  |  VERIFIED DIGITAL VOUCHER`, margin + 52, 68);
+
+  doc.setTextColor(210, 210, 222);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`Date: ${toPdfSafeText((input.dateIso || new Date().toISOString()).slice(0, 10))}`, pageWidth - margin, 48, { align: 'right' });
+  doc.text('Support: 03125007782', pageWidth - margin, 64, { align: 'right' });
+
+  let y = 138;
+  // Status + Amount Banner
+  const isApproved = ['confirmed', 'approved'].includes(String(input.status || '').toLowerCase());
+  doc.setFillColor(isApproved ? 236 : 254, isApproved ? 253 : 249, isApproved ? 245 : 195);
+  doc.setDrawColor(isApproved ? 16 : 212, isApproved ? 185 : 160, isApproved ? 129 : 23);
+  doc.roundedRect(margin, y, contentWidth, 74, 8, 8, 'FD');
+
+  doc.setTextColor(90, 95, 108);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('AMOUNT RECEIVED / CREDITED (PKR)', margin + 18, y + 24);
+  doc.setTextColor(13, 13, 16);
+  doc.setFontSize(22);
+  doc.text(formatPkr(input.amountPkr), margin + 18, y + 52);
+
+  doc.setTextColor(isApproved ? 5 : 146, isApproved ? 122 : 64, isApproved ? 85 : 14);
+  doc.setFontSize(11);
+  doc.text(isApproved ? 'VERIFIED & APPROVED' : toPdfSafeText(input.status).toUpperCase(), pageWidth - margin - 18, y + 36, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(90, 95, 108);
+  doc.text(`Channel: ${toPdfSafeText(input.method).toUpperCase()}`, pageWidth - margin - 18, y + 54, { align: 'right' });
+
+  y += 96;
+
+  // Details Grid
+  const rows: Array<[string, string]> = [
+    ['Account Holder', `${toPdfSafeText(input.userName)} (${toPdfSafeText(input.roleLabel).toUpperCase()})`],
+    ['Wallet Tx Reference', toPdfSafeText(input.txRef)],
+    ['Payment TID / Slip Ref', toPdfSafeText(input.tidRef || input.txRef)],
+    ['Payment Method', toPdfSafeText(input.method).toUpperCase().replace('_', ' ')],
+    ['Description', toPdfSafeText(input.description || 'PRO RIDER AI Wallet Credit')],
+    ['Verified By', toPdfSafeText(input.reviewedBy || 'PRO RIDER Super Admin')],
+  ];
+
+  rows.forEach(([label, val], idx) => {
+    doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250);
+    doc.setDrawColor(228, 228, 235);
+    doc.rect(margin, y, contentWidth, 28, 'FD');
+    doc.setTextColor(100, 105, 118);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(label, margin + 12, y + 17.5);
+    drawSafeValueOrUrduBitmap(doc, val, val, margin + 170, y + 17.5, contentWidth - 185, 9.5);
+    y += 28;
+  });
+
+  if (input.adminNote) {
+    y += 16;
+    doc.setFillColor(250, 246, 234);
+    doc.setDrawColor(212, 160, 23);
+    doc.roundedRect(margin, y, contentWidth, 58, 6, 6, 'FD');
+    doc.setTextColor(143, 100, 0);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('ADMIN CONFIRMATION / RECEIPT NOTE', margin + 14, y + 18);
+    drawSafeValueOrUrduBitmap(doc, input.adminNote, input.adminNote, margin + 14, y + 36, contentWidth - 28, 9.5);
+    y += 66;
+  }
+
+  // Digital Stamp Box
+  y += 24;
+  doc.setDrawColor(212, 160, 23);
+  doc.setLineWidth(1.2);
+  doc.roundedRect(pageWidth - margin - 185, y, 185, 58, 8, 8, 'S');
+  doc.setTextColor(143, 100, 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('PRO RIDER AI ACCOUNTS', pageWidth - margin - 92.5, y + 22, { align: 'center' });
+  doc.setTextColor(13, 13, 16);
+  doc.setFontSize(8);
+  doc.text(`Digitally Verified · ${receiptId}`, pageWidth - margin - 92.5, y + 38, { align: 'center' });
+
+  // Footer
+  const footerY = pageHeight - 32;
+  doc.setDrawColor(224, 224, 232);
+  doc.line(margin, footerY - 12, pageWidth - margin, footerY - 12);
+  doc.setTextColor(100, 100, 112);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(
+    'PRO RIDER AI  |  EasyPaisa: 03125007782  |  JazzCash: 03145654722  |  Official Payment Receipt',
+    pageWidth / 2,
+    footerY,
+    { align: 'center' }
+  );
+
+  doc.save(`PRO-RIDER-Receipt-${receiptId}.pdf`);
+}
+

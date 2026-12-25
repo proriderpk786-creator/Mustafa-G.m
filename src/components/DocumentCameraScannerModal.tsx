@@ -25,6 +25,15 @@ export interface DocumentOcrResult {
   licenceExpiry?: string;
   vehicleName?: string;
   vehicleNumber?: string;
+  vehicleType?: string;
+  modelYear?: number | null;
+  engineCc?: number | null;
+  assignedCategoryId?: string;
+  assignedCategoryLabel?: string;
+  seatingCapacity?: number;
+  modelYearEligible?: boolean;
+  minRequiredYear?: number;
+  modelYearError?: string;
   ownerName?: string;
   taxPaidStatus?: string;
   taxDueDate?: string;

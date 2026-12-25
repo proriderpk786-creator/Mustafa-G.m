@@ -1263,6 +1263,12 @@ function seedInitialData() {
   insertSetting.run('cancellation_penalty_enabled', '1');
   insertSetting.run('cancellation_grace_sec', '10');
   insertSetting.run('min_cancellation_fee_pkr', '100');
+  // Strict Vehicle Model Year & Auto-Scan Policy defaults
+  insertSetting.run('allow_below_min_model_year', '0');
+  insertSetting.run('min_car_model_year', '2010');
+  insertSetting.run('min_van_model_year', '2015');
+  insertSetting.run('min_bike_model_year', '2010');
+  insertSetting.run('min_rickshaw_model_year', '2010');
 
   // Global Theme & Layout Studio defaults (inserted only if not yet configured by Admin)
   insertSetting.run('app_theme', 'classic-ivory');

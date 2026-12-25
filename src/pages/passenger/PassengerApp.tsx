@@ -58,7 +58,7 @@ import {
 } from '../../utils/scheduledFarePricing';
 import { resolveInstantVehicleCommissionPct } from '../../utils/fleetCategory';
 import { getThemeVisualPalette } from '../../utils/themePalette';
-import { useInAppBackHandler } from '../../utils/inAppHistory';
+import { switchToPortal, useInAppBackHandler } from '../../utils/inAppHistory';
 import {
   mapAvailableRideToBooking,
   useFirebase,
@@ -314,6 +314,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const themePalette = useMemo(() => getThemeVisualPalette(themeId, isDark), [themeId, isDark]);
   const isExpressDrawer = passengerHomeStyle === 'map_express';
   const expressDrawerSwipeYRef = useRef<number | null>(null);
+  const paxDrawerRef = useRef<HTMLDivElement | null>(null);
   const toast = useToast();
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const {
@@ -358,6 +359,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   }, []);
   const [tab, setTab] = useState<PassengerTab>(() => {
     try {
+      if (sessionStorage.getItem('pr_mode_switch_intent') === 'passenger') {
+        return 'home';
+      }
       const saved =
         sessionStorage.getItem('pr_passenger_active_tab') ||
         localStorage.getItem('pr_passenger_active_tab');
@@ -378,6 +382,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   });
   const [profileSection, setProfileSection] = useState<'overview' | 'ride_history'>(() => {
     try {
+      if (sessionStorage.getItem('pr_mode_switch_intent') === 'passenger') {
+        return 'overview';
+      }
       const saved =
         sessionStorage.getItem('pr_passenger_profile_section') ||
         localStorage.getItem('pr_passenger_profile_section');
@@ -432,17 +439,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     }
   }, [tab, profileSection, bookingsSubTab]);
 
-  // Sync integrated Home Dock drawer trigger, Pro Lite tab switching, QR scanner & in-app navigation
+  // Sync integrated Home Dock drawer trigger, Pro Lite tab switching & QR scanner
   useEffect(() => {
     const onOpenDrawer = () => {
       setDrawerPage('main');
       setQuickMenuOpen(true);
-    };
-    const onNavApp = (ev: Event) => {
-      const targetPath = (ev as CustomEvent<string>).detail;
-      if (typeof targetPath === 'string' && targetPath.startsWith('/')) {
-        onNavigate(targetPath);
-      }
     };
     const onSwitchTab = (ev: Event) => {
       const detail = (ev as CustomEvent<PassengerTab | { tab?: PassengerTab }>).detail;
@@ -463,16 +464,14 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setQrScannerOpen(true);
     };
     window.addEventListener('pr:open-passenger-drawer', onOpenDrawer);
-    window.addEventListener('pr:navigate-app', onNavApp);
     window.addEventListener('pr:switch-passenger-tab', onSwitchTab as EventListener);
     window.addEventListener('pr:open-qr-scanner', onOpenQr);
     return () => {
       window.removeEventListener('pr:open-passenger-drawer', onOpenDrawer);
-      window.removeEventListener('pr:navigate-app', onNavApp);
       window.removeEventListener('pr:switch-passenger-tab', onSwitchTab as EventListener);
       window.removeEventListener('pr:open-qr-scanner', onOpenQr);
     };
-  }, [onNavigate]);
+  }, []);
   const initialStorageUid = resolveStorageUid(user?.firebase_uid, user?.id);
   const [bookings, setBookings] = useState<Booking[]>(() =>
     readLocalPassengerBookings(initialStorageUid, [user?.id])
@@ -510,8 +509,35 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
   const activeStorageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id);
 
+  useEffect(() => {
+    if (quickMenuOpen && paxDrawerRef.current) {
+      paxDrawerRef.current.scrollTop = 0;
+    }
+  }, [quickMenuOpen, drawerPage]);
+
+  useEffect(() => {
+    if (tab !== 'profile') return;
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [tab, guestProfilePage]);
+
   useInAppBackHandler(tab !== 'home', () => {
     setTab('home');
+    setGuestProfilePage('main');
+    setProfileSection('overview');
+  });
+
+  useInAppBackHandler(tab === 'profile' && profileSection === 'ride_history', () => {
+    setProfileSection('overview');
+  });
+
+  useInAppBackHandler(tab === 'profile' && guestProfilePage !== 'main', () => {
+    setGuestProfilePage(guestProfilePage === 'bell' ? 'settings' : 'main');
   });
 
   useInAppBackHandler(quickMenuOpen, () => {
@@ -519,6 +545,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setDrawerPage(drawerPage === 'bell' ? 'settings' : 'main');
     } else {
       setQuickMenuOpen(false);
+      setDrawerPage('main');
     }
   });
 
@@ -803,10 +830,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setBookings((prev) => [localBooking as Booking, ...(Array.isArray(prev) ? prev : []).filter((b) => b.id !== localBooking.id)]);
       window.dispatchEvent(new CustomEvent('pr:voice-booking-created', { detail: localBooking }));
       void publishAvailableRide(localBooking as Booking).catch(() => {});
-      void fetch(buildApiUrl('/api/push/dispatch-ride'), {
+      void apiRequest('/api/push/dispatch-ride', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(localBooking),
+        role: 'passenger',
+        body: localBooking,
       }).catch(() => {});
       return { ok: true, bookingId: localId, status: 'searching', farePkr: proposedFare };
     }
@@ -1282,6 +1309,12 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       const intent = sessionStorage.getItem('pr_mode_switch_intent');
       if (intent === 'passenger') {
         sessionStorage.removeItem('pr_mode_switch_intent');
+        setTab('home');
+        setProfileSection('overview');
+        setBookingFullScreen(false);
+        setQuickMenuOpen(false);
+        setDrawerPage('main');
+        setGuestProfilePage('main');
       }
     } catch {
       // ignore
@@ -2730,6 +2763,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
               className="pr-backdrop-fade absolute inset-0 bg-black/58 backdrop-blur-[4px]"
             />
             <div
+              ref={paxDrawerRef}
               dir={lang === 'ur' ? 'rtl' : 'ltr'}
               onTouchStart={(e) => {
                 if (!isExpressDrawer) return;
@@ -2746,7 +2780,9 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   setDrawerPage('main');
                 }
               }}
-              className={`relative flex flex-col justify-between z-10 overflow-y-auto ${
+              className={`relative flex flex-col z-10 ${
+                drawerPage === 'main' ? 'overflow-y-auto justify-between' : 'overflow-hidden'
+              } ${
                 isExpressDrawer
                   ? isDark
                     ? 'pr-express-sheet-up w-full sm:max-w-lg h-[100dvh] sm:h-[calc(100dvh-2rem)] sm:my-4 sm:rounded-[2.2rem] border-t sm:border border-[#D4A017]/40 bg-gradient-to-b from-[#131622] via-[#0B0D14] to-[#07080C] text-white shadow-[0_-24px_64px_rgba(0,0,0,0.75)]'
@@ -3241,7 +3277,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                       onClick={() => {
                         setQuickMenuOpen(false);
                         setDrawerPage('main');
-                        onNavigate('/partner');
+                        switchToPortal('partner');
                       }}
                       className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[50px] px-4 py-3 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
                     >
@@ -3579,7 +3615,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                   setUser(updated);
                   setStoredRoleUser('passenger', updated);
                 }}
-                onSwitchToDriver={() => onNavigate('/partner')}
+                onSwitchToDriver={() => switchToPortal('partner')}
                 onLogout={handleLogout}
               />
             ) : passengerHomeStyle === 'lite' ? (
@@ -3800,7 +3836,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                     <div className="px-6 pt-3.5 pb-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
                       <button
                         type="button"
-                        onClick={() => onNavigate('/partner')}
+                        onClick={() => switchToPortal('partner')}
                         className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[50px] px-4 py-3 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                       >
                         <span>{tr(lang, 'Driver mode', 'ڈرائیور موڈ')}</span>
@@ -3837,7 +3873,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate('/partner')}
+                  onClick={() => switchToPortal('partner')}
                   className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-xs sm:text-sm font-extrabold flex items-center justify-center shadow-sm cursor-pointer"
                 >
                   <span>{tr(lang, 'Driver mode', 'ڈرائیور موڈ')}</span>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Lock, ShieldCheck, UserCheck } from 'lucide-react';
+import { Check, Lock, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { tr } from '../i18n/translations';
 import type { DriverRouteSeat, Language, SeatGender } from '../types';
 
@@ -118,9 +118,17 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
           ? 'pr-no-recolor bg-pink-600 text-white border-pink-800 ring-2 ring-ds-gold-bright shadow-md'
           : 'pr-no-recolor bg-blue-600 text-white border-blue-800 ring-2 ring-ds-gold-bright shadow-md';
     } else if (isLadies) {
-      cardClass = 'pr-no-recolor bg-pink-100 border-pink-500 text-pink-950 shadow-2xs';
+      cardClass = 'pr-no-recolor bg-pink-500/20 border-pink-600 text-pink-950 dark:text-pink-100 shadow-2xs';
     } else if (isGents) {
-      cardClass = 'pr-no-recolor bg-blue-100 border-blue-500 text-blue-950 shadow-2xs';
+      cardClass = 'pr-no-recolor bg-blue-500/20 border-blue-600 text-blue-950 dark:text-blue-100 shadow-2xs';
+    } else if (passengerGender === 'ladies' && mode === 'passenger') {
+      cardClass = dark
+        ? 'bg-pink-950/35 border-pink-500/75 text-pink-200 hover:border-pink-400 hover:bg-pink-900/45'
+        : 'bg-pink-50/80 border-pink-400 text-pink-900 hover:border-pink-600 hover:bg-pink-100/80';
+    } else if (mode === 'passenger') {
+      cardClass = dark
+        ? 'bg-blue-950/35 border-blue-500/75 text-blue-200 hover:border-blue-400 hover:bg-blue-900/45'
+        : 'bg-blue-50/80 border-blue-400 text-blue-900 hover:border-blue-600 hover:bg-blue-100/80';
     } else {
       cardClass = dark
         ? 'bg-ds-obsidian-elevated border-emerald-500/75 text-emerald-300 hover:border-ds-gold-bright hover:bg-[#1E1D15]'
@@ -159,7 +167,17 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
               <Check className="w-2.5 h-2.5 stroke-[3]" />
             </span>
           ) : (
-            <span className="w-3.5 h-3.5 rounded-full border-2 border-emerald-500 inline-block" />
+            <span
+              className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                mode === 'passenger'
+                  ? passengerGender === 'ladies'
+                    ? 'border-pink-600 text-pink-600 dark:border-pink-400 dark:text-pink-300'
+                    : 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-300'
+                  : 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-300'
+              }`}
+            >
+              <X className="w-2.5 h-2.5 stroke-[3]" />
+            </span>
           )}
         </div>
 
@@ -167,10 +185,10 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
           {isSelected
             ? tr(lang, 'Selected', 'منتخب شدہ')
             : isLadies
-            ? tr(lang, 'Ladies ✓', 'خواتین ✓')
+            ? tr(lang, 'Female ✓', 'فیمیل ✓')
             : isGents
-            ? tr(lang, 'Gents ✓', 'مرد ✓')
-            : tr(lang, 'Available ○', 'خالی ○')}
+            ? tr(lang, 'Male ✓', 'میل ✓')
+            : tr(lang, 'Open ×', 'خالی ×')}
         </span>
 
         {seat.seat_number === 1 && (
@@ -212,16 +230,16 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-ds-2xs font-bold">
           <span className="pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-emerald-500/80 text-emerald-900">
-            <span className="w-2 h-2 rounded-full border-2 border-emerald-600" />
+            <X className="w-3 h-3 text-emerald-700 stroke-[3]" />
             {tr(lang, `Open (${availableCount})`, `خالی (${availableCount})`)}
           </span>
           <span className="pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-100 border border-pink-500 text-pink-950">
             <Check className="w-3 h-3 text-pink-700 stroke-[3]" />
-            {tr(lang, `Ladies (${ladiesCount})`, `خواتین (${ladiesCount})`)}
+            {tr(lang, `Female (${ladiesCount})`, `فیمیل (${ladiesCount})`)}
           </span>
           <span className="pr-no-recolor inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 border border-blue-500 text-blue-950">
             <Check className="w-3 h-3 text-blue-700 stroke-[3]" />
-            {tr(lang, `Gents (${gentsCount})`, `مرد (${gentsCount})`)}
+            {tr(lang, `Male (${gentsCount})`, `میل (${gentsCount})`)}
           </span>
         </div>
         <span className="text-ds-2xs font-mono font-bold opacity-75">
@@ -258,7 +276,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
               }`}
             >
               <Check className="w-3 h-3" />
-              <span>{tr(lang, 'Ladies', 'خواتین')}</span>
+              <span>{tr(lang, 'Female', 'فیمیل')}</span>
             </button>
             <button
               type="button"
@@ -270,7 +288,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
               }`}
             >
               <Check className="w-3 h-3" />
-              <span>{tr(lang, 'Gents', 'مرد')}</span>
+              <span>{tr(lang, 'Male', 'میل')}</span>
             </button>
             <button
               type="button"
@@ -281,7 +299,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
                   : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
               }`}
             >
-              <span>{tr(lang, 'Open ○', 'خالی ○')}</span>
+              <span>{tr(lang, 'Open ×', 'خالی ×')}</span>
             </button>
           </div>
         </div>
@@ -292,8 +310,8 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
           <p className={`text-ds-micro font-bold ${dark ? 'text-zinc-200' : 'text-ds-text'}`}>
             {tr(
               lang,
-              '1. Select Ladies (Pink) or Gents (Blue) · 2. Tap Available Seat(s):',
-              '1. خواتین (پنک) یا مرد (بلو) منتخب کریں · 2. خالی سیٹ پر کلک کریں:'
+              '1. Select Female (Pink) or Male (Blue) · 2. Tap Available Seat(s):',
+              '1. فیمیل (پنک) یا میل (نیلی) منتخب کریں · 2. خالی سیٹ پر کلک کریں:'
             )}
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -309,7 +327,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
               }`}
             >
               <UserCheck className="w-3.5 h-3.5" />
-              <span>{tr(lang, 'Ladies Seat (Pink ✓)', 'خواتین سیٹ (پنک ✓)')}</span>
+              <span>{tr(lang, 'Female Seat (Pink ✓)', 'فیمیل سیٹ (پنک ✓)')}</span>
             </button>
             <button
               type="button"
@@ -323,7 +341,7 @@ export const SeatMapSelector: React.FC<SeatMapSelectorProps> = ({
               }`}
             >
               <UserCheck className="w-3.5 h-3.5" />
-              <span>{tr(lang, 'Gents Seat (Blue ✓)', 'مرد سیٹ (بلو ✓)')}</span>
+              <span>{tr(lang, 'Male Seat (Blue ✓)', 'میل سیٹ (نیلی ✓)')}</span>
             </button>
           </div>
         </div>

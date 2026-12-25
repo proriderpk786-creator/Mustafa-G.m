@@ -20,6 +20,7 @@ import { useInAppBackHandler } from '../utils/inAppHistory';
 import type { Booking, Language, PublicConfig } from '../types';
 import { tr } from '../i18n/translations';
 import { getAdminContactInfo } from '../utils/monthlyAutoMatcher';
+import { formatPkAccountNumber, useOfficialPaymentAccounts } from '../utils/paymentAccounts';
 import { extractRealPhone, formatWhatsAppUrl } from '../utils/phonePrivacy';
 
 interface MonthlyAgreementModalProps {
@@ -59,6 +60,7 @@ export const MonthlyAgreementModal: React.FC<MonthlyAgreementModalProps> = ({
     () => getAdminContactInfo(config?.supportWhatsapp),
     [config?.supportWhatsapp]
   );
+  const paymentAccounts = useOfficialPaymentAccounts(config);
 
   if (!open || !booking) return null;
 
@@ -571,8 +573,28 @@ export const MonthlyAgreementModal: React.FC<MonthlyAgreementModalProps> = ({
                         <div className="font-bold text-[#F5D266]">
                           {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
                         </div>
-                        <div className="font-mono">
-                          JazzCash / EasyPaisa: <strong className="text-white">0312-5007782</strong>
+                        <div className="font-mono space-y-0.5">
+                          <div>
+                            EasyPaisa: <strong className="text-white">{formatPkAccountNumber(paymentAccounts.easypaisaNumber)}</strong>
+                          </div>
+                          <div>
+                            JazzCash: <strong className="text-white">{formatPkAccountNumber(paymentAccounts.jazzcashNumber)}</strong>
+                          </div>
+                          {tidMethod === 'bank_transfer' && (
+                            <div>
+                              {tr(lang, 'Bank:', 'بینک:')}{' '}
+                              {paymentAccounts.bankAccountNumber ? (
+                                <strong className="text-emerald-300">
+                                  {paymentAccounts.bankName ? `${paymentAccounts.bankName} · ` : ''}
+                                  {paymentAccounts.bankAccountNumber} ({paymentAccounts.bankAccountTitle})
+                                </strong>
+                              ) : (
+                                <span className="text-amber-300">
+                                  {tr(lang, 'Please use EasyPaisa / JazzCash above or ask Admin Support.', 'اوپر دیے گئے EasyPaisa / JazzCash پر بھیجیں یا ایڈمن سے بینک نمبر لیں۔')}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <div className="text-[11px] text-zinc-300">
                           {tr(

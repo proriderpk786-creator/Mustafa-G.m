@@ -24,6 +24,7 @@ export interface RouteSeatHandoffSelection {
   tripDirection?: 'morning' | 'return' | 'both';
   bookingPackageType?: 'daily' | 'monthly';
   packageDays?: number;
+  directConfirmBooked?: boolean;
 }
 
 interface PassengerRouteBrowserModalProps {
@@ -422,6 +423,8 @@ export const PassengerRouteBrowserModal: React.FC<PassengerRouteBrowserModalProp
         mode="passenger"
         fleetCategories={fleetList}
         defaultServiceType={serviceType}
+        passengerPickup={pickup}
+        passengerDropoff={dropoff}
         onBookSeats={(payload) => {
           onSelectSeatForStandardBooking?.(payload);
           setSelectedRouteId(null);

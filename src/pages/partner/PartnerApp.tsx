@@ -46,7 +46,7 @@ import {
 } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
-import { useInAppBackHandler } from '../../utils/inAppHistory';
+import { switchToPortal, useInAppBackHandler } from '../../utils/inAppHistory';
 import { t, tr, trVerificationStatus } from '../../i18n/translations';
 import type {
   AppNotification,
@@ -426,6 +426,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   );
   const [tab, setTab] = useState<PartnerTab>(() => {
     try {
+      if (sessionStorage.getItem('pr_mode_switch_intent') === 'partner') {
+        return 'requests';
+      }
       const params = new URLSearchParams(window.location.search);
       const urlTab = params.get('tab');
       if (urlTab === 'trips' || urlTab === 'requests' || urlTab === 'routes' || urlTab === 'wallet' || urlTab === 'profile') {
@@ -455,6 +458,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   });
   const [ridesSection, setRidesSection] = useState<'requests' | 'trips'>(() => {
     try {
+      if (sessionStorage.getItem('pr_mode_switch_intent') === 'partner') {
+        return 'requests';
+      }
       const params = new URLSearchParams(window.location.search);
       const urlSec = params.get('section');
       if (urlSec === 'requests' || urlSec === 'trips') return urlSec;
@@ -466,12 +472,12 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       return 'requests';
     }
   });
-  const [tripsInitialTab, setTripsInitialTab] = useState<'requested' | 'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(() => {
+  const [tripsInitialTab, setTripsInitialTab] = useState<'daily' | 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(() => {
     try {
       const saved =
         sessionStorage.getItem('pr_partner_trips_subtab') ||
         localStorage.getItem('pr_partner_trips_subtab');
-      if (saved === 'requested' || saved === 'active' || saved === 'schedule' || saved === 'completed' || saved === 'cancelled') {
+      if (saved === 'daily' || saved === 'requested' || saved === 'active' || saved === 'schedule' || saved === 'completed' || saved === 'cancelled') {
         return saved;
       }
     } catch {
@@ -1757,6 +1763,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const intent = sessionStorage.getItem('pr_mode_switch_intent');
       if (intent === 'partner') {
         sessionStorage.removeItem('pr_mode_switch_intent');
+        setTab('requests');
+        setRidesSection('requests');
+        setQuickMenuOpen(false);
       }
     } catch {
       // ignore
@@ -4775,7 +4784,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onChangeLang={onChangeLang}
               onLogout={handleLogout}
               onOpenQrScanner={() => setQrScannerOpen(true)}
-              onSwitchToPassenger={() => onNavigate('/passenger')}
+              onSwitchToPassenger={() => switchToPortal('passenger')}
             />
           )}
           {tab === 'routes' && (
@@ -4785,6 +4794,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               documents={Array.isArray(documents) ? documents : []}
               fleetCategories={config?.fleet}
               onRefreshDashboard={loadAll}
+              pendingRequests={requests}
+              onOpenPendingSeatRequests={() => {
+                setRidesSection('requests');
+                setTab('trips');
+              }}
+              onOpenDailyConsole={() => {
+                setTripsInitialTab('daily');
+                setRidesSection('trips');
+                setTab('trips');
+              }}
             />
           )}
           {tab === 'trips' && (
@@ -4955,6 +4974,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 <PartnerTripsView
                   lang={lang}
                   config={config}
+                  profile={profile}
+                  routes={myPartnerRoutes}
                   trips={safeTrips}
                   requestedRides={safeRequestedRides}
                   walletBalancePkr={earnings.availableBalancePkr}
@@ -4975,7 +4996,10 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                   }}
                   initialTab={unseenApprovedRequestedCount > 0 ? 'requested' : tripsInitialTab}
                   gpsSharing={gpsSharing}
+                  onToggleOnline={handleToggleOnline}
                   onToggleGpsSharing={() => setGpsSharing((v) => !v)}
+                  onOpenRoutesTab={() => setTab('routes')}
+                  onOpenSupportTab={() => setTab('support')}
                   onRefresh={loadAll}
                 />
               )}
@@ -5087,7 +5111,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               onLocalDocumentSaved={handleLocalDocumentSaved}
               onToggleDocVisibility={handleToggleDocVisibility}
               onRefresh={loadAll}
-              onSwitchToPassenger={() => onNavigate('/passenger')}
+              onSwitchToPassenger={() => switchToPortal('passenger')}
               onLogout={handleLogout}
             />
           )}

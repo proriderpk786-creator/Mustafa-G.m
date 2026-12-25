@@ -29,6 +29,7 @@ import { apiRequest, getRoleToken, isExpressBackendKnownOffline, isLocalOnlySess
 import { extractValidGpsCoord, isValidGpsCoord } from '../../utils/bookingExpiry';
 import { getFleetCategoryShortLabel, isRideEligibleForPartner, normalizeFleetCategoryId } from '../../utils/fleetCategory';
 import { formatShortCaptainName } from '../../utils/mapVehicleSvg';
+import { useInAppBackHandler } from '../../utils/inAppHistory';
 
 interface NearbyDriver {
   id: string;
@@ -45,8 +46,11 @@ interface NearbyDriver {
 
 interface UnifiedCaptainOffer {
   id: string;
+  dedupeKey: string;
   source: 'offer' | 'application' | 'cloud_offer';
   partnerId?: string;
+  cloudPartnerId?: string;
+  apiOfferId?: string;
   partnerName: string;
   partnerPhone?: string;
   partnerAvatarUrl?: string | null;
@@ -125,7 +129,14 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
-  const prevOffersCountRef = useRef<number>(0);
+  const announcedOfferKeysRef = useRef<Set<string>>(new Set());
+
+  useInAppBackHandler(true, () => {
+    setShowCancelModal(true);
+  });
+  useInAppBackHandler(showCancelModal, () => {
+    setShowCancelModal(false);
+  });
 
   // Real-time Firestore subscription for captain counter-offers on this ride
   useEffect(() => {
@@ -185,19 +196,67 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     };
   }, [booking, availableRides, firebaseUser, ensureFirebaseCloudSession, publishAvailableRide, lang]);
 
-  // Merge Firestore live offers + backend offers + pending captain applications so NO incoming offer is ever missed
+  // Merge Firestore live offers + backend offers + pending captain applications strictly 1 card per captain
   const incomingOffers = useMemo<UnifiedCaptainOffer[]>(() => {
     const list: UnifiedCaptainOffer[] = [];
-    const seen = new Set<string>();
+
+    const normPhone = (raw?: string | null) => {
+      const digits = String(raw || '').replace(/\D+/g, '');
+      return digits.length >= 7 ? digits.slice(-10) : '';
+    };
+    const normName = (raw?: string | null) =>
+      String(raw || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+    const isGenericName = (n: string) =>
+      !n || n === 'pro captain' || n === 'pro partner' || n === 'پرو کیپٹن' || n === 'verified captain';
+
+    const findDuplicateIdx = (
+      candidatePartnerId?: string | null,
+      candidatePhone?: string | null,
+      candidateName?: string | null,
+      candidateVehicleNumber?: string | null
+    ): number => {
+      const cPid = String(candidatePartnerId || '').trim();
+      const cPhone = normPhone(candidatePhone);
+      const cName = normName(candidateName);
+      const cPlate = normName(candidateVehicleNumber).replace(/[^a-z0-9]/g, '');
+
+      return list.findIndex((item) => {
+        if (cPid && (item.partnerId === cPid || item.cloudPartnerId === cPid)) return true;
+        const iPhone = normPhone(item.partnerPhone);
+        if (cPhone && iPhone && cPhone === iPhone) return true;
+        const iName = normName(item.partnerName);
+        if (!isGenericName(cName) && !isGenericName(iName) && cName === iName) {
+          const iPlate = normName(item.vehicleNumber).replace(/[^a-z0-9]/g, '');
+          if (!cPlate || !iPlate || cPlate === iPlate) return true;
+        }
+        return false;
+      });
+    };
+
     for (const co of cloudOffers) {
       if (!co || co.status !== 'pending' || co.senderRole === 'passenger') continue;
-      const key = `cloud:${co.partnerId || co.id}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const pid = String(co.partnerId || co.id || '').trim();
+      const dupIdx = findDuplicateIdx(pid, co.partnerPhone, co.partnerName, co.partnerVehicleNumber);
+      if (dupIdx !== -1) {
+        const prev = list[dupIdx];
+        prev.cloudPartnerId = prev.cloudPartnerId || pid || undefined;
+        if (co.amountPkr && (!prev.amountPkr || Number(co.amountPkr) !== prev.amountPkr)) {
+          prev.amountPkr = Number(co.amountPkr);
+        }
+        if (!prev.partnerPhone && co.partnerPhone) prev.partnerPhone = co.partnerPhone;
+        if (!prev.vehicleNumber && co.partnerVehicleNumber) prev.vehicleNumber = co.partnerVehicleNumber;
+        continue;
+      }
+      const dKey = pid || normPhone(co.partnerPhone) || normName(co.partnerName) || String(co.id || list.length);
       list.push({
-        id: co.id || co.partnerId,
+        id: co.id || pid,
+        dedupeKey: `cap:${dKey}`,
         source: 'cloud_offer',
-        partnerId: co.partnerId,
+        partnerId: pid || undefined,
+        cloudPartnerId: pid || undefined,
         partnerName: co.partnerName || tr(lang, 'Pro Captain', 'پرو کیپٹن'),
         partnerPhone: co.partnerPhone || undefined,
         partnerAvatarUrl: null,
@@ -211,17 +270,44 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     }
 
     const rawOffers = Array.isArray(booking.offers)
-      ? booking.offers.filter((o: any) => o && (o.status === 'pending' || !o.status))
+      ? booking.offers.filter((o: any) => o && (o.status === 'pending' || !o.status) && o.sender_role !== 'passenger')
       : [];
     for (const o of rawOffers) {
-      const id = String(o.id || '');
-      const partnerKey = o.partner_id ? `cloud:${o.partner_id}` : '';
-      if (!id || seen.has(id) || (partnerKey && seen.has(partnerKey))) continue;
-      seen.add(id);
+      const id = String(o.id || '').trim();
+      const pid = String(o.partner_id || '').trim();
+      const dupIdx = findDuplicateIdx(pid, (o as any).partner_phone, o.partner_name, o.partner_vehicle_number);
+      if (dupIdx !== -1) {
+        const existing = list[dupIdx];
+        existing.apiOfferId = id || existing.apiOfferId;
+        if (o.partner_avatar_url && !existing.partnerAvatarUrl) {
+          existing.partnerAvatarUrl = o.partner_avatar_url;
+        }
+        if (Number(o.partner_rating) > 0) {
+          existing.partnerRating = Number(o.partner_rating);
+        }
+        if (o.partner_vehicle_name) existing.vehicleName = o.partner_vehicle_name;
+        if (o.partner_vehicle_number && !existing.vehicleNumber) {
+          existing.vehicleNumber = o.partner_vehicle_number;
+        }
+        if (Number((o as any).eta_min) > 0) {
+          existing.etaMin = Math.max(2, Math.min(14, Number((o as any).eta_min)));
+        }
+        if (!existing.partnerPhone && (o as any).partner_phone) {
+          existing.partnerPhone = (o as any).partner_phone;
+        }
+        if (Number(o.amount_pkr) > 0 && existing.source === 'offer') {
+          existing.amountPkr = Number(o.amount_pkr);
+        }
+        continue;
+      }
+      if (!id) continue;
+      const dKey = pid || normPhone((o as any).partner_phone) || normName(o.partner_name) || id;
       list.push({
         id,
+        dedupeKey: `cap:${dKey}`,
         source: 'offer',
-        partnerId: o.partner_id || undefined,
+        partnerId: pid || undefined,
+        apiOfferId: id,
         partnerName: o.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن'),
         partnerPhone: (o as any).partner_phone || undefined,
         partnerAvatarUrl: o.partner_avatar_url || null,
@@ -238,14 +324,19 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
       ? booking.applications.filter((a: any) => a && a.status === 'pending')
       : [];
     for (const app of rawApps) {
-      const id = String(app.id || '');
-      if (!id || seen.has(`app:${id}`)) continue;
-      seen.add(`app:${id}`);
+      const id = String(app.id || '').trim();
+      const pid = String(app.partner_id || '').trim();
+      const dupIdx = findDuplicateIdx(pid, (app as any).partner_phone, app.partner_name, app.partner_vehicle_number);
+      if (dupIdx !== -1) continue;
+      if (!id) continue;
+      const dKey = pid || normPhone((app as any).partner_phone) || normName(app.partner_name) || `app:${id}`;
       list.push({
         id,
+        dedupeKey: `cap:${dKey}`,
         source: 'application',
-        partnerId: app.partner_id || undefined,
+        partnerId: pid || undefined,
         partnerName: app.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن'),
+        partnerPhone: (app as any).partner_phone || undefined,
         partnerAvatarUrl: (app as any).partner_avatar_url || null,
         partnerRating: Number((app as any).partner_rating || 4.9),
         vehicleName: app.partner_vehicle_name || booking.vehicle_category_name || 'Verified Vehicle',
@@ -258,20 +349,29 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
     return list;
   }, [cloudOffers, booking.offers, booking.applications, booking.vehicle_category_name, booking.proposed_fare_pkr, currentFare, lang]);
 
-  // Announce newly arrived captain offers immediately
+  // Announce ONLY genuinely new unique captain offers once
   useEffect(() => {
-    if (incomingOffers.length > prevOffersCountRef.current) {
-      const diff = incomingOffers.length - prevOffersCountRef.current;
+    let newlyArrived = 0;
+    for (const offer of incomingOffers) {
+      if (!announcedOfferKeysRef.current.has(offer.dedupeKey)) {
+        announcedOfferKeysRef.current.add(offer.dedupeKey);
+        newlyArrived += 1;
+      }
+    }
+    if (newlyArrived > 0) {
       toast.success(
         tr(
           lang,
-          `${diff} new Captain offer${diff > 1 ? 's' : ''} received! Review & Accept below.`,
-          `کیپٹن کی ${diff} نئی آفر موصول ہوئی ہے! نیچے دیکھ کر قبول کریں۔`
+          newlyArrived === 1
+            ? '1 new Captain offer received'
+            : `${newlyArrived} new Captain offers received`,
+          newlyArrived === 1
+            ? 'کیپٹن کی نئی آفر آ گئی'
+            : `کیپٹنز کی ${newlyArrived} نئی آفرز آ گئیں`
         )
       );
     }
-    prevOffersCountRef.current = incomingOffers.length;
-  }, [incomingOffers.length, lang, toast]);
+  }, [incomingOffers, lang, toast]);
 
   const handleAcceptOffer = async (item: UnifiedCaptainOffer) => {
     setOfferBusyId(item.id);
@@ -281,11 +381,13 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         item.source === 'cloud_offer' ||
         isExpressBackendKnownOffline() ||
         isLocalOnlySessionToken(passengerTk);
+      const effectiveCloudPartnerId = item.cloudPartnerId || item.partnerId;
+      const effectiveApiOfferId = item.apiOfferId || item.id;
 
       let cloudConfirmed = false;
-      if (preferCloud && item.partnerId) {
+      if (preferCloud && effectiveCloudPartnerId) {
         cloudConfirmed = await acceptInstantOfferInFirestore(booking.id, {
-          partnerId: item.partnerId,
+          partnerId: effectiveCloudPartnerId,
           partnerName: item.partnerName,
           partnerPhone: item.partnerPhone,
           partnerVehicleName: item.vehicleName,
@@ -297,21 +399,21 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
             method: 'POST',
             role: 'passenger',
-            body: { offerId: item.id, partnerId: item.partnerId },
+            body: { offerId: effectiveApiOfferId, partnerId: item.partnerId || effectiveCloudPartnerId },
           }).catch(() => {});
         } else if (!cloudConfirmed && !isExpressBackendKnownOffline()) {
           await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
             method: 'POST',
             role: 'passenger',
-            body: { offerId: item.id, partnerId: item.partnerId },
+            body: { offerId: effectiveApiOfferId, partnerId: item.partnerId || effectiveCloudPartnerId },
           });
         } else if (!cloudConfirmed) {
           void onRefreshBookings();
           toast.error(
             tr(
               lang,
-              'Could not confirm this offer right now. Please refresh and try again.',
-              'اس وقت یہ آفر کنفرم نہیں ہو سکی۔ براہِ کرم ریفریش کر کے دوبارہ کوشش کریں۔'
+              'Could not confirm offer right now. Refresh and try again.',
+              'اس وقت آفر کنفرم نہیں ہو سکی۔ ریفریش کر کے دوبارہ کوشش کریں۔'
             )
           );
           return;
@@ -326,11 +428,11 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         await apiRequest(`/api/passenger/bookings/${booking.id}/accept-offer`, {
           method: 'POST',
           role: 'passenger',
-          body: { offerId: item.id, partnerId: item.partnerId },
+          body: { offerId: effectiveApiOfferId, partnerId: item.partnerId },
         });
-        if (item.partnerId) {
+        if (effectiveCloudPartnerId) {
           void acceptInstantOfferInFirestore(booking.id, {
-            partnerId: item.partnerId,
+            partnerId: effectiveCloudPartnerId,
             partnerName: item.partnerName,
             partnerPhone: item.partnerPhone,
             partnerVehicleName: item.vehicleName,
@@ -339,7 +441,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           }).catch(() => false);
         }
       }
-      toast.success(tr(lang, 'Captain offer accepted! Your ride is confirmed.', 'کیپٹن کی آفر قبول کر لی گئی! آپ کی رائیڈ کنفرم ہو گئی۔'));
+      toast.success(tr(lang, 'Captain accepted · Ride confirmed', 'کیپٹن قبول · رائیڈ کنفرم ہو گئی'));
       await onRefreshBookings();
     } catch (err: any) {
       const rawMsg = String(err?.message || '').trim();
@@ -350,8 +452,8 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
           ? rawMsg
           : tr(
               lang,
-              'Could not accept offer right now. Please refresh and try again.',
-              'اس وقت آفر قبول نہیں ہو سکی۔ براہِ کرم ریفریش کر کے دوبارہ کوشش کریں۔'
+              'Could not accept offer right now. Refresh and try again.',
+              'اس وقت آفر قبول نہیں ہو سکی۔ ریفریش کر کے دوبارہ کوشش کریں۔'
             )
       );
     } finally {
@@ -367,9 +469,18 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         item.source === 'cloud_offer' ||
         isExpressBackendKnownOffline() ||
         isLocalOnlySessionToken(passengerTk);
+      const effectiveCloudPartnerId = item.cloudPartnerId || item.partnerId;
+      const effectiveApiOfferId = item.apiOfferId || item.id;
 
-      if (preferCloud && item.partnerId) {
-        await rejectInstantOfferInFirestore(booking.id, item.partnerId);
+      if (preferCloud && effectiveCloudPartnerId) {
+        await rejectInstantOfferInFirestore(booking.id, effectiveCloudPartnerId);
+        if (item.apiOfferId && !isExpressBackendKnownOffline() && !isLocalOnlySessionToken(passengerTk)) {
+          await apiRequest(`/api/passenger/bookings/${booking.id}/reject-offer`, {
+            method: 'POST',
+            role: 'passenger',
+            body: { offerId: item.apiOfferId },
+          }).catch(() => {});
+        }
       } else if (item.source === 'application') {
         await apiRequest(`/api/passenger/bookings/${booking.id}/reject-application`, {
           method: 'POST',
@@ -380,13 +491,13 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
         await apiRequest(`/api/passenger/bookings/${booking.id}/reject-offer`, {
           method: 'POST',
           role: 'passenger',
-          body: { offerId: item.id },
+          body: { offerId: effectiveApiOfferId },
         });
-        if (item.partnerId) {
-          void rejectInstantOfferInFirestore(booking.id, item.partnerId).catch(() => {});
+        if (effectiveCloudPartnerId) {
+          void rejectInstantOfferInFirestore(booking.id, effectiveCloudPartnerId).catch(() => {});
         }
       }
-      toast.info(tr(lang, 'Offer declined.', 'آفر مسترد کر دی گئی۔'));
+      toast.info(tr(lang, 'Offer declined', 'آفر مسترد کر دی گئی'));
       await onRefreshBookings();
     } catch {
       // ignore
@@ -770,7 +881,7 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
             <AnimatePresence initial={false}>
               {incomingOffers.map((offer) => (
                 <motion.div
-                  key={`${offer.source}-${offer.id}`}
+                  key={offer.dedupeKey}
                   initial={{ opacity: 0, y: -14, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.94 }}
@@ -792,16 +903,19 @@ export const LookingForCaptainFullScreenView: React.FC<LookingForCaptainFullScre
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-extrabold text-sm truncate">{offer.partnerName}</span>
-                          <span className="inline-flex items-center gap-0.5 text-ds-micro font-mono font-bold text-ds-gold shrink-0">
+                          <span dir="auto" className="font-extrabold text-sm truncate">{offer.partnerName}</span>
+                          <span dir="ltr" className="inline-flex items-center gap-0.5 text-ds-micro font-mono font-bold text-ds-gold shrink-0">
                             <Star className="w-3 h-3 fill-ds-gold-bright text-ds-gold-bright" />
                             {offer.partnerRating.toFixed(1)}
                           </span>
                         </div>
-                        <p className="text-ds-micro font-semibold text-zinc-500 dark:text-zinc-400 truncate">
-                          {offer.vehicleName}
-                          {offer.vehicleNumber ? ` · ${offer.vehicleNumber}` : ''} · {offer.etaMin}m
-                        </p>
+                        <div className="flex items-center gap-1 text-ds-micro font-semibold text-zinc-500 dark:text-zinc-400 min-w-0">
+                          <span dir="auto" className="truncate">{offer.vehicleName}</span>
+                          {offer.vehicleNumber ? (
+                            <span dir="ltr" className="shrink-0 uppercase">· {offer.vehicleNumber}</span>
+                          ) : null}
+                          <span dir="ltr" className="shrink-0 tabular-nums">· {offer.etaMin}m</span>
+                        </div>
                       </div>
                     </div>
 

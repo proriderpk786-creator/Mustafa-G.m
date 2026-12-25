@@ -36,6 +36,7 @@ import { UI_SCALE_SPECS } from '../styles/designTokens';
 import { useToast } from '../contexts/ToastContext';
 import type { AppThemeId, Language } from '../types';
 import { tr } from '../i18n/translations';
+import { navigateApp, switchToPortal, useInAppBackHandler } from '../utils/inAppHistory';
 
 export type HubSection = 'none' | 'settings' | 'help' | 'about';
 
@@ -198,16 +199,11 @@ export const SwitchModeCard: React.FC<{
     ? tr(lang, 'Publish routes & earn with verified commuters', 'اپنا روٹ پبلش کریں اور مسافروں کے ساتھ سفر کریں')
     : tr(lang, 'Find matching drivers & book scheduled rides', 'میچنگ ڈرائیور تلاش کریں اور رائیڈ بک کریں');
 
+  useInAppBackHandler(confirmOpen, () => setConfirmOpen(false));
+
   const handleConfirmSwitch = () => {
     setConfirmOpen(false);
-    try {
-      sessionStorage.setItem('pr_mode_switch_intent', targetIsDriver ? 'partner' : 'passenger');
-    } catch {
-      // ignore storage errors
-    }
-    const targetPath = targetIsDriver ? '/partner' : '/passenger';
-    window.history.pushState({}, '', targetPath);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    switchToPortal(targetIsDriver ? 'partner' : 'passenger');
   };
 
   return (
@@ -384,6 +380,16 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
     });
   };
 
+  const goBack = () => {
+    if (activeSection === 'settings' && subPage !== 'menu') {
+      setSubPage('menu');
+    } else {
+      onChangeSection('none');
+    }
+  };
+
+  useInAppBackHandler(activeSection !== 'none', goBack);
+
   if (activeSection === 'none') return null;
 
   const shellClass = isDark
@@ -403,14 +409,6 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
       ? 'border-zinc-700 bg-ds-obsidian-elevated text-zinc-200 hover:border-ds-gold/60'
       : 'border-zinc-200 bg-zinc-50 text-ds-text hover:border-ds-gold/60 hover:bg-ds-surface-warm'
   }`;
-
-  const goBack = () => {
-    if (activeSection === 'settings' && subPage !== 'menu') {
-      setSubPage('menu');
-    } else {
-      onChangeSection('none');
-    }
-  };
 
   const getHeaderTitle = () => {
     if (activeSection === 'help') return tr(lang, 'Help & Support', 'مدد اور سپورٹ');
@@ -667,8 +665,8 @@ export const UnifiedSettingsHub: React.FC<UnifiedSettingsHubProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  window.history.pushState({}, '', '/delete-account');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  onChangeSection('none');
+                  navigateApp('/delete-account');
                 }}
                 className="w-full min-h-[46px] px-4 py-3 rounded-2xl border border-rose-500/35 bg-rose-500/8 text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors"
               >

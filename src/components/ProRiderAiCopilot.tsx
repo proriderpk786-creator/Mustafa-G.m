@@ -89,19 +89,31 @@ function pickPreferredFemaleVoice(isUrdu: boolean): SpeechSynthesisVoice | null 
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices() || [];
   if (!voices.length) return null;
-  const femaleHint = /(female|uzma|saima|ayesha|zoya|priya|swara|heera|kalpana|samantha|victoria|karen|zira|aria|jenny|sonia|libby|google.*(female|uk english female|hindi))/i;
+  const femaleHint =
+    /(female|aoede|leda|uzma|saima|ayesha|zoya|priya|swara|heera|kalpana|neerja|ananya|lekha|veena|shreya|nisha|kajal|kavya|samantha|victoria|karen|tessa|moira|zira|aria|jenny|sonia|libby|emma|ava|olivia|google.*(female|uk english female|hindi|us english))/i;
+  const maleExclude =
+    /(\bmale\b|asad|salman|rishi|david|mark|george|daniel|alex|fred|thomas|arthur|oliver|ravi|prabhat|hemant|madhur|guy|ryan|william|eric|andrew|brian|christopher)/i;
+  const isLikelyFemale = (v: SpeechSynthesisVoice) =>
+    femaleHint.test(v.name) && !maleExclude.test(v.name);
+  const notLikelyMale = (v: SpeechSynthesisVoice) => !maleExclude.test(v.name);
   if (isUrdu) {
     const urVoices = voices.filter((v) => /^ur/i.test(v.lang));
-    const urFemale = urVoices.find((v) => femaleHint.test(v.name));
+    const urFemale = urVoices.find(isLikelyFemale);
     if (urFemale) return urFemale;
-    if (urVoices[0]) return urVoices[0];
-    const hiFemale = voices.find((v) => /^hi/i.test(v.lang) && femaleHint.test(v.name));
+    const urNeutral = urVoices.find(notLikelyMale);
+    if (urNeutral) return urNeutral;
+    const hiFemale = voices.find((v) => /^hi/i.test(v.lang) && isLikelyFemale(v));
     if (hiFemale) return hiFemale;
+    const hiNeutral = voices.find((v) => /^hi/i.test(v.lang) && notLikelyMale(v));
+    if (hiNeutral) return hiNeutral;
+    if (urVoices[0]) return urVoices[0];
     const hiAny = voices.find((v) => /^hi/i.test(v.lang));
     if (hiAny) return hiAny;
   }
-  const enFemale = voices.find((v) => /^en/i.test(v.lang) && femaleHint.test(v.name));
+  const enFemale = voices.find((v) => /^en/i.test(v.lang) && isLikelyFemale(v));
   if (enFemale) return enFemale;
+  const enNeutral = voices.find((v) => /^en-(GB|US|IN|PK)/i.test(v.lang) && notLikelyMale(v));
+  if (enNeutral) return enNeutral;
   return voices.find((v) => /^en-(GB|US|IN|PK)/i.test(v.lang)) || voices[0] || null;
 }
 
@@ -278,13 +290,13 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         return tr(
           l,
           `Assalam-o-Alaikum ${name} Sahib! Welcome. How can I help you accept rides, publish routes, or manage your profile and documents today?`,
-          `السلام علیکم ${name} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کروں؟`
+          `السلام علیکم ${name} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کر سکتی ہوں؟`
         );
       }
       return tr(
         l,
         'Assalam-o-Alaikum Captain! Welcome. How can I help you accept rides, publish routes, or manage your profile and documents today?',
-        'السلام علیکم کیپٹن! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کروں؟'
+        'السلام علیکم کیپٹن! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کر سکتی ہوں؟'
       );
     }
     if (persona === 'passenger') {
@@ -292,19 +304,19 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         return tr(
           l,
           `Assalam-o-Alaikum ${name}! Welcome. Where would you like me to book your ride from and to today?`,
-          `السلام علیکم ${name}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟`
+          `السلام علیکم ${name}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کر سکتی ہوں؟`
         );
       }
       return tr(
         l,
         'Assalam-o-Alaikum! Welcome. Where would you like me to book your ride from and to today?',
-        'السلام علیکم! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟'
+        'السلام علیکم! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کر سکتی ہوں؟'
       );
     }
     return tr(
       l,
       'Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help you with fares, booking, or joining as a partner today?',
-      'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج میں آپ کی کیا مدد کروں؟'
+      'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج میں آپ کی کیا مدد کر سکتی ہوں؟'
     );
   };
 
@@ -333,8 +345,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         utter.voice = preferredVoice;
         if (preferredVoice.lang) utter.lang = preferredVoice.lang;
       }
-      utter.pitch = 1.06;
-      utter.rate = isUrdu ? 0.94 : 0.98;
+      utter.pitch = 1.18;
+      utter.rate = isUrdu ? 0.94 : 0.97;
       utter.onstart = () => setGreetingSpeaking(true);
       utter.onend = () => setGreetingSpeaking(false);
       utter.onerror = () => setGreetingSpeaking(false);
@@ -788,11 +800,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
                 lang === 'ur'
                   ? persona === 'partner'
                     ? greetName
-                      ? `ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم ${greetName} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل میں آپ کی کیا مدد کروں؟" اور اس کے بعد خاموشی سے ڈرائیور کی بات سنیں۔ جب تک ڈرائیور خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔`
-                      : 'ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم کیپٹن! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے ڈرائیور کی بات سنیں۔ جب تک ڈرائیور خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔'
+                      ? `ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم ${greetName} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل میں آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے ڈرائیور کی بات سنیں۔ ہمیشہ مؤنث لہجے میں (کرتی ہوں، کر رہی ہوں، کروں گی) بولیں۔ جب تک ڈرائیور خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔`
+                      : 'ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم کیپٹن! پرو رائیڈر میں خوش آمدید، میں آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے ڈرائیور کی بات سنیں۔ ہمیشہ مؤنث لہجے میں (کرتی ہوں، کر رہی ہوں، کروں گی) بولیں۔ جب تک ڈرائیور خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔'
                     : greetName
-                    ? `ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم ${greetName}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کروں؟" اور اس کے بعد خاموشی سے مسافر کی بات سنیں۔ جب تک مسافر خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔`
-                    : 'ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آج آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے مسافر کی بات سنیں۔ جب تک مسافر خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔'
+                    ? `ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم ${greetName}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کر سکتی ہوں؟" اور اس کے بعد خاموشی سے مسافر کی بات سنیں۔ ہمیشہ مؤنث لہجے میں (کرتی ہوں، کر رہی ہوں، کروں گی) بولیں۔ جب تک مسافر خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔`
+                    : 'ابھی فوراً صرف ایک بار یہ تعارفی سلام بولیں: "السلام علیکم! پرو رائیڈر میں خوش آمدید، بتائیں میں آج آپ کی کیا مدد کر سکتی ہوں؟" اور اس کے بعد خاموشی سے مسافر کی بات سنیں۔ ہمیشہ مؤنث لہجے میں (کرتی ہوں، کر رہی ہوں، کروں گی) بولیں۔ جب تک مسافر خود سلام نہ کرے، ہرگز "وعلیکم السلام" نہ کہیں۔'
                   : persona === 'partner'
                   ? greetName
                     ? `Greet the driver captain ONCE right now: "Assalam-o-Alaikum Captain ${greetName}! Welcome to your PRO RIDER Driver Co-Pilot. How can I help with your rides, routes, or earnings today?" Then listen quietly. NEVER say Wa Alaikum Assalam unless the driver actually says Assalam-o-Alaikum back to you.`

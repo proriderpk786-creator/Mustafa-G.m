@@ -1129,8 +1129,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         onSwitchRole={(nextRole) => {
           if (nextRole === 'partner') {
             if (onClose) onClose();
-            window.history.pushState({}, '', '/partner');
-            window.dispatchEvent(new PopStateEvent('popstate'));
+            import('../../utils/inAppHistory').then((m) => m.switchToPortal('partner'));
           }
         }}
         phoneStep={phoneStep}

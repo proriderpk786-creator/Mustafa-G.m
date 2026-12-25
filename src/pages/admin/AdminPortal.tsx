@@ -73,7 +73,8 @@ import {
   useRoleWebSocket,
 } from '../../utils/api';
 import { isRidePurged, isScheduledPendingExpired, purgeAllLocalRidesCache } from '../../utils/bookingExpiry';
-import { downloadBookingPdf } from '../../utils/pdfGenerator';
+import { formatPkAccountNumber, resolvePaymentAccounts } from '../../utils/paymentAccounts';
+import { downloadBookingPdf, downloadWalletReceiptPdf } from '../../utils/pdfGenerator';
 import { extractRealPhone } from '../../utils/phonePrivacy';
 import { playNotificationBell } from '../../utils/rideBell';
 import type {
@@ -248,6 +249,7 @@ function mapCloudAppToAdminPartner(app: PartnerApplicationCloud): any {
     wallet_balance_pkr: 0,
     pending_vehicle_review: 0,
     documents: docs,
+    docs_count: Math.max(Number(app.docsCount || 0), docs.length),
     source: 'cloud',
   };
 }
@@ -285,10 +287,18 @@ function mergeDocs(baseDocs: any[], incomingDocs: any[]): any[] {
 function normalizeAdminPhone(raw?: string | null): string {
   const digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
-  if (digits.startsWith('0092') && digits.length >= 13) return `0${digits.slice(4)}`;
-  if (digits.startsWith('92') && digits.length === 12) return `0${digits.slice(2)}`;
-  if (digits.startsWith('3') && digits.length === 10) return `0${digits}`;
-  return digits;
+  let normalized = digits;
+  if (digits.startsWith('0092') && digits.length >= 13) normalized = `0${digits.slice(4)}`;
+  else if (digits.startsWith('92') && digits.length === 12) normalized = `0${digits.slice(2)}`;
+  else if (digits.startsWith('3') && digits.length === 10) normalized = `0${digits}`;
+  if (normalized.length < 10) return '';
+  if (/^0+$/.test(normalized) || /^030{8,9}$/.test(normalized)) return '';
+  return normalized;
+}
+
+function isSyntheticAdminEmail(email?: string | null): boolean {
+  const em = String(email || '').trim().toLowerCase();
+  return !em || em.endsWith('@prorider.pk') || em.endsWith('@phone.prorider.pk');
 }
 
 function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationCloud[], localList: any[]): any[] {
@@ -343,6 +353,7 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
     const uid = String(raw.user_id || raw.id || '').trim();
     const cloudUid = String(raw.cloud_uid || '').trim();
     const emailKey = String(raw.email || '').trim().toLowerCase();
+    const realEmailKey = !isSyntheticAdminEmail(emailKey) ? emailKey : '';
     const normPhone = normalizeAdminPhone(raw.phone);
     const cleanRawPhone = normPhone && !String(raw.phone || '').startsWith('P-') && !String(raw.phone || '').startsWith('G-') ? normPhone : '';
 
@@ -352,21 +363,23 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
       (cloudUid && resultMap.has(cloudUid) ? cloudUid : '') ||
       (cloudUid && uidToKey.get(cloudUid)) ||
       '';
-    const existingKeyByEmail = emailKey ? emailToKey.get(emailKey) || '' : '';
+    const existingKeyByEmail = realEmailKey ? emailToKey.get(realEmailKey) || '' : '';
     const candidateByPhone = cleanRawPhone ? phoneToKey.get(cleanRawPhone) || '' : '';
     const existingByPhone = candidateByPhone ? resultMap.get(candidateByPhone) : null;
+    const existingPhoneRealEmail =
+      existingByPhone && !isSyntheticAdminEmail(existingByPhone.email)
+        ? String(existingByPhone.email).trim().toLowerCase()
+        : '';
     const phoneMatchSafe =
       Boolean(candidateByPhone) &&
-      (!emailKey ||
-        !existingByPhone?.email ||
-        String(existingByPhone.email).trim().toLowerCase() === emailKey);
+      (!realEmailKey || !existingPhoneRealEmail || existingPhoneRealEmail === realEmailKey);
 
     const existingKey =
       existingKeyByUid ||
       existingKeyByEmail ||
       (phoneMatchSafe ? candidateByPhone : '') ||
       uid ||
-      emailKey ||
+      realEmailKey ||
       cleanRawPhone;
     if (!existingKey) return;
 
@@ -440,11 +453,16 @@ function mergePartnerLists(expressList: any[], cloudApps: PartnerApplicationClou
         service_eligibility:
           existing.service_eligibility?.length ? existing.service_eligibility : normalizedServices,
         documents: mergeDocs(existing.documents, normalizedDocs),
+        docs_count: Math.max(
+          Number(existing.docs_count || 0),
+          Number(raw.docs_count || 0),
+          mergeDocs(existing.documents, normalizedDocs).length
+        ),
       });
     }
     if (uid) uidToKey.set(uid, existingKey);
     if (cloudUid) uidToKey.set(cloudUid, existingKey);
-    if (emailKey && !emailToKey.has(emailKey)) emailToKey.set(emailKey, existingKey);
+    if (realEmailKey && !emailToKey.has(realEmailKey)) emailToKey.set(realEmailKey, existingKey);
     if (cleanRawPhone && !phoneToKey.has(cleanRawPhone)) phoneToKey.set(cleanRawPhone, existingKey);
   };
 
@@ -798,11 +816,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     allPartnerLocationsCloud,
     fetchAllAvailableRidesForAdmin,
     fetchAllPartnerApplicationsForAdmin,
+    fetchPartnerDocumentsForAdmin,
     reviewPartnerApplicationInFirestore,
     fetchAllWalletTopupsForAdmin,
     fetchAllWalletsForAdmin,
     reviewWalletTopupRequestInFirestore,
     creditUserWalletInFirestore,
+    sendWalletReceiptNoteInFirestore,
     adminClearAllRidesInFirestore,
     savePublicLayoutConfigToFirestore,
   } = useFirebase();
@@ -1043,6 +1063,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   } | null>(null);
   const [qrModalDriver, setQrModalDriver] = useState<DriverQrStickerTarget | null>(null);
   const [togglingLowerPartnerId, setTogglingLowerPartnerId] = useState<string | null>(null);
+  const [partnerDocsLoadingId, setPartnerDocsLoadingId] = useState<string | null>(null);
+  const [loadedPartnerDocsIds, setLoadedPartnerDocsIds] = useState<Record<string, boolean>>({});
+  const [savingAutoVerifyDocs, setSavingAutoVerifyDocs] = useState(false);
   const toast = useToast();
 
   const tokenRef = useRef(token);
@@ -1223,14 +1246,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setIsRefreshing(true);
         try {
           const currentFbUser = firebaseUserRef.current;
-          if (
-            activeToken === 'pr_admin_local_token_786' &&
+          const hasVerifiedCloudAdmin = Boolean(
             currentFbUser?.emailVerified &&
-            currentFbUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
-          ) {
+              currentFbUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
+          );
+          if (activeToken === 'pr_admin_local_token_786' && hasVerifiedCloudAdmin) {
             const minted = await exchangeFirebaseAdminSession(currentFbUser);
             if (minted) {
-              return;
+              tokenRef.current = minted;
             }
           }
 
@@ -1273,11 +1296,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           const topupApiRes = topupApiR.status === 'fulfilled' ? topupApiR.value : { topups: [] };
           const delRes = delR.status === 'fulfilled' ? delR.value : { requests: [] };
 
-          // Quota-safe Firestore sync: only query Firestore collections on explicit refresh or initial cooldown expiry
+          // Quota-safe Firestore sync: only consume cloud cooldown once Super Admin Firebase Auth is actually verified
           const now = Date.now();
           const shouldFetchCloud =
-            Boolean(opts?.forceCloud) ||
-            (Boolean(opts?.includeCloud) && now - lastCloudFetchAtRef.current >= 60_000);
+            hasVerifiedCloudAdmin &&
+            (Boolean(opts?.forceCloud) ||
+              (Boolean(opts?.includeCloud) && now - lastCloudFetchAtRef.current >= 60_000));
 
           let cloudApps = lastCloudAppsRef.current;
           let cloudTopups = lastCloudTopupsRef.current;
@@ -1451,10 +1475,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             };
             setAdminUser((prev) => prev || superAdminUser);
 
+            const offlineFbUser = firebaseUserRef.current;
+            const offlineCloudReady = Boolean(
+              offlineFbUser?.emailVerified &&
+                offlineFbUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
+            );
             const now = Date.now();
             const shouldFetchOfflineCloud =
-              Boolean(opts?.forceCloud) ||
-              (Boolean(opts?.includeCloud) && now - lastCloudFetchAtRef.current >= 60_000);
+              offlineCloudReady &&
+              (Boolean(opts?.forceCloud) ||
+                (Boolean(opts?.includeCloud) && now - lastCloudFetchAtRef.current >= 60_000));
 
             let cloudApps = lastCloudAppsRef.current;
             let cloudTopups = lastCloudTopupsRef.current;
@@ -1552,6 +1582,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       void loadAll({ includeCloud: true });
     }
   }, [token, loadAll]);
+
+  // Trigger an immediate cloud fetch as soon as verified Super Admin Firebase Auth finishes initializing
+  useEffect(() => {
+    if (
+      authReady &&
+      token &&
+      firebaseUser?.emailVerified &&
+      firebaseUser.email?.toLowerCase() === 'prorider.pk786@gmail.com'
+    ) {
+      void loadAll({ includeCloud: true, forceCloud: true });
+    }
+  }, [authReady, token, firebaseUser?.uid, firebaseUser?.emailVerified, firebaseUser?.email, loadAll]);
 
   // Trigger a calm cloud sync when opening Partners or Finance tab if cooldown (>60s) elapsed
   useEffect(() => {
@@ -2762,6 +2804,73 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleSendOfficialReceipt = async (req: any, downloadAfter = false) => {
+    const customNote = (topupAdminNotes[req.id] || req.admin_note || '').trim();
+    const receiptRef = `RCT-${String(req.tid_ref || req.tx_ref || req.id).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || Date.now().toString().slice(-6)}`;
+    const finalNote = customNote || tr(lang, `Verified Official Receipt ${receiptRef} issued`, `آفیشل تصدیقی رسید ${receiptRef} جاری کر دی گئی`);
+    setTopupBusyId(req.id);
+    try {
+      if (req.hasServer) {
+        try {
+          await runAdminApi(() =>
+            apiRequest(`/api/admin/wallet-topups/${req.id}/send-receipt`, {
+              method: 'POST',
+              role: 'admin',
+              body: { receiptRef, receiptNote: finalNote },
+            })
+          );
+        } catch (err: any) {
+          if (!isNotFoundOrOfflineError(err)) {
+            throw err;
+          }
+        }
+      }
+
+      if (req.user_id || req.cloud_uid) {
+        await sendWalletReceiptNoteInFirestore({
+          targetUid: req.cloud_uid || req.user_id,
+          role: req.role === 'partner' ? 'partner' : 'passenger',
+          txRef: receiptRef,
+          adminNote: `Official Receipt ${receiptRef}: ${finalNote}`,
+          fallbackEmail: req.email,
+        }).catch(() => false);
+      }
+
+      const nextNote = `Official Receipt ${receiptRef}: ${finalNote}`;
+      setWalletTopups((prev) =>
+        prev.map((item) => (item.id === req.id ? { ...item, admin_note: nextNote } : item))
+      );
+
+      if (downloadAfter) {
+        downloadWalletReceiptPdf({
+          receiptRef,
+          txRef: req.tx_ref || req.id,
+          tidRef: req.tid_ref,
+          userName: req.full_name || 'Verified User',
+          roleLabel: req.role || 'passenger',
+          amountPkr: Number(req.amount_pkr || 0),
+          method: req.payment_method || 'easypaisa',
+          status: req.status || 'approved',
+          description: req.description,
+          adminNote: nextNote,
+          dateIso: req.created_at,
+        });
+      }
+
+      toast.success(
+        tr(
+          lang,
+          `Official receipt ${receiptRef} sent to ${req.full_name || 'user'}.`,
+          `آفیشل رسید ${receiptRef} صارف ${req.full_name || ''} کو بھیج دی گئی۔`
+        )
+      );
+    } catch (err: any) {
+      toast.error(err?.message || tr(lang, 'Could not send official receipt.', 'رسید بھیجی نہیں جا سکی۔'));
+    } finally {
+      setTopupBusyId(null);
+    }
+  };
+
   const pendingTopupsBadge = walletTopups.filter((tItem) => tItem.status === 'pending').length;
   const pendingPartnersBadge =
     partners.filter((p) => ['under_review', 'documents_pending'].includes(p.verification_status)).length ||
@@ -2798,6 +2907,142 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       toast.error(err?.message || tr(lang, 'Cloud sync failed.', 'کلاؤڈ سنک مکمل نہ ہو سکا۔'));
     } finally {
       setSyncingCloud(false);
+    }
+  };
+
+  const hydratePartnerDocuments = useCallback(
+    async (partner: any): Promise<any[]> => {
+      const targetId = String(partner?.user_id || '').trim();
+      if (!targetId) return [];
+      setPartnerDocsLoadingId(targetId);
+      try {
+        const collected: any[] = [];
+        try {
+          const serverRes = await runAdminApi(() =>
+            apiRequest<{ documents?: any[] }>(`/api/admin/partners/${encodeURIComponent(targetId)}/documents`, {
+              role: 'admin',
+            })
+          );
+          if (Array.isArray(serverRes?.documents)) {
+            collected.push(...serverRes.documents);
+          }
+        } catch {
+          // non-fatal if backend unreachable
+        }
+        const cloudTargetUid = String(partner?.cloud_uid || targetId).trim();
+        if (cloudTargetUid) {
+          const cloudDocs = await fetchPartnerDocumentsForAdmin(cloudTargetUid).catch(() => []);
+          for (const d of cloudDocs) {
+            collected.push({
+              id: `${cloudTargetUid}_${d.docType}`,
+              partner_id: cloudTargetUid,
+              doc_type: d.docType,
+              file_name: d.fileName,
+              file_data_url: d.fileDataUrl,
+              status: d.status || 'pending',
+              expiry_date: d.expiryDate || '',
+              is_public: d.isPublic ? 1 : 0,
+              review_notes: d.reviewNotes || '',
+            });
+          }
+        }
+        const mergedDocs = mergeDocs(partner?.documents || [], collected);
+        setLoadedPartnerDocsIds((prev) => ({ ...prev, [targetId]: true }));
+        setPartners((prev) =>
+          prev.map((row) =>
+            row.user_id === targetId
+              ? { ...row, documents: mergedDocs, docs_count: Math.max(Number(row.docs_count || 0), mergedDocs.length) }
+              : row
+          )
+        );
+        return mergedDocs;
+      } finally {
+        setPartnerDocsLoadingId(null);
+      }
+    },
+    [fetchPartnerDocumentsForAdmin, runAdminApi]
+  );
+
+  const handleToggleAutoVerifyCompleteDocs = async (nextVal: boolean) => {
+    if (savingAutoVerifyDocs) return;
+    setSavingAutoVerifyDocs(true);
+    const nowTs = Date.now();
+    const nextUiControls = {
+      ...currentUiControls,
+      autoVerifyCompletePartnerDocs: nextVal,
+    };
+    try {
+      try {
+        await runAdminApi(() =>
+          apiRequest('/api/admin/settings', {
+            method: 'PUT',
+            role: 'admin',
+            body: { auto_verify_complete_partner_docs: nextVal ? '1' : '0' },
+          })
+        );
+        await runAdminApi(() =>
+          apiRequest('/api/admin/theme', {
+            method: 'PUT',
+            role: 'admin',
+            body: {
+              themeId: adminDefaultConfig.themeId,
+              homeLayout: adminDefaultConfig.homeLayout,
+              authLayout: adminDefaultConfig.authLayout,
+              forceGlobal: true,
+              uiControls: nextUiControls,
+            },
+          })
+        );
+      } catch (backendErr: any) {
+        if (!isNotFoundOrOfflineError(backendErr)) {
+          toast.error(
+            backendErr?.message ||
+              tr(lang, 'Could not update auto-verification toggle.', 'خودکار تصدیق سوئچ اپڈیٹ نہ ہو سکا۔')
+          );
+          return;
+        }
+      }
+      await savePublicLayoutConfigToFirestore({
+        themeId: adminDefaultConfig.themeId,
+        homeLayout: adminDefaultConfig.homeLayout,
+        authLayout: adminDefaultConfig.authLayout,
+        forceGlobal: true,
+        clientUpdatedAtMs: nowTs,
+        uiControls: nextUiControls,
+      }).catch(() => false);
+      setSettings((prev) => ({
+        ...prev,
+        auto_verify_complete_partner_docs: nextVal ? '1' : '0',
+      }));
+      window.dispatchEvent(
+        new CustomEvent('pr:apply-local-config', {
+          detail: {
+            themeId: adminDefaultConfig.themeId,
+            homeLayout: adminDefaultConfig.homeLayout,
+            authLayout: adminDefaultConfig.authLayout,
+            forceGlobal: true,
+            updatedAt: nowTs,
+            uiControls: nextUiControls,
+          },
+        })
+      );
+      await onRefreshConfig?.();
+      window.dispatchEvent(new Event('pr:refresh-config'));
+      toast.success(
+        nextVal
+          ? tr(
+              lang,
+              'Auto-Verify ON — drivers with complete valid documents will be verified automatically.',
+              'خودکار تصدیق آن ہو گئی — مکمل اور درست دستاویزات والے ڈرائیورز خود بخود ویریفائی ہو جائیں گے۔'
+            )
+          : tr(
+              lang,
+              'Auto-Verify OFF — all driver documents will wait for your manual Admin approval.',
+              'خودکار تصدیق بند ہو گئی — اب ہر ڈرائیور کی دستاویزات آپ کے دستی چیک کے بعد ہی منظور ہوں گی۔'
+            )
+      );
+    } finally {
+      setSavingAutoVerifyDocs(false);
     }
   };
 
@@ -4210,6 +4455,72 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
               </div>
 
+              {/* Super Admin Auto-Verification ON/OFF Control */}
+              {(() => {
+                const autoVerifyOn =
+                  settings.auto_verify_complete_partner_docs !== undefined
+                    ? settings.auto_verify_complete_partner_docs !== '0'
+                    : currentUiControls.autoVerifyCompletePartnerDocs !== false;
+                return (
+                  <div
+                    className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${
+                      autoVerifyOn
+                        ? 'border-emerald-300 bg-emerald-50/75'
+                        : 'border-amber-300 bg-amber-50/75'
+                    }`}
+                  >
+                    <div className="space-y-0.5 max-w-2xl">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className={`w-4 h-4 ${autoVerifyOn ? 'text-emerald-700' : 'text-amber-700'}`} />
+                        <span className="font-bold text-sm text-ds-text">
+                          {tr(
+                            lang,
+                            'Automatic Driver Document Verification',
+                            'ڈرائیور دستاویزات کی خودکار تصدیق (Auto-Verify)'
+                          )}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-ds-2xs font-mono font-bold uppercase ${
+                            autoVerifyOn ? 'bg-emerald-700 text-white' : 'bg-amber-700 text-white'
+                          }`}
+                        >
+                          {autoVerifyOn ? tr(lang, 'AUTO ON', 'خودکار آن') : tr(lang, 'MANUAL ONLY', 'دستی جانچ')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-700">
+                        {autoVerifyOn
+                          ? tr(
+                              lang,
+                              'When ON: drivers who upload all 5 required documents cleanly are auto-verified; incomplete or flagged files wait for your review.',
+                              'آن ہونے پر: جن ڈرائیورز کے تمام 5 لازمی دستاویزات پورے اور درست ہوں وہ خود بخود ویریفائی ہو جاتے ہیں؛ ادھورے دستاویزات آپ کے ریویو میں رکتے ہیں۔'
+                            )
+                          : tr(
+                              lang,
+                              'When OFF: automatic verification is paused — every driver stays Under Review until you manually inspect & tap Approve.',
+                              'بند ہونے پر: خودکار تصدیق رکی ہوئی ہے — مکمل دستاویزات والے ڈرائیورز بھی آپ کے خود چیک کر کے Approve کرنے تک منظور نہیں ہوں گے۔'
+                            )}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingAutoVerifyDocs}
+                      onClick={() => void handleToggleAutoVerifyCompleteDocs(!autoVerifyOn)}
+                      className={`px-4 py-2 rounded-xl text-xs font-extrabold border transition-colors shrink-0 ${
+                        autoVerifyOn
+                          ? 'bg-emerald-700 text-white border-emerald-800 hover:bg-emerald-800'
+                          : 'bg-ds-obsidian text-ds-gold-bright border-ds-gold/60 hover:bg-zinc-800'
+                      } disabled:opacity-60`}
+                    >
+                      {savingAutoVerifyDocs
+                        ? '...'
+                        : autoVerifyOn
+                        ? tr(lang, 'Auto-Verify ON · Tap to Turn OFF', 'خودکار آن ہے · بند کریں')
+                        : tr(lang, 'Manual Mode (OFF) · Tap to Turn ON', 'دستی موڈ (آف) · آن کریں')}
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* Filter Tabs + Captain Quick Search */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-white border border-zinc-200 w-fit text-xs font-semibold">
@@ -4537,54 +4848,97 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </button>
                         </div>
 
-                        {docsList.length > 0 ? (
-                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-                            {docsList.map((doc: any) => {
-                              const isPdf = String(doc.file_data_url || '').startsWith('data:application/pdf');
-                              const labelText = String(doc.doc_type || 'document').replaceAll('_', ' ');
-                              return (
+                        {docsList.length > 0 || Number(p.docs_count || 0) > 0 ? (
+                          <div className="space-y-2">
+                            {docsList.some((d: any) => !d.file_data_url && d.has_file) ||
+                            (docsList.length === 0 && Number(p.docs_count || 0) > 0 && !loadedPartnerDocsIds[p.user_id]) ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
+                                <span className="text-zinc-600">
+                                  {tr(
+                                    lang,
+                                    `${Math.max(docsList.length, Number(p.docs_count || 0))} document(s) attached — load photos to inspect full images.`,
+                                    `${Math.max(docsList.length, Number(p.docs_count || 0))} دستاویزات موجود ہیں — تصاویر دیکھنے کے لیے لوڈ کریں۔`
+                                  )}
+                                </span>
                                 <button
-                                  key={doc.id || doc.doc_type}
                                   type="button"
-                                  onClick={() =>
-                                    setPreviewDoc({
-                                      title: labelText.toUpperCase(),
-                                      dataUrl: doc.file_data_url,
-                                      fileName: doc.file_name,
-                                      partnerName: p.full_name,
-                                      status: doc.status,
-                                      expiryDate: doc.expiry_date,
-                                    })
-                                  }
-                                  className="group text-start rounded-xl border border-zinc-200 p-2 space-y-1.5 text-ds-micro hover:border-ds-gold hover:bg-amber-50/40 transition-colors"
+                                  disabled={partnerDocsLoadingId === p.user_id}
+                                  onClick={() => void hydratePartnerDocuments(p)}
+                                  className="px-3 py-1 rounded-lg bg-ds-obsidian text-ds-gold-bright font-bold text-ds-micro hover:bg-zinc-800 disabled:opacity-60"
                                 >
-                                  <div className="relative w-full h-24 rounded-lg overflow-hidden bg-zinc-100 flex items-center justify-center">
-                                    {isPdf ? (
-                                      <div className="flex flex-col items-center justify-center text-zinc-600 gap-1">
-                                        <FileText className="w-7 h-7 text-ds-gold-deep" />
-                                        <span className="text-ds-2xs font-bold">PDF</span>
-                                      </div>
-                                    ) : doc.file_data_url ? (
-                                      <img
-                                        src={doc.file_data_url}
-                                        alt={labelText}
-                                        className="w-full h-full object-cover"
-                                      />
-                                    ) : (
-                                      <FileText className="w-6 h-6 text-zinc-400" />
-                                    )}
-                                    <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                                      <Eye className="w-5 h-5" />
-                                    </span>
-                                  </div>
-                                  <div className="font-semibold capitalize truncate text-ds-text">{labelText}</div>
-                                  <div className="flex items-center justify-between text-ds-2xs text-zinc-500 uppercase">
-                                    <span>{doc.status || 'pending'}</span>
-                                    {doc.expiry_date && <span className="font-mono">{doc.expiry_date}</span>}
-                                  </div>
+                                  {partnerDocsLoadingId === p.user_id
+                                    ? tr(lang, 'Loading...', 'لوڈ ہو رہا ہے...')
+                                    : tr(lang, 'Load Document Photos', 'دستاویزات کی تصاویر لوڈ کریں')}
                                 </button>
-                              );
-                            })}
+                              </div>
+                            ) : null}
+                            {docsList.length > 0 && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+                                {docsList.map((doc: any) => {
+                                  const isPdf = String(doc.file_data_url || '').startsWith('data:application/pdf');
+                                  const labelText = String(doc.doc_type || 'document').replaceAll('_', ' ');
+                                  return (
+                                    <button
+                                      key={doc.id || doc.doc_type}
+                                      type="button"
+                                      onClick={async () => {
+                                        let targetDoc = doc;
+                                        if (!targetDoc.file_data_url) {
+                                          const hydrated = await hydratePartnerDocuments(p);
+                                          const found = hydrated.find((x: any) => x.doc_type === doc.doc_type);
+                                          if (found) targetDoc = found;
+                                        }
+                                        if (!targetDoc.file_data_url) {
+                                          toast.warning(
+                                            tr(lang, 'Document image could not be loaded.', 'دستاویز کی تصویر لوڈ نہ ہو سکی۔')
+                                          );
+                                          return;
+                                        }
+                                        setPreviewDoc({
+                                          title: labelText.toUpperCase(),
+                                          dataUrl: targetDoc.file_data_url,
+                                          fileName: targetDoc.file_name,
+                                          partnerName: p.full_name,
+                                          status: targetDoc.status,
+                                          expiryDate: targetDoc.expiry_date,
+                                        });
+                                      }}
+                                      className="group text-start rounded-xl border border-zinc-200 p-2 space-y-1.5 text-ds-micro hover:border-ds-gold hover:bg-amber-50/40 transition-colors"
+                                    >
+                                      <div className="relative w-full h-24 rounded-lg overflow-hidden bg-zinc-100 flex items-center justify-center">
+                                        {isPdf ? (
+                                          <div className="flex flex-col items-center justify-center text-zinc-600 gap-1">
+                                            <FileText className="w-7 h-7 text-ds-gold-deep" />
+                                            <span className="text-ds-2xs font-bold">PDF</span>
+                                          </div>
+                                        ) : doc.file_data_url ? (
+                                          <img
+                                            src={doc.file_data_url}
+                                            alt={labelText}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <div className="flex flex-col items-center justify-center text-zinc-500 gap-1">
+                                            <Eye className="w-5 h-5 text-ds-gold-deep" />
+                                            <span className="text-ds-2xs font-semibold">
+                                              {tr(lang, 'Tap to View', 'دیکھیں')}
+                                            </span>
+                                          </div>
+                                        )}
+                                        <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                                          <Eye className="w-5 h-5" />
+                                        </span>
+                                      </div>
+                                      <div className="font-semibold capitalize truncate text-ds-text">{labelText}</div>
+                                      <div className="flex items-center justify-between text-ds-2xs text-zinc-500 uppercase">
+                                        <span>{doc.status || 'pending'}</span>
+                                        {doc.expiry_date && <span className="font-mono">{doc.expiry_date}</span>}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-3 text-xs text-zinc-500">
@@ -5000,11 +5354,62 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             onSubmit={async (e) => {
               e.preventDefault();
               try {
+                const nextPayControls = {
+                  ...currentUiControls,
+                  easypaisaNumber: (settings.easypaisa_account || currentUiControls.easypaisaNumber || '03125007782').trim(),
+                  jazzcashNumber: (settings.jazzcash_account || currentUiControls.jazzcashNumber || '03145654722').trim(),
+                  bankName: (settings.bank_name ?? currentUiControls.bankName ?? '').trim(),
+                  bankAccountTitle: (settings.bank_account_title || currentUiControls.bankAccountTitle || 'PRO RIDER AI').trim(),
+                  bankAccountNumber: (settings.bank_account_number ?? currentUiControls.bankAccountNumber ?? '').trim(),
+                };
+                const nowTs = Date.now();
                 await runAdminApi(() =>
                   apiRequest('/api/admin/settings', {
                     method: 'PUT',
                     role: 'admin',
                     body: settings,
+                  })
+                ).catch((err: any) => {
+                  if (!isNotFoundOrOfflineError(err)) throw err;
+                });
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      uiControls: nextPayControls,
+                    },
+                  })
+                ).catch(() => null);
+                await savePublicLayoutConfigToFirestore({
+                  themeId: adminDefaultConfig.themeId,
+                  homeLayout: adminDefaultConfig.homeLayout,
+                  authLayout: adminDefaultConfig.authLayout,
+                  forceGlobal: true,
+                  clientUpdatedAtMs: nowTs,
+                  uiControls: nextPayControls,
+                }).catch(() => false);
+                window.dispatchEvent(
+                  new CustomEvent('pr:apply-local-config', {
+                    detail: {
+                      themeId: adminDefaultConfig.themeId,
+                      homeLayout: adminDefaultConfig.homeLayout,
+                      authLayout: adminDefaultConfig.authLayout,
+                      forceGlobal: true,
+                      updatedAt: nowTs,
+                      uiControls: nextPayControls,
+                      paymentAccounts: {
+                        easypaisaNumber: nextPayControls.easypaisaNumber,
+                        jazzcashNumber: nextPayControls.jazzcashNumber,
+                        bankName: nextPayControls.bankName,
+                        bankAccountTitle: nextPayControls.bankAccountTitle,
+                        bankAccountNumber: nextPayControls.bankAccountNumber,
+                      },
+                    },
                   })
                 );
                 lastSettingsSaveAtRef.current = Date.now();
@@ -5016,7 +5421,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 }
                 await onRefreshConfig?.();
                 window.dispatchEvent(new Event('pr:refresh-config'));
-                toast.success(tr(lang, 'Schedule & Go Now limits updated.', 'شیڈول اور گو ناؤ کی حدود اپڈیٹ ہو گئیں۔'));
+                toast.success(tr(lang, 'Settings & Payment Accounts updated across all devices.', 'سیٹنگز اور پیمنٹ اکاؤنٹس تمام ڈیوائسز پر اپڈیٹ ہو گئے۔'));
               } catch (err: any) {
                 toast.error(err?.message || tr(lang, 'Failed to update schedule limits.', 'سیٹنگز محفوظ نہیں ہو سکیں۔'));
               }
@@ -5152,6 +5557,94 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   placeholder="https://example.com/ring.mp3"
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono text-xs"
                 />
+              </div>
+            </div>
+
+            {/* Official Payment Receiving Accounts (EasyPaisa / JazzCash / Bank) */}
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+              <div>
+                <h2 className="font-display text-sm font-black text-ds-text">
+                  {tr(lang, 'Official Receiving Accounts (EasyPaisa / JazzCash / Bank)', 'رقم وصول کرنے کے آفیشل اکاؤنٹس (ایزی پیسہ / جاز کیش / بینک)')}
+                </h2>
+                <p className="text-[11px] text-zinc-600 mt-0.5">
+                  {tr(
+                    lang,
+                    'Shown live to Passengers & Drivers on Wallet Top-Up and Monthly Advance screens.',
+                    'یہ نمبرز اور بینک اکاؤنٹ تمام مسافر اور ڈرائیور صارفین کو والیٹ ریچارج اور ماہانہ ایڈوانس میں نظر آئیں گے۔'
+                  )}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tr(lang, 'EasyPaisa Account Number', 'ایزی پیسہ اکاؤنٹ نمبر')}
+                  </label>
+                  <input
+                    value={settings.easypaisa_account ?? currentUiControls.easypaisaNumber ?? '03125007782'}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setSettings((s) => ({ ...s, easypaisa_account: e.target.value }));
+                    }}
+                    placeholder="03125007782"
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tr(lang, 'JazzCash Account Number', 'جاز کیش اکاؤنٹ نمبر')}
+                  </label>
+                  <input
+                    value={settings.jazzcash_account ?? currentUiControls.jazzcashNumber ?? '03145654722'}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setSettings((s) => ({ ...s, jazzcash_account: e.target.value }));
+                    }}
+                    placeholder="03145654722"
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tr(lang, 'Bank Name (Optional)', 'بینک کا نام (اختیاری)')}
+                  </label>
+                  <input
+                    value={settings.bank_name ?? currentUiControls.bankName ?? ''}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setSettings((s) => ({ ...s, bank_name: e.target.value }));
+                    }}
+                    placeholder="e.g. Meezan Bank / HBL / UBL"
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tr(lang, 'Bank Account Title', 'بینک اکاؤنٹ ٹائٹل')}
+                  </label>
+                  <input
+                    value={settings.bank_account_title ?? currentUiControls.bankAccountTitle ?? 'PRO RIDER AI'}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setSettings((s) => ({ ...s, bank_account_title: e.target.value }));
+                    }}
+                    placeholder="PRO RIDER AI"
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tr(lang, 'Bank Account Number / IBAN', 'بینک اکاؤنٹ نمبر / IBAN')}
+                  </label>
+                  <input
+                    value={settings.bank_account_number ?? currentUiControls.bankAccountNumber ?? ''}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setSettings((s) => ({ ...s, bank_account_number: e.target.value }));
+                    }}
+                    placeholder={tr(lang, 'Enter IBAN or Account Number when ready...', 'تیار ہونے پر IBAN یا بینک اکاؤنٹ نمبر درج کریں...')}
+                    className="w-full px-3 py-2 rounded-xl border border-zinc-300 bg-white font-mono"
+                  />
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-3 pt-2">
@@ -5294,6 +5787,52 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </button>
             </div>
 
+            {(() => {
+              const payAcc = resolvePaymentAccounts({
+                uiControls: currentUiControls,
+                paymentAccounts: {
+                  easypaisaNumber: settings.easypaisa_account ?? currentUiControls.easypaisaNumber ?? '03125007782',
+                  jazzcashNumber: settings.jazzcash_account ?? currentUiControls.jazzcashNumber ?? '03145654722',
+                  bankName: settings.bank_name ?? currentUiControls.bankName ?? '',
+                  bankAccountTitle: settings.bank_account_title ?? currentUiControls.bankAccountTitle ?? 'PRO RIDER AI',
+                  bankAccountNumber: settings.bank_account_number ?? currentUiControls.bankAccountNumber ?? '',
+                },
+              } as any);
+              return (
+                <div className="rounded-2xl border border-ds-gold/40 bg-ds-obsidian text-white p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+                    <div>
+                      <span className="text-zinc-400">EasyPaisa:</span>{' '}
+                      <strong className="font-mono text-ds-gold-bright">{formatPkAccountNumber(payAcc.easypaisaNumber)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-zinc-400">JazzCash:</span>{' '}
+                      <strong className="font-mono text-ds-gold-bright">{formatPkAccountNumber(payAcc.jazzcashNumber)}</strong>
+                    </div>
+                    <div>
+                      <span className="text-zinc-400">{tr(lang, 'Bank:', 'بینک:')}</span>{' '}
+                      {payAcc.bankAccountNumber ? (
+                        <strong className="font-mono text-emerald-300">
+                          {payAcc.bankName ? `${payAcc.bankName} · ` : ''}{payAcc.bankAccountNumber} ({payAcc.bankAccountTitle})
+                        </strong>
+                      ) : (
+                        <span className="text-amber-300/90">
+                          {tr(lang, 'Not added yet (optional)', 'ابھی شامل نہیں کیا گیا')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('schedule')}
+                    className="px-3 py-1.5 rounded-xl bg-ds-gold text-ds-obsidian text-xs font-extrabold hover:brightness-110 shrink-0"
+                  >
+                    {tr(lang, 'Edit Bank / Accounts', 'بینک / اکاؤنٹس ایڈٹ کریں')}
+                  </button>
+                </div>
+              );
+            })()}
+
             {!isVerifiedSuperAdminCloud && (
               <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-amber-950">
@@ -5428,38 +5967,70 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
 
                         {req.status === 'pending' ? (
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <input
-                              placeholder={tr(lang, 'Verification / justification note...', 'تصدیق یا وجہ کا نوٹ...')}
-                              value={topupAdminNotes[req.id] ?? ''}
-                              onChange={(e) =>
-                                setTopupAdminNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
-                              }
-                              className="flex-1 min-w-[10rem] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={topupBusyId === req.id}
-                              onClick={() => handleReviewTopup(req, 'approved')}
-                              className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
-                            >
-                              {tr(lang, 'Approve & Credit', 'منظور اور بیلنس شامل')}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={topupBusyId === req.id}
-                              onClick={() => handleReviewTopup(req, 'rejected')}
-                              className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50"
-                            >
-                              {tr(lang, 'Reject', 'مسترد کریں')}
-                            </button>
+                          <div className="space-y-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                placeholder={tr(lang, 'Verification / receipt note...', 'تصدیق یا رسید نوٹ...')}
+                                value={topupAdminNotes[req.id] ?? ''}
+                                onChange={(e) =>
+                                  setTopupAdminNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                                }
+                                className="flex-1 min-w-[10rem] px-3 py-2 rounded-xl border border-zinc-200 text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={topupBusyId === req.id}
+                                onClick={() => handleReviewTopup(req, 'approved')}
+                                className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                {tr(lang, 'Approve & Credit', 'منظور اور بیلنس شامل')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={topupBusyId === req.id}
+                                onClick={() => handleReviewTopup(req, 'rejected')}
+                                className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50"
+                              >
+                                {tr(lang, 'Reject', 'مسترد کریں')}
+                              </button>
+                            </div>
                           </div>
                         ) : (
-                          req.admin_note && (
-                            <div className="text-ds-micro text-zinc-600 border-t border-zinc-100 pt-2">
-                              <strong>{tr(lang, 'Justification:', 'ایڈمن نوٹ:')}</strong> {req.admin_note}
-                            </div>
-                          )
+                          <div className="border-t border-zinc-100 pt-2.5 space-y-2">
+                            {req.admin_note && (
+                              <div className="text-ds-micro text-zinc-600">
+                                <strong>{tr(lang, 'Admin Note:', 'ایڈمن نوٹ:')}</strong> {req.admin_note}
+                              </div>
+                            )}
+                            {req.status !== 'rejected' && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  placeholder={tr(lang, 'Optional receipt note for user...', 'صارف کے لیے رسید کا پیغام...')}
+                                  value={topupAdminNotes[req.id] ?? ''}
+                                  onChange={(e) =>
+                                    setTopupAdminNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                                  }
+                                  className="flex-1 min-w-[9rem] px-3 py-1.5 rounded-xl border border-zinc-200 text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={topupBusyId === req.id}
+                                  onClick={() => handleSendOfficialReceipt(req, false)}
+                                  className="px-3 py-1.5 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-bold hover:brightness-110 disabled:opacity-50"
+                                >
+                                  {tr(lang, 'Send Receipt to User', 'صارف کو رسید بھیجیں')}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={topupBusyId === req.id}
+                                  onClick={() => handleSendOfficialReceipt(req, true)}
+                                  className="px-3 py-1.5 rounded-xl border border-ds-gold bg-amber-50 text-ds-text text-xs font-bold hover:bg-amber-100 disabled:opacity-50"
+                                >
+                                  {tr(lang, 'PDF + Send', 'PDF رسید')}
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     );

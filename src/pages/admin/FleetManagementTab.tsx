@@ -101,6 +101,54 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [policySaving, setPolicySaving] = useState(false);
+  const [minCarYrDraft, setMinCarYrDraft] = useState(() => String(settings.min_car_model_year || '2010'));
+  const [minVanYrDraft, setMinVanYrDraft] = useState(() => String(settings.min_van_model_year || '2015'));
+  const [minBikeYrDraft, setMinBikeYrDraft] = useState(() => String(settings.min_bike_model_year || '2010'));
+  const [minRickYrDraft, setMinRickYrDraft] = useState(() => String(settings.min_rickshaw_model_year || '2010'));
+  const allowBelowMinYear = settings.allow_below_min_model_year === '1';
+
+  const handleSaveModelYearPolicy = async (nextAllowBelow: boolean) => {
+    setPolicySaving(true);
+    try {
+      const safeYr = (val: string, fb: string) => {
+        const n = Number(val);
+        const maxYr = new Date().getFullYear() + 1;
+        return Number.isFinite(n) && n >= 1980 && n <= maxYr ? String(Math.round(n)) : fb;
+      };
+      await apiRequest('/api/admin/settings', {
+        method: 'PUT',
+        role: 'admin',
+        body: {
+          allow_below_min_model_year: nextAllowBelow ? '1' : '0',
+          min_car_model_year: safeYr(minCarYrDraft, '2010'),
+          min_van_model_year: safeYr(minVanYrDraft, '2015'),
+          min_bike_model_year: safeYr(minBikeYrDraft, '2010'),
+          min_rickshaw_model_year: safeYr(minRickYrDraft, '2010'),
+        },
+      });
+      onShowToast(
+        nextAllowBelow
+          ? tr(
+              lang,
+              'Exception ON: Older models below minimum year are now allowed.',
+              'استثنا آن: اب کم ماڈل کی گاڑیاں بھی ایڈمن اجازت سے لگ سکتی ہیں۔'
+            )
+          : tr(
+              lang,
+              'Strict Model Year Lock ON: Older models below minimum year are blocked.',
+              'سخت ماڈل لاک آن: مقررہ سال سے پرانی گاڑیاں خودکار بلاک رہیں گی۔'
+            ),
+        nextAllowBelow ? 'info' : 'success'
+      );
+      await onReload();
+    } catch (err: any) {
+      onShowToast(err?.message || tr(lang, 'Failed to save vehicle policy.', 'پالیسی محفوظ نہیں ہو سکی۔'), 'error');
+    } finally {
+      setPolicySaving(false);
+    }
+  };
+
   const instantMasterEnabled =
     settings.instant_commission_enabled !== undefined
       ? settings.instant_commission_enabled === '1'
@@ -607,6 +655,114 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             </span>
           )}
         </button>
+      </div>
+
+      {/* Strict Vehicle Model Year & Auto-Scan CC Policy Control */}
+      <div
+        className={`rounded-2xl border p-4 shadow-xs space-y-3 ${
+          allowBelowMinYear
+            ? 'border-amber-400 bg-amber-50/90 text-amber-950'
+            : 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase ${
+                  allowBelowMinYear ? 'bg-amber-600 text-white' : 'bg-emerald-700 text-white'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {allowBelowMinYear
+                  ? tr(lang, 'Older Models Allowed (ON)', 'پرانے ماڈلز کی اجازت آن ہے')
+                  : tr(lang, 'Strict Model Year Lock (Active)', 'سخت ماڈل لاک فعال ہے')}
+              </span>
+              <span className="font-display font-extrabold text-sm">
+                {tr(lang, 'Vehicle Model Year & Auto-Scan CC Lock', 'گاڑی کا کم از کم ماڈل اور خودکار CC لاک')}
+              </span>
+            </div>
+            <p className="text-[11.5px] opacity-90 leading-relaxed">
+              {tr(
+                lang,
+                'Scanner auto-locks category by Engine CC (≤1000cc Economy · 1001–1300cc Comfort · 1301–1800cc Comfort Plus · >1800cc Premium). Manual driver selection is disabled.',
+                'سکینر انجن CC کے مطابق کیٹیگری خود لاک کرتا ہے (1000cc تک اکانومی · 1001–1300cc کمفرٹ · 1301–1800cc کمفرٹ پلس · 1800cc سے اوپر پریمیم)۔ ڈرائیور کے پاس ہاتھ سے انتخاب بند ہے۔'
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={policySaving}
+              onClick={() => void handleSaveModelYearPolicy(!allowBelowMinYear)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs shadow-sm transition-all cursor-pointer disabled:opacity-60 ${
+                allowBelowMinYear
+                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-amber-600 hover:bg-amber-700 text-white'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              {allowBelowMinYear
+                ? tr(lang, 'Turn Strict Lock Back ON', 'سخت ماڈل لاک واپس آن کریں')
+                : tr(lang, 'Allow Below Min Model', 'کم ماڈل کی اجازت دیں')}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end pt-1">
+          <label className="text-[11px] font-bold space-y-1">
+            <span className="block opacity-80">{tr(lang, 'Cars Min Year', 'کار ماڈل')}</span>
+            <input
+              type="number"
+              min={1980}
+              max={2030}
+              value={minCarYrDraft}
+              onChange={(e) => setMinCarYrDraft(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-black/15 bg-white text-ds-text font-mono font-bold text-xs"
+            />
+          </label>
+          <label className="text-[11px] font-bold space-y-1">
+            <span className="block opacity-80">{tr(lang, 'Vans / Coaster', 'وین / کوسٹر')}</span>
+            <input
+              type="number"
+              min={1980}
+              max={2030}
+              value={minVanYrDraft}
+              onChange={(e) => setMinVanYrDraft(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-black/15 bg-white text-ds-text font-mono font-bold text-xs"
+            />
+          </label>
+          <label className="text-[11px] font-bold space-y-1">
+            <span className="block opacity-80">{tr(lang, 'Bike Min Year', 'بائیک ماڈل')}</span>
+            <input
+              type="number"
+              min={1980}
+              max={2030}
+              value={minBikeYrDraft}
+              onChange={(e) => setMinBikeYrDraft(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-black/15 bg-white text-ds-text font-mono font-bold text-xs"
+            />
+          </label>
+          <label className="text-[11px] font-bold space-y-1">
+            <span className="block opacity-80">{tr(lang, 'Rickshaw Min', 'رکشہ ماڈل')}</span>
+            <input
+              type="number"
+              min={1980}
+              max={2030}
+              value={minRickYrDraft}
+              onChange={(e) => setMinRickYrDraft(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-black/15 bg-white text-ds-text font-mono font-bold text-xs"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={policySaving}
+            onClick={() => void handleSaveModelYearPolicy(allowBelowMinYear)}
+            className="h-8 px-3 rounded-lg bg-[#0D0D10] hover:bg-zinc-800 text-[#F4C430] font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            {tr(lang, 'Save Years', 'محفوظ کریں')}
+          </button>
+        </div>
       </div>
 
       {fleetScope === 'instant' && (

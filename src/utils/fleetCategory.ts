@@ -86,20 +86,40 @@ export function enforceVehicleTierConstraints(
   vehicleLabel?: string | null
 ): CanonicalFleetCategoryId | '' {
   const rawText = `${String(categoryId || '')} ${String(vehicleLabel || '')}`.toLowerCase();
-  
-  if (/mehran|مہران/.test(rawText)) {
-    return 'fleet-economy';
+
+  // Bikes & Rickshaws must NEVER be switched to Car tiers
+  if (/\b(cd\s*70|cd70|cg\s*125|cg125|pridor|ybr|gs\s*150|cb\s*150|motorcycle|motor\s*bike|bike|scooter)\b|موٹر\s*سائیکل|بائیک/.test(rawText)) {
+    return 'fleet-bike';
   }
-  
-  const base = matchFleetText(String(categoryId || '')) || matchFleetText(String(vehicleLabel || ''));
-  
-  if (/alto|آلٹو/.test(rawText)) {
-    if (['fleet-comfort-plus', 'fleet-sedan', 'fleet-suv', 'fleet-luxury', 'fleet-premium'].includes(base)) {
-      return 'fleet-comfort';
-    }
-    return base || 'fleet-comfort';
+  if (/\b(rickshaw|chingchi|qingqi|auto\s*rickshaw|tuk[\s-]*tuk|three[\s-]*wheel)\b|رکشہ/.test(rawText)) {
+    return 'fleet-rickshaw';
   }
 
+  // Strictly Economy (<1000cc Pakistan hatchbacks)
+  if (/mehran|مہران|alto|آلٹو|mira|wagon\s*r|wagonr|cuore|santro|khyber|dayz|move|n[\s-]*one/.test(rawText)) {
+    return 'fleet-economy';
+  }
+
+  // Suzuki Cultus older than 2015 automatically maps to Economy
+  if (/cultus|کلٹس/.test(rawText)) {
+    const yrMatch = rawText.match(/\b(19\d{2}|20[0-3]\d)\b/);
+    if (yrMatch && Number(yrMatch[1]) < 2015) {
+      return 'fleet-economy';
+    }
+    return 'fleet-comfort';
+  }
+
+  // Explicit engine CC lock when CC is present in text label
+  const ccMatch = rawText.match(/\b(\d{3,4})\s*cc\b/);
+  if (ccMatch) {
+    const cc = Number(ccMatch[1]);
+    if (cc > 1800) return 'fleet-premium';
+    if (cc > 1300) return 'fleet-comfort-plus';
+    if (cc > 1000) return 'fleet-comfort';
+    if (cc >= 500) return 'fleet-economy';
+  }
+
+  const base = matchFleetText(String(categoryId || '')) || matchFleetText(String(vehicleLabel || ''));
   return base;
 }
 

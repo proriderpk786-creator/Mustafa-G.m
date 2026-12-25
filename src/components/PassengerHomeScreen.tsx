@@ -160,6 +160,7 @@ export interface PassengerHomeScreenProps {
       tripDirection?: 'morning' | 'return' | 'both';
       bookingPackageType?: 'daily' | 'monthly';
       packageDays?: number;
+      directConfirmBooked?: boolean;
     }
   ) => void;
   onOpenRouteBrowser: () => void;
@@ -402,6 +403,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   const [proLitePeekHintActive, setProLitePeekHintActive] = useState<boolean>(false);
   const proLiteUserInteractedRef = useRef<boolean>(false);
   const proLiteSheetDragYRef = useRef<number | null>(null);
+  const proLiteSheetDragActiveRef = useRef<boolean>(false);
+  const proLiteBodyRef = useRef<HTMLDivElement | null>(null);
+  const [proLiteDragPreviewPx, setProLiteDragPreviewPx] = useState<number>(0);
   const [liteSearchFocused, setLiteSearchFocused] = useState<boolean>(false);
   const [liteVoiceQuery, setLiteVoiceQuery] = useState<string | null>(null);
   const [classicStepMode, setClassicStepMode] = useState<'vehicles' | 'bento'>('vehicles');
@@ -4985,9 +4989,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
                           <button
                             type="button"
-                            onClick={() =>
-                              window.dispatchEvent(new CustomEvent('pr:navigate-app', { detail: '/partner' }))
-                            }
+                            onClick={() => {
+                              import('../utils/inAppHistory').then((m) => m.switchToPortal('partner'));
+                            }}
                             className={`pr-no-3d pr-no-recolor pr-pop-btn px-3.5 py-2.5 rounded-2xl border flex items-center justify-center gap-2 text-[12px] font-extrabold transition-all cursor-pointer ${themePalette.guidePrimaryBtn}`}
                           >
                             <CarFront className="w-4 h-4 shrink-0" />
@@ -5426,21 +5430,62 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             });
           };
 
-          const handleSheetTouchStart = (e: React.TouchEvent) => {
+          const handleSheetTouchStart = (e: React.TouchEvent, fromBody = false) => {
             proLiteUserInteractedRef.current = true;
             setProLitePeekHintActive(false);
-            proLiteSheetDragYRef.current = e.touches[0]?.clientY ?? null;
+            const y = e.touches[0]?.clientY ?? null;
+            proLiteSheetDragYRef.current = y;
+            if (!fromBody) {
+              proLiteSheetDragActiveRef.current = true;
+              return;
+            }
+            const scrollTop = proLiteBodyRef.current?.scrollTop ?? 0;
+            // Allow immediate drag capture when compact/peek (user pulls up by hand) or at very top when expanded
+            proLiteSheetDragActiveRef.current = proLiteSheetState !== 'expanded' || scrollTop <= 2;
+          };
+
+          const handleSheetTouchMove = (e: React.TouchEvent, fromBody = false) => {
+            const startY = proLiteSheetDragYRef.current;
+            if (startY === null) return;
+            const curY = e.touches[0]?.clientY;
+            if (typeof curY !== 'number') return;
+            const deltaY = curY - startY;
+
+            if (fromBody && !proLiteSheetDragActiveRef.current) {
+              const scrollTop = proLiteBodyRef.current?.scrollTop ?? 0;
+              if (scrollTop <= 2 && deltaY > 6) {
+                proLiteSheetDragActiveRef.current = true;
+                proLiteSheetDragYRef.current = curY;
+              }
+              return;
+            }
+
+            if (fromBody && proLiteSheetState === 'expanded') {
+              const scrollTop = proLiteBodyRef.current?.scrollTop ?? 0;
+              // If user is already expanded and swiping UP to scroll cards/routes inside, release sheet drag smoothly
+              if (deltaY < -6 || scrollTop > 2) {
+                proLiteSheetDragActiveRef.current = false;
+                setProLiteDragPreviewPx(0);
+                return;
+              }
+            }
+
+            const clamped = Math.max(-72, Math.min(72, deltaY * 0.55));
+            setProLiteDragPreviewPx(clamped);
           };
 
           const handleSheetTouchEnd = (e: React.TouchEvent) => {
             const startY = proLiteSheetDragYRef.current;
+            const wasActive = proLiteSheetDragActiveRef.current;
             proLiteSheetDragYRef.current = null;
-            if (startY === null) return;
+            proLiteSheetDragActiveRef.current = false;
+            setProLiteDragPreviewPx(0);
+            if (startY === null || !wasActive) return;
             const endY = e.changedTouches[0]?.clientY ?? startY;
             const deltaY = endY - startY;
-            if (deltaY < -26) {
+            if (deltaY < -18) {
               setProLiteSheetState((prev) => (prev === 'peek' ? 'compact' : 'expanded'));
-            } else if (deltaY > 26) {
+            } else if (deltaY > 18) {
               setProLiteSheetState((prev) => (prev === 'expanded' ? 'compact' : 'peek'));
             }
           };
@@ -5466,7 +5511,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
               rt.end_address.split(',')[0].trim(),
               lang
             );
+            const seatsGrid = Array.isArray(rt.seats) && rt.seats.length > 0 ? rt.seats : [];
             const seatsLeft = Math.max(0, Number(rt.available_seats_count ?? 0));
+            const totalS = Math.max(4, Number(rt.total_seats || seatsGrid.length || 4));
+            const ladiesOpen = seatsGrid.some((s) => s.status === 'available' && s.gender === 'ladies') || Boolean(rt.vehicle_amenities?.ladies_friendly);
             const departTime = rt.pickup_first_time || rt.leave_home_time || '8:00 AM';
             const driverRating = Number(rt.partner_rating || 4.9).toFixed(1);
             const driverName = (
@@ -5491,18 +5539,13 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 key={`lite-marquee-rt-${rt.id}-${keySuffix}`}
                 type="button"
                 onClick={() => setPreviewDriverRoute(rt)}
-                className="pr-no-3d w-[258px] shrink-0 rounded-2xl border border-black/10 dark:border-white/12 bg-white dark:bg-[#171A26] p-3 text-start shadow-[0_6px_18px_-10px_rgba(13,13,16,0.22)] hover:border-[#D4A017] transition-all cursor-pointer flex flex-col justify-between gap-2"
+                className="pr-no-3d w-[262px] shrink-0 rounded-2xl border border-black/10 dark:border-white/12 bg-white dark:bg-[#171A26] p-3 text-start shadow-[0_6px_18px_-10px_rgba(13,13,16,0.22)] hover:border-[#D4A017] transition-all cursor-pointer flex flex-col justify-between gap-2"
               >
-                {/* Top Meta Row: Live + Days + Rating */}
+                {/* Top Meta Row */}
                 <div className="flex items-center justify-between gap-1.5 text-[10px] font-extrabold">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      {tr(lang, 'Live', 'لائیو')}
-                    </span>
-                    <span className="text-zinc-300 dark:text-zinc-600">·</span>
                     <span className="text-[#9A6F00] dark:text-[#F5D061] truncate uppercase tracking-tight">
-                      {daysLabel}
+                      {rt.is_round_trip ? tr(lang, 'Two-Way', 'آنا جانا') : tr(lang, 'One-Way', 'یک طرفہ')} · {daysLabel}
                     </span>
                   </div>
                   <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-300 shrink-0 tabular-nums">
@@ -5540,17 +5583,16 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       Rs {estFare.toLocaleString()}
                     </span>
                     <span className="block text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {seatsLeft} {tr(lang, seatsLeft === 1 ? 'seat' : 'seats', 'سیٹ')}
+                      {seatsLeft}/{totalS} {tr(lang, 'open', 'خالی')}
                     </span>
                   </div>
                 </div>
 
-                {/* Compact Route Strip: Pickup -> Drop-off + Time */}
-                <div className="rounded-xl bg-zinc-50 dark:bg-white/[0.045] border border-black/6 dark:border-white/8 px-2.5 py-1.5 space-y-1">
+                {/* Compact Route Strip + Visual 4-Seat Status */}
+                <div className="rounded-xl bg-zinc-50 dark:bg-white/[0.045] border border-black/6 dark:border-white/8 px-2.5 py-1.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                     <span className="text-[11px] font-bold text-ds-text truncate">{startShort}</span>
-                    <ArrowRight className="w-3 h-3 text-[#C89614] shrink-0" />
+                    <ArrowRight className={`w-3 h-3 text-[#C89614] shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
                     <span className="text-[11px] font-bold text-ds-text truncate">{endShort}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-ds-text-muted">
@@ -5558,11 +5600,27 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       <Clock className="w-2.5 h-2.5 text-[#C89614]" />
                       {departTime}
                     </span>
-                    <span className="text-[#9A6F00] dark:text-[#F5D061] font-extrabold">
-                      {rt.is_round_trip
-                        ? tr(lang, 'Two-Way', 'دو طرفہ')
-                        : tr(lang, 'One-Way', 'یک طرفہ')}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                      {[1, 2, 3, 4].map((num) => {
+                        const found = seatsGrid.find((s) => s.seat_number === num);
+                        const isBooked = found ? found.status === 'booked' : num > seatsLeft;
+                        const isWomen = !isBooked && (found?.gender === 'ladies' || ladiesOpen);
+                        return (
+                          <span
+                            key={num}
+                            className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[8px] font-black border ${
+                              isBooked
+                                ? 'bg-[#DCFCE7] border-[#4ADE80] text-[#166534]'
+                                : isWomen
+                                ? 'bg-[#FCE7F3] border-[#F472B6] text-[#9D174D]'
+                                : 'bg-[#EFF6FF] border-[#93C5FD] text-[#1E3A8A]'
+                            }`}
+                          >
+                            {isBooked ? '✓' : num}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </button>
@@ -5658,15 +5716,22 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                 }`}
               >
                 <div
+                  style={
+                    proLiteDragPreviewPx !== 0
+                      ? { transform: `translateY(${proLiteDragPreviewPx}px)`, transition: 'none' }
+                      : undefined
+                  }
                   className={`pointer-events-auto w-full max-w-xl rounded-t-[1.75rem] bg-white/98 dark:bg-[#11131A]/98 border-t border-x border-black/10 dark:border-[#E5B83E]/25 shadow-[0_-14px_38px_rgba(0,0,0,0.18)] flex flex-col transition-all duration-300 ease-out ${
                     isSheetExpanded ? 'max-h-[76dvh]' : isSheetPeek ? 'max-h-[116px]' : 'max-h-[52dvh]'
                   }`}
                 >
                   {/* Top 3-Zone Sheet Header: Left AI Pill | Center Drag Handle & Cue | Right Vertical Auto-Flip Toggle */}
                   <div
-                    onTouchStart={handleSheetTouchStart}
+                    onTouchStart={(e) => handleSheetTouchStart(e, false)}
+                    onTouchMove={(e) => handleSheetTouchMove(e, false)}
                     onTouchEnd={handleSheetTouchEnd}
-                    className="shrink-0 pt-2.5 pb-2 px-3.5 select-none"
+                    onTouchCancel={handleSheetTouchEnd}
+                    className="shrink-0 pt-2.5 pb-2 px-3.5 select-none touch-none"
                   >
                     <div className="flex items-center justify-between gap-2">
                       {/* Left Corner: Sculpted Talking AI Voice Pill (Always Reachable Even When Minimized) */}
@@ -5788,7 +5853,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
 
                   {/* Sheet Body (Hidden cleanly when minimized to 'peek' so passenger sees full map) */}
                   {!isSheetPeek && (
-                    <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-4 space-y-2.5">
+                    <div
+                      ref={proLiteBodyRef}
+                      onTouchStart={(e) => handleSheetTouchStart(e, true)}
+                      onTouchMove={(e) => handleSheetTouchMove(e, true)}
+                      onTouchEnd={handleSheetTouchEnd}
+                      onTouchCancel={handleSheetTouchEnd}
+                      className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3.5 pb-4 space-y-2.5"
+                    >
                       {/* A. SPACIOUS FULL-WIDTH NAVIGATION BAR (VOICE MIC + WIDE "WHERE TO?" CTA) */}
                       <div className={`pr-no-recolor rounded-[1.35rem] border-2 p-1.5 flex items-center gap-2 ${themePalette.proLiteCmdWrap}`}>
                         {/* Left: Crisp High-Sensitivity Voice Destination Mic */}
@@ -6893,6 +6965,8 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
         lang={lang}
         mode="passenger"
         fleetCategories={config?.fleet || []}
+        passengerPickup={pickup}
+        passengerDropoff={dropoff}
         onBookSeats={({
           route: selected,
           seatNumbers,
@@ -6902,6 +6976,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           tripDirection,
           bookingPackageType,
           packageDays,
+          directConfirmBooked,
         }) => {
           setPreviewDriverRoute(null);
           onSelectDriverRoute(selected, {
@@ -6912,6 +6987,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             tripDirection,
             bookingPackageType,
             packageDays,
+            directConfirmBooked,
           });
         }}
       />

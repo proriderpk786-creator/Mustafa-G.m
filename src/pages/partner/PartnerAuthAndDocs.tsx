@@ -96,7 +96,7 @@ export const PartnerAuth: React.FC<{
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('Islamabad');
   const [operatingArea, setOperatingArea] = useState('');
-  const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-comfort-plus');
+  const [vehicleCategoryId, setVehicleCategoryId] = useState('');
   const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -211,11 +211,9 @@ export const PartnerAuth: React.FC<{
       status: 'active',
       created_at: new Date().toISOString(),
     };
-    const selectedRegisterFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
-      DEFAULT_PUBLIC_CONFIG.fleet[2];
+    const selectedRegisterFleet = vehicleCategoryId
+      ? DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId)
+      : undefined;
     const profile: PartnerProfile = {
       user_id: fbUser.uid,
       verification_status: 'incomplete',
@@ -223,10 +221,10 @@ export const PartnerAuth: React.FC<{
       cnic_expiry: '',
       licence_number: '',
       licence_expiry: '',
-      vehicle_category_id: selectedRegisterFleet.id,
+      vehicle_category_id: selectedRegisterFleet?.id || '',
       vehicle_name: '',
       vehicle_number: '',
-      seating_capacity: selectedRegisterFleet.seating_capacity || 4,
+      seating_capacity: selectedRegisterFleet?.seating_capacity || 4,
       fuel_type: 'Petrol',
       operating_city: city,
       service_eligibility: ['pick_and_drop'],
@@ -245,11 +243,9 @@ export const PartnerAuth: React.FC<{
     fallbackName?: string,
     phoneOverrides?: { phone?: string; whatsapp?: string; fullName?: string }
   ) => {
-    const selectedRegisterFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
-      DEFAULT_PUBLIC_CONFIG.fleet[2];
+    const selectedRegisterFleet = vehicleCategoryId
+      ? DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId)
+      : undefined;
     try {
       const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(
         '/api/auth/google/firebase',
@@ -259,8 +255,8 @@ export const PartnerAuth: React.FC<{
             idToken,
             role: 'partner',
             city,
-            vehicleCategoryId: selectedRegisterFleet.id,
-            seatingCapacity: selectedRegisterFleet.seating_capacity,
+            vehicleCategoryId: selectedRegisterFleet?.id || '',
+            seatingCapacity: selectedRegisterFleet?.seating_capacity || 4,
             ...(phoneOverrides?.phone ? { phone: phoneOverrides.phone } : {}),
             ...(phoneOverrides?.whatsapp ? { whatsapp: phoneOverrides.whatsapp } : {}),
             ...(phoneOverrides?.fullName ? { fullName: phoneOverrides.fullName } : {}),
@@ -330,6 +326,10 @@ export const PartnerAuth: React.FC<{
       if (sessionStorage.getItem('pr_mode_switch_intent') === 'partner') {
         switchedIntent = true;
         sessionStorage.removeItem('pr_mode_switch_intent');
+        sessionStorage.setItem('pr_partner_active_tab', 'requests');
+        localStorage.setItem('pr_partner_active_tab', 'requests');
+        sessionStorage.setItem('pr_partner_rides_section', 'requests');
+        localStorage.setItem('pr_partner_rides_section', 'requests');
       }
     } catch {
       switchedIntent = false;
@@ -488,11 +488,9 @@ export const PartnerAuth: React.FC<{
           await finalizePartnerSession(fbRes.idToken, fbRes.user);
         }
       } else {
-        const selectedRegisterFleet =
-          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
-          DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
-          DEFAULT_PUBLIC_CONFIG.fleet[2];
+        const selectedRegisterFleet = vehicleCategoryId
+          ? DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId)
+          : undefined;
 
         try {
           const res = await apiRequest<{ token: string; user: User; partnerProfile: PartnerProfile }>(
@@ -507,8 +505,8 @@ export const PartnerAuth: React.FC<{
                 city,
                 operatingArea,
                 password,
-                vehicleCategoryId: selectedRegisterFleet.id,
-                seatingCapacity: selectedRegisterFleet.seating_capacity,
+                vehicleCategoryId: selectedRegisterFleet?.id || '',
+                seatingCapacity: selectedRegisterFleet?.seating_capacity || 4,
               },
             }
           );
@@ -552,8 +550,8 @@ export const PartnerAuth: React.FC<{
                 city,
                 operatingArea,
                 password,
-                vehicleCategoryId: selectedRegisterFleet.id,
-                seatingCapacity: selectedRegisterFleet.seating_capacity,
+                vehicleCategoryId: selectedRegisterFleet?.id || '',
+                seatingCapacity: selectedRegisterFleet?.seating_capacity || 4,
               },
             }).catch(() => {});
 
@@ -1225,8 +1223,7 @@ export const PartnerAuth: React.FC<{
         }}
         onSwitchRole={(nextRole) => {
           if (nextRole === 'passenger') {
-            window.history.pushState({}, '', '/passenger');
-            window.dispatchEvent(new PopStateEvent('popstate'));
+            import('../../utils/inAppHistory').then((m) => m.switchToPortal('passenger'));
           }
         }}
         phoneStep={phoneStep}
@@ -1259,7 +1256,6 @@ export const PartnerAuth: React.FC<{
         operatingArea={operatingArea}
         onChangeOperatingArea={setOperatingArea}
         vehicleCategoryId={vehicleCategoryId}
-        onChangeVehicleCategoryId={setVehicleCategoryId}
         onSubmitEmail={handleSubmit}
         emailVerificationPending={emailVerificationPending}
         onCancelEmailVerification={() => {
@@ -1716,7 +1712,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     setCnicExpiry(d?.cnicExpiry || profile.cnic_expiry || '');
     setLicenceNumber(d?.licenceNumber || profile.licence_number || '');
     setLicenceExpiry(d?.licenceExpiry || profile.licence_expiry || '');
-    setVehicleCategoryId(d?.vehicleCategoryId || profile.vehicle_category_id || fleetCategories[0]?.id || 'fleet-comfort-plus');
+    setVehicleCategoryId(d?.vehicleCategoryId || profile.vehicle_category_id || '');
     setVehicleName(d?.vehicleName || profile.vehicle_name || '');
     setVehicleNumber(d?.vehicleNumber || profile.vehicle_number || '');
     setOwnerName(d?.ownerName || profile.owner_name || '');
@@ -1957,10 +1953,27 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     if (ocr.vehicleNumber && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
       setVehicleNumber(String(ocr.vehicleNumber).toUpperCase());
     }
-    if (ocr.vehicleName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
-      setVehicleName(ocr.vehicleName);
-      const enforced = enforceVehicleTierConstraints(vehicleCategoryId, ocr.vehicleName);
-      if (enforced) setVehicleCategoryId(enforced);
+    if (['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
+      if (ocr.vehicleName) {
+        const displayLabel = [ocr.vehicleName, ocr.modelYear ? `(${ocr.modelYear})` : '', ocr.engineCc ? `${ocr.engineCc}cc` : '']
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        setVehicleName(displayLabel || ocr.vehicleName);
+      }
+      if (ocr.assignedCategoryId) {
+        setVehicleCategoryId(ocr.assignedCategoryId);
+      } else if (ocr.vehicleName) {
+        const enforced = enforceVehicleTierConstraints(vehicleCategoryId, ocr.vehicleName);
+        if (enforced) setVehicleCategoryId(enforced);
+      }
+      if (ocr.seatingCapacity && ocr.seatingCapacity > 0) {
+        setSeatingCapacity(ocr.seatingCapacity);
+      }
+      if (ocr.modelYearEligible === false && ocr.modelYearError) {
+        setAiScanError(ocr.modelYearError);
+        toast.error(ocr.modelYearError);
+      }
     }
     if (ocr.ownerName && ['vehicle_registration', 'vehicle_registration_back'].includes(docType)) {
       setOwnerName(ocr.ownerName);
@@ -2037,7 +2050,11 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
       let syncedToServer = false;
       try {
-        const apiRes = await apiRequest<{ document?: PartnerDocument }>('/api/partner/documents', {
+        const apiRes = await apiRequest<{
+          document?: PartnerDocument;
+          verificationStatus?: PartnerProfile['verification_status'];
+          autoVerified?: boolean;
+        }>('/api/partner/documents', {
           method: 'POST',
           role: 'partner',
           body: {
@@ -2048,8 +2065,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             isPublic: localDoc.is_public === 1,
           },
         });
+        const updatedDocs = apiRes.document
+          ? [apiRes.document, ...documents.filter((d) => d.doc_type !== docType)]
+          : nextDocs;
         if (apiRes.document) {
           onLocalDocumentSaved?.(apiRes.document);
+        }
+        if (apiRes.autoVerified || apiRes.verificationStatus === 'approved') {
+          persistSnapshotLocally('approved', updatedDocs);
         }
         syncedToServer = true;
       } catch (err: any) {
@@ -2086,11 +2109,10 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         void onRefresh();
       }
 
-      const hasRegNow = nextDocs.some((d) => d.doc_type === 'vehicle_registration' || d.doc_type === 'vehicle_registration_back');
-      const hasPhotoNow = nextDocs.some((d) => d.doc_type === 'vehicle_photo');
       if (
-        (docType === 'vehicle_photo' && hasRegNow) ||
-        (docType === 'vehicle_registration' && hasPhotoNow)
+        docType === 'vehicle_registration' ||
+        docType === 'vehicle_registration_back' ||
+        docType === 'vehicle_photo'
       ) {
         void runAiCrossVerification(nextDocs);
       }
@@ -2321,6 +2343,18 @@ export const PartnerVerificationAndVehicleView: React.FC<{
           'Please enter a complete 11-digit reference mobile number.',
           'براہِ کرم مکمل 11 ہندسوں کا حوالہ موبائل نمبر درج کریں۔'
         )
+      );
+      return;
+    }
+
+    if (aiVerification?.model_year_eligible === false) {
+      toast.error(
+        aiVerification.model_year_error ||
+          tr(
+            lang,
+            `Only ${aiVerification.min_required_year || 2010}+ models are accepted for this vehicle type.`,
+            `اس گاڑی کے لیے کم از کم ${aiVerification.min_required_year || 2010} یا اس سے نیا ماڈل ضروری ہے۔`
+          )
       );
       return;
     }
@@ -3547,6 +3581,25 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                     </div>
                   </div>
                 </div>
+
+                {aiVerification.model_year_eligible === false && (
+                  <div className="rounded-xl bg-red-600 text-white border border-red-700 px-3.5 py-2.5 flex items-start gap-2.5 shadow-sm">
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-extrabold uppercase">
+                        {tr(lang, 'Model Year Not Eligible (Blocked)', 'ماڈل سال کم ہے — رجسٹریشن بند ہے')}
+                      </div>
+                      <div className="text-ds-micro leading-snug opacity-95">
+                        {aiVerification.model_year_error ||
+                          tr(
+                            lang,
+                            `Only ${aiVerification.min_required_year || 2010} or newer models are accepted for ${aiVerification.vehicle_type}.`,
+                            `${aiVerification.vehicle_type} کے لیے کم از کم ${aiVerification.min_required_year || 2010} یا اس سے نیا ماڈل لازمی ہے۔`
+                          )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {Array.isArray(aiVerification.flags) && aiVerification.flags.length > 0 && (
                   <div className="rounded-xl bg-white/85 border border-amber-300 px-3 py-2 space-y-1">

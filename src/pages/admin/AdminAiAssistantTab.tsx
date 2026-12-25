@@ -207,9 +207,43 @@ export const AdminAiAssistantTab: React.FC<AdminAiAssistantTabProps> = ({
         setSpeakingId(null);
         return;
       }
+      const isUrdu = /[\u0600-\u06FF]/.test(text);
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = /[\u0600-\u06FF]/.test(text) ? 'ur-PK' : 'en-US';
-      utter.rate = 0.98;
+      utter.lang = isUrdu ? 'ur-PK' : 'en-GB';
+      const voices = window.speechSynthesis.getVoices() || [];
+      const femaleHint =
+        /(female|aoede|leda|uzma|saima|ayesha|zoya|priya|swara|heera|kalpana|neerja|ananya|lekha|veena|shreya|nisha|kajal|kavya|samantha|victoria|karen|tessa|moira|zira|aria|jenny|sonia|libby|emma|ava|olivia|google.*(female|uk english female|hindi|us english))/i;
+      const maleExclude =
+        /(\bmale\b|asad|salman|rishi|david|mark|george|daniel|alex|fred|thomas|arthur|oliver|ravi|prabhat|hemant|madhur|guy|ryan|william|eric|andrew|brian|christopher)/i;
+      const isLikelyFemale = (v: SpeechSynthesisVoice) =>
+        femaleHint.test(v.name) && !maleExclude.test(v.name);
+      const notLikelyMale = (v: SpeechSynthesisVoice) => !maleExclude.test(v.name);
+      let preferred: SpeechSynthesisVoice | null = null;
+      if (isUrdu) {
+        const urVoices = voices.filter((v) => /^ur/i.test(v.lang));
+        preferred =
+          urVoices.find(isLikelyFemale) ||
+          urVoices.find(notLikelyMale) ||
+          voices.find((v) => /^hi/i.test(v.lang) && isLikelyFemale(v)) ||
+          voices.find((v) => /^hi/i.test(v.lang) && notLikelyMale(v)) ||
+          urVoices[0] ||
+          voices.find((v) => /^hi/i.test(v.lang)) ||
+          null;
+      }
+      if (!preferred) {
+        preferred =
+          voices.find((v) => /^en/i.test(v.lang) && isLikelyFemale(v)) ||
+          voices.find((v) => /^en-(GB|US|IN|PK)/i.test(v.lang) && notLikelyMale(v)) ||
+          voices.find((v) => /^en-(GB|US|IN|PK)/i.test(v.lang)) ||
+          voices[0] ||
+          null;
+      }
+      if (preferred) {
+        utter.voice = preferred;
+        if (preferred.lang) utter.lang = preferred.lang;
+      }
+      utter.pitch = 1.18;
+      utter.rate = isUrdu ? 0.94 : 0.97;
       utter.onend = () => setSpeakingId(null);
       utter.onerror = () => setSpeakingId(null);
       setSpeakingId(id);
@@ -876,7 +910,7 @@ export const AdminAiAssistantTab: React.FC<AdminAiAssistantTabProps> = ({
                 {tr(
                   lang,
                   'Speak with the Mic or type a question/rule. AI answers verbally and points directly to stored data.',
-                  'مائیک سے بولیں یا لکھ کر سوال/ہدایت دیں۔ AI زبانی جواب دے گا اور ڈیٹا کی صحیح جگہ بھی بتائے گا۔'
+                  'مائیک سے بولیں یا لکھ کر سوال/ہدایت دیں۔ AI زبانی جواب دے گی اور ڈیٹا کی صحیح جگہ بھی بتائے گی۔'
                 )}
               </p>
             </div>

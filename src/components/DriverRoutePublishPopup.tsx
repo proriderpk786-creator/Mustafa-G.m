@@ -629,10 +629,10 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
                   </span>
                   <div className="min-w-0">
                     <span className="block text-xs sm:text-sm font-black leading-tight">
-                      {tr(lang, 'Available Empty Seats', 'خالی سیٹوں کی تعداد')}
+                      {tr(lang, 'Empty Seats Open for Passengers', 'مسافروں کے لیے خالی سیٹیں')}
                     </span>
                     <span className="block text-[11px] text-ds-text-muted mt-0.5">
-                      {tr(lang, 'Tap - or + to set open seats', 'خالی سیٹیں کم یا زیادہ کریں')}
+                      {tr(lang, 'Other seats in your car will show as Booked ✓', 'باقی سیٹیں گاڑی میں بک شدہ ✓ نظر آئیں گی')}
                     </span>
                   </div>
                 </div>

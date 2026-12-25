@@ -35,6 +35,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
 import { formatVehicleLabel, tr, trDay, trService } from '../i18n/translations';
 import type {
+  Booking,
   DriverRoute,
   DriverRouteAmenities,
   DriverRouteSeat,
@@ -77,6 +78,9 @@ interface PartnerRoutesPanelProps {
   documents?: PartnerDocument[];
   fleetCategories?: FleetCategory[];
   onRefreshDashboard?: () => Promise<void> | void;
+  pendingRequests?: Booking[];
+  onOpenPendingSeatRequests?: () => void;
+  onOpenDailyConsole?: () => void;
 }
 
 type WorkflowStep = 1 | 2 | 3 | 4 | 5;
@@ -248,6 +252,9 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
   documents = [],
   fleetCategories = [],
   onRefreshDashboard,
+  pendingRequests = [],
+  onOpenPendingSeatRequests,
+  onOpenDailyConsole,
 }) => {
   const toast = useToast();
   const { isDark } = useTheme();
@@ -1485,6 +1492,17 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
               </span>
             </button>
 
+            {onOpenDailyConsole && mergedRoutes.length > 0 && (
+              <button
+                type="button"
+                onClick={onOpenDailyConsole}
+                className="pr-no-3d pr-no-recolor px-3 py-1.5 rounded-full bg-[#1E3A5F] text-white border border-[#1E3A5F] text-[11px] font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-xs hover:brightness-110 active:scale-95 transition-all"
+              >
+                <Navigation className="w-3 h-3" />
+                <span>{tr(lang, 'Daily Activity', 'آج کا روٹ شروع کریں')}</span>
+              </button>
+            )}
+
             {(
               [
                 { id: 'all', en: 'All', ur: 'تمام' },
@@ -1539,25 +1557,33 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {filteredPublishedRoutes.map((rt) => (
-              <DriverRouteCard
-                key={rt.id}
-                route={{
-                  ...rt,
-                  partner_name: rt.partner_name || profile.owner_name || firebaseUser?.displayName || undefined,
-                  partner_avatar_url: rt.partner_avatar_url || profile.avatar_url,
-                  partner_rating: rt.partner_rating ?? profile.avg_rating,
-                  vehicle_photo_url: rt.vehicle_photo_url || driverVehiclePhotoUrl,
-                }}
-                lang={lang}
-                mode="driver"
-                fleetCategories={fleetCategories}
-                onViewDetails={(selected) => setGuideRouteId(selected.id)}
-                onToggleActive={(selected) => void handleToggleRouteActive(selected.id)}
-                onEdit={(selected) => openEditRoute(selected)}
-                onDelete={(selected) => void handleDeleteRoute(selected.id)}
-              />
-            ))}
+            {filteredPublishedRoutes.map((rt) => {
+              const routePendingCount = (pendingRequests || []).filter((req) => {
+                if (!req || !['searching', 'negotiating'].includes(req.status)) return false;
+                return String(req.notes || '').includes(`[RouteSeat:${rt.id}`);
+              }).length;
+              return (
+                <DriverRouteCard
+                  key={rt.id}
+                  route={{
+                    ...rt,
+                    partner_name: rt.partner_name || profile.owner_name || firebaseUser?.displayName || undefined,
+                    partner_avatar_url: rt.partner_avatar_url || profile.avatar_url,
+                    partner_rating: rt.partner_rating ?? profile.avg_rating,
+                    vehicle_photo_url: rt.vehicle_photo_url || driverVehiclePhotoUrl,
+                  }}
+                  lang={lang}
+                  mode="driver"
+                  fleetCategories={fleetCategories}
+                  pendingSeatRequestsCount={routePendingCount}
+                  onOpenPendingSeatRequests={() => onOpenPendingSeatRequests?.()}
+                  onViewDetails={(selected) => setGuideRouteId(selected.id)}
+                  onToggleActive={(selected) => void handleToggleRouteActive(selected.id)}
+                  onEdit={(selected) => openEditRoute(selected)}
+                  onDelete={(selected) => void handleDeleteRoute(selected.id)}
+                />
+              );
+            })}
           </div>
         )}
       </div>

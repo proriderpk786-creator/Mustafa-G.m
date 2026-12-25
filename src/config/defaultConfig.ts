@@ -43,6 +43,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   driverCallAlertEnabled: true,
   driverRingDurationSec: 10,
   broadcastAllRidesToAllDrivers: true,
+  autoVerifyCompletePartnerDocs: true,
   disabledFleetIdsCsv: 'fleet-sedan,fleet-suv,fleet-luxury',
   monthlyPickDropMinLocks: {
     economy: 15000,
@@ -60,6 +61,11 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   instantCommissionEnabled: false,
   instantCommissionPct: 0,
   instantCommissionFleetMap: {},
+  easypaisaNumber: '03125007782',
+  jazzcashNumber: '03145654722',
+  bankName: '',
+  bankAccountTitle: 'PRO RIDER AI',
+  bankAccountNumber: '',
 };
 
 export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
@@ -86,15 +92,22 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
     forceGlobal: false,
     updatedAt: 0,
   },
+  paymentAccounts: {
+    easypaisaNumber: '03125007782',
+    jazzcashNumber: '03145654722',
+    bankName: '',
+    bankAccountTitle: 'PRO RIDER AI',
+    bankAccountNumber: '',
+  },
   uiControls: DEFAULT_UI_CONTROLS,
   fleet: [
     {
       id: 'fleet-economy',
       slug: 'economy',
       name: 'Economy · اکانومی',
-      tagline: '3 seats · 1 bag · Hatchback (Suzuki Alto / Mira / WagonR)',
+      tagline: '4 seats · 1 bag · Hatchback (Suzuki Alto / Cultus / WagonR)',
       image_url: STUDIO_FLEET_IMAGES.economy,
-      seating_capacity: 3,
+      seating_capacity: 4,
       base_fare_pkr: 120,
       per_km_min_pkr: 45,
       per_km_max_pkr: 55,

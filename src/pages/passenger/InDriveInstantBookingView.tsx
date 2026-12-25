@@ -555,21 +555,39 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     return () => unsub();
   }, [activeBooking?.id, activeBooking?.status, activeBooking?.partner_id, subscribeInstantOffersForRide]);
 
-  // Real incoming captain offers merged from API booking.offers + live Firestore subcollection
+  // Real incoming captain offers merged 1-per-captain from API booking.offers + live Firestore subcollection
   const realPendingOffers = useMemo(() => {
-    const map = new Map<string, any>();
+    const deduped: any[] = [];
+    const normPhone = (raw?: string | null) => {
+      const digits = String(raw || '').replace(/\D+/g, '');
+      return digits.length >= 7 ? digits.slice(-10) : '';
+    };
+    const normName = (raw?: string | null) => String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const isGeneric = (n: string) => !n || n === 'pro captain' || n === 'pro partner';
+
+    const upsertOffer = (o: any) => {
+      if (!o || o.status !== 'pending' || o.sender_role === 'passenger') return;
+      const oPid = String(o.partner_id || '').trim();
+      const oPhone = normPhone(o.partner_phone);
+      const oName = normName(o.partner_name);
+      const existingIdx = deduped.findIndex((item) => {
+        if (oPid && String(item.partner_id || '').trim() === oPid) return true;
+        const iPhone = normPhone(item.partner_phone);
+        if (oPhone && iPhone && oPhone === iPhone) return true;
+        const iName = normName(item.partner_name);
+        return !isGeneric(oName) && !isGeneric(iName) && oName === iName;
+      });
+      if (existingIdx !== -1) {
+        deduped[existingIdx] = { ...deduped[existingIdx], ...o };
+      } else {
+        deduped.push(o);
+      }
+    };
+
     const rawOffers = Array.isArray(activeBooking?.offers) ? activeBooking.offers : [];
-    for (const o of rawOffers) {
-      if (o && o.status === 'pending' && o.sender_role !== 'passenger') {
-        map.set(String(o.partner_id || o.id), o);
-      }
-    }
-    for (const co of cloudPendingOffers) {
-      if (co && co.status === 'pending' && co.sender_role !== 'passenger') {
-        map.set(String(co.partner_id || co.id), co);
-      }
-    }
-    return Array.from(map.values());
+    for (const o of rawOffers) upsertOffer(o);
+    for (const co of cloudPendingOffers) upsertOffer(co);
+    return deduped;
   }, [activeBooking?.offers, cloudPendingOffers]);
 
   const pendingFindDriverRef = useRef(false);
@@ -705,10 +723,10 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }
 
     if (!apiSucceeded) {
-      void fetch(buildApiUrl('/api/push/dispatch-ride'), {
+      void apiRequest('/api/push/dispatch-ride', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(resolvedBooking),
+        role: 'passenger',
+        body: resolvedBooking,
       }).catch(() => {});
     }
 

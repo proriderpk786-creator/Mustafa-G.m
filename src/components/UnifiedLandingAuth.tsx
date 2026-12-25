@@ -67,7 +67,7 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
   const [whatsapp, setWhatsapp] = useState('');
   const [city, setCity] = useState('Islamabad');
   const [operatingArea, setOperatingArea] = useState('');
-  const [vehicleCategoryId, setVehicleCategoryId] = useState('fleet-comfort-plus');
+  const [vehicleCategoryId, setVehicleCategoryId] = useState('');
   const [emailVerificationPending, setEmailVerificationPending] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -75,11 +75,9 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
   const [info, setInfo] = useState<string | null>(null);
 
   const buildPartnerDefaultProfile = (uid: string): PartnerProfile => {
-    const selectedFleet =
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId) ||
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1 && f.id === 'fleet-comfort-plus') ||
-      DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.is_active === 1) ||
-      DEFAULT_PUBLIC_CONFIG.fleet[2];
+    const selectedFleet = vehicleCategoryId
+      ? DEFAULT_PUBLIC_CONFIG.fleet.find((f) => f.id === vehicleCategoryId)
+      : undefined;
     return {
       user_id: uid,
       verification_status: 'incomplete',
@@ -87,10 +85,10 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
       cnic_expiry: '',
       licence_number: '',
       licence_expiry: '',
-      vehicle_category_id: selectedFleet.id,
+      vehicle_category_id: selectedFleet?.id || '',
       vehicle_name: '',
       vehicle_number: '',
-      seating_capacity: selectedFleet.seating_capacity || 4,
+      seating_capacity: selectedFleet?.seating_capacity || 4,
       fuel_type: 'Petrol',
       operating_city: city,
       service_eligibility: ['pick_and_drop'],
@@ -816,7 +814,6 @@ export const UnifiedLandingAuth: React.FC<UnifiedLandingAuthProps> = ({
       operatingArea={operatingArea}
       onChangeOperatingArea={setOperatingArea}
       vehicleCategoryId={vehicleCategoryId}
-      onChangeVehicleCategoryId={setVehicleCategoryId}
       onSubmitEmail={handleSubmitEmail}
       emailVerificationPending={emailVerificationPending}
       onCancelEmailVerification={() => {

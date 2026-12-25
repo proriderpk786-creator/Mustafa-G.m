@@ -56,6 +56,42 @@ export interface EvaluatedOnboardingVerification {
   visual_vehicle_type: string;
   visual_make_model: string;
   doc_summary: string;
+  min_required_year: number;
+  model_year_eligible: boolean;
+  model_year_error: string;
+}
+
+export interface VehicleModelYearPolicy {
+  allowBelowMinYear: boolean;
+  minCarYear: number;
+  minVanYear: number;
+  minBikeYear: number;
+  minRickshawYear: number;
+}
+
+export const DEFAULT_VEHICLE_MODEL_YEAR_POLICY: VehicleModelYearPolicy = {
+  allowBelowMinYear: false,
+  minCarYear: 2010,
+  minVanYear: 2015,
+  minBikeYear: 2010,
+  minRickshawYear: 2010,
+};
+
+export function getMinRequiredYearForVehicle(
+  vehicleType: DetectedVehicleType,
+  policy: VehicleModelYearPolicy = DEFAULT_VEHICLE_MODEL_YEAR_POLICY
+): number {
+  switch (vehicleType) {
+    case 'Van':
+    case 'Coaster':
+      return policy.minVanYear || 2015;
+    case 'Bike':
+      return policy.minBikeYear || 2010;
+    case 'Rickshaw':
+      return policy.minRickshawYear || 2010;
+    default:
+      return policy.minCarYear || 2010;
+  }
 }
 
 const CAR_CATEGORY_TIER_RANK: Record<string, number> = {
@@ -284,59 +320,73 @@ export function classifyPakistanVehicleCategory(params: {
     };
   }
 
-  // 5. Luxury (1800cc+ SUVs / luxury sedans, typically 2020+)
-  const isLuxuryBrandOrSuv =
-    /\b(audi|bmw|mercedes|benz|porsche|lexus|jaguar|range\s*rover|land\s*cruiser|prado|fortuner|revo|hilux|sportage|tucson|haval|mg\s*hs|hs\b|chery\s*tiggo\s*8|tiggo\s*8|sorento|santa\s*fe|peugeot\s*2008|camry|accord|crown|mark\s*x|hr-v|hrv|br-v|brv|vezzel|vezel|cr-v|crv|osham|oshan\s*x7|x7|proton\s*x70|x70|dfsk\s*glory|glory\s*580|s50|corolla\s*cross)\b/.test(
-      makeModel
-    );
-  if (isLuxuryBrandOrSuv) {
-    const isModernLuxury = !year || year >= 2020 || /\b(audi|bmw|mercedes|benz|lexus|prado|fortuner|land\s*cruiser|range\s*rover|porsche)\b/.test(makeModel);
-    if (isModernLuxury && (cc === null || cc >= 1500)) {
-      return {
-        vehicle_type: 'Car',
-        assigned_category_id: 'fleet-luxury',
-        assigned_category: 'Luxury',
-        seating_capacity: /\b(fortuner|prado|land\s*cruiser|sorento|br-v|brv|x7|glory)\b/.test(makeModel) ? 7 : 4,
-      };
+  // 5. Helper: infer Pakistan standard engine displacement (cc) when not printed on card
+  const inferEngineCcFromModel = (text: string): number | null => {
+    if (/\b(land\s*cruiser|prado|fortuner|revo|hilux|lexus|range\s*rover|porsche|audi|bmw|mercedes|benz|camry|accord|crown|mark\s*x|sorento|santa\s*fe|sportage|tucson|haval|elantra\s*2\.0|sonata|mg\s*hs|\bhs\b|chery\s*tiggo\s*8|tiggo\s*8|x70|oshan\s*x7|\bx7\b|glory\s*580|2\.0|2\.4|2\.5|2\.7|2\.8|3\.0|3\.5|4\.0)\b/.test(text)) {
+      return 2000;
     }
+    if (/\b(civic|altis|grande|elantra|prius|corolla\s*1\.6|corolla\s*1\.8|1\.8|1\.6|1\.5|hr-v|hrv|br-v|brv|vezel|vezzel|cr-v|crv|aqua|grace|alsvin|city\s*1\.5|yaris\s*1\.5|stonic|mg\s*zs|mg\s*5|peugeot\s*2008|corolla\s*cross|axio|premio|allion|saga|attrage)\b/.test(text)) {
+      return 1500;
+    }
+    if (/\b(swift|corolla\s*gli|corolla\s*xli|\bgli\b|\bxli\b|corolla|yaris|honda\s*city|\bcity\b|ciaz|vitz|passo|baleno|liana|demio|note|faw\s*v2|\bv2\b|1\.3|1\.2)\b/.test(text)) {
+      return 1300;
+    }
+    if (/\b(mehran|boss|khyber|\bfx\b|margalla|cuore|santro|mira|alto|wagon\s*r|wagonr|n[\s-]*one|dayz|move|lino|pixis|ek\s*wagon|boon|charade|matiz|cultus|picanto|celerio|bravo|prince\s*pearl|pearl|march|660|800|850|998)\b/.test(text)) {
+      // Modern Cultus (2015+) gets handled explicitly right below as Comfort
+      return /\bcultus\b/.test(text) ? 998 : 800;
+    }
+    return null;
+  };
+
+  // Explicit model overrides required by policy:
+  // - Mehran, Alto, Mira, WagonR, Cuore, Santro, Dayz, Move, Khyber, FX -> Economy (<1000cc)
+  if (
+    /\b(mehran|boss|khyber|\bfx\b|margalla|cuore|santro|mira|alto|wagon\s*r|wagonr|n[\s-]*one|dayz|move|lino|pixis|ek\s*wagon|boon|charade|matiz)\b/.test(
+      makeModel
+    )
+  ) {
     return {
       vehicle_type: 'Car',
-      assigned_category_id: 'fleet-premium',
-      assigned_category: 'Premium',
+      assigned_category_id: 'fleet-economy',
+      assigned_category: 'Economy',
       seating_capacity: 4,
     };
   }
 
-  // 6. Premium (1500–1800cc executive sedans/crossovers, typically 2018+)
-  const isPremiumModel =
-    /\b(civic|altis|grande|elantra|sonata|stonic|mg\s*zs|zs\b|mg\s*5|civic\s*rs|turbo|reborn|rebirth|corolla\s*1\.8|1\.8|1\.6\s*altis)\b/.test(
-      makeModel
-    );
-  if (isPremiumModel) {
-    if (!year || year >= 2018) {
+  // - Suzuki Cultus: pre-2015 (< 2015) automatically goes to Economy; 2015+ goes to Comfort
+  if (/\bcultus\b/.test(makeModel)) {
+    if (year !== null && year < 2015) {
+      return {
+        vehicle_type: 'Car',
+        assigned_category_id: 'fleet-economy',
+        assigned_category: 'Economy',
+        seating_capacity: 4,
+      };
+    }
+    return {
+      vehicle_type: 'Car',
+      assigned_category_id: 'fleet-comfort',
+      assigned_category: 'Comfort',
+      seating_capacity: 4,
+    };
+  }
+
+  // Strict Engine CC Tier Lock:
+  // - <= 1000cc  -> Economy
+  // - 1001–1300cc -> Comfort
+  // - 1301–1800cc -> Comfort Plus
+  // - > 1800cc    -> Premium (Large / Luxury new-model vehicles)
+  const effectiveCc = cc !== null ? cc : inferEngineCcFromModel(makeModel);
+  if (effectiveCc !== null) {
+    if (effectiveCc > 1800) {
       return {
         vehicle_type: 'Car',
         assigned_category_id: 'fleet-premium',
         assigned_category: 'Premium',
-        seating_capacity: 4,
+        seating_capacity: /\b(fortuner|prado|land\s*cruiser|sorento|br-v|brv|x7|glory)\b/.test(makeModel) ? 7 : 4,
       };
     }
-    // Older pre-2018 executive sedans drop one tier to Comfort Plus
-    return {
-      vehicle_type: 'Car',
-      assigned_category_id: 'fleet-comfort-plus',
-      assigned_category: 'Comfort Plus',
-      seating_capacity: 4,
-    };
-  }
-
-  // 7. Comfort Plus (1200–1500cc sedans with full boot space, typically 2017+)
-  const isComfortPlusModel =
-    /\b(yaris|honda\s*city|\bcity\b|alsvin|ciaz|gli|xli|corolla|saga|attrage|grace|prius|aqua|note|demio|axio|premio|allion|liana|baleno\s*sedan)\b/.test(
-      makeModel
-    );
-  if (isComfortPlusModel) {
-    if (!year || year >= 2017) {
+    if (effectiveCc > 1300) {
       return {
         vehicle_type: 'Car',
         assigned_category_id: 'fleet-comfort-plus',
@@ -344,78 +394,13 @@ export function classifyPakistanVehicleCategory(params: {
         seating_capacity: 4,
       };
     }
-    if (year >= 2012) {
+    if (effectiveCc > 1000) {
       return {
         vehicle_type: 'Car',
         assigned_category_id: 'fleet-comfort',
         assigned_category: 'Comfort',
         seating_capacity: 4,
       };
-    }
-    return {
-      vehicle_type: 'Car',
-      assigned_category_id: 'fleet-economy',
-      assigned_category: 'Economy',
-      seating_capacity: 4,
-    };
-  }
-
-  // 8. Strictly Economy older/660-1000cc Pakistan hatchbacks
-  const isStrictEconomy =
-    /\b(mehran|boss|khyber|fx\b|margalla|cuore|santro|mira|alto|wagon\s*r|wagonr|n[\s-]*one|dayz|move|lino|pixis|ek\s*wagon|boon|liana\s*old|charade|matiz)\b/.test(
-      makeModel
-    );
-  if (isStrictEconomy) {
-    return {
-      vehicle_type: 'Car',
-      assigned_category_id: 'fleet-economy',
-      assigned_category: 'Economy',
-      seating_capacity: 4,
-    };
-  }
-
-  // 9. Comfort (1000–1200cc modern hatchbacks/compact sedans, typically 2016+)
-  const isComfortModel = /\b(cultus|swift|vitz|passo|picanto|celerio|baleno|faw\s*v2|v2\b|prince\s*pearl|pearl|bravo|march)\b/.test(
-    makeModel
-  );
-  if (isComfortModel) {
-    if (!year || year >= 2016) {
-      return {
-        vehicle_type: 'Car',
-        assigned_category_id: 'fleet-comfort',
-        assigned_category: 'Comfort',
-        seating_capacity: 4,
-      };
-    }
-    return {
-      vehicle_type: 'Car',
-      assigned_category_id: 'fleet-economy',
-      assigned_category: 'Economy',
-      seating_capacity: 4,
-    };
-  }
-
-  // 10. CC + Year fallback strictly following Pakistan Market Standards
-  if (cc !== null) {
-    if (cc >= 1800) {
-      return !year || year >= 2020
-        ? { vehicle_type: 'Car', assigned_category_id: 'fleet-luxury', assigned_category: 'Luxury', seating_capacity: 4 }
-        : { vehicle_type: 'Car', assigned_category_id: 'fleet-premium', assigned_category: 'Premium', seating_capacity: 4 };
-    }
-    if (cc >= 1500) {
-      return !year || year >= 2018
-        ? { vehicle_type: 'Car', assigned_category_id: 'fleet-premium', assigned_category: 'Premium', seating_capacity: 4 }
-        : { vehicle_type: 'Car', assigned_category_id: 'fleet-comfort-plus', assigned_category: 'Comfort Plus', seating_capacity: 4 };
-    }
-    if (cc >= 1200) {
-      return !year || year >= 2017
-        ? { vehicle_type: 'Car', assigned_category_id: 'fleet-comfort-plus', assigned_category: 'Comfort Plus', seating_capacity: 4 }
-        : { vehicle_type: 'Car', assigned_category_id: 'fleet-comfort', assigned_category: 'Comfort', seating_capacity: 4 };
-    }
-    if (cc >= 1000) {
-      return !year || year >= 2016
-        ? { vehicle_type: 'Car', assigned_category_id: 'fleet-comfort', assigned_category: 'Comfort', seating_capacity: 4 }
-        : { vehicle_type: 'Car', assigned_category_id: 'fleet-economy', assigned_category: 'Economy', seating_capacity: 4 };
     }
     return {
       vehicle_type: 'Car',
@@ -442,6 +427,7 @@ export function evaluateOnboardingVerification(
     hasCnic?: boolean;
     hasLicense?: boolean;
     hasSelfie?: boolean;
+    modelYearPolicy?: VehicleModelYearPolicy;
   }
 ): EvaluatedOnboardingVerification {
   const flags: string[] = [];
@@ -541,6 +527,19 @@ export function evaluateOnboardingVerification(
     engineCc: engine_cc,
   });
 
+  // Strict Minimum Model Year Policy (Car/Bike/Rickshaw: 2010+, Van/Coaster: 2015+) unless Admin override is ON
+  const yearPolicy = options?.modelYearPolicy || DEFAULT_VEHICLE_MODEL_YEAR_POLICY;
+  const minRequiredYear = getMinRequiredYearForVehicle(classified.vehicle_type, yearPolicy);
+  const model_year_eligible =
+    yearPolicy.allowBelowMinYear || year === null || year >= minRequiredYear;
+  const model_year_error =
+    !model_year_eligible && year !== null
+      ? `Only ${minRequiredYear} or newer models are accepted for ${classified.vehicle_type} (scanned: ${year}). / ${classified.vehicle_type} کے لیے کم از کم ${minRequiredYear} یا اس سے نیا ماڈل ضروری ہے (سکین شدہ: ${year})۔`
+      : '';
+  if (!model_year_eligible && year !== null) {
+    flags.push(`MODEL_YEAR_BELOW_MINIMUM (detected:${year}, required:${minRequiredYear}+, type:${classified.vehicle_type})`);
+  }
+
   // License class sanity check for cars vs bikes
   if (license_vehicle_class) {
     const licClassLower = license_vehicle_class.toLowerCase();
@@ -601,5 +600,8 @@ export function evaluateOnboardingVerification(
     visual_vehicle_type,
     visual_make_model,
     doc_summary: String(raw.doc_summary || '').trim(),
+    min_required_year: minRequiredYear,
+    model_year_eligible,
+    model_year_error,
   };
 }

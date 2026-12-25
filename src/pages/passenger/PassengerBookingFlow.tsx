@@ -73,8 +73,10 @@ import {
   type IncomingCallPayload,
 } from '../../components/SecureCallAndChatModal';
 import { RidePolicyAgreementModal } from '../../components/RidePolicyAgreementModal';
+import { SeatBookingStatusSheet } from '../../components/SeatBookingStatusSheet';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { StreetMap } from '../../components/StreetMap';
+import { parseRouteSeatTag } from '../../utils/routeSeatMeta';
 import { LookingForCaptainFullScreenView } from './LookingForCaptainFullScreenView';
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import { useFirebase } from '../../contexts/FirebaseContext';
@@ -588,6 +590,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     tripDirection?: 'morning' | 'return' | 'both';
     bookingPackageType?: 'daily' | 'monthly';
     packageDays?: number;
+    baseTotalFarePkr?: number;
+    lockedServiceType?: ServiceType;
   } | null>(null);
   const appliedQrIdRef = useRef<string | null>(null);
 
@@ -1304,8 +1308,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     setOfferedFare(referenceFare);
   }, [referenceFare, bookingMode, serviceType, selectedRouteSeatContext, selectedVehicleMinFloorPkr]);
 
+  const routeSeatBaseFare = selectedRouteSeatContext?.baseTotalFarePkr || 0;
   const minOfferFare =
-    bookingMode === 'go_now' && selectedVehicle
+    selectedRouteSeatContext && routeSeatBaseFare > 0
+      ? Math.max(100, Math.round((routeSeatBaseFare * 0.8) / 10) * 10)
+      : bookingMode === 'go_now' && selectedVehicle
       ? getGoNowOfferBounds(
           selectedVehicle,
           referenceFare,
@@ -1322,6 +1329,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           config?.uiControls?.monthlyPickDropMinLocks,
           passengersCount
         );
+  const maxOfferFare =
+    selectedRouteSeatContext && routeSeatBaseFare > 0
+      ? Math.round((routeSeatBaseFare * 1.2) / 10) * 10
+      : null;
 
   const toast = useToast();
 
@@ -1423,6 +1434,21 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     }
   };
 
+  interface RouteSeatContextValue {
+    routeId: string;
+    routeTitle: string;
+    partnerId: string;
+    partnerName: string;
+    vehicleName: string;
+    seatNumbers: number[];
+    gender: SeatGender;
+    tripDirection?: 'morning' | 'return' | 'both';
+    bookingPackageType?: 'daily' | 'monthly';
+    packageDays?: number;
+    baseTotalFarePkr?: number;
+    lockedServiceType?: ServiceType;
+  }
+
   interface DirectBookingOverride {
     bookingMode?: 'go_now' | 'schedule';
     serviceType?: ServiceType;
@@ -1432,6 +1458,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     vehicleId?: string;
     proposedFarePkr?: number;
     notesOverride?: string;
+    routeSeatContext?: RouteSeatContextValue | null;
+    passengersCount?: number;
+    returnJourney?: boolean;
+    packageDays?: number;
+    travelDays?: string[];
+    pickupTime?: string;
+    dropoffTime?: string;
   }
 
   const pendingConfirmAfterAuthRef = useRef<{ viaWhatsApp?: boolean; override?: DirectBookingOverride } | null>(null);
@@ -1450,7 +1483,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     const effectiveRoute = ov?.route !== undefined ? ov.route : route;
     const effectiveVehicle =
       (ov?.vehicleId ? vehiclesList.find((v) => v.id === ov.vehicleId) : null) || selectedVehicle;
-    const effectiveSeats = effectiveBookingMode === 'go_now' ? 1 : Math.max(1, passengersCount);
+    const effectiveRouteSeatContext =
+      ov?.routeSeatContext !== undefined ? ov.routeSeatContext : selectedRouteSeatContext;
+    const effectivePackageDays = ov?.packageDays ?? selectedPackageDays;
+    const effectiveReturnJourney =
+      ov?.returnJourney !== undefined ? ov.returnJourney : returnJourney;
+    const effectiveTravelDays = ov?.travelDays ?? travelDays;
+    const effectivePickupTime = ov?.pickupTime ?? pickupTime;
+    const effectiveDropoffTime = ov?.dropoffTime ?? dropoffTime;
+    const effectiveSeats =
+      effectiveBookingMode === 'go_now' ? 1 : Math.max(1, ov?.passengersCount ?? passengersCount);
 
     if (!effectivePickup || !effectiveDropoff || !effectiveVehicle) {
       const msg = tr(lang, 'Please complete all booking steps.', 'براہ کرم بُکنگ کے تمام مراحل مکمل کریں۔');
@@ -1479,7 +1521,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       calc.minFloorPkr ||
       getMonthlyScheduleMinFloorPkr(
         effectiveServiceType,
-        Boolean(selectedRouteSeatContext),
+        Boolean(effectiveRouteSeatContext),
         effectiveVehicle,
         config?.uiControls?.monthlyPickDropMinLocks
       ) ||
@@ -1487,7 +1529,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     if (
       effectiveBookingMode === 'schedule' &&
       effectiveServiceType === 'pick_and_drop' &&
-      !selectedRouteSeatContext &&
+      !effectiveRouteSeatContext &&
       effectiveOfferedFare < vehicleMinFloor
     ) {
       const msg = tr(
@@ -1508,14 +1550,14 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       effectiveDropoff.label && !isRawCoordsLabel(effectiveDropoff.label)
         ? effectiveDropoff.label
         : `Pin (${effectiveDropoff.lat.toFixed(4)}, ${effectiveDropoff.lng.toFixed(4)})`;
-    const routeTag = selectedRouteSeatContext
-      ? `[RouteSeat:${selectedRouteSeatContext.routeId}#${selectedRouteSeatContext.seatNumbers.join(',')}:${selectedRouteSeatContext.gender}:${selectedRouteSeatContext.tripDirection || 'both'}:${selectedRouteSeatContext.bookingPackageType || 'monthly'}:${selectedRouteSeatContext.packageDays || selectedPackageDays}]`
+    const routeTag = effectiveRouteSeatContext
+      ? `[RouteSeat:${effectiveRouteSeatContext.routeId}#${effectiveRouteSeatContext.seatNumbers.join(',')}:${effectiveRouteSeatContext.gender}:${effectiveRouteSeatContext.tripDirection || 'both'}:${effectiveRouteSeatContext.bookingPackageType || 'monthly'}:${effectiveRouteSeatContext.packageDays || effectivePackageDays}]`
       : '';
     const trimmedNotes = (ov?.notesOverride ?? notes).trim();
     const finalNotes = routeTag
       ? `${routeTag}${trimmedNotes ? ` ${trimmedNotes}` : ''}`.slice(0, 480)
       : trimmedNotes;
-    const priorityCaptainId = selectedRouteSeatContext?.partnerId || qrDriverBio?.id;
+    const priorityCaptainId = effectiveRouteSeatContext?.partnerId || qrDriverBio?.id;
     try {
       let passengerTkForBooking = getRoleToken('passenger');
       if (
@@ -1552,16 +1594,16 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           vehicleCategoryId: effectiveVehicle.id,
           seatsRequested: effectiveSeats,
           pickupDate: effectiveBookingMode === 'go_now' ? new Date().toISOString().slice(0, 10) : (startDate || new Date().toISOString().slice(0, 10)),
-          pickupTime: effectiveBookingMode === 'go_now' ? 'Immediate' : (pickupTime || '9:15 AM'),
+          pickupTime: effectiveBookingMode === 'go_now' ? 'Immediate' : (effectivePickupTime || '9:15 AM'),
           expectedDropoffDate: effectiveBookingMode === 'go_now' ? new Date().toISOString().slice(0, 10) : (startDate || new Date().toISOString().slice(0, 10)),
-          expectedDropoffTime: effectiveBookingMode === 'go_now' ? '' : (dropoffTime || '6:00 PM'),
-          returnJourney: effectiveBookingMode === 'go_now' ? false : returnJourney,
+          expectedDropoffTime: effectiveBookingMode === 'go_now' ? '' : (effectiveDropoffTime || '6:00 PM'),
+          returnJourney: effectiveBookingMode === 'go_now' ? false : effectiveReturnJourney,
           packageId:
             effectiveBookingMode === 'schedule'
-              ? `pkg-${selectedPackageDays === 30 ? 30 : selectedPackageDays === 26 ? 26 : 22}-days`
+              ? `pkg-${effectivePackageDays === 30 ? 30 : effectivePackageDays === 26 ? 26 : 22}-days`
               : undefined,
-          packageDays: effectiveBookingMode === 'schedule' ? selectedPackageDays : undefined,
-          scheduleDays: effectiveBookingMode === 'schedule' ? travelDays : [],
+          packageDays: effectiveBookingMode === 'schedule' ? effectivePackageDays : undefined,
+          scheduleDays: effectiveBookingMode === 'schedule' ? effectiveTravelDays : [],
           notes: finalNotes,
           proposedFarePkr: effectiveOfferedFare,
           ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
@@ -1583,7 +1625,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               ? []
               : Array.isArray(res.booking.schedule_days)
               ? res.booking.schedule_days
-              : travelDays,
+              : effectiveTravelDays,
         };
         autoOpenedActiveIdRef.current = null;
         setBookingMode(effectiveBookingMode);
@@ -1670,8 +1712,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           toast.success(
             tr(
               lang,
-              `Booking ${createdBooking.id} sent live to Pro Partners & Admin!`,
-              `بُکنگ ${createdBooking.id} ڈرائیورز اور ایڈمن کو لائیو بھیج دی گئی!`
+              'Ride sent live to nearby Captains',
+              'رائیڈ قریبی کیپٹنز کو بھیج دی گئی'
             )
           );
         } else {
@@ -1785,13 +1827,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           cloudPublish = { ok: false };
         }
         onBookingCreated?.(localBooking);
-        void fetch(buildApiUrl('/api/push/dispatch-ride'), {
+        void apiRequest('/api/push/dispatch-ride', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          role: 'passenger',
+          body: {
             ...localBooking,
             ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
-          }),
+          },
         }).catch(() => {});
         if (ensuredCloudUser) {
           void syncBookingSummary({
@@ -2877,9 +2919,23 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 ? 26
                 : 22;
             const targetTripsPerDay = chosenDir === 'both' ? 2 : 1;
-            setViewActiveTripTab(false);
-            setConfirmedBooking(null);
-            setSelectedRouteSeatContext({
+            const baseTotalForSeat =
+              selection?.proposedFarePerRidePkr && selection.proposedFarePerRidePkr > 0
+                ? Math.round(
+                    selection.proposedFarePerRidePkr *
+                      targetTripsPerDay *
+                      targetDays *
+                      computeSeatFareMultiplier(Math.max(1, chosenSeats.length)).multiplier
+                  )
+                : Number(rt.per_passenger_fare_pkr || 0) > 0
+                ? Math.round(
+                    Number(rt.per_passenger_fare_pkr) *
+                      (chosenDir === 'both' ? 1 : 0.55) *
+                      (targetDays / ([22, 26, 30].includes(Number(rt.package_days)) ? Number(rt.package_days) : 22)) *
+                      computeSeatFareMultiplier(Math.max(1, chosenSeats.length)).multiplier
+                  )
+                : 0;
+            const seatCtxPayload = {
               routeId: rt.id,
               routeTitle: rt.title || `${rt.start_address} → ${rt.end_address}`,
               partnerId: rt.partner_id,
@@ -2890,50 +2946,86 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               tripDirection: chosenDir,
               bookingPackageType: chosenPkgType,
               packageDays: targetDays,
-            });
+              baseTotalFarePkr: baseTotalForSeat > 0 ? baseTotalForSeat : undefined,
+              lockedServiceType: preferredSvc,
+            };
+            const schedDays = rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+            const pTime =
+              chosenDir === 'return'
+                ? rt.return_departure_time || '05:30 PM'
+                : rt.pickup_first_time || rt.leave_home_time || '08:30 AM';
+            const dTime =
+              chosenDir === 'morning'
+                ? rt.end_arrival_time || '09:15 AM'
+                : rt.return_departure_time || rt.end_arrival_time || '05:30 PM';
+            const nextPickup: MapPoint | null =
+              pickup && userTouchedPickupRef.current
+                ? pickup
+                : rt.start_address && Number.isFinite(Number(rt.start_lat)) && Number.isFinite(Number(rt.start_lng))
+                ? {
+                    label: rt.start_address,
+                    lat: Number(rt.start_lat),
+                    lng: Number(rt.start_lng),
+                  }
+                : pickup;
+            const nextDropoff: MapPoint | null =
+              dropoff && userTouchedDropoffRef.current
+                ? dropoff
+                : rt.end_address && Number.isFinite(Number(rt.end_lat)) && Number.isFinite(Number(rt.end_lng))
+                ? {
+                    label: rt.end_address,
+                    lat: Number(rt.end_lat),
+                    lng: Number(rt.end_lng),
+                  }
+                : dropoff;
+
+            setViewActiveTripTab(false);
+            setConfirmedBooking(null);
+            setSelectedRouteSeatContext(seatCtxPayload);
             setBookingMode('schedule');
             setServiceType(preferredSvc);
             setReturnJourney(chosenDir === 'both');
             setSelectedPackageDays(targetDays === 1 ? 22 : targetDays);
-            setTravelDays(
-              rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
-            );
-            setPickupTime(
-              chosenDir === 'return'
-                ? rt.return_departure_time || '05:30 PM'
-                : rt.pickup_first_time || rt.leave_home_time || '08:30 AM'
-            );
-            setDropoffTime(
-              chosenDir === 'morning'
-                ? rt.end_arrival_time || '09:15 AM'
-                : rt.return_departure_time || rt.end_arrival_time || '05:30 PM'
-            );
+            setTravelDays(schedDays);
+            setPickupTime(pTime);
+            setDropoffTime(dTime);
             setStartDate((prev) => prev || new Date().toISOString().slice(0, 10));
             setPassengersCount(Math.max(1, chosenSeats.length));
-            if (selection?.proposedFarePerRidePkr && selection.proposedFarePerRidePkr > 0) {
-              const seatPricing = computeSeatFareMultiplier(Math.max(1, chosenSeats.length));
-              const proposedTotal = Math.round(
-                selection.proposedFarePerRidePkr * targetTripsPerDay * targetDays * seatPricing.multiplier
-              );
-              pendingAiOfferFareRef.current = proposedTotal;
-              setOfferedFare(proposedTotal);
+            if (baseTotalForSeat > 0) {
+              pendingAiOfferFareRef.current = baseTotalForSeat;
+              setOfferedFare(baseTotalForSeat);
             }
             if (matchedVeh) setSelectedVehicleId(matchedVeh.id);
-            if (rt.start_address && Number.isFinite(Number(rt.start_lat)) && Number.isFinite(Number(rt.start_lng))) {
-              setPickup({
-                label: rt.start_address,
-                lat: Number(rt.start_lat),
-                lng: Number(rt.start_lng),
+            if (nextPickup) setPickup(nextPickup);
+            if (nextDropoff) setDropoff(nextDropoff);
+
+            if (selection?.directConfirmBooked && nextPickup && nextDropoff) {
+              void handleConfirmBooking({
+                viaWhatsApp: false,
+                override: {
+                  bookingMode: 'schedule',
+                  serviceType: preferredSvc,
+                  pickup: nextPickup,
+                  dropoff: nextDropoff,
+                  vehicleId: matchedVeh?.id || selectedVehicle?.id,
+                  proposedFarePkr: baseTotalForSeat > 0 ? baseTotalForSeat : undefined,
+                  routeSeatContext: seatCtxPayload,
+                  passengersCount: Math.max(1, chosenSeats.length),
+                  returnJourney: chosenDir === 'both',
+                  packageDays: targetDays === 1 ? 22 : targetDays,
+                  travelDays: schedDays,
+                  pickupTime: pTime,
+                  dropoffTime: dTime,
+                },
               });
+              return;
             }
-            if (rt.end_address && Number.isFinite(Number(rt.end_lat)) && Number.isFinite(Number(rt.end_lng))) {
-              setDropoff({
-                label: rt.end_address,
-                lat: Number(rt.end_lat),
-                lng: Number(rt.end_lng),
-              });
-              setScheduleSubStep('time');
-              setCurrentStep(3);
+
+            if (nextDropoff) {
+              setCurrentStep(5);
+              setSubmitError(null);
+              setReviewPaymentDropdownOpen(false);
+              setShowReviewModal(true);
             } else {
               setCurrentStep(1);
             }
@@ -3386,7 +3478,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 type="button"
                 disabled={!dropoff}
                 onClick={() => {
-                  if (bookingMode === 'go_now') {
+                  if (selectedRouteSeatContext) {
+                    // Direct seat-to-bill flow: skip Steps 3 & 4 straight to Final Billing screen
+                    setCurrentStep(5);
+                    setSubmitError(null);
+                    setReviewPaymentDropdownOpen(false);
+                    setShowReviewModal(true);
+                  } else if (bookingMode === 'go_now') {
                     setCurrentStep(5);
                   } else {
                     if (!pickupTime) setPickupTime('09:00 AM');
@@ -3404,7 +3502,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 }}
                 className="pr-no-3d pr-no-recolor pr-on-accent w-full min-h-ds-cta px-4 py-3 rounded-ds-xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink border border-ds-gold-deep/40 font-extrabold text-ds-sm shadow-sm active:scale-[0.98] disabled:opacity-55 transition-colors"
               >
-                {tr(lang, 'Confirm Drop-off', 'ڈراپ آف کنفرم کریں')}
+                {selectedRouteSeatContext
+                  ? tr(lang, 'Confirm Drop-off → Final Bill', 'ڈراپ آف کنفرم کریں ← فائنل بل')
+                  : tr(lang, 'Confirm Drop-off', 'ڈراپ آف کنفرم کریں')}
               </button>
             </div>
           </div>
@@ -4544,7 +4644,12 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={() => setShowReviewModal(false)}
+                    onClick={() => {
+                      setShowReviewModal(false);
+                      if (selectedRouteSeatContext) {
+                        setCurrentStep(2);
+                      }
+                    }}
                     className="w-9 h-9 rounded-full border border-ds-border dark:border-zinc-700 bg-ds-surface-alt dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                     aria-label="Back"
                   >
@@ -4811,37 +4916,48 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     </div>
                   </div>
 
-                  {/* Compact Horizontal 3-Pill Service Selector (Scheduled Rides Only) */}
-                  {bookingMode === 'schedule' && (
-                    <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#ECE4CE] dark:border-zinc-800">
-                      {(
-                        [
-                          { id: 'pick_and_drop', label: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ') },
-                          { id: 'ride_sharing', label: tr(lang, 'Ride Share', 'رائیڈ شیئر') },
-                          { id: 'fuel_sharing', label: tr(lang, 'Fuel Share', 'فیول شیئر') },
-                        ] as const
-                      ).map(({ id, label }) => {
-                        const active = serviceType === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => {
-                              pendingAiOfferFareRef.current = null;
-                              setServiceType(id);
-                            }}
-                            className={`pr-no-3d py-1.5 px-1.5 rounded-xl border border-b-2 text-[10.5px] sm:text-[11px] font-extrabold text-center truncate transition-all active:translate-y-px cursor-pointer ${
-                              active
-                                ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] border-b-[#9E730A] text-[#F5D266] shadow-xs'
-                                : 'bg-[#FAF8F2] dark:bg-zinc-900 border-[#DDD5C1] dark:border-zinc-700 text-[#0D0D10] dark:text-zinc-200 hover:border-[#C89B22]'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {/* Service Selector — LOCKED to Driver's Service Type when booking a Route Seat */}
+                  {bookingMode === 'schedule' &&
+                    (selectedRouteSeatContext ? (
+                      <div className="pt-1 border-t border-[#ECE4CE] dark:border-zinc-800 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-zinc-600 dark:text-zinc-300">
+                          {tr(lang, 'Locked Captain Service & Seat:', 'طے شدہ کیپٹن سروس اور سیٹ:')}
+                        </span>
+                        <span className="pr-no-recolor px-2.5 py-1 rounded-lg bg-[#0D0D10] border border-[#DBA92F] text-[#F5D266] font-extrabold shrink-0">
+                          {trService(lang, selectedRouteSeatContext.lockedServiceType || serviceType)} · #
+                          {selectedRouteSeatContext.seatNumbers.join(', #')}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#ECE4CE] dark:border-zinc-800">
+                        {(
+                          [
+                            { id: 'pick_and_drop', label: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ') },
+                            { id: 'ride_sharing', label: tr(lang, 'Ride Share', 'رائیڈ شیئر') },
+                            { id: 'fuel_sharing', label: tr(lang, 'Fuel Share', 'فیول شیئر') },
+                          ] as const
+                        ).map(({ id, label }) => {
+                          const active = serviceType === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                pendingAiOfferFareRef.current = null;
+                                setServiceType(id);
+                              }}
+                              className={`pr-no-3d py-1.5 px-1.5 rounded-xl border border-b-2 text-[10.5px] sm:text-[11px] font-extrabold text-center truncate transition-all active:translate-y-px cursor-pointer ${
+                                active
+                                  ? 'pr-no-recolor bg-[#0D0D10] border-[#DBA92F] border-b-[#9E730A] text-[#F5D266] shadow-xs'
+                                  : 'bg-[#FAF8F2] dark:bg-zinc-900 border-[#DDD5C1] dark:border-zinc-700 text-[#0D0D10] dark:text-zinc-200 hover:border-[#C89B22]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
                 </div>
 
                 {/* 3. Soft Gold Upfront Fare Box with Left White (-) & Right Obsidian (+) */}
@@ -4865,17 +4981,26 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       Rs {offeredFare.toLocaleString()}
                     </span>
                     <span className="block text-[10.5px] font-semibold text-[#6B5A28] mt-1">
-                      {tr(lang, 'Upfront fare · Includes all taxes & fees', 'حتمی کرایہ · تمام ٹیکس اور فیس شامل')}
+                      {selectedRouteSeatContext && maxOfferFare !== null
+                        ? tr(
+                            lang,
+                            `±20% allowed: Rs ${minOfferFare.toLocaleString()} – Rs ${maxOfferFare.toLocaleString()}`,
+                            `20% کمی بیشی: Rs ${minOfferFare.toLocaleString()} تا Rs ${maxOfferFare.toLocaleString()}`
+                          )
+                        : tr(lang, 'Upfront fare · Includes all taxes & fees', 'حتمی کرایہ · تمام ٹیکس اور فیس شامل')}
                     </span>
                   </div>
 
                   <button
                     type="button"
-                    disabled={submitting}
+                    disabled={submitting || (maxOfferFare !== null && offeredFare >= maxOfferFare)}
                     onClick={() =>
-                      setOfferedFare((f) => f + (bookingMode === 'schedule' ? 200 : 50))
+                      setOfferedFare((f) => {
+                        const next = f + (bookingMode === 'schedule' ? 200 : 50);
+                        return maxOfferFare !== null ? Math.min(maxOfferFare, next) : next;
+                      })
                     }
-                    className="pr-no-3d w-10 h-10 rounded-full bg-[#161922] hover:bg-black text-white shadow-sm flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                    className="pr-no-3d w-10 h-10 rounded-full bg-[#161922] hover:bg-black text-white shadow-sm flex items-center justify-center shrink-0 disabled:opacity-40 active:scale-95 transition-all cursor-pointer"
                     aria-label="Increase offered fare"
                   >
                     <Plus className="w-4 h-4" />
@@ -4900,11 +5025,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
 
                 {bookingMode === 'schedule' && (
                   <div className="pr-no-recolor rounded-xl border border-[#EEDFA8] bg-[#FDF7E2] px-3 py-2 text-[11px] font-medium leading-relaxed text-[#3F3A26]">
-                    {tr(
-                      lang,
-                      'Stays active in My Rides for 60h. Accepting Captains are routed to Admin Panel for confirmation.',
-                      'یہ درخواست 60 گھنٹے تک مائی رائیڈز میں فعال رہے گی۔ قبول کرنے والے کیپٹن کی تصدیق ایڈمن پینل سے ہوگی۔'
-                    )}
+                    {selectedRouteSeatContext
+                      ? tr(
+                          lang,
+                          `Request sent directly to Captain ${selectedRouteSeatContext.partnerName} (RED alert card). When Captain accepts, Admin Panel verifies & confirms both phone numbers.`,
+                          `آپ کی درخواست سیدھی کیپٹن ${selectedRouteSeatContext.partnerName} کو (ریڈ الرٹ کارڈ) جائے گی۔ کیپٹن کے قبول کرتے ہی ایڈمن پینل دونوں نمبرز کی تصدیق کرے گا۔`
+                        )
+                      : tr(
+                          lang,
+                          'Stays active in My Rides for 60h. Accepting Captains appear directly in My Rides for 2-click confirmation.',
+                          'یہ درخواست 60 گھنٹے تک مائی رائیڈز میں فعال رہے گی۔ قبول کرنے والے کیپٹن کو مائی رائیڈز سے فوری کنفرم کریں۔'
+                        )}
                   </div>
                 )}
 
@@ -5104,6 +5235,102 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               }}
               onRefreshBookings={onRefreshBookings}
             />
+          );
+        }
+
+        if (liveConfirmed && !isGoNowBooking) {
+          const parsedSeatTag = parseRouteSeatTag(liveConfirmed.notes);
+          const matchedRoute = parsedSeatTag?.routeId
+            ? driverRoutes.find((r) => r.id === parsedSeatTag.routeId) || null
+            : null;
+          return (
+            <div
+              className={`max-w-lg w-full mx-auto px-3.5 pb-8 sm:px-6 sm:pb-6 space-y-3 ${
+                hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-6'
+              }`}
+            >
+              <SeatBookingStatusSheet
+                booking={liveConfirmed}
+                route={matchedRoute}
+                lang={lang}
+                dark={isDark}
+                onViewDetails={() => {
+                  resetWizardInputs(bookingMode);
+                  setConfirmedBooking(null);
+                  setCurrentStep(0);
+                  onGoToBookings(
+                    liveStage === 'completed'
+                      ? 'completed'
+                      : liveStage === 'active'
+                      ? 'active'
+                      : 'pending'
+                  );
+                }}
+                onTrackLive={
+                  liveStage === 'active'
+                    ? () => {
+                        setTrackedBookingId(liveConfirmed.id);
+                        setViewActiveTripTab(true);
+                      }
+                    : undefined
+                }
+                onCallAction={
+                  liveStage === 'active'
+                    ? () => setSecureCommTarget({ booking: liveConfirmed, tab: 'call' })
+                    : undefined
+                }
+                onChatAction={
+                  liveStage === 'active'
+                    ? () => setSecureCommTarget({ booking: liveConfirmed, tab: 'chat' })
+                    : undefined
+                }
+                onAdminDesk={() => triggerExternalUrl('tel:+923125007782')}
+                onRateDriver={
+                  liveStage === 'completed'
+                    ? () => {
+                        setCompletionRatingBooking(liveConfirmed);
+                        setCompletionRatingStars(5);
+                      }
+                    : undefined
+                }
+                onReportSupport={() => triggerExternalUrl('tel:+923125007782')}
+              />
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetWizardInputs(bookingMode);
+                    setConfirmedBooking(null);
+                    setCurrentStep(0);
+                  }}
+                  className="pr-no-3d w-full min-h-ds-cta px-4 py-3 rounded-ds-xl bg-ds-surface-alt hover:bg-ds-surface-warm text-ds-text border border-ds-border-strong font-bold text-ds-xs sm:text-ds-sm flex items-center justify-center gap-2"
+                >
+                  <HomeIcon className="w-4 h-4 text-ds-gold shrink-0" />
+                  <span className="truncate">{tr(lang, 'Back to Home', 'ہوم پر واپس')}</span>
+                </button>
+                {['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived'].includes(liveConfirmed.status) ? (
+                  <button
+                    type="button"
+                    disabled={cancellingTrackingId === liveConfirmed.id}
+                    onClick={() => setCancelModalBooking(liveConfirmed)}
+                    className="pr-no-3d w-full min-h-ds-cta px-4 py-3 rounded-ds-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 font-bold text-ds-xs sm:text-ds-sm flex items-center justify-center gap-1.5"
+                  >
+                    <X className="w-4 h-4 shrink-0" />
+                    <span>{tr(lang, 'Cancel Ride', 'رائیڈ منسوخ')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => triggerExternalUrl(directWaUrl)}
+                    className="pr-no-3d w-full min-h-ds-cta px-4 py-3 rounded-ds-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-ds-xs sm:text-ds-sm flex items-center justify-center gap-1.5"
+                  >
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span>{tr(lang, 'WhatsApp', 'واٹس ایپ')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
           );
         }
 
@@ -5611,7 +5838,23 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               : 22;
           const targetTripsPerDay = chosenDir === 'both' ? 2 : 1;
           const seatsSelectedCount = Math.max(1, selection.seatNumbers.length);
-          setSelectedRouteSeatContext({
+          const baseTotalForSeat =
+            selection.proposedFarePerRidePkr && selection.proposedFarePerRidePkr > 0
+              ? Math.round(
+                  selection.proposedFarePerRidePkr *
+                    targetTripsPerDay *
+                    targetDays *
+                    computeSeatFareMultiplier(seatsSelectedCount).multiplier
+                )
+              : Number(rt.per_passenger_fare_pkr || 0) > 0
+              ? Math.round(
+                  Number(rt.per_passenger_fare_pkr) *
+                    (chosenDir === 'both' ? 1 : 0.55) *
+                    (targetDays / ([22, 26, 30].includes(Number(rt.package_days)) ? Number(rt.package_days) : 22)) *
+                    computeSeatFareMultiplier(seatsSelectedCount).multiplier
+                )
+              : 0;
+          const seatCtxPayload = {
             routeId: rt.id,
             routeTitle: rt.title || `${rt.start_address} → ${rt.end_address}`,
             partnerId: rt.partner_id,
@@ -5622,50 +5865,85 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
             tripDirection: chosenDir,
             bookingPackageType: chosenPkgType,
             packageDays: targetDays,
-          });
+            baseTotalFarePkr: baseTotalForSeat > 0 ? baseTotalForSeat : undefined,
+            lockedServiceType: selection.serviceType,
+          };
+          const schedDays = rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+          const pTime =
+            chosenDir === 'return'
+              ? rt.return_departure_time || '05:30 PM'
+              : rt.pickup_first_time || rt.leave_home_time || '08:30 AM';
+          const dTime =
+            chosenDir === 'morning'
+              ? rt.end_arrival_time || '09:15 AM'
+              : rt.return_departure_time || rt.end_arrival_time || '05:30 PM';
+          const nextPickup: MapPoint | null =
+            pickup && userTouchedPickupRef.current
+              ? pickup
+              : rt.start_address && Number.isFinite(Number(rt.start_lat)) && Number.isFinite(Number(rt.start_lng))
+              ? {
+                  label: rt.start_address,
+                  lat: Number(rt.start_lat),
+                  lng: Number(rt.start_lng),
+                }
+              : pickup;
+          const nextDropoff: MapPoint | null =
+            dropoff && userTouchedDropoffRef.current
+              ? dropoff
+              : rt.end_address && Number.isFinite(Number(rt.end_lat)) && Number.isFinite(Number(rt.end_lng))
+              ? {
+                  label: rt.end_address,
+                  lat: Number(rt.end_lat),
+                  lng: Number(rt.end_lng),
+                }
+              : dropoff;
+
+          setSelectedRouteSeatContext(seatCtxPayload);
           setBookingMode('schedule');
           setServiceType(selection.serviceType);
           setReturnJourney(chosenDir === 'both');
           setSelectedPackageDays(targetDays === 1 ? 22 : targetDays);
-          setTravelDays(
-            rt.schedule_days?.length ? rt.schedule_days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
-          );
-          setPickupTime(
-            chosenDir === 'return'
-              ? rt.return_departure_time || '05:30 PM'
-              : rt.pickup_first_time || rt.leave_home_time || '08:30 AM'
-          );
-          setDropoffTime(
-            chosenDir === 'morning'
-              ? rt.end_arrival_time || '09:15 AM'
-              : rt.return_departure_time || rt.end_arrival_time || '05:30 PM'
-          );
+          setTravelDays(schedDays);
+          setPickupTime(pTime);
+          setDropoffTime(dTime);
           setStartDate((prev) => prev || new Date().toISOString().slice(0, 10));
           setPassengersCount(seatsSelectedCount);
-          if (selection.proposedFarePerRidePkr && selection.proposedFarePerRidePkr > 0) {
-            const seatPricing = computeSeatFareMultiplier(seatsSelectedCount);
-            const proposedTotal = Math.round(
-              selection.proposedFarePerRidePkr * targetTripsPerDay * targetDays * seatPricing.multiplier
-            );
-            pendingAiOfferFareRef.current = proposedTotal;
-            setOfferedFare(proposedTotal);
+          if (baseTotalForSeat > 0) {
+            pendingAiOfferFareRef.current = baseTotalForSeat;
+            setOfferedFare(baseTotalForSeat);
           }
           if (matchedVeh) setSelectedVehicleId(matchedVeh.id);
-          if (!pickup || !userTouchedPickupRef.current) {
-            setPickup({
-              label: rt.start_address,
-              lat: Number(rt.start_lat),
-              lng: Number(rt.start_lng),
+          if (nextPickup) setPickup(nextPickup);
+          if (nextDropoff) setDropoff(nextDropoff);
+
+          if (selection.directConfirmBooked && nextPickup && nextDropoff) {
+            void handleConfirmBooking({
+              viaWhatsApp: false,
+              override: {
+                bookingMode: 'schedule',
+                serviceType: selection.serviceType,
+                pickup: nextPickup,
+                dropoff: nextDropoff,
+                vehicleId: matchedVeh?.id || selectedVehicle?.id,
+                proposedFarePkr: baseTotalForSeat > 0 ? baseTotalForSeat : undefined,
+                routeSeatContext: seatCtxPayload,
+                passengersCount: seatsSelectedCount,
+                returnJourney: chosenDir === 'both',
+                packageDays: targetDays === 1 ? 22 : targetDays,
+                travelDays: schedDays,
+                pickupTime: pTime,
+                dropoffTime: dTime,
+              },
             });
+            return;
           }
+
           setCurrentStep(1);
           toast.success(
             tr(
               lang,
-              `Seat #${selection.seatNumbers.join(', #')} selected${
-                selection.proposedFarePerRidePkr ? ` with your Rs ${selection.proposedFarePerRidePkr.toLocaleString()}/ride offer` : ''
-              }! Confirm your Pickup & Drop-off on the map.`,
-              `سیٹ #${selection.seatNumbers.join(', #')} آپ کی آفر کے ساتھ منتخب ہو گئی! اب میپ پر اپنا پک اپ اور ڈراپ آف کنفرم کریں۔`
+              `Seat #${selection.seatNumbers.join(', #')} selected! Confirm Pickup & Drop-off to jump straight to your Final Bill.`,
+              `سیٹ #${selection.seatNumbers.join(', #')} منتخب ہو گئی! پک اپ اور ڈراپ آف کنفرم کرتے ہی سیدھا فائنل بل کھلے گا۔`
             )
           );
         }}

@@ -340,6 +340,45 @@ export const MonthlyAttendanceCalendar: React.FC<MonthlyAttendanceCalendarProps>
         </div>
       </div>
 
+      {/* Mockup 3-S1 Control & Auto-Renewal Progress Card */}
+      <div
+        className={`rounded-xl border p-3 space-y-2 ${
+          isDark ? 'bg-[#10121A] border-white/10' : 'bg-white border-zinc-200'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-bold">
+            {tr(lang, 'Route Control & Auto-Renewal:', 'روٹ کنٹرول اور آٹو تجدید:')}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[10.5px] font-black">
+            {tr(lang, 'Enabled ✓', 'فعال ✓')}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-black tabular-nums">
+            {tr(
+              lang,
+              `Day ${Math.max(driverDoneCount, verifiedBothCount)} of ${totalDays} Completed`,
+              `${totalDays} میں سے ${Math.max(driverDoneCount, verifiedBothCount)} دن مکمل`
+            )}
+          </span>
+          <span className={`text-[11px] font-semibold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            {Math.max(0, totalDays - Math.max(driverDoneCount, verifiedBothCount))}{' '}
+            {tr(lang, 'Days Remaining', 'دن باقی')}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-200 dark:border-white/10 text-[11px]">
+          <span className="font-bold tabular-nums">
+            {tr(lang, 'Total Fare:', 'کل کرایہ:')}{' '}
+            <strong className="font-mono">Rs. {totalFarePkr.toLocaleString()}</strong>
+          </span>
+          <span className="font-bold truncate">
+            {tr(lang, 'Captain:', 'کیپٹن:')}{' '}
+            <strong>{booking.partner_name || tr(lang, 'Assigning', 'تفویض جاری')}</strong>
+          </span>
+        </div>
+      </div>
+
       {/* Collapsible Auto-Calculated Escrow & Commission Ledger */}
       {showLedgerDetails && (
         <div

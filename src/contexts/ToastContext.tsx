@@ -136,14 +136,16 @@ export const ToastProvider: React.FC<{
     }
   }, []);
 
+  const lastToastRef = useRef<{ id: string; type: ToastType; message: string; createdAt: number } | null>(null);
+
   const show = useCallback(
     (message: string, options: ToastOptions = {}): string => {
       const rawMessage = String(message || '').trim();
       if (!rawMessage) return '';
       const type = options.type ?? inferToastType(rawMessage);
-      // Shield passengers & drivers from raw JSON, stack traces, or provider names (Firebase/Vercel/Railway/etc.)
+      // Shield passengers & drivers from raw JSON, stack traces, or provider names
       const sanitized = sanitizeUserFacingError(rawMessage, lang);
-      const cleanMessage = sanitized.message;
+      const cleanMessage = sanitized.message.replace(/\s+/g, ' ').trim();
       const cleanTitle = options.title
         ? sanitizeUserFacingError(options.title, lang).wasSanitized
           ? undefined
@@ -152,47 +154,34 @@ export const ToastProvider: React.FC<{
       const durationMs = options.durationMs ?? DEFAULT_DURATIONS[type];
       const now = Date.now();
 
-      // Deduplicate identical messages raised within 1.2s
-      let dedupedId: string | null = null;
-      setToasts((prev) => {
-        const duplicate = prev.find(
-          (item) => item.type === type && item.message === cleanMessage && now - item.createdAt < 1200
-        );
-        if (duplicate) {
-          dedupedId = duplicate.id;
-          return prev;
-        }
-        const id = `toast-${now}-${Math.random().toString(36).slice(2, 7)}`;
-        dedupedId = id;
-        const nextItem: ToastItem = {
-          id,
-          type,
-          title: cleanTitle,
-          message: cleanMessage,
-          durationMs,
-          createdAt: now,
-          actionLabel: options.actionLabel,
-          onAction: options.onAction,
-        };
-        const updated = [nextItem, ...prev];
-        // Cap visible stack to max 2 notifications cleanly so it never clutters screen
-        if (updated.length > 2) {
-          const removed = updated.slice(2);
-          removed.forEach((r) => {
-            const tId = timersRef.current.get(r.id);
-            if (tId) {
-              window.clearTimeout(tId);
-              timersRef.current.delete(r.id);
-            }
-          });
-          return updated.slice(0, 2);
-        }
-        return updated;
-      });
+      // Deduplicate identical messages raised within 1.4s
+      const prev = lastToastRef.current;
+      if (prev && prev.type === type && prev.message === cleanMessage && now - prev.createdAt < 1400) {
+        scheduleDismiss(prev.id, durationMs);
+        return prev.id;
+      }
 
-      const targetId = dedupedId || `toast-${now}`;
-      scheduleDismiss(targetId, durationMs);
-      return targetId;
+      // Clear any previous timers so the incoming notification cleanly replaces the active one
+      timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      timersRef.current.clear();
+
+      const id = `toast-${now}-${Math.random().toString(36).slice(2, 7)}`;
+      lastToastRef.current = { id, type, message: cleanMessage, createdAt: now };
+      const nextItem: ToastItem = {
+        id,
+        type,
+        title: cleanTitle,
+        message: cleanMessage,
+        durationMs,
+        createdAt: now,
+        actionLabel: options.actionLabel,
+        onAction: options.onAction,
+      };
+      // Strictly keep 1 active notification at a time; new notification converts/replaces previous
+      setToasts([nextItem]);
+
+      scheduleDismiss(id, durationMs);
+      return id;
     },
     [lang, scheduleDismiss]
   );
@@ -307,18 +296,16 @@ export const ToastProvider: React.FC<{
     <ToastContext.Provider value={value}>
       {children}
 
-      {/* Centralized Toast Viewport */}
+      {/* Centralized Single-Line Toast Viewport */}
       {toasts.length > 0 && (
         <div
           aria-live="polite"
           aria-label={lang === 'ur' ? 'اطلاعات' : 'Notifications'}
-          className="pr-no-print fixed top-3 inset-x-3 sm:inset-x-auto sm:top-5 sm:end-5 z-[100] flex flex-col gap-2.5 sm:w-[24.375rem] pointer-events-none"
+          className="pr-no-print fixed top-2.5 inset-x-3 sm:inset-x-auto sm:top-5 sm:end-5 z-[100] flex flex-col sm:w-[25rem] pointer-events-none"
         >
           {toasts.map((item) => {
             const meta = variantMeta[item.type];
             const Icon = meta.Icon;
-            const resolvedTitle =
-              item.title || (lang === 'ur' ? meta.defaultTitleUr : meta.defaultTitleEn);
             const isUrgent = item.type === 'error' || item.type === 'warning';
 
             return (
@@ -328,48 +315,41 @@ export const ToastProvider: React.FC<{
                 onMouseEnter={() => pauseTimer(item.id)}
                 onMouseLeave={() => scheduleDismiss(item.id, 2200)}
                 onFocus={() => pauseTimer(item.id)}
-                className={`pointer-events-auto relative overflow-hidden rounded-2xl border shadow-[0_14px_34px_-10px_rgba(0,0,0,0.32)] p-3.5 transition-all duration-200 animate-in fade-in slide-in-from-top-2 ${
+                className={`pointer-events-auto relative overflow-hidden rounded-2xl border shadow-[0_10px_28px_-8px_rgba(0,0,0,0.28)] px-3 py-2 transition-all duration-200 animate-in fade-in slide-in-from-top-2 ${
                   isDark ? meta.containerDark : meta.containerLight
                 }`}
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       isDark ? meta.iconWellDark : meta.iconWellLight
                     }`}
                   >
-                    <Icon className="w-4.5 h-4.5" />
+                    <Icon className="w-4 h-4" />
                   </div>
 
-                  <div className="flex-1 min-w-0 pt-0.5">
-                    <div
-                      className={`text-ds-micro font-extrabold uppercase tracking-wider leading-none ${
-                        isDark ? meta.titleDark : meta.titleLight
-                      }`}
+                  <p
+                    dir="auto"
+                    title={item.message}
+                    className={`flex-1 min-w-0 text-xs font-bold leading-snug whitespace-nowrap truncate ${
+                      isDark ? 'text-zinc-100' : 'text-ds-text'
+                    }`}
+                  >
+                    {item.message}
+                  </p>
+
+                  {item.actionLabel && item.onAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        item.onAction?.();
+                        dismiss(item.id);
+                      }}
+                      className="shrink-0 inline-flex items-center px-2 py-1 rounded-lg bg-ds-gold text-ds-text text-[11px] font-extrabold whitespace-nowrap hover:bg-ds-gold-soft"
                     >
-                      {resolvedTitle}
-                    </div>
-                    <p
-                      dir="auto"
-                      className={`text-xs font-semibold leading-snug mt-1 break-words ${
-                        isDark ? 'text-zinc-100' : 'text-ds-text'
-                      }`}
-                    >
-                      {item.message}
-                    </p>
-                    {item.actionLabel && item.onAction && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          item.onAction?.();
-                          dismiss(item.id);
-                        }}
-                        className="mt-2 inline-flex items-center px-2.5 py-1 rounded-lg bg-ds-gold text-ds-text text-ds-micro font-bold hover:bg-ds-gold-soft"
-                      >
-                        {item.actionLabel}
-                      </button>
-                    )}
-                  </div>
+                      {item.actionLabel}
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -381,12 +361,12 @@ export const ToastProvider: React.FC<{
                         : 'text-zinc-500 hover:text-ds-text hover:bg-zinc-100'
                     }`}
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {/* Subtle bottom accent progress rule */}
-                <div className={`absolute inset-x-0 bottom-0 h-[3px] opacity-85 ${meta.progressClass}`} />
+                <div className={`absolute inset-x-0 bottom-0 h-[2px] opacity-85 ${meta.progressClass}`} />
               </div>
             );
           })}

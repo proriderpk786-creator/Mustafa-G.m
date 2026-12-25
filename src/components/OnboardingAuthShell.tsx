@@ -587,8 +587,7 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   const navigatePrivacy = (e: React.MouseEvent) => {
     e.preventDefault();
     if (onClose) onClose();
-    window.history.pushState({}, '', '/privacy');
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.dispatchEvent(new CustomEvent('pr:navigate-app', { detail: { path: '/privacy', replace: false } }));
   };
 
   const pageCanvasBg = isDark ? 'bg-[#0B0B0F] text-white' : 'bg-white text-[#0D0D10]';
@@ -2029,33 +2028,16 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
                                 className={`w-full px-3.5 py-2.5 rounded-xl border ${inputBg}`}
                               />
                             )}
-                            {onChangeVehicleCategoryId && (
-                              <div className="grid grid-cols-2 gap-1.5 max-h-32 overflow-y-auto p-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900">
-                                {fleetOptions.map((item) => {
-                                  const sel = vehicleCategoryId === item.id;
-                                  return (
-                                    <button
-                                      key={item.id}
-                                      type="button"
-                                      onClick={() => onChangeVehicleCategoryId(item.id)}
-                                      className={`p-1.5 rounded-lg border text-start flex items-center gap-2 cursor-pointer ${
-                                        sel ? 'border-ds-gold bg-ds-gold/15 font-bold' : 'border-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                                      }`}
-                                    >
-                                      <VehicleImage
-                                        src={item.image_url}
-                                        alt={item.name}
-                                        categorySlug={item.slug}
-                                        className="w-8 h-6 object-contain shrink-0"
-                                      />
-                                      <span className="text-[11px] truncate">
-                                        {formatVehicleLabel(item.name, lang).split('·')[0].trim()}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
+                            <div className="rounded-xl border border-amber-300/70 bg-amber-50/90 dark:bg-amber-950/30 dark:border-amber-700/60 px-3 py-2.5 flex items-start gap-2 text-[11px] text-amber-950 dark:text-amber-100">
+                              <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                              <span className="leading-snug font-medium">
+                                {tr(
+                                  lang,
+                                  'Vehicle category (Economy / Comfort / Comfort Plus / Premium / Van / Rickshaw / Bike) is automatically selected and locked from your Registration Card scan. Min model: 2010+ (Vans/Coaster: 2015+).',
+                                  'گاڑی کی کیٹیگری رجسٹریشن کارڈ سکین ہوتے ہی خودکار طور پر سلیکٹ اور لاک ہو جائے گی (ہاتھ سے انتخاب بند ہے)۔ کم از کم ماڈل: 2010+ (وین / کوسٹر: 2015+)۔'
+                                )}
+                              </span>
+                            </div>
                           </div>
                         )}
                       </>

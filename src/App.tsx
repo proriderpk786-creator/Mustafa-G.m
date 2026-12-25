@@ -19,7 +19,11 @@ import {
   setRuntimeGoogleMapsApiKey,
   subscribeGoogleMapsKey,
 } from './utils/mapsConfig';
-import { consumeTopInAppBackHandler } from './utils/inAppHistory';
+import {
+  clearInAppBackStack,
+  consumeTopInAppBackHandler,
+  pushInAppHistoryState,
+} from './utils/inAppHistory';
 
 function applyUiControlsOverridesToConfig(cfg: PublicConfig): PublicConfig {
   const ui = cfg.uiControls;
@@ -324,12 +328,17 @@ export default function App() {
     }
   }, [buildConfigSig, config]);
 
-  const navigate = (nextPath: string) => {
+  const navigate = useCallback((nextPath: string, opts?: { replace?: boolean }) => {
     const rawClean = normalizePath(nextPath);
     const clean =
       (rawClean === '/admin' || rawClean === '/admin/login') && isInstalledStandaloneApp()
         ? '/'
         : rawClean;
+    const isPortalSwitch =
+      clean === '/passenger' || clean === '/partner' || clean === '/' || clean === '/admin' || clean === '/admin/login';
+    if (isPortalSwitch && window.location.pathname !== clean) {
+      clearInAppBackStack();
+    }
     try {
       if (clean === '/passenger' || clean === '/partner') {
         sessionStorage.setItem(SS_LAST_PORTAL_ROUTE, clean);
@@ -343,11 +352,28 @@ export default function App() {
       // ignore storage errors
     }
     if (window.location.pathname !== clean) {
-      window.history.pushState({}, '', clean);
+      if (opts?.replace) {
+        window.history.replaceState({ prAppInitialized: true, path: clean }, '', clean);
+      } else {
+        window.history.pushState({ prAppInitialized: true, path: clean }, '', clean);
+      }
     }
     setPath(clean);
     window.scrollTo(0, 0);
-  };
+  }, []);
+
+  useEffect(() => {
+    const onGlobalNavigate = (ev: Event) => {
+      const detail = (ev as CustomEvent<string | { path?: string; replace?: boolean }>)?.detail;
+      if (typeof detail === 'string' && detail.startsWith('/')) {
+        navigate(detail);
+      } else if (detail && typeof detail === 'object' && typeof detail.path === 'string' && detail.path.startsWith('/')) {
+        navigate(detail.path, { replace: Boolean(detail.replace) });
+      }
+    };
+    window.addEventListener('pr:navigate-app', onGlobalNavigate as EventListener);
+    return () => window.removeEventListener('pr:navigate-app', onGlobalNavigate as EventListener);
+  }, [navigate]);
 
   useEffect(() => {
     clearSavedAdminPortalRoute();
@@ -381,7 +407,7 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
-    // Push an initial history state so back button can be intercepted
+    // Seed an initial history state so back button can be intercepted cleanly
     try {
       if (window.history.state?.prAppInitialized !== true) {
         window.history.replaceState({ prAppInitialized: true, path }, '');
@@ -408,11 +434,7 @@ export default function App() {
         ) as HTMLButtonElement | null;
         if (closeBtn) {
           e.preventDefault();
-          try {
-            window.history.pushState({ prAppInitialized: true, path }, '');
-          } catch {
-            // ignore
-          }
+          pushInAppHistoryState();
           closeBtn.click();
           return;
         }

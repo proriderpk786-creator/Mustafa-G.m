@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { VirtualWindowList } from '../../components/VirtualList';
+import { switchToPortal, useInAppBackHandler } from '../../utils/inAppHistory';
 import {
   ArrowDown,
   ArrowLeft,
@@ -86,7 +87,11 @@ import {
 } from '../../components/SecureCallAndChatModal';
 import { ShareTripStatusModal } from '../../components/ShareTripStatusModal';
 import { MonthlyAgreementModal } from '../../components/MonthlyAgreementModal';
+import { CarCabinSeatDiagram } from '../../components/CarCabinSeatDiagram';
+import { SeatBookingStatusSheet } from '../../components/SeatBookingStatusSheet';
+import { normalizeSeatGrid } from '../../components/SeatMapSelector';
 import { formatWhatsAppUrl } from '../../utils/phonePrivacy';
+import { getSeatPositionLabel, parseRouteSeatTag } from '../../utils/routeSeatMeta';
 import { StreetMap } from '../../components/StreetMap';
 import { ThemePickerModal } from '../../components/ThemeSwitcher';
 import {
@@ -135,7 +140,8 @@ import {
   getAdminContactInfo,
 } from '../../utils/monthlyAutoMatcher';
 import { compressAndReadUploadFile } from '../../utils/imageUpload';
-import { downloadWalletStatementPdf } from '../../utils/pdfGenerator';
+import { formatPkAccountNumber, useOfficialPaymentAccounts } from '../../utils/paymentAccounts';
+import { downloadWalletReceiptPdf, downloadWalletStatementPdf } from '../../utils/pdfGenerator';
 import {
   getSavedRideBellSound,
   playNotificationBell,
@@ -1354,6 +1360,51 @@ export const PassengerBookingsView: React.FC<{
 
               {/* Scrollable Content */}
               <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-4 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                {/* Visual Seat Status & Route Sheet for Monthly / Route-Seat Bookings (Mockup 4 & 2-S1) */}
+                {(isMonthly || Boolean(parseRouteSeatTag(dbBooking.notes))) && (() => {
+                  const seatTag = parseRouteSeatTag(dbBooking.notes);
+                  const matchedRt = seatTag?.routeId
+                    ? driverRoutes.find((r) => r.id === seatTag.routeId) || null
+                    : null;
+                  return (
+                    <SeatBookingStatusSheet
+                      booking={dbBooking}
+                      route={matchedRt}
+                      lang={lang}
+                      dark={isDark}
+                      onTrackLive={
+                        isActiveBookingStatus(dbBooking.status)
+                          ? () => {
+                              setDetailsBooking(null);
+                              setTrackingBooking(dbBooking);
+                            }
+                          : undefined
+                      }
+                      onCallAction={
+                        dbBooking.partner_id
+                          ? () => setSecureCommTarget({ booking: dbBooking, tab: 'call' })
+                          : undefined
+                      }
+                      onChatAction={
+                        dbBooking.partner_id
+                          ? () => setSecureCommTarget({ booking: dbBooking, tab: 'chat' })
+                          : undefined
+                      }
+                      onAdminDesk={() => triggerExternalUrl('tel:+923125007782')}
+                      onRateDriver={
+                        dbBooking.status === 'completed'
+                          ? () => {
+                              setDetailsBooking(null);
+                              setRatingTarget(dbBooking.id);
+                              setStars(5);
+                            }
+                          : undefined
+                      }
+                      onReportSupport={() => triggerExternalUrl('tel:+923125007782')}
+                    />
+                  );
+                })()}
+
                 {/* Raised Pure White Summary Fare & Status Card */}
                 <div
                   style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
@@ -2280,12 +2331,12 @@ export const PassengerBookingsView: React.FC<{
               isDark ? 'bg-ds-obsidian text-zinc-100' : 'bg-white text-ds-text'
             }`}
           >
-            <div className="px-4 py-3 bg-ds-obsidian text-white border-b border-ds-gold/40 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3 bg-[#0F172A] text-white border-b border-ds-gold/40 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="font-display font-bold text-sm truncate">
-                    {tr(lang, 'Live Captain Tracking', 'کیپٹن کی لائیو لوکیشن')}
+                  <span className="font-display font-black text-sm truncate">
+                    {tr(lang, 'Active Route / سفر جاری ہے', 'سفر جاری ہے · Active Route')}
                   </span>
                 </div>
                 <p className="text-ds-micro font-mono text-ds-gold-bright truncate">
@@ -2309,15 +2360,15 @@ export const PassengerBookingsView: React.FC<{
                   <Navigation className="w-4 h-4 text-ds-gold-bright shrink-0" />
                   <span className="font-bold truncate">
                     {liveBooking.status === 'started'
-                      ? tr(lang, 'Road Route to Drop-off', 'ڈراپ آف تک روڈ روٹ')
-                      : tr(lang, 'Captain Route to Your Pickup', 'کیپٹن کے آنے کا روڈ روٹ')}
+                      ? tr(lang, 'In Transit to Drop-off', 'منزل کی طرف رواں دواں')
+                      : tr(lang, 'Captain Route to Your Pickup', 'کیپٹن آپ کے پک اپ کی طرف آ رہے ہیں')}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 font-mono font-extrabold">
                   {trackingNavMetrics ? (
                     <>
                       <span className={trackingNavMetrics.hasTraffic ? 'text-red-400' : 'text-emerald-400'}>
-                        {trackingNavMetrics.distanceKm} km · ~{trackingNavMetrics.durationMin} min
+                        ETA: {trackingNavMetrics.durationMin} min | {trackingNavMetrics.distanceKm} km
                       </span>
                       {trackingNavMetrics.hasTraffic && (
                         <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-ds-2xs font-black uppercase">
@@ -2334,7 +2385,7 @@ export const PassengerBookingsView: React.FC<{
               </div>
             )}
 
-            <div className="relative flex-1 min-h-[52dvh] w-full">
+            <div className="relative flex-1 min-h-[44dvh] w-full">
               <StreetMap
                 center={
                   liveLoc
@@ -2383,10 +2434,73 @@ export const PassengerBookingsView: React.FC<{
               />
             </div>
 
-            <div className={`relative z-10 -mt-4 rounded-t-[1.6rem] px-4 pt-2.5 pb-4 space-y-2.5 border-t shrink-0 max-h-[38dvh] overflow-y-auto shadow-[0_-10px_28px_rgba(0,0,0,0.22)] ${isDark ? 'bg-ds-obsidian-soft border-white/15' : 'bg-white border-zinc-200'}`}>
+            <div className={`relative z-10 -mt-4 rounded-t-[1.6rem] px-4 pt-2.5 pb-4 space-y-2.5 border-t shrink-0 max-h-[46dvh] overflow-y-auto shadow-[0_-10px_28px_rgba(0,0,0,0.22)] ${isDark ? 'bg-ds-obsidian-soft border-white/15' : 'bg-white border-zinc-200'}`}>
                 <div className="flex justify-center">
                   <span className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-zinc-300'}`} />
                 </div>
+
+                {/* Mockup 2-S2: Picking up / Heading to status + In Transit Pill */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className={`text-[10px] font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {liveBooking.status === 'started'
+                          ? tr(lang, 'Heading to Drop-off:', 'منزل:')
+                          : tr(lang, 'Picking up at:', 'پک اپ پوائنٹ:')}
+                      </p>
+                      <p className="text-xs sm:text-sm font-black truncate">
+                        {liveBooking.status === 'started'
+                          ? extractShortAreaName(liveBooking.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)
+                          : extractShortAreaName(liveBooking.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-blue-600/15 text-blue-600 dark:text-blue-300 text-[10.5px] font-black shrink-0">
+                    {liveBooking.status === 'started'
+                      ? tr(lang, 'In Transit', 'سفر جاری')
+                      : trBookingStatus(lang, liveBooking.status)}
+                  </span>
+                </div>
+
+                {/* Mockup 2-S2: Passenger Seat Details Card + Compact Visual Car Cabin */}
+                {(() => {
+                  const tag = parseRouteSeatTag(liveBooking.notes);
+                  const matchedRt = tag?.routeId
+                    ? driverRoutes.find((r) => r.id === tag.routeId) || null
+                    : null;
+                  const capSeats = Math.max(4, matchedRt?.total_seats || 4);
+                  const bookedNums = tag?.seatNumbers?.length
+                    ? tag.seatNumbers
+                    : Array.from({ length: Math.max(1, Number(liveBooking.seats_requested || 1)) }, (_, i) => i + 1);
+                  const seatLabel = bookedNums
+                    .map((n) => `${tr(lang, 'Seat', 'نشست')} #${n} (${getSeatPositionLabel(n, capSeats, lang)})`)
+                    .join(', ');
+                  return (
+                    <div
+                      className={`rounded-2xl border p-2.5 flex items-center justify-between gap-2.5 ${
+                        isDark ? 'bg-white/[0.04] border-white/10' : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-[11px] font-black">{tr(lang, 'Passenger Seat Details', 'آپ کی سیٹ کی تفصیل')}</p>
+                        <span className="pr-no-recolor inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[11px] font-black max-w-full truncate">
+                          {tr(lang, 'Your Seat:', 'آپ کی سیٹ:')} {seatLabel}
+                        </span>
+                      </div>
+                      <CarCabinSeatDiagram
+                        seats={normalizeSeatGrid(matchedRt?.seats || [], capSeats)}
+                        totalSeats={capSeats}
+                        lang={lang}
+                        mode="compact"
+                        bookedByUserSeats={bookedNums}
+                        dark={isDark}
+                      />
+                    </div>
+                  );
+                })()}
 
                 {/* Clean Captain Identity Row */}
                 <div className="flex items-center justify-between gap-2.5">
@@ -2430,15 +2544,36 @@ export const PassengerBookingsView: React.FC<{
                   </div>
                 </div>
 
-                {/* Single-line A -> B Route Summary */}
-                <div className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-bold ${
-                  isDark ? 'bg-black/25 border-white/10 text-zinc-200' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
-                }`}>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                  <span className="truncate flex-1">{extractShortAreaName(liveBooking.pickup_address, tr(lang, 'Pickup', 'پِک اپ'), lang)}</span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
-                  <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                  <span className="truncate flex-1 text-end">{extractShortAreaName(liveBooking.dropoff_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang)}</span>
+                {/* 3-Stage Live Route Progress (Mockup 2-S2: Start Point -> Current Position -> Destination) */}
+                <div
+                  className={`rounded-xl border px-3 py-2 space-y-1.5 ${
+                    isDark ? 'bg-black/25 border-white/10' : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+                    <span className="text-emerald-600 truncate max-w-[32%]">
+                      ● {extractShortAreaName(liveBooking.pickup_address, tr(lang, 'Start Point', 'آغاز'), lang)}
+                    </span>
+                    <span className="text-blue-600 dark:text-blue-300 font-black">
+                      🚗 {tr(lang, 'Current Position', 'موجودہ لوکیشن')}
+                    </span>
+                    <span className="text-rose-600 truncate max-w-[32%] text-right">
+                      📍 {extractShortAreaName(liveBooking.dropoff_address, tr(lang, 'Destination', 'منزل'), lang)}
+                    </span>
+                  </div>
+                  <div className={`relative w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`}>
+                    <div
+                      className="h-full bg-gradient-to-r from-emerald-500 via-blue-600 to-rose-500 transition-all duration-500"
+                      style={{
+                        width:
+                          liveBooking.status === 'started'
+                            ? '68%'
+                            : liveBooking.status === 'arrived'
+                            ? '40%'
+                            : '24%',
+                      }}
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -2696,6 +2831,7 @@ export const PassengerWalletView: React.FC<{
   const [proofFileName, setProofFileName] = useState('');
   const proofInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const paymentAccounts = useOfficialPaymentAccounts();
 
   const unpaidBookings = bookings.filter(
     (b) => ['confirmed', 'on_the_way', 'arrived', 'started', 'completed'].includes(b.status) && b.payment_status !== 'PAID'
@@ -2990,17 +3126,48 @@ export const PassengerWalletView: React.FC<{
                       <div className="text-ds-2xs text-zinc-500 truncate">
                         {tx.payment_method?.toUpperCase()} · {tx.tx_ref}
                       </div>
+                      {tx.admin_note && (
+                        <div className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400 truncate mt-0.5">
+                          {tx.admin_note}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
+                  <div className="text-right shrink-0 space-y-1">
                     <div className={`font-mono text-xs sm:text-sm font-bold tabular-nums ${
                       isCredit ? 'text-emerald-400' : 'text-rose-400'
                     }`}>
                       {isCredit ? '+' : '-'} Rs. {Number(tx.amount_pkr).toLocaleString()}
                     </div>
-                    <div className="text-ds-2xs text-zinc-500 capitalize">
-                      {tx.status}
+                    <div className="flex items-center justify-end gap-1.5">
+                      <span className="text-ds-2xs text-zinc-500 capitalize">
+                        {tx.status}
+                      </span>
+                      {(isCredit || tx.status === 'confirmed') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadWalletReceiptPdf({
+                              txRef: tx.tx_ref,
+                              tidRef: tx.tid_ref,
+                              userName: passengerName,
+                              roleLabel: 'Passenger',
+                              amountPkr: Number(tx.amount_pkr || 0),
+                              method: tx.payment_method || 'wallet',
+                              status: tx.status,
+                              description: tx.description,
+                              adminNote: tx.admin_note,
+                              reviewedBy: tx.reviewed_by,
+                              dateIso: tx.created_at,
+                            });
+                            toast.success(tr(lang, 'Official receipt PDF downloaded.', 'آفیشل رسید پی ڈی ایف ڈاؤن لوڈ ہو گئی۔'));
+                          }}
+                          className="px-2 py-0.5 rounded-md border border-ds-gold/50 bg-ds-gold/15 text-[10px] font-extrabold text-ds-gold hover:bg-ds-gold/25"
+                        >
+                          {tr(lang, 'Receipt', 'رسید')}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -3168,8 +3335,28 @@ export const PassengerWalletView: React.FC<{
                   <div className="font-bold text-ds-gold-soft">
                     {tr(lang, 'PRO RIDER Official Account', 'پرو رائیڈر آفیشل اکاؤنٹ')}
                   </div>
-                  <div className="font-mono text-xs">
-                    JazzCash / EasyPaisa: <strong className="text-white">0312-5007782</strong>
+                  <div className="font-mono text-xs space-y-0.5">
+                    <div>
+                      EasyPaisa: <strong className="text-white">{formatPkAccountNumber(paymentAccounts.easypaisaNumber)}</strong>
+                    </div>
+                    <div>
+                      JazzCash: <strong className="text-white">{formatPkAccountNumber(paymentAccounts.jazzcashNumber)}</strong>
+                    </div>
+                    {topupMethod === 'bank_transfer' && (
+                      <div>
+                        {tr(lang, 'Bank:', 'بینک:')}{' '}
+                        {paymentAccounts.bankAccountNumber ? (
+                          <strong className="text-emerald-300">
+                            {paymentAccounts.bankName ? `${paymentAccounts.bankName} · ` : ''}
+                            {paymentAccounts.bankAccountNumber} ({paymentAccounts.bankAccountTitle})
+                          </strong>
+                        ) : (
+                          <span className="text-amber-300">
+                            {tr(lang, 'Use EasyPaisa / JazzCash above or ask Admin.', 'اوپر دیے گئے EasyPaisa / JazzCash پر بھیجیں یا ایڈمن سے بینک تفصیل لیں۔')}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -4137,6 +4324,7 @@ export const PassengerProfileView: React.FC<{
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const { submitAvailableRideRatingInFirestore } = useFirebase();
   const toast = useToast();
+  const morePayAcc = useOfficialPaymentAccounts();
   const [profileScreen, setProfileScreen] = useState<'overview' | 'ride_history'>(initialSection);
   const [hubSection, setHubSection] = useState<HubSection>('none');
   const [drawerPage, setDrawerPage] = useState<DrawerPageId>('main');
@@ -4167,6 +4355,32 @@ export const PassengerProfileView: React.FC<{
   const [historyRatingTarget, setHistoryRatingTarget] = useState<string | null>(null);
   const [historyStars, setHistoryStars] = useState(5);
   const [historyComment, setHistoryComment] = useState('');
+
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [drawerPage, profileScreen, hubSection]);
+
+  useInAppBackHandler(drawerPage !== 'main', () => {
+    setDrawerPage(drawerPage === 'bell' ? 'settings' : 'main');
+  });
+
+  useInAppBackHandler(activeModal !== 'none', () => {
+    setActiveModal('none');
+  });
+
+  useInAppBackHandler(themeModalOpen, () => {
+    setThemeModalOpen(false);
+  });
+
+  useInAppBackHandler(Boolean(historyInvoiceBooking), () => {
+    setHistoryInvoiceBooking(null);
+  });
 
   const completedHistory = React.useMemo(() => {
     const seen = new Set<string>();
@@ -5073,8 +5287,7 @@ export const PassengerProfileView: React.FC<{
                   if (onSwitchToDriver) {
                     onSwitchToDriver();
                   } else {
-                    window.history.pushState({}, '', '/partner');
-                    window.dispatchEvent(new PopStateEvent('popstate'));
+                    switchToPortal('partner');
                   }
                 }}
                 className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[50px] px-4 py-3 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
@@ -5529,8 +5742,7 @@ export const PassengerProfileView: React.FC<{
               if (onSwitchToDriver) {
                 onSwitchToDriver();
               } else {
-                window.history.pushState({}, '', '/partner');
-                window.dispatchEvent(new PopStateEvent('popstate'));
+                switchToPortal('partner');
               }
             }}
             className="pr-no-3d pr-no-recolor pr-pop-btn w-full min-h-[50px] px-4 py-3 rounded-2xl bg-ds-gold hover:bg-ds-gold-bright text-ds-ink text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
@@ -5800,10 +6012,12 @@ export const PassengerProfileView: React.FC<{
               <div className={`divide-y overflow-y-auto pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isDark ? 'divide-zinc-800/70' : 'divide-zinc-100'}`}>
                 <div className="px-5 py-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className={`${rowIconBoxClass} font-bold text-xs`}>JC</div>
+                    <div className={`${rowIconBoxClass} font-bold text-xs`}>EP</div>
                     <div>
-                      <div className="text-xs font-bold">JazzCash Mobile Account</div>
-                      <div className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>0312-5007782</div>
+                      <div className="text-xs font-bold">EasyPaisa Wallet</div>
+                      <div className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {formatPkAccountNumber(morePayAcc.easypaisaNumber)}
+                      </div>
                     </div>
                   </div>
                   <span className="text-ds-2xs font-bold text-ds-gold">
@@ -5813,16 +6027,37 @@ export const PassengerProfileView: React.FC<{
 
                 <div className="px-5 py-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className={`${rowIconBoxClass} font-bold text-xs`}>EP</div>
+                    <div className={`${rowIconBoxClass} font-bold text-xs`}>JC</div>
                     <div>
-                      <div className="text-xs font-bold">EasyPaisa Wallet</div>
-                      <div className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>0312-5007782</div>
+                      <div className="text-xs font-bold">JazzCash Mobile Account</div>
+                      <div className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {formatPkAccountNumber(morePayAcc.jazzcashNumber)}
+                      </div>
                     </div>
                   </div>
                   <span className="text-ds-2xs font-bold text-ds-gold">
                     {tr(lang, 'Active', 'فعال')}
                   </span>
                 </div>
+
+                {morePayAcc.bankAccountNumber && (
+                  <div className="px-5 py-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className={`${rowIconBoxClass} font-bold text-xs`}>BK</div>
+                      <div>
+                        <div className="text-xs font-bold">
+                          {morePayAcc.bankName || tr(lang, 'Official Bank Account', 'آفیشل بینک اکاؤنٹ')} ({morePayAcc.bankAccountTitle})
+                        </div>
+                        <div className={`text-ds-micro font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          {morePayAcc.bankAccountNumber}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-ds-2xs font-bold text-ds-gold">
+                      {tr(lang, 'Active', 'فعال')}
+                    </span>
+                  </div>
+                )}
               </div>
             </motion.div>
           </div>
@@ -5973,7 +6208,7 @@ export const PassengerProfileView: React.FC<{
                       <p className={`font-bold mb-1 ${isDark ? 'text-white' : 'text-ds-text'}`}>
                         {tr(lang, 'How do I top up my wallet?', 'والیٹ میں رقم کیسے شامل کروں؟')}
                       </p>
-                      <p>{tr(lang, 'Transfer via JazzCash or EasyPaisa (0312-5007782) and submit the Transaction ID (TID) in the Wallet tab for quick admin approval.', 'جاز کیش یا ایزی پیسہ (0312-5007782) پر رقم بھیج کر والٹ ٹیب میں TID جمع کریں۔')}</p>
+                      <p>{tr(lang, 'Transfer via EasyPaisa (0312-5007782) or JazzCash (0314-5654722) and submit the Transaction ID (TID) in the Wallet tab for quick admin approval.', 'ایزی پیسہ (0312-5007782) یا جاز کیش (0314-5654722) پر رقم بھیج کر والٹ ٹیب میں TID جمع کریں۔')}</p>
                     </div>
                   </>
                 )}

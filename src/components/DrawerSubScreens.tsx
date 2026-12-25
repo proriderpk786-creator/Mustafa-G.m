@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -208,6 +208,22 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [themesExpanded, setThemesExpanded] = useState(false);
   const [sizeExpanded, setSizeExpanded] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+    if (embedded && typeof window !== 'undefined') {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      } catch {
+        window.scrollTo(0, 0);
+      }
+    }
+  }, [page, role, embedded]);
 
   const updatePref = <K extends keyof DrawerPrefs>(key: K, val: DrawerPrefs[K]) => {
     setPrefs((prev) => {
@@ -401,7 +417,10 @@ export const DrawerSubPageContent: React.FC<DrawerSubPageProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div
+        ref={bodyRef}
+        className="flex-1 overflow-y-auto px-4 py-3.5 space-y-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+      >
         {/* STEP 2: APP SETTINGS HUB */}
         {page === 'settings' && (
           <>
@@ -1808,6 +1827,23 @@ export const DrawerBellPicker: React.FC<{
   embedded?: boolean;
 }> = ({ lang, bellSound, onChangeBellSound, onBack, embedded = false }) => {
   const { isDark } = useTheme();
+  const bellBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bellBodyRef.current) {
+      bellBodyRef.current.scrollTop = 0;
+    }
+    if (embedded && typeof window !== 'undefined') {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      } catch {
+        window.scrollTo(0, 0);
+      }
+    }
+  }, [embedded]);
+
   return (
     <div key="drawer-bell-picker" className="pr-step-slide flex-1 flex flex-col">
       <div
@@ -1837,7 +1873,7 @@ export const DrawerBellPicker: React.FC<{
         </button>
       </div>
 
-      <div className="px-4 py-3 space-y-1.5 flex-1 overflow-y-auto">
+      <div ref={bellBodyRef} className="px-4 py-3 space-y-1.5 flex-1 overflow-y-auto">
         {RIDE_BELL_OPTIONS.map((opt) => {
           const active = bellSound === opt.id;
           return (

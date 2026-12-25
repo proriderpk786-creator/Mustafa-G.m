@@ -987,6 +987,7 @@ export const ThemeProvider: React.FC<{
         ? Number(raw.driverRingDurationSec)
         : 10,
       broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
+      autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
       disabledFleetIdsCsv:
         typeof raw.disabledFleetIdsCsv === 'string'
           ? raw.disabledFleetIdsCsv

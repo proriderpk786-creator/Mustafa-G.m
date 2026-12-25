@@ -591,6 +591,7 @@ interface FirebaseContextValue {
     documents: PartnerApplicationDocCloud[];
   }>;
   fetchAllPartnerApplicationsForAdmin: () => Promise<PartnerApplicationCloud[]>;
+  fetchPartnerDocumentsForAdmin: (partnerId: string) => Promise<PartnerApplicationDocCloud[]>;
   reviewPartnerApplicationInFirestore: (
     partnerId: string,
     verificationStatus: PartnerApplicationCloud['verificationStatus'],
@@ -626,6 +627,13 @@ interface FirebaseContextValue {
     amountPkr: number;
     txRef?: string;
     adminNote?: string;
+    fallbackEmail?: string;
+  }) => Promise<boolean>;
+  sendWalletReceiptNoteInFirestore: (input: {
+    targetUid: string;
+    role: 'passenger' | 'partner';
+    txRef: string;
+    adminNote: string;
     fallbackEmail?: string;
   }) => Promise<boolean>;
   signInAdminWithGooglePopup: () => Promise<{ idToken: string; user: FirebaseUser }>;
@@ -2501,6 +2509,29 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [firebaseUser]);
 
+  const fetchPartnerDocumentsForAdmin = useCallback(
+    async (partnerId: string): Promise<PartnerApplicationDocCloud[]> => {
+      if (
+        !partnerId ||
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return [];
+      }
+      try {
+        const cleanId = sanitizeId(partnerId);
+        const docSnap = await getDocs(
+          query(collection(db, 'partnerApplications', cleanId, 'documents'), limit(20))
+        );
+        return docSnap.docs.map((x) => x.data() as PartnerApplicationDocCloud);
+      } catch {
+        return [];
+      }
+    },
+    [firebaseUser]
+  );
+
   const fetchAllPartnerApplicationsForAdmin = useCallback(async (): Promise<PartnerApplicationCloud[]> => {
     if (
       !firebaseUser ||
@@ -2510,43 +2541,61 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return [];
     }
     const path = 'partnerApplications';
+    const appByUid = new Map<string, PartnerApplicationCloud>();
     try {
-      const allDocs: QueryDocumentSnapshot<DocumentData>[] = [];
       let lastCursor: QueryDocumentSnapshot<DocumentData> | null = null;
       const PAGE_SIZE = 250;
-      const MAX_PAGES = 20; // Supports up to 5,000+ registered drivers smoothly
+      const MAX_PAGES = 20; // Supports up to 5,000+ registered drivers cleanly
       for (let page = 0; page < MAX_PAGES; page += 1) {
         const q: Query<DocumentData> = lastCursor
           ? query(collection(db, 'partnerApplications'), orderBy(documentId()), startAfter(lastCursor), limit(PAGE_SIZE))
           : query(collection(db, 'partnerApplications'), orderBy(documentId()), limit(PAGE_SIZE));
         const snap: QuerySnapshot<DocumentData> = await getDocs(q);
-        allDocs.push(...snap.docs);
+        for (const d of snap.docs) {
+          const data = d.data() as PartnerApplicationCloud;
+          const uid = String(data.uid || d.id).trim();
+          if (!uid) continue;
+          appByUid.set(uid, {
+            ...data,
+            uid,
+            documents: Array.isArray(data.documents) ? data.documents : [],
+          });
+        }
         if (snap.docs.length < PAGE_SIZE) break;
         lastCursor = snap.docs[snap.docs.length - 1];
       }
-      const apps: PartnerApplicationCloud[] = [];
-      for (let i = 0; i < allDocs.length; i += 40) {
-        const batch = allDocs.slice(i, i + 40);
-        const batchResolved = await Promise.all(
-          batch.map(async (d) => {
-            const data = d.data() as PartnerApplicationCloud;
-            let documents: PartnerApplicationDocCloud[] = [];
-            try {
-              const docSnap = await getDocs(
-                query(collection(db, 'partnerApplications', d.id, 'documents'), limit(20))
-              );
-              documents = docSnap.docs.map((x) => x.data() as PartnerApplicationDocCloud);
-            } catch {
-              documents = [];
-            }
-            return { ...data, uid: data.uid || d.id, documents };
-          })
+
+      // Also include registered partners in `users` collection who have not yet saved a `partnerApplications` doc
+      try {
+        const usersSnap = await getDocs(
+          query(collection(db, 'users'), where('role', '==', 'partner'), limit(1500))
         );
-        apps.push(...batchResolved);
+        for (const uDoc of usersSnap.docs) {
+          const uData = uDoc.data() as Record<string, any>;
+          const uid = String(uData.uid || uDoc.id).trim();
+          if (!uid || appByUid.has(uid)) continue;
+          appByUid.set(uid, {
+            uid,
+            fullName: String(uData.displayName || 'Pro Partner'),
+            operatingCity: String(uData.city || 'Islamabad'),
+            verificationStatus: 'incomplete',
+            docsCount: 0,
+            serviceEligibility: ['pick_and_drop'],
+            createdAt: uData.createdAt,
+            updatedAt: uData.updatedAt || uData.createdAt,
+            documents: [],
+          });
+        }
+      } catch {
+        // Non-fatal if users listing hits transient offline/index issue; keep partnerApplications results
       }
-      return apps;
+
+      return Array.from(appByUid.values());
     } catch (err: any) {
       const msg = String(err?.message || err || '').toLowerCase();
+      if (appByUid.size > 0) {
+        return Array.from(appByUid.values());
+      }
       if (msg.includes('quota') || msg.includes('exceeded') || msg.includes('limit') || msg.includes('resource-exhausted')) {
         return [];
       }
@@ -2786,6 +2835,64 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           totalCreditedPkr: nextTotalCredited,
           lastTxRef: (input.txRef || `ADM-${Date.now().toString().slice(-6)}`).slice(0, 80),
           lastAdminNote: (input.adminNote || 'Super Admin Wallet Credit').slice(0, 400),
+          updatedBy: (firebaseUser.email || 'prorider.pk786@gmail.com').slice(0, 180),
+          createdAt: current?.createdAt || serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const sendWalletReceiptNoteInFirestore = useCallback(
+    async (input: {
+      targetUid: string;
+      role: 'passenger' | 'partner';
+      txRef: string;
+      adminNote: string;
+      fallbackEmail?: string;
+    }): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      let cleanUid = sanitizeId(input.targetUid);
+      let walletRef = doc(db, 'wallets', cleanUid);
+      let walletSnap = await getDoc(walletRef);
+
+      if (!walletSnap.exists() && input.fallbackEmail) {
+        const cleanMail = input.fallbackEmail.trim().toLowerCase();
+        try {
+          const appsSnap = await getDocs(query(collection(db, 'partnerApplications'), limit(100)));
+          const matchedApp = appsSnap.docs.find(
+            (d) => String(d.data()?.email || '').trim().toLowerCase() === cleanMail
+          );
+          if (matchedApp) {
+            cleanUid = matchedApp.id;
+            walletRef = doc(db, 'wallets', cleanUid);
+            walletSnap = await getDoc(walletRef);
+          }
+        } catch {
+          // ignore fallback lookup errors
+        }
+      }
+
+      const path = `wallets/${cleanUid}`;
+      try {
+        const current = walletSnap.exists() ? (walletSnap.data() as WalletBalanceCloud) : null;
+        await setDoc(walletRef, {
+          uid: cleanUid,
+          role: input.role,
+          balancePkr: Math.max(0, Number(current?.balancePkr || 0)),
+          totalCreditedPkr: Math.max(0, Number(current?.totalCreditedPkr || 0)),
+          lastTxRef: (input.txRef || `RCT-${Date.now().toString().slice(-6)}`).slice(0, 80),
+          lastAdminNote: (input.adminNote || 'Official Receipt Issued by Super Admin').slice(0, 400),
           updatedBy: (firebaseUser.email || 'prorider.pk786@gmail.com').slice(0, 180),
           createdAt: current?.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -4714,6 +4821,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         syncPartnerDocument,
         fetchMyPartnerApplication,
         fetchAllPartnerApplicationsForAdmin,
+        fetchPartnerDocumentsForAdmin,
         reviewPartnerApplicationInFirestore,
         myPartnerAppCloud,
         partnerCloudReady,
@@ -4725,6 +4833,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         fetchAllWalletsForAdmin,
         reviewWalletTopupRequestInFirestore,
         creditUserWalletInFirestore,
+        sendWalletReceiptNoteInFirestore,
         availableRides,
         myPartnerTrips,
         myPassengerRides,

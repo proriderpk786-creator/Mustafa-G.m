@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { AnimatePresence, motion } from 'motion/react';
 import { VirtualWindowList } from '../../components/VirtualList';
@@ -125,10 +125,11 @@ import {
 } from '../../utils/fleetCategory';
 import { downloadBookingPdf } from '../../utils/pdfGenerator';
 import { requestAppPermission } from '../../utils/permissions';
-import { useInAppBackHandler } from '../../utils/inAppHistory';
+import { navigateApp, useInAppBackHandler } from '../../utils/inAppHistory';
 import { playRideBell, RIDE_BELL_OPTIONS, stopRideBell, unlockRideBellAudio, type RideBellSoundId } from '../../utils/rideBell';
 import { sendTestPushToSelf, subscribeBrowserWebPush } from '../../utils/webPushClient';
-import type { Booking, DemandMapData, Language, PartnerProfile, PublicConfig, RouteResult, ServiceZone } from '../../types';
+import { DriverDailyRouteConsole } from '../../components/DriverDailyRouteConsole';
+import type { Booking, DemandMapData, DriverRoute, Language, PartnerProfile, PublicConfig, RouteResult, ServiceZone } from '../../types';
 
 function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -648,12 +649,20 @@ export const PartnerRequestsView: React.FC<{
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const toast = useToast();
   const proDrawerSwipeYRef = useRef<number | null>(null);
+  const proDrawerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (menuOpen && proDrawerRef.current) {
+      proDrawerRef.current.scrollTop = 0;
+    }
+  }, [menuOpen, driverDrawerPage]);
 
   useInAppBackHandler(menuOpen, () => {
     if (driverDrawerPage !== 'main') {
       setDriverDrawerPage(driverDrawerPage === 'bell' ? 'settings' : 'main');
     } else {
       setMenuOpen(false);
+      setDriverDrawerPage('main');
     }
   });
 
@@ -1641,6 +1650,7 @@ export const PartnerRequestsView: React.FC<{
             className="pr-backdrop-fade absolute inset-0 bg-black/58 backdrop-blur-[4px]"
           />
           <div
+            ref={proDrawerRef}
             dir={lang === 'ur' ? 'rtl' : 'ltr'}
             onTouchStart={(e) => {
               if (!isProExpress) return;
@@ -1657,7 +1667,9 @@ export const PartnerRequestsView: React.FC<{
                 setDriverDrawerPage('main');
               }
             }}
-            className={`relative flex flex-col justify-between z-10 overflow-y-auto ${
+            className={`relative flex flex-col z-10 ${
+              driverDrawerPage === 'main' ? 'overflow-y-auto justify-between' : 'overflow-hidden'
+            } ${
               isProExpress
                 ? `pr-express-sheet-up w-full sm:max-w-lg h-[100dvh] sm:h-[calc(100dvh-2rem)] sm:my-4 sm:rounded-[2.2rem] border-t sm:border shadow-[0_-24px_64px_rgba(0,0,0,0.68)] ${
                     isDark
@@ -2111,8 +2123,7 @@ export const PartnerRequestsView: React.FC<{
                 onChangeLang={onChangeLang}
                 onOpenWallet={onGoToWallet}
                 onNavigateRoute={(targetPath) => {
-                  window.history.pushState({}, '', targetPath);
-                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  navigateApp(targetPath);
                 }}
               />
             ) : (
@@ -2752,6 +2763,25 @@ export const PartnerRequestsView: React.FC<{
                       : tr(lang, '1-Way · 60h', 'یک طرفہ · 60 گھنٹے')
                     : tr(lang, 'Live Instant', 'لائیو فوری');
 
+                  const isRouteSeatRequest = /\[RouteSeat:/i.test(String(ride.notes || ''));
+                  const routeSeatAlertBanner = isRouteSeatRequest && (
+                    <div className="pr-no-recolor mb-2 rounded-xl bg-red-600 text-white px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-black shadow-sm">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                        <span className="truncate">
+                          {tr(
+                            lang,
+                            'NEW ROUTE SEAT REQUEST · Review Passenger & Map',
+                            'نئی روٹ سیٹ درخواست · مسافر اور میپ دیکھیں'
+                          )}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] bg-white/20 px-1.5 py-0.5 rounded">
+                        {tr(lang, 'URGENT', 'اہم')}
+                      </span>
+                    </div>
+                  );
+
                   const statusBanner = (alreadyApplied || wasRejected || myPendingOffer) && (
                     <div
                       className={`rounded-xl px-3 py-2 text-xs font-bold flex items-center gap-2 border ${
@@ -2801,12 +2831,17 @@ export const PartnerRequestsView: React.FC<{
                             setDetailsRequest(ride);
                           }
                         }}
-                        className={`pr-no-3d pr-pop-btn relative rounded-[1.75rem] border-[1.5px] p-3.5 sm:p-4 space-y-3 cursor-pointer select-none transition-all hover:border-[#F4C430] ${
-                          isDark
-                            ? 'bg-gradient-to-b from-[#171A26] to-[#0D1018] border-[#D4A017]/50 text-white shadow-[0_14px_34px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.04]'
-                            : 'bg-white border-[#D4A017]/55 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(13,27,42,0.14),0_2px_8px_-2px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.03]'
+                        className={`pr-no-3d pr-pop-btn relative rounded-[1.75rem] p-3.5 sm:p-4 space-y-3 cursor-pointer select-none transition-all ${
+                          isRouteSeatRequest
+                            ? isDark
+                              ? 'border-2 border-red-500 bg-gradient-to-b from-red-950/80 to-[#240B0E] text-red-50 shadow-[0_0_24px_rgba(239,68,68,0.38)] ring-1 ring-red-400/50'
+                              : 'border-2 border-red-600 bg-red-50 text-red-950 shadow-[0_10px_26px_rgba(220,38,38,0.22)] ring-1 ring-red-500/40'
+                            : isDark
+                            ? 'border-[1.5px] bg-gradient-to-b from-[#171A26] to-[#0D1018] border-[#D4A017]/50 text-white shadow-[0_14px_34px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.04] hover:border-[#F4C430]'
+                            : 'border-[1.5px] bg-white border-[#D4A017]/55 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(13,27,42,0.14),0_2px_8px_-2px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.03] hover:border-[#F4C430]'
                         }`}
                       >
+                        {routeSeatAlertBanner}
                         {/* Top Telemetry Strip: Category + Live Rs/km Profitability Yield + Seats */}
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -2944,13 +2979,18 @@ export const PartnerRequestsView: React.FC<{
                             setDetailsRequest(ride);
                           }
                         }}
-                        style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                        className={`pr-no-3d pr-pop-btn relative rounded-[1.55rem] border-[1.5px] px-3.5 py-3.5 sm:px-4 sm:py-4 space-y-2.5 cursor-pointer select-none transition-all hover:border-[#D4A017]/75 ${
-                          isDark
-                            ? 'bg-[#141720] border-white/15 text-white shadow-[0_12px_28px_-10px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.04]'
-                            : 'bg-white border-zinc-200 text-[#0D0D10] shadow-[0_10px_24px_-10px_rgba(15,23,42,0.12),0_2px_6px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]'
+                        style={!isDark && !isRouteSeatRequest ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
+                        className={`pr-no-3d pr-pop-btn relative rounded-[1.55rem] px-3.5 py-3.5 sm:px-4 sm:py-4 space-y-2.5 cursor-pointer select-none transition-all ${
+                          isRouteSeatRequest
+                            ? isDark
+                              ? 'border-2 border-red-500 bg-red-950/70 text-red-50 shadow-[0_0_22px_rgba(239,68,68,0.35)] ring-1 ring-red-400/50'
+                              : 'border-2 border-red-600 bg-red-50 text-red-950 shadow-[0_8px_22px_rgba(220,38,38,0.2)] ring-1 ring-red-500/40'
+                            : isDark
+                            ? 'border-[1.5px] bg-[#141720] border-white/15 text-white shadow-[0_12px_28px_-10px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.04] hover:border-[#D4A017]/75'
+                            : 'border-[1.5px] bg-white border-zinc-200 text-[#0D0D10] shadow-[0_10px_24px_-10px_rgba(15,23,42,0.12),0_2px_6px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03] hover:border-[#D4A017]/75'
                         }`}
                       >
+                        {routeSeatAlertBanner}
                         {/* Airy Single-Line Subtle Meta Strip */}
                         <div className="flex items-center justify-between gap-2 text-[10.5px]">
                           <div className="flex items-center gap-1.5 min-w-0">
@@ -3077,13 +3117,18 @@ export const PartnerRequestsView: React.FC<{
                           setDetailsRequest(ride);
                         }
                       }}
-                      style={!isDark ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                      className={`pr-no-3d pr-pop-btn relative rounded-[1.6rem] border-[1.5px] overflow-hidden cursor-pointer select-none transition-all hover:border-[#D4A017]/75 ${
-                        isDark
-                          ? 'bg-[#141722] border-white/15 text-white shadow-[0_14px_32px_-10px_rgba(0,0,0,0.7)] ring-1 ring-white/[0.04]'
-                          : 'bg-white border-zinc-200 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(15,23,42,0.13),0_2px_8px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03]'
+                      style={!isDark && !isRouteSeatRequest ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
+                      className={`pr-no-3d pr-pop-btn relative rounded-[1.6rem] overflow-hidden cursor-pointer select-none transition-all ${
+                        isRouteSeatRequest
+                          ? isDark
+                            ? 'border-2 border-red-500 bg-red-950/70 text-red-50 shadow-[0_0_24px_rgba(239,68,68,0.38)] ring-1 ring-red-400/50'
+                            : 'border-2 border-red-600 bg-red-50 text-red-950 shadow-[0_10px_26px_rgba(220,38,38,0.22)] ring-1 ring-red-500/40'
+                          : isDark
+                          ? 'border-[1.5px] bg-[#141722] border-white/15 text-white shadow-[0_14px_32px_-10px_rgba(0,0,0,0.7)] ring-1 ring-white/[0.04] hover:border-[#D4A017]/75'
+                          : 'border-[1.5px] bg-white border-zinc-200 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(15,23,42,0.13),0_2px_8px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03] hover:border-[#D4A017]/75'
                       }`}
                     >
+                      {routeSeatAlertBanner && <div className="px-3 pt-2.5">{routeSeatAlertBanner}</div>}
                       <div className="flex items-stretch">
                         {/* Left Main Details Section */}
                         <div className="flex-1 min-w-0 p-3.5 sm:p-4 space-y-2.5">
@@ -5023,6 +5068,8 @@ export const PartnerRequestsView: React.FC<{
 export const PartnerTripsView: React.FC<{
   lang?: Language;
   config?: PublicConfig | null;
+  profile?: PartnerProfile | null;
+  routes?: DriverRoute[];
   trips: Booking[];
   requestedRides?: Booking[];
   walletBalancePkr?: number;
@@ -5030,13 +5077,18 @@ export const PartnerTripsView: React.FC<{
   onMarkApprovedSeen?: (bookingId?: string) => void;
   chainedRide?: Booking | null;
   onDeclineChainedRide?: (bookingId: string) => Promise<void> | void;
-  initialTab?: 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled';
+  initialTab?: 'daily' | 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled';
   gpsSharing: boolean;
+  onToggleOnline?: (desiredOnline?: boolean) => Promise<void> | void;
   onToggleGpsSharing: () => void;
+  onOpenRoutesTab?: () => void;
+  onOpenSupportTab?: () => void;
   onRefresh: () => Promise<void>;
 }> = ({
   lang = 'en',
   config = null,
+  profile = null,
+  routes,
   trips,
   requestedRides = [],
   walletBalancePkr = 0,
@@ -5046,19 +5098,38 @@ export const PartnerTripsView: React.FC<{
   onDeclineChainedRide,
   initialTab,
   gpsSharing,
+  onToggleOnline,
   onToggleGpsSharing,
+  onOpenRoutesTab,
+  onOpenSupportTab,
   onRefresh,
 }) => {
   const { isDark } = useTheme();
   const toast = useToast();
-  const { firebaseUser, updateAvailableRideStatusInFirestore, updateAvailableRidePaymentInFirestore, cancelAvailableRideInFirestore } = useFirebase();
+  const {
+    firebaseUser,
+    myPartnerRoutes,
+    updateAvailableRideStatusInFirestore,
+    updateAvailableRidePaymentInFirestore,
+    cancelAvailableRideInFirestore,
+  } = useFirebase();
+  const effectiveRoutes = useMemo<DriverRoute[]>(() => {
+    if (Array.isArray(routes) && routes.length > 0) return routes;
+    if (Array.isArray(myPartnerRoutes) && myPartnerRoutes.length > 0) return myPartnerRoutes;
+    return Array.isArray(routes) ? routes : [];
+  }, [routes, myPartnerRoutes]);
   const hasScheduleTrips = trips.some(
     (tItem) =>
       tItem.booking_mode === 'schedule' &&
       ['confirmed', 'on_the_way', 'arrived', 'started'].includes(tItem.status)
   );
-  const [tab, setTab] = useState<'requested' | 'schedule' | 'active' | 'completed' | 'cancelled'>(() =>
-    initialTab || (unseenApprovedIds.length > 0 ? 'requested' : hasScheduleTrips ? 'schedule' : 'active')
+  const [tab, setTab] = useState<'daily' | 'requested' | 'schedule' | 'active' | 'completed' | 'cancelled'>(() =>
+    initialTab ||
+    (unseenApprovedIds.length > 0
+      ? 'requested'
+      : effectiveRoutes.some((r) => r.is_active !== false) || hasScheduleTrips
+      ? 'daily'
+      : 'active')
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelModalTrip, setCancelModalTrip] = useState<Booking | null>(null);
@@ -5294,7 +5365,8 @@ export const PartnerTripsView: React.FC<{
     },
   };
 
-  const tabLabels: Record<'requested' | 'schedule' | 'active' | 'completed' | 'cancelled', string> = {
+  const tabLabels: Record<'daily' | 'requested' | 'schedule' | 'active' | 'completed' | 'cancelled', string> = {
+    daily: tr(lang, 'Daily Activity', 'آج کا روٹ'),
     requested: tr(lang, 'Requested Rides', 'بھیجی گئی ریکویسٹس'),
     schedule: tr(lang, 'Schedule', 'ماہانہ شیڈول'),
     active: tr(lang, 'Active', 'جاری'),
@@ -5503,10 +5575,12 @@ export const PartnerTripsView: React.FC<{
         </div>
 
         <div className={`w-full border-b ${isDark ? 'border-white/15' : 'border-ds-border-warm'}`}>
-          <div className="flex sm:grid sm:grid-cols-5 gap-1 overflow-x-auto no-scrollbar">
-            {(['requested', 'schedule', 'active', 'completed', 'cancelled'] as const).map((tb) => {
+          <div className="flex sm:grid sm:grid-cols-6 gap-1 overflow-x-auto no-scrollbar">
+            {(['daily', 'requested', 'schedule', 'active', 'completed', 'cancelled'] as const).map((tb) => {
               const count =
-                tb === 'requested'
+                tb === 'daily'
+                  ? effectiveRoutes.filter((r) => r.is_active !== false).length || (hasScheduleTrips ? 1 : 0)
+                  : tb === 'requested'
                   ? requestedRides.length
                   : trips.filter((tItem) => {
                       if (isRidePurged(tItem)) return false;
@@ -5613,7 +5687,34 @@ export const PartnerTripsView: React.FC<{
       )}
 
       <AnimatePresence mode="wait" initial={false}>
-        {tab === 'requested' ? (
+        {tab === 'daily' ? (
+          <motion.div
+            key="partner-daily-route-console"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+          >
+            <DriverDailyRouteConsole
+              lang={lang}
+              dark={isDark}
+              profile={profile}
+              routes={effectiveRoutes}
+              trips={trips}
+              requestedRides={requestedRides}
+              driverGps={driverGps}
+              gpsSharing={gpsSharing}
+              onToggleOnline={onToggleOnline}
+              onToggleGpsSharing={onToggleGpsSharing}
+              onRefresh={onRefresh}
+              onTransitionTrip={handleTransition}
+              onOpenComm={(booking, commTab) => setSecureCommTarget({ booking, tab: commTab })}
+              onOpenFullHistory={() => setTab('completed')}
+              onOpenSupport={onOpenSupportTab || (() => triggerExternalUrl('tel:+923125007782'))}
+              onOpenRoutes={onOpenRoutesTab}
+            />
+          </motion.div>
+        ) : tab === 'requested' ? (
           requestedRides.length === 0 ? (
             <motion.div
               key="partner-requested-empty"

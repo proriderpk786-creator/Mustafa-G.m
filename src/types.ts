@@ -86,6 +86,9 @@ export interface PartnerAiVerificationSummary {
   doc_summary?: string;
   images_checked?: string[];
   category_locked?: boolean;
+  min_required_year?: number;
+  model_year_eligible?: boolean;
+  model_year_error?: string;
   created_at?: string;
 }
 
@@ -335,11 +338,17 @@ export interface UiControlsConfig {
   driverCallAlertEnabled?: boolean;
   driverRingDurationSec?: number;
   broadcastAllRidesToAllDrivers?: boolean;
+  autoVerifyCompletePartnerDocs?: boolean;
   disabledFleetIdsCsv?: string;
   monthlyPickDropMinLocks?: Record<string, number>;
   instantCommissionEnabled?: boolean;
   instantCommissionPct?: number;
   instantCommissionFleetMap?: Record<string, number>;
+  easypaisaNumber?: string;
+  jazzcashNumber?: string;
+  bankName?: string;
+  bankAccountTitle?: string;
+  bankAccountNumber?: string;
 }
 
 export interface PublicConfig {
@@ -376,6 +385,13 @@ export interface PublicConfig {
   };
   themeConfig?: ThemeConfig;
   uiControls?: UiControlsConfig;
+  paymentAccounts?: {
+    easypaisaNumber: string;
+    jazzcashNumber: string;
+    bankName: string;
+    bankAccountTitle: string;
+    bankAccountNumber: string;
+  };
   fleet: FleetCategory[];
   zones: ServiceZone[];
   packages: MonthlyPackage[];
