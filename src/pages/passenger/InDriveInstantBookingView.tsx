@@ -197,6 +197,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
   >([]);
 
   useEffect(() => {
+    if (isExpressBackendKnownOffline()) return;
     let active = true;
     apiRequest<{
       drivers?: Array<{
@@ -207,7 +208,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
         lat: number;
         lng: number;
       }>;
-    }>('/api/drivers/nearby')
+    }>('/api/drivers/nearby', { timeoutMs: 3500 })
       .then((res) => {
         if (active && Array.isArray(res?.drivers)) {
           setNearbyDriversFallback(res.drivers);

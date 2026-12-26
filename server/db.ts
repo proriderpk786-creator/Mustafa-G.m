@@ -594,6 +594,31 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_partner_ai_logs_partner ON partner_ai_verification_logs(partner_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_partner_ai_logs_status ON partner_ai_verification_logs(status, created_at DESC);
 
+    CREATE TABLE IF NOT EXISTS sponsored_ads (
+      id TEXT PRIMARY KEY,
+      company_name TEXT NOT NULL,
+      headline TEXT NOT NULL,
+      description TEXT NOT NULL,
+      image_url TEXT NOT NULL,
+      cta_label TEXT NOT NULL,
+      cta_type TEXT NOT NULL CHECK(cta_type IN ('whatsapp', 'phone', 'url')),
+      cta_value TEXT NOT NULL,
+      target_city TEXT NOT NULL DEFAULT 'All Pakistan',
+      display_placement TEXT NOT NULL DEFAULT 'both' CHECK(display_placement IN ('slider', 'landing', 'both')),
+      accent_tone TEXT NOT NULL DEFAULT 'gold' CHECK(accent_tone IN ('gold', 'emerald', 'blue', 'obsidian')),
+      duration_days INTEGER NOT NULL DEFAULT 30,
+      expires_at TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 100,
+      views_count INTEGER NOT NULL DEFAULT 0,
+      clicks_count INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sponsored_ads_active ON sponsored_ads(is_active, sort_order, created_at);
+
     -- High-concurrency composite indexes for 5,000-10,000+ concurrent users
     CREATE INDEX IF NOT EXISTS idx_bookings_partner_status ON bookings(partner_id, status);
     CREATE INDEX IF NOT EXISTS idx_bookings_passenger_created ON bookings(passenger_id, created_at);

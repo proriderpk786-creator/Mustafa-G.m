@@ -485,6 +485,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
     return undefined;
   });
+  const [tripsNavNonce, setTripsNavNonce] = useState(0);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [qrScannerView, setQrScannerView] = useState<'scan' | 'my_qr'>('scan');
@@ -917,15 +918,51 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       return { ok: true, isOnline: desired };
     }
     if (name === 'navigate_partner_screen') {
-      const target = String(args.target || 'requests').toLowerCase();
-      if (target.includes('route')) {
-        setTab('routes');
-      } else if (target.includes('trip')) {
-        setRidesSection('trips');
-        setTab('trips');
-      } else if (target.includes('ride') || target.includes('share') || target.includes('pick')) {
+      const target = String(args.target || 'requests').toLowerCase().trim();
+      if (
+        target === 'pick_and_drop' ||
+        target === 'rides' ||
+        target === 'ride_sharing' ||
+        target === 'fuel_sharing' ||
+        target.includes('pick_and_drop') ||
+        target.includes('pick & drop') ||
+        target.includes('share') ||
+        (target.includes('ride') && !target.includes('requested'))
+      ) {
         setRidesSection('requests');
         setTab('trips');
+      } else if (
+        target.includes('my_route_schedule') ||
+        target.includes('route_schedule') ||
+        target.includes('daily') ||
+        target.includes('my_trips') ||
+        target.includes('trip') ||
+        target.includes('schedule') ||
+        target.includes('requested') ||
+        target.includes('active_trip') ||
+        target.includes('completed') ||
+        target.includes('cancelled')
+      ) {
+        const nextSubTab: 'daily' | 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled' =
+          target.includes('requested')
+            ? 'requested'
+            : target.includes('monthly') || target === 'schedule'
+            ? 'schedule'
+            : target.includes('active')
+            ? 'active'
+            : target.includes('completed')
+            ? 'completed'
+            : target.includes('cancelled')
+            ? 'cancelled'
+            : 'daily';
+        setTripsInitialTab(nextSubTab);
+        setTripsNavNonce((n) => n + 1);
+        setRidesSection('trips');
+        setTab('trips');
+      } else if (target.includes('route')) {
+        setTab('routes');
+      } else if (target.includes('vehicle')) {
+        setTab('vehicle');
       } else if (target.includes('wallet') || target.includes('earning')) setTab('wallet');
       else if (target.includes('doc')) setTab('documents');
       else if (target.includes('notif')) setTab('notifications');
@@ -4994,7 +5031,14 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                       setChainedRide(null);
                     }
                   }}
-                  initialTab={unseenApprovedRequestedCount > 0 ? 'requested' : tripsInitialTab}
+                  initialTab={
+                    tripsNavNonce > 0 && tripsInitialTab
+                      ? tripsInitialTab
+                      : unseenApprovedRequestedCount > 0
+                      ? 'requested'
+                      : tripsInitialTab
+                  }
+                  initialTabNonce={tripsNavNonce}
                   gpsSharing={gpsSharing}
                   onToggleOnline={handleToggleOnline}
                   onToggleGpsSharing={() => setGpsSharing((v) => !v)}

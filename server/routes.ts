@@ -1133,6 +1133,10 @@ export function registerAppRoutes(app: Express) {
               'auto_verify_complete_partner_docs',
               parsed.autoVerifyCompletePartnerDocs === false ? '0' : '1'
             ) !== '0',
+          sponsoredAdsEnabled: parsed.sponsoredAdsEnabled !== false,
+          sponsoredAdsDisplayMode: ['slider', 'landing', 'both'].includes(parsed.sponsoredAdsDisplayMode)
+            ? parsed.sponsoredAdsDisplayMode
+            : 'slider',
           disabledFleetIdsCsv: fleet
             .filter((item: any) => Number(item.is_active) === 0)
             .map((item: any) => item.id)
@@ -1158,11 +1162,52 @@ export function registerAppRoutes(app: Express) {
       fleet,
       zones,
       packages,
+      sponsoredAds: db
+        .prepare(
+          `SELECT id, company_name, headline, description, image_url, cta_label, cta_type, cta_value,
+                  target_city, display_placement, accent_tone, duration_days, expires_at,
+                  is_active, sort_order, views_count, clicks_count, created_at, updated_at
+           FROM sponsored_ads
+           WHERE is_active = 1 AND datetime(expires_at) > datetime('now')
+           ORDER BY sort_order ASC, created_at DESC
+           LIMIT 30`
+        )
+        .all(),
     };
     cachedPublicConfigJson = JSON.stringify(payload);
     cachedPublicConfigAt = Date.now();
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.send(cachedPublicConfigJson);
+  });
+
+  app.get('/api/ads', (_req: Request, res: Response) => {
+    const ads = db
+      .prepare(
+        `SELECT id, company_name, headline, description, image_url, cta_label, cta_type, cta_value,
+                target_city, display_placement, accent_tone, duration_days, expires_at,
+                is_active, sort_order, views_count, clicks_count, created_at, updated_at
+         FROM sponsored_ads
+         WHERE is_active = 1 AND datetime(expires_at) > datetime('now')
+         ORDER BY sort_order ASC, created_at DESC
+         LIMIT 30`
+      )
+      .all();
+    res.json({ ads });
+  });
+
+  app.post('/api/ads/:id/track', (req: Request, res: Response) => {
+    const adId = String(req.params.id || '').trim();
+    const kind = req.body?.type === 'click' ? 'click' : 'view';
+    if (!adId || !/^[a-zA-Z0-9_-]{3,64}$/.test(adId)) {
+      res.status(400).json({ error: 'Invalid ad ID.' });
+      return;
+    }
+    if (kind === 'click') {
+      db.prepare('UPDATE sponsored_ads SET clicks_count = clicks_count + 1 WHERE id = ?').run(adId);
+    } else {
+      db.prepare('UPDATE sponsored_ads SET views_count = views_count + 1 WHERE id = ?').run(adId);
+    }
+    res.json({ ok: true });
   });
 
   // ===========================================================================

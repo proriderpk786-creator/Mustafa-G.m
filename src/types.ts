@@ -339,6 +339,8 @@ export interface UiControlsConfig {
   driverRingDurationSec?: number;
   broadcastAllRidesToAllDrivers?: boolean;
   autoVerifyCompletePartnerDocs?: boolean;
+  sponsoredAdsEnabled?: boolean;
+  sponsoredAdsDisplayMode?: SponsoredAdDisplayMode;
   disabledFleetIdsCsv?: string;
   monthlyPickDropMinLocks?: Record<string, number>;
   instantCommissionEnabled?: boolean;
@@ -349,6 +351,33 @@ export interface UiControlsConfig {
   bankName?: string;
   bankAccountTitle?: string;
   bankAccountNumber?: string;
+}
+
+export type SponsoredAdDisplayMode = 'slider' | 'landing' | 'both';
+export type SponsoredAdCtaType = 'whatsapp' | 'phone' | 'url';
+export type SponsoredAdAccentTone = 'gold' | 'emerald' | 'blue' | 'obsidian';
+
+export interface SponsoredAd {
+  id: string;
+  company_name: string;
+  headline: string;
+  description: string;
+  image_url: string;
+  cta_label: string;
+  cta_type: SponsoredAdCtaType;
+  cta_value: string;
+  target_city: string;
+  display_placement: SponsoredAdDisplayMode;
+  accent_tone: SponsoredAdAccentTone;
+  duration_days: number;
+  expires_at: string;
+  is_active: number;
+  sort_order: number;
+  views_count?: number;
+  clicks_count?: number;
+  created_by?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface PublicConfig {
@@ -395,6 +424,7 @@ export interface PublicConfig {
   fleet: FleetCategory[];
   zones: ServiceZone[];
   packages: MonthlyPackage[];
+  sponsoredAds?: SponsoredAd[];
 }
 
 export interface MapPoint {

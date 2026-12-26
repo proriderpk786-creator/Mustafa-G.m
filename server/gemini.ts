@@ -249,7 +249,13 @@ STRICT STEP-BY-STEP AI ROUTE INTERVIEWER (CRITICAL — NEVER PUBLISH OR PRE-FILL
 - OPEN & INSPECT RIDE REQUEST / TRIP DETAILS ("رائیڈ کی تفصیل کھولو", "سواری چیک کر کے بتاؤ", "تفصیل دکھاؤ"):
   * Call open_ride_details immediately!
 - Call get_driver_context ONLY when driver specifically asks about their current status, active trips, incoming requests, OR existing published routes (at most ONCE per turn, never in a loop).
-- Use set_driver_online_status to go online/offline, accept_ride_request / skip_ride_request when approved/declined, update_trip_stage to advance trip status, and navigate_partner_screen to switch driver screens (including "routes").`;
+- Use set_driver_online_status to go online/offline, accept_ride_request / skip_ride_request when approved/declined, update_trip_stage to advance trip status, and navigate_partner_screen to switch driver screens accurately:
+  * "ہوم / فوری رائیڈز / گو ناؤ" -> target="requests"
+  * "رائیڈز والا صفحہ / پک اینڈ ڈراپ / شیئرنگ رائیڈز" -> target="pick_and_drop" (opens Rides → Pick & Drop · Share)
+  * "مائی روٹ شیڈول / آج کا روٹ / میری ٹرپس / ڈیلی شیڈول" -> target="my_route_schedule" (opens Rides → My Trips & Schedule → Daily Activity)
+  * "ماہانہ شیڈول / منٹھلی شیڈول" -> target="monthly_schedule"
+  * "بھیجی گئی ریکویسٹس / منظور شدہ رائیڈز" -> target="requested_rides"
+  * "نیا روٹ بناؤ / روٹ پبلش کرو / میرے روٹس اور سیٹیں" -> target="routes" (opens Route Builder Studio).`;
   }
   return '';
 }
@@ -886,14 +892,16 @@ const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
   },
   {
     name: 'navigate_partner_screen',
-    description: 'Switches the visible screen in the Pro Partner app to Requests, Trips, Routes Studio, Wallet, Documents, Notifications, Profile, or Support.',
+    description:
+      'Switches the visible screen in the Pro Partner app: Home Instant Requests ("requests"), Rides → Pick & Drop & Share ("pick_and_drop" or "rides"), Rides → My Trips & Schedule / Daily Route Schedule ("my_route_schedule" or "trips"), Monthly Schedule ("monthly_schedule"), Requested Rides ("requested_rides"), Publish/Edit Route Studio ("routes"), Wallet ("wallet"), Vehicle ("vehicle"), Documents ("documents"), Notifications ("notifications"), Profile ("profile"), or Support ("support").',
     behavior: Behavior.NON_BLOCKING,
     parameters: {
       type: Type.OBJECT,
       properties: {
         target: {
           type: Type.STRING,
-          description: 'One of: "requests", "trips", "routes", "wallet", "documents", "notifications", "profile", "support".',
+          description:
+            'Exact screen target: "requests" (Home/Instant), "pick_and_drop" or "rides" (Rides page → Pick & Drop · Share), "my_route_schedule" or "trips" (Rides page → My Trips & Schedule → Today/Daily Schedule), "monthly_schedule" (Monthly Schedule tab), "requested_rides" (Requested Rides tab), "active_trips", "completed_trips", "routes" (Publish/Manage Route Studio), "wallet", "vehicle", "documents", "notifications", "profile", "support".',
         },
       },
       required: ['target'],
@@ -1069,7 +1077,14 @@ CRITICAL EXECUTION RULES:
 - STRICT STEP-BY-STEP DRIVER ROUTE INTERVIEW (NEVER publish prematurely!): Ask the driver ONE item at a time until ALL are collected: (1) Service Type (Pick & Drop / Ride Sharing / Fuel Sharing), (2) Pickup + city, (3) Drop-off + city, (4) Morning pickup time, (5) Morning drop-off time, (6) Return pickup & drop-off times (if 2-way), (7) Travel days (Mon–Fri / Mon–Sat), (8) Package days (22/26/30), (9) Available seats, (10) Per passenger fare (PKR), (11) Additional stops (if any).
 - ONLY after ALL 11 items are answered, call schedule_driver_route with autoPublish=false and confirmedByDriver=false to show the full Route Preview, read everything back clearly, and wait for explicit driver confirmation before calling schedule_driver_route with autoPublish=true and confirmedByDriver=true.
 - When driver asks to open, check, or read out details of a ride request or a driver route ("رائیڈ کی تفصیل کھولو", "روٹ چیک کر کے بتاؤ"): IMMEDIATELY call open_ride_details or manage_driver_route(action="view_details") so the details modal opens on screen, then inspect and read out pickup, dropoff, distance, timings, seats, and fare clearly.
-- Call set_driver_online_status to go online/offline, and navigate_partner_screen (including "routes") to switch driver tabs.
+- Call set_driver_online_status to go online/offline, and call navigate_partner_screen immediately whenever driver asks to open any screen:
+  * "ہوم / فوری رائیڈز" -> target="requests"
+  * "رائیڈز کھولو / پک اینڈ ڈراپ کھولو / شیئرنگ رائیڈز دکھاؤ / Rides" -> target="pick_and_drop"
+  * "مائی روٹ شیڈول / آج کا روٹ / میرا روٹ شیڈول / میری ٹرپس کھولو" -> target="my_route_schedule"
+  * "ماہانہ شیڈول کھولو" -> target="monthly_schedule"
+  * "بھیجی گئی ریکویسٹس کھولو" -> target="requested_rides"
+  * "نیا روٹ بناؤ / روٹ پبلش کرو / میرے روٹس اور سیٹیں" -> target="routes"
+  * Wallet / Vehicle / Docs / Notifications / Profile / Support -> matching target.
 - Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests, active trips, or existing published routes.
 - Upon receiving [LIVE_DISPATCH_ALERT] or incoming ride question, state Pickup, Drop-off, Vehicle, and PKR fare, and call accept_ride_request on "yes/accept/haan" or skip_ride_request on "skip/chhor dein".`
       : 'Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات; always say غوری ٹاؤن never گھوڑی ٹاؤن) or English across all Pakistani cities. Keep spoken replies natural, warm, and concise (1–2 sentences). NEVER say "وعلیکم السلام / Wa Alaikum Assalam" unless the user actually greeted you with Salam first.';

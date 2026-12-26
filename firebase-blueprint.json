@@ -809,6 +809,37 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "kind", "category", "title", "summary", "storageLocation", "targetTab", "createdAt", "updatedAt"]
+    },
+    "SponsoredAd": {
+      "title": "SponsoredAd",
+      "description": "Super Admin created sponsored partner advertisement for Pro Lite slider and landing feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "headline": { "type": "string", "minLength": 4, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 8, "maxLength": 240 },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 220000 },
+        "ctaLabel": { "type": "string", "minLength": 2, "maxLength": 36 },
+        "ctaType": { "type": "string", "enum": ["whatsapp", "phone", "url"] },
+        "ctaValue": { "type": "string", "minLength": 4, "maxLength": 240 },
+        "targetCity": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "displayPlacement": { "type": "string", "enum": ["slider", "landing", "both"] },
+        "accentTone": { "type": "string", "enum": ["gold", "emerald", "blue", "obsidian"] },
+        "durationDays": { "type": "number" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "companyName", "headline", "description", "imageUrl",
+        "ctaLabel", "ctaType", "ctaValue", "targetCity", "displayPlacement",
+        "accentTone", "durationDays", "expiresAt", "isActive", "sortOrder",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -895,6 +926,10 @@
     "/admin_ai_records/{recordId}": {
       "schema": { "$ref": "#/entities/AdminAiRecord" },
       "description": "Super Admin AI saved snapshots and verbal memory archive."
+    },
+    "/sponsored_ads/{adId}": {
+      "schema": { "$ref": "#/entities/SponsoredAd" },
+      "description": "Super Admin curated commercial advertisements displayed in Passenger Pro Lite slider and landing feed."
     }
   }
 }

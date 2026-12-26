@@ -20,6 +20,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Megaphone,
   Menu,
   Navigation,
   Package,
@@ -99,10 +100,12 @@ import { BookingsManagementTab } from './BookingsManagementTab';
 import { LayoutManagementTab } from './LayoutManagementTab';
 import { HomeLayoutsToggleTab } from './HomeLayoutsToggleTab';
 import { AdminAiAssistantTab } from './AdminAiAssistantTab';
+import { AdminAdsTab } from './AdminAdsTab';
 
 type AdminTab =
   | 'dashboard'
   | 'ai_assistant'
+  | 'ads'
   | 'home_layouts'
   | 'layout'
   | 'theme'
@@ -874,6 +877,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       const validTabs: AdminTab[] = [
         'dashboard',
         'ai_assistant',
+        'ads',
         'home_layouts',
         'layout',
         'theme',
@@ -2605,6 +2609,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const navItems: Array<{ id: AdminTab; label: string; icon: any }> = [
     { id: 'dashboard', label: tr(lang, 'Operations & Live Map', 'آپریشنز اور لائیو نقشہ'), icon: Activity },
     { id: 'ai_assistant', label: tr(lang, 'Admin AI & Vault', 'ایڈمن اے آئی اسسٹنٹ'), icon: Bot },
+    { id: 'ads', label: tr(lang, 'Create Ad & Sponsors', 'اشتہارات بنائیں (Create Ad)'), icon: Megaphone },
     { id: 'home_layouts', label: tr(lang, 'Home Layouts (ON/OFF)', 'ہوم لے آؤٹس (آن/آف)'), icon: Power },
     { id: 'layout', label: tr(lang, 'Layout & Screen Modes', 'لے آؤٹ اور اسکرین موڈز'), icon: LayoutGrid },
     { id: 'theme', label: tr(lang, 'Theme, Hero & AI Controls', 'تھیم، ہیرو اور اے آئی کنٹرولز'), icon: Palette },
@@ -3374,6 +3379,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             >
               <Power className="w-3.5 h-3.5 text-emerald-400" />
               <span>{tr(lang, 'Layouts ON/OFF', 'لے آؤٹس آن/آف')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('ads')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                tab === 'ads'
+                  ? 'bg-ds-gold text-ds-text'
+                  : 'text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5 text-ds-gold-bright" />
+              <span>{tr(lang, 'Create Ad', 'اشتہار بنائیں')}</span>
             </button>
           </div>
 
@@ -4263,6 +4280,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             lang={lang}
             onNavigateTab={(nextTab) => setTab(nextTab as AdminTab)}
             runAdminApi={runAdminApi}
+          />
+        )}
+
+        {/* Super Admin Create Ad & Pro Lite Display Mode */}
+        {tab === 'ads' && (
+          <AdminAdsTab
+            lang={lang}
+            runAdminApi={runAdminApi}
+            onRefreshConfig={onRefreshConfig}
+            onSaveGlobalLayout={async (payload) => {
+              let backendOk = false;
+              try {
+                await runAdminApi(() =>
+                  apiRequest('/api/admin/theme', {
+                    method: 'PUT',
+                    role: 'admin',
+                    body: payload,
+                  })
+                );
+                backendOk = true;
+              } catch (err) {
+                if (!isNotFoundOrOfflineError(err)) {
+                  toast.error(err instanceof Error ? err.message : tr(lang, 'Failed to save ad display mode.', 'اشتہار ڈسپلے موڈ محفوظ نہیں ہو سکا۔'));
+                  return;
+                }
+              }
+              const cloudOk = await savePublicLayoutConfigToFirestore({
+                themeId: payload.themeId,
+                homeLayout: payload.homeLayout,
+                authLayout: payload.authLayout,
+                forceGlobal: payload.forceGlobal,
+                clientUpdatedAtMs: payload.updatedAt,
+                uiControls: payload.uiControls,
+              }).catch(() => false);
+              if (backendOk) {
+                await onRefreshConfig?.();
+              }
+              toast.success(
+                cloudOk
+                  ? tr(lang, 'Ad display settings saved & synced live!', 'اشتہار سیٹنگز محفوظ کر کے لائیو کر دی گئیں!')
+                  : tr(lang, 'Ad display settings updated!', 'اشتہار سیٹنگز اپڈیٹ ہو گئیں!')
+              );
+            }}
           />
         )}
 

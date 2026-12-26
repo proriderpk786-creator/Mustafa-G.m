@@ -44,6 +44,8 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   driverRingDurationSec: 10,
   broadcastAllRidesToAllDrivers: true,
   autoVerifyCompletePartnerDocs: true,
+  sponsoredAdsEnabled: true,
+  sponsoredAdsDisplayMode: 'slider',
   disabledFleetIdsCsv: 'fleet-sedan,fleet-suv,fleet-luxury',
   monthlyPickDropMinLocks: {
     economy: 15000,
@@ -100,6 +102,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
     bankAccountNumber: '',
   },
   uiControls: DEFAULT_UI_CONTROLS,
+  sponsoredAds: [],
   fleet: [
     {
       id: 'fleet-economy',

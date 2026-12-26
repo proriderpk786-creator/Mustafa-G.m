@@ -60,6 +60,7 @@ import type {
   MonthlyAttendanceDay,
   PartnerDocument,
   SeatGender,
+  SponsoredAd,
   UiControlsConfig,
 } from '../types';
 import { isPassengerRideRetentionExpired, isRidePurged, parseBookingCreatedMs } from '../utils/bookingExpiry';
@@ -292,6 +293,61 @@ export interface PublicLayoutConfigCloud {
   uiControls: UiControlsConfig;
   updatedBy?: string;
   updatedAt?: any;
+}
+
+const LS_CACHED_DRIVER_ROUTES = 'pr_cached_driver_routes_v1';
+const LS_CACHED_ONLINE_PARTNERS = 'pr_cached_online_partners_v1';
+const LS_CACHED_SPONSORED_ADS = 'pr_cached_sponsored_ads_v1';
+
+function readJsonArrayCache<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJsonArrayCache(key: string, items: unknown[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mapFirestoreAdDoc(docId: string, data: Record<string, any>): SponsoredAd {
+  return {
+    id: String(data.id || docId),
+    company_name: String(data.companyName || ''),
+    headline: String(data.headline || ''),
+    description: String(data.description || ''),
+    image_url: String(data.imageUrl || ''),
+    cta_label: String(data.ctaLabel || 'View Offer'),
+    cta_type:
+      data.ctaType === 'phone' || data.ctaType === 'url' ? data.ctaType : 'whatsapp',
+    cta_value: String(data.ctaValue || ''),
+    target_city: String(data.targetCity || 'All Pakistan'),
+    display_placement:
+      data.displayPlacement === 'landing' || data.displayPlacement === 'both'
+        ? data.displayPlacement
+        : 'slider',
+    accent_tone:
+      data.accentTone === 'emerald' || data.accentTone === 'blue' || data.accentTone === 'obsidian'
+        ? data.accentTone
+        : 'gold',
+    duration_days: Number(data.durationDays) || 30,
+    expires_at: String(data.expiresAt || ''),
+    is_active: data.isActive === false ? 0 : 1,
+    sort_order: Number(data.sortOrder) || 0,
+    views_count: Number(data.viewsCount) || 0,
+    clicks_count: Number(data.clicksCount) || 0,
+    created_by: typeof data.createdBy === 'string' ? data.createdBy : undefined,
+    created_at: toIsoTimestamp(data.createdAt),
+    updated_at: toIsoTimestamp(data.updatedAt),
+  };
 }
 
 function toIsoTimestamp(val: any): string {
@@ -834,6 +890,11 @@ interface FirebaseContextValue {
   }) => Promise<boolean>;
   fetchAdminAiRecordsFromFirestore: () => Promise<Array<any>>;
   deleteAdminAiRecordFromFirestore: (recordId: string) => Promise<boolean>;
+  sponsoredAdsCloud: SponsoredAd[];
+  sponsoredAdsSyncReady: boolean;
+  fetchAllSponsoredAdsForAdmin: () => Promise<SponsoredAd[]>;
+  saveSponsoredAdToFirestore: (ad: SponsoredAd) => Promise<boolean>;
+  deleteSponsoredAdFromFirestore: (adId: string) => Promise<boolean>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -934,10 +995,24 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [myPartnerDocsCloud, setMyPartnerDocsCloud] = useState<PartnerApplicationDocCloud[]>([]);
   const [myWalletCloud, setMyWalletCloud] = useState<WalletBalanceCloud | null>(null);
   const [myTopupRequestsCloud, setMyTopupRequestsCloud] = useState<WalletTopupRequestCloud[]>([]);
-  const [onlinePartners, setOnlinePartners] = useState<OnlinePartnerCloud[]>([]);
-  const [allPartnerLocationsCloud, setAllPartnerLocationsCloud] = useState<OnlinePartnerCloud[]>([]);
-  const [driverRoutes, setDriverRoutes] = useState<DriverRoute[]>([]);
-  const [driverRoutesSyncReady, setDriverRoutesSyncReady] = useState(false);
+  const [onlinePartners, setOnlinePartners] = useState<OnlinePartnerCloud[]>(() =>
+    readJsonArrayCache<OnlinePartnerCloud>(LS_CACHED_ONLINE_PARTNERS)
+  );
+  const [allPartnerLocationsCloud, setAllPartnerLocationsCloud] = useState<OnlinePartnerCloud[]>(() =>
+    readJsonArrayCache<OnlinePartnerCloud>(LS_CACHED_ONLINE_PARTNERS)
+  );
+  const [driverRoutes, setDriverRoutes] = useState<DriverRoute[]>(() =>
+    readJsonArrayCache<DriverRoute>(LS_CACHED_DRIVER_ROUTES)
+  );
+  const [driverRoutesSyncReady, setDriverRoutesSyncReady] = useState(() =>
+    readJsonArrayCache<DriverRoute>(LS_CACHED_DRIVER_ROUTES).length > 0
+  );
+  const [sponsoredAdsCloud, setSponsoredAdsCloud] = useState<SponsoredAd[]>(() =>
+    readJsonArrayCache<SponsoredAd>(LS_CACHED_SPONSORED_ADS)
+  );
+  const [sponsoredAdsSyncReady, setSponsoredAdsSyncReady] = useState(() =>
+    readJsonArrayCache<SponsoredAd>(LS_CACHED_SPONSORED_ADS).length > 0
+  );
   const [ridesSyncReady, setRidesSyncReady] = useState(false);
   const availableRidesRef = React.useRef<AvailableRideCloud[]>([]);
   const rideSubscribersRef = React.useRef<Set<(rides: AvailableRideCloud[]) => void>>(new Set());
@@ -1134,6 +1209,45 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       cancelled = true;
     };
   }, [firestoreOnline]);
+
+  // Public real-time listener for active Sponsored Ads (safe even before sign-in; Admin rules enforce creation/editing)
+  useEffect(() => {
+    if (!authReady || !firestoreOnline) {
+      setSponsoredAdsSyncReady(true);
+      return;
+    }
+    const adsQuery = query(
+      collection(db, 'sponsored_ads'),
+      where('isActive', '==', true),
+      limit(30)
+    );
+    const unsubAds = onSnapshot(
+      adsQuery,
+      (snap) => {
+        const mapped = snap.docs
+          .map((d) => mapFirestoreAdDoc(d.id, d.data() as Record<string, any>))
+          .sort((a, b) => (a.sort_order - b.sort_order) || (b.created_at || '').localeCompare(a.created_at || ''));
+        setSponsoredAdsCloud(mapped);
+        setSponsoredAdsSyncReady(true);
+        writeJsonArrayCache(
+          LS_CACHED_SPONSORED_ADS,
+          mapped.slice(0, 12).map((ad) => ({
+            ...ad,
+            image_url: ad.image_url.length > 60000 ? '' : ad.image_url,
+          }))
+        );
+      },
+      (err) => {
+        if (isFirestoreQuotaOrOfflineError(err)) {
+          const msg = String((err as any)?.message || '').toLowerCase();
+          markFirestoreOffline(msg.includes('quota') || msg.includes('exhausted') ? 'quota' : 'unavailable');
+          setFirestoreOnline(false);
+        }
+        setSponsoredAdsSyncReady(true);
+      }
+    );
+    return () => unsubAds();
+  }, [authReady, firestoreOnline]);
 
   const ensureUserProfile = useCallback(
     async (user: FirebaseUser, role: 'passenger' | 'partner', city = 'Islamabad', preferredLang: Language = 'en') => {
@@ -1803,8 +1917,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           .map((d) => ({ ...(d.data() as OnlinePartnerCloud), uid: d.data().uid || d.id }))
           .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
         const annotatedAll = annotateOnlinePartners(rawList);
+        const liveList = annotatedAll.filter((p) => p.isOnline);
         setAllPartnerLocationsCloud(annotatedAll);
-        setOnlinePartners(annotatedAll.filter((p) => p.isOnline));
+        setOnlinePartners(liveList);
+        writeJsonArrayCache(LS_CACHED_ONLINE_PARTNERS, liveList.slice(0, 60));
       },
       (err) => {
         if (isFirestoreQuotaOrOfflineError(err)) {
@@ -1900,6 +2016,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         mapped.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
         setDriverRoutes(mapped);
         setDriverRoutesSyncReady(true);
+        writeJsonArrayCache(
+          LS_CACHED_DRIVER_ROUTES,
+          mapped.slice(0, 20).map((rt) => ({
+            ...rt,
+            route_polyline: Array.isArray(rt.route_polyline) ? rt.route_polyline.slice(0, 40) : [],
+          }))
+        );
       },
       (err) => {
         if (isFirestoreQuotaOrOfflineError(err)) {
@@ -4788,6 +4911,92 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [firebaseUser]
   );
 
+  const fetchAllSponsoredAdsForAdmin = useCallback(async (): Promise<SponsoredAd[]> => {
+    if (
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+    ) {
+      return [];
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'sponsored_ads'), limit(50)));
+      return snap.docs
+        .map((d) => mapFirestoreAdDoc(d.id, d.data() as Record<string, any>))
+        .sort((a, b) => (a.sort_order - b.sort_order) || (b.created_at || '').localeCompare(a.created_at || ''));
+    } catch {
+      return [];
+    }
+  }, [firebaseUser]);
+
+  const saveSponsoredAdToFirestore = useCallback(
+    async (ad: SponsoredAd): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      const cleanId = sanitizeId(ad.id).slice(0, 64);
+      const ref = doc(db, 'sponsored_ads', cleanId);
+      try {
+        const safeImage = await shrinkDataUrlForFirestore(String(ad.image_url || '').trim(), 210_000);
+        const existingSnap = await getDoc(ref).catch(() => null);
+        const existingCreatedAt = existingSnap && existingSnap.exists() ? existingSnap.data()?.createdAt : null;
+        await setDoc(ref, {
+          id: cleanId,
+          companyName: String(ad.company_name || '').trim().slice(0, 80),
+          headline: String(ad.headline || '').trim().slice(0, 100),
+          description: String(ad.description || '').trim().slice(0, 240),
+          imageUrl: safeImage.slice(0, 220000),
+          ctaLabel: String(ad.cta_label || 'View Offer').trim().slice(0, 36),
+          ctaType: ad.cta_type === 'phone' || ad.cta_type === 'url' ? ad.cta_type : 'whatsapp',
+          ctaValue: String(ad.cta_value || '').trim().slice(0, 240),
+          targetCity: String(ad.target_city || 'All Pakistan').trim().slice(0, 60),
+          displayPlacement:
+            ad.display_placement === 'landing' || ad.display_placement === 'both'
+              ? ad.display_placement
+              : 'slider',
+          accentTone:
+            ad.accent_tone === 'emerald' || ad.accent_tone === 'blue' || ad.accent_tone === 'obsidian'
+              ? ad.accent_tone
+              : 'gold',
+          durationDays: Math.min(365, Math.max(1, Math.round(Number(ad.duration_days) || 30))),
+          expiresAt: String(ad.expires_at || '').slice(0, 40),
+          isActive: Number(ad.is_active) !== 0,
+          sortOrder: Math.min(10000, Math.max(0, Math.round(Number(ad.sort_order) || 0))),
+          createdBy: String(ad.created_by || firebaseUser.email || 'prorider.pk786@gmail.com').slice(0, 180),
+          createdAt: existingCreatedAt || serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
+  const deleteSponsoredAdFromFirestore = useCallback(
+    async (adId: string): Promise<boolean> => {
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        firebaseUser.email?.toLowerCase() !== 'prorider.pk786@gmail.com'
+      ) {
+        return false;
+      }
+      try {
+        await deleteDoc(doc(db, 'sponsored_ads', sanitizeId(adId).slice(0, 64)));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [firebaseUser]
+  );
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -4881,6 +5090,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveAdminAiRecordToFirestore,
         fetchAdminAiRecordsFromFirestore,
         deleteAdminAiRecordFromFirestore,
+        sponsoredAdsCloud,
+        sponsoredAdsSyncReady,
+        fetchAllSponsoredAdsForAdmin,
+        saveSponsoredAdToFirestore,
+        deleteSponsoredAdFromFirestore,
       }}
     >
       {children}

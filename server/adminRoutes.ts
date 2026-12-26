@@ -1617,6 +1617,12 @@ function logAdminAudit(
           : 10,
         broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
         autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
+        sponsoredAdsEnabled: raw.sponsoredAdsEnabled !== false,
+        sponsoredAdsDisplayMode: pickEnum(
+          raw.sponsoredAdsDisplayMode,
+          ['slider', 'landing', 'both'] as const,
+          'slider'
+        ),
         disabledFleetIdsCsv:
           typeof raw.disabledFleetIdsCsv === 'string'
             ? raw.disabledFleetIdsCsv.trim().slice(0, 600)
@@ -2636,5 +2642,211 @@ function logAdminAudit(
         res.status(404).json({ error: 'Backup file not found.' });
       }
     });
+  });
+
+  // =========================================================================
+  // ADMIN-ONLY SPONSORED ADS MANAGEMENT (STRICT REQUIREMENT VALIDATION GATE)
+  // =========================================================================
+  const validateSponsoredAdInput = (body: any) => {
+    const companyName = String(body?.company_name ?? body?.companyName ?? '').trim().slice(0, 80);
+    const headline = String(body?.headline ?? '').trim().slice(0, 100);
+    const description = String(body?.description ?? '').trim().slice(0, 240);
+    const imageUrl = String(body?.image_url ?? body?.imageUrl ?? '').trim();
+    const ctaLabel = String(body?.cta_label ?? body?.ctaLabel ?? '').trim().slice(0, 36);
+    const ctaTypeRaw = String(body?.cta_type ?? body?.ctaType ?? '').trim().toLowerCase();
+    const ctaValue = String(body?.cta_value ?? body?.ctaValue ?? '').trim().slice(0, 240);
+    const targetCity = String(body?.target_city ?? body?.targetCity ?? 'All Pakistan').trim().slice(0, 60) || 'All Pakistan';
+    const placementRaw = String(body?.display_placement ?? body?.displayPlacement ?? 'both').trim().toLowerCase();
+    const toneRaw = String(body?.accent_tone ?? body?.accentTone ?? 'gold').trim().toLowerCase();
+    const durationDays = Math.max(1, Math.min(365, Math.round(Number(body?.duration_days ?? body?.durationDays ?? 30) || 30)));
+    const sortOrder = Math.max(0, Math.min(10000, Math.round(Number(body?.sort_order ?? body?.sortOrder ?? 100) || 100)));
+    const isActive = body?.is_active === 0 || body?.isActive === false ? 0 : 1;
+
+    const errors: string[] = [];
+    if (companyName.length < 2) errors.push('Company / Brand Name must be at least 2 characters.');
+    if (headline.length < 4) errors.push('Ad Headline must be at least 4 characters.');
+    if (description.length < 8) errors.push('Offer Description must be at least 8 characters.');
+    if (
+      !imageUrl ||
+      imageUrl.length < 5 ||
+      imageUrl.length > 220000 ||
+      (!imageUrl.startsWith('data:image/') && !imageUrl.startsWith('https://') && !imageUrl.startsWith('/'))
+    ) {
+      errors.push('A valid Ad Banner Photo or HTTPS image URL (under 220 KB) is required.');
+    }
+    if (ctaLabel.length < 2) errors.push('Action button label (e.g. Order Now / WhatsApp) is required.');
+    if (!['whatsapp', 'phone', 'url'].includes(ctaTypeRaw)) {
+      errors.push('Action type must be whatsapp, phone, or url.');
+    }
+    if (ctaTypeRaw === 'url') {
+      if (!/^https:\/\/.+/i.test(ctaValue)) {
+        errors.push('Website link must start with https://');
+      }
+    } else if (ctaValue.replace(/\D+/g, '').length < 7) {
+      errors.push('Valid WhatsApp or Phone number (at least 7 digits) is required.');
+    }
+
+    const displayPlacement = (['slider', 'landing', 'both'].includes(placementRaw) ? placementRaw : 'both') as
+      | 'slider'
+      | 'landing'
+      | 'both';
+    const accentTone = (['gold', 'emerald', 'blue', 'obsidian'].includes(toneRaw) ? toneRaw : 'gold') as
+      | 'gold'
+      | 'emerald'
+      | 'blue'
+      | 'obsidian';
+
+    return {
+      errors,
+      clean: {
+        company_name: companyName,
+        headline,
+        description,
+        image_url: imageUrl,
+        cta_label: ctaLabel,
+        cta_type: (['whatsapp', 'phone', 'url'].includes(ctaTypeRaw) ? ctaTypeRaw : 'whatsapp') as 'whatsapp' | 'phone' | 'url',
+        cta_value: ctaValue,
+        target_city: targetCity,
+        display_placement: displayPlacement,
+        accent_tone: accentTone,
+        duration_days: durationDays,
+        sort_order: sortOrder,
+        is_active: isActive,
+      },
+    };
+  };
+
+  app.get('/api/admin/ads', requireRole('admin'), (_req: AuthedRequest, res: Response) => {
+    const ads = db
+      .prepare('SELECT * FROM sponsored_ads ORDER BY sort_order ASC, created_at DESC')
+      .all();
+    res.json({ ads });
+  });
+
+  app.post('/api/admin/ads', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const { errors, clean } = validateSponsoredAdInput(req.body);
+    if (errors.length > 0) {
+      res.status(400).json({ error: errors[0], validationErrors: errors });
+      return;
+    }
+
+    const rawId = String(req.body?.id || '').trim();
+    const id =
+      rawId && /^[a-zA-Z0-9_-]{4,64}$/.test(rawId)
+        ? rawId
+        : `AD-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const expiresAt = new Date(Date.now() + clean.duration_days * 24 * 60 * 60 * 1000).toISOString();
+    const createdBy = String(req.auth?.email || 'Super Admin').slice(0, 180);
+
+    db.prepare(
+      `INSERT INTO sponsored_ads (
+        id, company_name, headline, description, image_url, cta_label, cta_type, cta_value,
+        target_city, display_placement, accent_tone, duration_days, expires_at,
+        is_active, sort_order, views_count, clicks_count, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, datetime('now'), datetime('now'))`
+    ).run(
+      id,
+      clean.company_name,
+      clean.headline,
+      clean.description,
+      clean.image_url,
+      clean.cta_label,
+      clean.cta_type,
+      clean.cta_value,
+      clean.target_city,
+      clean.display_placement,
+      clean.accent_tone,
+      clean.duration_days,
+      expiresAt,
+      clean.is_active,
+      clean.sort_order,
+      createdBy
+    );
+
+    invalidatePublicConfigCache();
+    const created = db.prepare('SELECT * FROM sponsored_ads WHERE id = ?').get(id);
+    logAdminAudit(req, 'CREATE_SPONSORED_AD', 'success', `Ad=${id}, Brand=${clean.company_name}`);
+    emitToAll('config:updated', { sponsoredAdUpdated: id });
+    res.status(201).json({ ad: created });
+  });
+
+  app.patch('/api/admin/ads/:id', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const adId = String(req.params.id || '').trim();
+    const existing = db.prepare('SELECT * FROM sponsored_ads WHERE id = ?').get(adId) as any;
+    if (!existing) {
+      res.status(404).json({ error: 'Sponsored ad not found.' });
+      return;
+    }
+
+    const mergedBody = {
+      company_name: req.body?.company_name ?? req.body?.companyName ?? existing.company_name,
+      headline: req.body?.headline ?? existing.headline,
+      description: req.body?.description ?? existing.description,
+      image_url: req.body?.image_url ?? req.body?.imageUrl ?? existing.image_url,
+      cta_label: req.body?.cta_label ?? req.body?.ctaLabel ?? existing.cta_label,
+      cta_type: req.body?.cta_type ?? req.body?.ctaType ?? existing.cta_type,
+      cta_value: req.body?.cta_value ?? req.body?.ctaValue ?? existing.cta_value,
+      target_city: req.body?.target_city ?? req.body?.targetCity ?? existing.target_city,
+      display_placement: req.body?.display_placement ?? req.body?.displayPlacement ?? existing.display_placement,
+      accent_tone: req.body?.accent_tone ?? req.body?.accentTone ?? existing.accent_tone,
+      duration_days: req.body?.duration_days ?? req.body?.durationDays ?? existing.duration_days,
+      sort_order: req.body?.sort_order ?? req.body?.sortOrder ?? existing.sort_order,
+      is_active: req.body?.is_active ?? req.body?.isActive ?? existing.is_active,
+    };
+
+    const { errors, clean } = validateSponsoredAdInput(mergedBody);
+    if (errors.length > 0) {
+      res.status(400).json({ error: errors[0], validationErrors: errors });
+      return;
+    }
+
+    const nextExpiresAt =
+      req.body?.duration_days !== undefined || req.body?.durationDays !== undefined
+        ? new Date(Date.now() + clean.duration_days * 24 * 60 * 60 * 1000).toISOString()
+        : String(existing.expires_at || new Date(Date.now() + clean.duration_days * 86400000).toISOString());
+
+    db.prepare(
+      `UPDATE sponsored_ads SET
+        company_name = ?, headline = ?, description = ?, image_url = ?,
+        cta_label = ?, cta_type = ?, cta_value = ?, target_city = ?,
+        display_placement = ?, accent_tone = ?, duration_days = ?, expires_at = ?,
+        is_active = ?, sort_order = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(
+      clean.company_name,
+      clean.headline,
+      clean.description,
+      clean.image_url,
+      clean.cta_label,
+      clean.cta_type,
+      clean.cta_value,
+      clean.target_city,
+      clean.display_placement,
+      clean.accent_tone,
+      clean.duration_days,
+      nextExpiresAt,
+      clean.is_active,
+      clean.sort_order,
+      adId
+    );
+
+    invalidatePublicConfigCache();
+    const updated = db.prepare('SELECT * FROM sponsored_ads WHERE id = ?').get(adId);
+    logAdminAudit(req, 'UPDATE_SPONSORED_AD', 'success', `Ad=${adId}, Active=${clean.is_active}`);
+    emitToAll('config:updated', { sponsoredAdUpdated: adId });
+    res.json({ ad: updated });
+  });
+
+  app.delete('/api/admin/ads/:id', requireRole('admin'), (req: AuthedRequest, res: Response) => {
+    const adId = String(req.params.id || '').trim();
+    const info = db.prepare('DELETE FROM sponsored_ads WHERE id = ?').run(adId);
+    if (info.changes === 0) {
+      res.status(404).json({ error: 'Sponsored ad not found.' });
+      return;
+    }
+    invalidatePublicConfigCache();
+    logAdminAudit(req, 'DELETE_SPONSORED_AD', 'success', `Ad=${adId}`);
+    emitToAll('config:updated', { sponsoredAdDeleted: adId });
+    res.json({ deleted: true, id: adId });
   });
 }

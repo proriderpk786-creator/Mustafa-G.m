@@ -69,7 +69,7 @@ import type {
 } from '../types';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useToast } from '../contexts/ToastContext';
-import { apiRequest } from '../utils/api';
+import { apiRequest, isExpressBackendKnownOffline } from '../utils/api';
 import { extractShortAreaName } from '../utils/bookingExpiry';
 import { useInAppBackHandler } from '../utils/inAppHistory';
 import { isInsidePakistanCoords, isValidPakistanMapPoint } from '../utils/pakistanGeo';
@@ -104,6 +104,7 @@ import {
   type RecentPlaceOption,
 } from './LocationAutocomplete';
 import { StationaryMapPin } from './StationaryMapPin';
+import { SponsoredAdsSection } from './SponsoredAdsSection';
 import { StreetMap, type MapFocusTarget } from './StreetMap';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 import {
@@ -786,13 +787,18 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     };
   }, []);
 
-  const { driverRoutes: firestoreDriverRoutes, onlinePartners: firestoreOnlinePartners } = useFirebase();
+  const {
+    driverRoutes: firestoreDriverRoutes,
+    driverRoutesSyncReady,
+    onlinePartners: firestoreOnlinePartners,
+  } = useFirebase();
   const toast = useToast();
 
-  // Live published driver routes across Pakistan (for Passenger Home Discovery Hub & vehicle modal)
+  // Live published driver routes across Pakistan — seeded immediately from Firebase/cache (0ms) + silent background API merge
   const [liveDriverRoutes, setLiveDriverRoutes] = useState<DriverRoute[]>([]);
-  const [homeDriverRoutes, setHomeDriverRoutes] = useState<DriverRoute[]>([]);
-  const [homeRoutesLoading, setHomeRoutesLoading] = useState<boolean>(true);
+  const [apiDriverRoutes, setApiDriverRoutes] = useState<DriverRoute[]>([]);
+  const [apiRoutesResolved, setApiRoutesResolved] = useState<boolean>(() => isExpressBackendKnownOffline());
+  const [apiNearbyCaptains, setApiNearbyCaptains] = useState<OnlineCaptainItem[]>([]);
 
   useEffect(() => {
     if (fleetCategories.length > 0 && !fleetCategories.some((f) => f.id === selectedVehicleId)) {
@@ -800,41 +806,47 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     }
   }, [fleetCategories, selectedVehicleId]);
 
-  // Fetch ALL live published driver routes immediately on Passenger Home mount (merged with Firestore deduplicated)
   useEffect(() => {
+    if (isExpressBackendKnownOffline()) {
+      setApiRoutesResolved(true);
+      return;
+    }
     let active = true;
-    setHomeRoutesLoading(true);
-    const mergeUniqueRoutes = (primary: DriverRoute[], secondary: DriverRoute[]): DriverRoute[] => {
-      const seen = new Set<string>();
-      const out: DriverRoute[] = [];
-      for (const r of [...primary, ...secondary]) {
-        if (!r || !r.id) continue;
-        const key = String(r.id);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(r);
-      }
-      return out;
-    };
-    apiRequest<{ routes?: DriverRoute[] }>('/api/routes/search?includeAll=1')
+    apiRequest<{ routes?: DriverRoute[] }>('/api/routes/search?includeAll=1', { timeoutMs: 3500 })
       .then((res) => {
         if (!active) return;
-        const apiRoutes = Array.isArray(res?.routes) ? res.routes : [];
-        const merged = mergeUniqueRoutes(apiRoutes, firestoreDriverRoutes);
-        setHomeDriverRoutes(merged);
-      })
-      .catch(() => {
-        if (active) {
-          setHomeDriverRoutes(mergeUniqueRoutes(firestoreDriverRoutes, []));
+        if (Array.isArray(res?.routes)) {
+          setApiDriverRoutes(res.routes);
         }
       })
+      .catch(() => {
+        // Non-blocking: Firestore driver_routes already renders instantaneously
+      })
       .finally(() => {
-        if (active) setHomeRoutesLoading(false);
+        if (active) setApiRoutesResolved(true);
       });
     return () => {
       active = false;
     };
-  }, [firestoreDriverRoutes]);
+  }, []);
+
+  const homeDriverRoutes = useMemo<DriverRoute[]>(() => {
+    const seen = new Set<string>();
+    const out: DriverRoute[] = [];
+    for (const r of [...firestoreDriverRoutes, ...apiDriverRoutes]) {
+      if (!r || !r.id) continue;
+      const key = String(r.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+    }
+    return out;
+  }, [firestoreDriverRoutes, apiDriverRoutes]);
+
+  const homeRoutesLoading = useMemo<boolean>(
+    () => homeDriverRoutes.length === 0 && !driverRoutesSyncReady && !apiRoutesResolved,
+    [homeDriverRoutes.length, driverRoutesSyncReady, apiRoutesResolved]
+  );
 
   // Smooth continuous right-to-left auto-slide for Classic Driver Routes (pauses instantly on hand scroll/touch)
   useEffect(() => {
@@ -881,41 +893,49 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
     };
   }, [passengerHomeStyle, liteMapOpen, homeDriverRoutes.length]);
 
-  // Fetch live online captains to display on the map (with live Firestore online_partners fallback for Vercel)
+  // Fetch nearby captains from backend once silently (with short 3.5s timeout), never blocking live Firebase captains
   useEffect(() => {
+    if (isExpressBackendKnownOffline()) return;
     let active = true;
-    const mapFirestoreCaptains = (): OnlineCaptainItem[] =>
-      firestoreOnlinePartners
-        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
-        .map((p) => ({
-          id: p.uid,
-          name: p.displayName || 'Pro Captain',
-          vehicle: p.vehicleName || 'Verified Vehicle',
-          vehicleCategoryId: p.vehicleCategoryId || 'fleet-economy',
-          vehicleNumber: '',
-          lat: Number(p.lat),
-          lng: Number(p.lng),
-        }));
-
-    apiRequest<{ drivers: OnlineCaptainItem[] }>('/api/drivers/nearby')
+    apiRequest<{ drivers: OnlineCaptainItem[] }>('/api/drivers/nearby', { timeoutMs: 3500 })
       .then((res) => {
         if (!active) return;
         const apiList = Array.isArray(res?.drivers) ? res.drivers : [];
         if (apiList.length > 0) {
-          setOnlineCaptains(apiList);
-        } else {
-          setOnlineCaptains(mapFirestoreCaptains());
+          setApiNearbyCaptains(apiList);
         }
       })
       .catch(() => {
-        if (active) {
-          setOnlineCaptains(mapFirestoreCaptains());
-        }
+        // Firestore online_partners streams immediately
       });
     return () => {
       active = false;
     };
-  }, [firestoreOnlinePartners]);
+  }, []);
+
+  // Merge live Firebase online_partners immediately at 0ms + background API drivers
+  useEffect(() => {
+    const map = new Map<string, OnlineCaptainItem>();
+    for (const p of firestoreOnlinePartners) {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
+      map.set(p.uid, {
+        id: p.uid,
+        name: p.displayName || 'Pro Captain',
+        vehicle: p.vehicleName || 'Verified Vehicle',
+        vehicleCategoryId: p.vehicleCategoryId || 'fleet-economy',
+        vehicleNumber: '',
+        lat: Number(p.lat),
+        lng: Number(p.lng),
+      });
+    }
+    for (const d of apiNearbyCaptains) {
+      if (!d?.id || !Number.isFinite(d.lat) || !Number.isFinite(d.lng)) continue;
+      if (!map.has(d.id)) {
+        map.set(d.id, d);
+      }
+    }
+    setOnlineCaptains(Array.from(map.values()));
+  }, [firestoreOnlinePartners, apiNearbyCaptains]);
 
   // Fetch live published driver routes when opening vehicle offers modal or vehicle strip
   useEffect(() => {
@@ -6156,6 +6176,14 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                           </div>
                         </div>
                       )}
+
+                      {/* D. ADMIN-CONTROLLED SPONSORED ADS: SLIDING (RIGHT -> LEFT) & VERTICAL LANDING FEED */}
+                      <SponsoredAdsSection
+                        lang={lang}
+                        configAds={config?.sponsoredAds}
+                        audience="passenger"
+                        visible={passengerHomeStyle === 'lite' && !liteMapOpen}
+                      />
                     </div>
                   )}
                 </div>

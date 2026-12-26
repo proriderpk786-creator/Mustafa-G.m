@@ -2281,6 +2281,13 @@ html.dark .pr-sleek-glass-emerald {
   animation: pr-marquee-left 28s linear infinite;
 }
 
+.pr-ads-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: pr-marquee-left 24s linear infinite;
+}
+
 .pr-marquee-viewport:hover .pr-marquee-track,
 .pr-marquee-viewport:focus-within .pr-marquee-track,
 .pr-marquee-viewport:active .pr-marquee-track,
@@ -2288,8 +2295,20 @@ html.dark .pr-sleek-glass-emerald {
 .pr-marquee-viewport:hover .pr-routes-marquee-track,
 .pr-marquee-viewport:focus-within .pr-routes-marquee-track,
 .pr-marquee-viewport:active .pr-routes-marquee-track,
-.pr-routes-marquee-track.pr-marquee-paused {
+.pr-routes-marquee-track.pr-marquee-paused,
+.pr-marquee-viewport:hover .pr-ads-marquee-track,
+.pr-marquee-viewport:focus-within .pr-ads-marquee-track,
+.pr-marquee-viewport:active .pr-ads-marquee-track,
+.pr-ads-marquee-track.pr-marquee-paused {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-marquee-track,
+  .pr-routes-marquee-track,
+  .pr-ads-marquee-track {
+    animation: none;
+  }
 }
 
 @keyframes pr-chevron-nudge-up {

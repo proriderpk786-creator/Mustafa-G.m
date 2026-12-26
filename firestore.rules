@@ -608,6 +608,39 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSponsoredAd(data, expectedAdId) {
+      return data.keys().hasAll([
+          'id', 'companyName', 'headline', 'description', 'imageUrl',
+          'ctaLabel', 'ctaType', 'ctaValue', 'targetCity', 'displayPlacement',
+          'accentTone', 'durationDays', 'expiresAt', 'isActive', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'companyName', 'headline', 'description', 'imageUrl',
+          'ctaLabel', 'ctaType', 'ctaValue', 'targetCity', 'displayPlacement',
+          'accentTone', 'durationDays', 'expiresAt', 'isActive', 'sortOrder',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedAdId
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 80
+        && data.headline is string && data.headline.size() >= 4 && data.headline.size() <= 100
+        && data.description is string && data.description.size() >= 8 && data.description.size() <= 240
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 220000
+        && data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 36
+        && data.ctaType is string && data.ctaType in ['whatsapp', 'phone', 'url']
+        && data.ctaValue is string && data.ctaValue.size() >= 4 && data.ctaValue.size() <= 240
+        && data.targetCity is string && data.targetCity.size() >= 2 && data.targetCity.size() <= 60
+        && data.displayPlacement is string && data.displayPlacement in ['slider', 'landing', 'both']
+        && data.accentTone is string && data.accentTone in ['gold', 'emerald', 'blue', 'obsidian']
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 365
+        && data.expiresAt is string && data.expiresAt.size() >= 8 && data.expiresAt.size() <= 40
+        && data.isActive is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 180))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Server-managed Super Admin Registry (client writes strictly denied)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
@@ -1244,6 +1277,24 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // Super Admin Sponsored Advertisements (Active ads readable by passengers; Admin-only create/update/delete)
+    match /sponsored_ads/{adId} {
+      allow get: if isValidId(adId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isValidId(adId)
+        && isAdmin()
+        && isValidSponsoredAd(incoming(), adId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(adId)
+        && isAdmin()
+        && isValidSponsoredAd(incoming(), adId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(adId) && isAdmin();
     }
   }
 }

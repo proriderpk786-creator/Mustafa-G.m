@@ -201,14 +201,40 @@ export const DIRTY_DOZEN_PAYLOADS: AdversarialPayloadCase[] = [
     },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 15,
+    name: 'Non-Admin Sponsored Ad Injection Attack',
+    operation: 'create',
+    path: '/sponsored_ads/AD-SPOOF-1',
+    auth: { uid: 'userA', email: 'a@example.com', email_verified: true },
+    payload: {
+      id: 'AD-SPOOF-1',
+      companyName: 'Fake Brand',
+      headline: 'Unauthorized Ad',
+      description: 'Attempting to bypass admin gate for ads.',
+      imageUrl: 'https://prorider.website/ad.jpg',
+      ctaLabel: 'Open',
+      ctaType: 'url',
+      ctaValue: 'https://prorider.website',
+      targetCity: 'All Pakistan',
+      displayPlacement: 'both',
+      accentTone: 'gold',
+      durationDays: 30,
+      expiresAt: '2027-01-01T00:00:00.000Z',
+      isActive: true,
+      sortOrder: 10,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
 
 describe('PRO RIDER AI Security Contract', () => {
-  it('defines all 14 adversarial payloads expecting PERMISSION_DENIED', () => {
-    assert.equal(DIRTY_DOZEN_PAYLOADS.length, 14);
+  it('defines all 15 adversarial payloads expecting PERMISSION_DENIED', () => {
+    assert.equal(DIRTY_DOZEN_PAYLOADS.length, 15);
     for (const tc of DIRTY_DOZEN_PAYLOADS) {
       assert.equal(tc.expected, 'PERMISSION_DENIED');
     }
   });
 });
+
 

@@ -988,6 +988,11 @@ export const ThemeProvider: React.FC<{
         : 10,
       broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
       autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
+      sponsoredAdsEnabled: raw.sponsoredAdsEnabled !== false,
+      sponsoredAdsDisplayMode:
+        raw.sponsoredAdsDisplayMode === 'landing' || raw.sponsoredAdsDisplayMode === 'both'
+          ? raw.sponsoredAdsDisplayMode
+          : 'slider',
       disabledFleetIdsCsv:
         typeof raw.disabledFleetIdsCsv === 'string'
           ? raw.disabledFleetIdsCsv

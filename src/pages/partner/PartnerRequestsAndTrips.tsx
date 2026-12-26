@@ -81,6 +81,7 @@ import {
 } from '../../components/SecureCallAndChatModal';
 import { formatWhatsAppUrl } from '../../utils/phonePrivacy';
 import { StreetMap, type MapFocusTarget } from '../../components/StreetMap';
+import { SponsoredAdsSection } from '../../components/SponsoredAdsSection';
 import { mapAvailableRideToBooking, useFirebase } from '../../contexts/FirebaseContext';
 import { db } from '../../firebase';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -3292,6 +3293,14 @@ export const PartnerRequestsView: React.FC<{
         </AnimatePresence>
       </div>
 
+      {/* Sponsored Partner & Driver Offers (Slider Right -> Left or Vertical Landing Feed controlled by Super Admin) */}
+      <SponsoredAdsSection
+        lang={lang}
+        configAds={config?.sponsoredAds}
+        audience="partner"
+        className="pt-1 px-0.5 sm:px-1"
+      />
+
       {/* RIDE REQUEST DETAILS VIEW (PRO RIDER Signature Top Map + Clean A/B Card + Emerald Elevated Accept + Tactile Offer Chips) */}
       {detailsRequest && (() => {
         const isMonthlyDetail = detailsRequest.booking_mode === 'schedule';
@@ -5078,6 +5087,7 @@ export const PartnerTripsView: React.FC<{
   chainedRide?: Booking | null;
   onDeclineChainedRide?: (bookingId: string) => Promise<void> | void;
   initialTab?: 'daily' | 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled';
+  initialTabNonce?: number;
   gpsSharing: boolean;
   onToggleOnline?: (desiredOnline?: boolean) => Promise<void> | void;
   onToggleGpsSharing: () => void;
@@ -5097,6 +5107,7 @@ export const PartnerTripsView: React.FC<{
   chainedRide = null,
   onDeclineChainedRide,
   initialTab,
+  initialTabNonce = 0,
   gpsSharing,
   onToggleOnline,
   onToggleGpsSharing,
@@ -5296,7 +5307,7 @@ export const PartnerTripsView: React.FC<{
     if (initialTab) {
       setTab(initialTab);
     }
-  }, [initialTab]);
+  }, [initialTab, initialTabNonce]);
 
   useEffect(() => {
     const nextMap = new Map<string, string>();
@@ -6410,6 +6421,14 @@ export const PartnerTripsView: React.FC<{
           </motion.div>
         )}
       </AnimatePresence>
+
+      <SponsoredAdsSection
+        lang={lang}
+        configAds={config?.sponsoredAds}
+        audience="partner"
+        compact
+        className="pt-1"
+      />
 
       <InvoiceViewerModal
         booking={invoiceBooking}
