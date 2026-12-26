@@ -993,6 +993,11 @@ export const ThemeProvider: React.FC<{
         raw.sponsoredAdsDisplayMode === 'landing' || raw.sponsoredAdsDisplayMode === 'both'
           ? raw.sponsoredAdsDisplayMode
           : 'slider',
+      partnerAdsEnabled: raw.partnerAdsEnabled !== false,
+      partnerAdsDisplayMode:
+        raw.partnerAdsDisplayMode === 'landing' || raw.partnerAdsDisplayMode === 'both'
+          ? raw.partnerAdsDisplayMode
+          : 'slider',
       disabledFleetIdsCsv:
         typeof raw.disabledFleetIdsCsv === 'string'
           ? raw.disabledFleetIdsCsv

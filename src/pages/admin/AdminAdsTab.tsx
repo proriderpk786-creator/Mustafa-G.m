@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Car,
   CheckCircle2,
   Circle,
   ExternalLink,
@@ -13,10 +14,14 @@ import {
   Phone,
   Play,
   Plus,
+  RectangleHorizontal,
+  RectangleVertical,
   RefreshCw,
   SlidersHorizontal,
+  Square,
   Trash2,
   Upload,
+  Users,
 } from 'lucide-react';
 import { DEFAULT_UI_CONTROLS } from '../../config/defaultConfig';
 import { useFirebase } from '../../contexts/FirebaseContext';
@@ -31,8 +36,10 @@ import type {
   Language,
   SponsoredAd,
   SponsoredAdAccentTone,
+  SponsoredAdCardShape,
   SponsoredAdCtaType,
   SponsoredAdDisplayMode,
+  SponsoredAdTargetAudience,
   UiControlsConfig,
 } from '../../types';
 
@@ -64,7 +71,10 @@ const TARGET_CITIES = [
   'Quetta',
 ];
 
-const ACCENT_PREVIEW_STYLE: Record<SponsoredAdAccentTone, { border: string; badge: string; cta: string; labelEn: string; labelUr: string }> = {
+const ACCENT_PREVIEW_STYLE: Record<
+  SponsoredAdAccentTone,
+  { border: string; badge: string; cta: string; labelEn: string; labelUr: string }
+> = {
   gold: {
     border: 'border-[#D4A017]/55',
     badge: 'text-[#9A6F00] dark:text-[#F5D061]',
@@ -183,6 +193,7 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
   const [busyAdId, setBusyAdId] = useState<string | null>(null);
   const [editingAdId, setEditingAdId] = useState<string | null>(null);
   const [previewImgError, setPreviewImgError] = useState(false);
+  const [inventoryFilter, setInventoryFilter] = useState<'all' | SponsoredAdTargetAudience>('all');
 
   // Form state
   const [companyName, setCompanyName] = useState('');
@@ -193,15 +204,23 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
   const [ctaLabel, setCtaLabel] = useState('WhatsApp Offer');
   const [ctaValue, setCtaValue] = useState('');
   const [targetCity, setTargetCity] = useState('All Pakistan');
+  const [targetAudience, setTargetAudience] = useState<SponsoredAdTargetAudience>('passenger');
+  const [cardShape, setCardShape] = useState<SponsoredAdCardShape>('standard');
   const [displayPlacement, setDisplayPlacement] = useState<SponsoredAdDisplayMode>('both');
   const [accentTone, setAccentTone] = useState<SponsoredAdAccentTone>('gold');
   const [durationDays, setDurationDays] = useState<number>(30);
   const [sortOrder, setSortOrder] = useState<number>(0);
 
-  const adsEnabled = uiControls.sponsoredAdsEnabled !== false;
-  const activeDisplayMode: SponsoredAdDisplayMode =
+  const passengerAdsEnabled = uiControls.sponsoredAdsEnabled !== false;
+  const passengerDisplayMode: SponsoredAdDisplayMode =
     uiControls.sponsoredAdsDisplayMode === 'landing' || uiControls.sponsoredAdsDisplayMode === 'both'
       ? uiControls.sponsoredAdsDisplayMode
+      : 'slider';
+
+  const partnerAdsEnabled = uiControls.partnerAdsEnabled !== false;
+  const partnerDisplayMode: SponsoredAdDisplayMode =
+    uiControls.partnerAdsDisplayMode === 'landing' || uiControls.partnerAdsDisplayMode === 'both'
+      ? uiControls.partnerAdsDisplayMode
       : 'slider';
 
   const loadAds = useCallback(async () => {
@@ -246,6 +265,17 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
   useEffect(() => {
     void loadAds();
   }, [loadAds]);
+
+  const filteredAds = useMemo(() => {
+    if (inventoryFilter === 'all') return ads;
+    return ads.filter((ad) => {
+      const aud: SponsoredAdTargetAudience =
+        ad.target_audience === 'partner' || ad.target_audience === 'both'
+          ? ad.target_audience
+          : 'passenger';
+      return aud === inventoryFilter;
+    });
+  }, [ads, inventoryFilter]);
 
   // Strict Requirement Gate (all 6 must pass before publishing)
   const requirementChecks = useMemo(() => {
@@ -349,7 +379,7 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
     }
   };
 
-  const resetForm = () => {
+  const resetForm = (preserveAudience?: SponsoredAdTargetAudience) => {
     setEditingAdId(null);
     setCompanyName('');
     setHeadline('');
@@ -359,6 +389,8 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
     setCtaLabel('WhatsApp Offer');
     setCtaValue('');
     setTargetCity('All Pakistan');
+    setTargetAudience(preserveAudience || 'passenger');
+    setCardShape('standard');
     setDisplayPlacement('both');
     setAccentTone('gold');
     setDurationDays(30);
@@ -408,6 +440,8 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
         ctaType,
         ctaValue: ctaType === 'url' ? ctaValue.trim() : normalizeWhatsAppDigits(ctaValue),
         targetCity: targetCity.trim() || 'All Pakistan',
+        targetAudience,
+        cardShape,
         displayPlacement,
         accentTone,
         durationDays: safeDays,
@@ -457,6 +491,8 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
         target_city: bodyPayload.targetCity,
         display_placement: bodyPayload.displayPlacement,
         accent_tone: bodyPayload.accentTone,
+        target_audience: bodyPayload.targetAudience,
+        card_shape: bodyPayload.cardShape,
         duration_days: safeDays,
         expires_at: existing?.expires_at || expiresAtIso,
         is_active: existing ? existing.is_active : 1,
@@ -483,9 +519,13 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
       toast.success(
         editingAdId
           ? tr(lang, 'Sponsored ad updated live!', 'اشتہار کامیابی سے اپڈیٹ ہو گیا!')
-          : tr(lang, 'Sponsored ad published live on Pro Lite!', 'اشتہار کامیابی سے پرو لائٹ پر لائیو ہو گیا!')
+          : targetAudience === 'partner'
+          ? tr(lang, 'Driver ad published live!', 'ڈرائیور اشتہار کامیابی سے لائیو ہو گیا!')
+          : targetAudience === 'both'
+          ? tr(lang, 'Ad published live for both apps!', 'اشتہار مسافر اور ڈرائیور دونوں کے لیے لائیو ہو گیا!')
+          : tr(lang, 'Ad published live on Passenger Pro Lite!', 'اشتہار مسافر پرو لائٹ پر لائیو ہو گیا!')
       );
-      resetForm();
+      resetForm(targetAudience);
       await loadAds();
       await onRefreshConfig?.();
     } finally {
@@ -558,6 +598,10 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
     setCtaLabel(ad.cta_label);
     setCtaValue(ad.cta_value);
     setTargetCity(ad.target_city || 'All Pakistan');
+    setTargetAudience(
+      ad.target_audience === 'partner' || ad.target_audience === 'both' ? ad.target_audience : 'passenger'
+    );
+    setCardShape(ad.card_shape === 'box' || ad.card_shape === 'tall' ? ad.card_shape : 'standard');
     setDisplayPlacement(ad.display_placement || 'both');
     setAccentTone(ad.accent_tone || 'gold');
     setDurationDays(Number(ad.duration_days) || 30);
@@ -568,114 +612,171 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
 
   const accentStyle = ACCENT_PREVIEW_STYLE[accentTone];
 
+  const getAudienceLabel = (aud?: SponsoredAdTargetAudience) => {
+    if (aud === 'partner') return tr(lang, 'Driver Only', 'صرف ڈرائیور');
+    if (aud === 'both') return tr(lang, 'Passenger & Driver', 'مسافر و ڈرائیور دونوں');
+    return tr(lang, 'Passenger Only', 'صرف مسافر');
+  };
+
+  const getShapeLabel = (shape?: SponsoredAdCardShape) => {
+    if (shape === 'box') return tr(lang, 'Box Card', 'ڈبہ کارڈ');
+    if (shape === 'tall') return tr(lang, 'Tall Card', 'لمبا کارڈ');
+    return tr(lang, 'Standard Banner', 'اسٹینڈرڈ کارڈ');
+  };
+
+  const previewImgHeightCls =
+    cardShape === 'tall' ? 'h-56' : cardShape === 'box' ? 'h-44' : 'h-28';
+
+  const modeOptions: Array<{
+    id: SponsoredAdDisplayMode;
+    icon: React.FC<{ className?: string }>;
+    labelEn: string;
+    labelUr: string;
+  }> = [
+    { id: 'slider', icon: SlidersHorizontal, labelEn: 'Slider', labelUr: 'سلائیڈر' },
+    { id: 'landing', icon: LayoutList, labelEn: 'Landing', labelUr: 'لینڈنگ' },
+    { id: 'both', icon: Megaphone, labelEn: 'Both', labelUr: 'دونوں' },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* 1. MASTER SWITCH & PRO LITE DISPLAY MODE CONTROLLER */}
+      {/* 1. SEPARATE PASSENGER vs DRIVER DISPLAY CONTROLLERS */}
       <div className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-[11px] font-bold uppercase tracking-widest text-amber-800 flex items-center gap-1.5">
-              <Megaphone className="w-3.5 h-3.5 text-ds-gold-deep" />
-              <span>{tr(lang, 'Super Admin Only · Sponsored Revenue System', 'صرف سپر ایڈمن کنٹرول · کمپنی اشتہارات')}</span>
-            </div>
-            <h1 className="font-display text-2xl font-bold text-ds-text">
-              {tr(lang, 'Create Ad · Passenger & Driver Display Control', 'اشتہار بنائیں · مسافر و ڈرائیور ڈسپلے کنٹرول')}
-            </h1>
-            <p className="text-xs text-zinc-600 max-w-2xl leading-relaxed">
-              {tr(
-                lang,
-                'Only the Super Admin can publish verified brand advertisements. Published ads appear on BOTH the Passenger Pro Lite screen and the Driver (Pro Partner) Home & Rides screens — sliding smoothly Right → Left, stacked down a Landing Feed, or both simultaneously.',
-                'صرف سپر ایڈمن تصدیق شدہ کمپنی اشتہارات لگا سکتا ہے۔ پبلش کیے گئے اشتہارات مسافر کے پرو لائٹ پیج اور ڈرائیور (پرو پارٹنر) کی ہوم و رائیڈز اسکرین دونوں پر نظر آتے ہیں — دائیں سے بائیں سلائیڈ ہوں، نیچے لینڈنگ فیڈ میں آئیں، یا دونوں ساتھ چلیں۔'
-              )}
-            </p>
+        <div className="space-y-1">
+          <div className="text-[11px] font-bold uppercase tracking-widest text-amber-800 flex items-center gap-1.5">
+            <Megaphone className="w-3.5 h-3.5 text-ds-gold-deep" />
+            <span>{tr(lang, 'Super Admin Only · Separate Audience Ad Controls', 'صرف سپر ایڈمن کنٹرول · مسافر اور ڈرائیور الگ نظام')}</span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              disabled={savingMode}
-              onClick={() => updateGlobalDisplaySettings({ sponsoredAdsEnabled: !adsEnabled })}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 ${
-                adsEnabled
-                  ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'border-zinc-300 bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
-              }`}
-            >
-              <span>
-                {adsEnabled
-                  ? tr(lang, 'Ads System: ON', 'اشتہارات سسٹم: آن')
-                  : tr(lang, 'Ads System: OFF', 'اشتہارات سسٹم: آف')}
-              </span>
-            </button>
-          </div>
+          <h1 className="font-display text-2xl font-bold text-ds-text">
+            {tr(lang, 'Sponsored Ads · Passenger & Driver Controls', 'اشتہارات کنٹرول · مسافر اور ڈرائیور الگ الگ')}
+          </h1>
+          <p className="text-xs text-zinc-600 max-w-3xl leading-relaxed">
+            {tr(
+              lang,
+              'Manage Passenger Pro Lite and Driver (Pro Partner) ads completely separately so offers never mismatch. You can toggle Driver Ads ON/OFF independently or choose who sees each ad below.',
+              'مسافر (پرو لائٹ) اور ڈرائیور (پرو پارٹنر) کے اشتہارات الگ الگ کنٹرول کریں تاکہ غلط آفر نہ جائے۔ آپ نیچے سے ڈرائیور اشتہارات کو بالکل الگ آن/آف اور سلائیڈر/لینڈنگ سیٹ کر سکتے ہیں۔'
+            )}
+          </p>
         </div>
 
-        {/* 3-Way Display Mode Buttons */}
-        <div className="grid sm:grid-cols-3 gap-3 pt-1">
-          {[
-            {
-              id: 'slider' as SponsoredAdDisplayMode,
-              icon: SlidersHorizontal,
-              titleEn: 'Sliding Carousel (Right → Left)',
-              titleUr: 'سلائیڈنگ موڈ (دائیں سے بائیں)',
-              descEn: 'Compact auto-sliding strip on Passenger Pro Lite & Driver Home; pauses cleanly on touch.',
-              descUr: 'مسافر پرو لائٹ اور ڈرائیور اسکرین پر خودکار دائیں سے بائیں چلنے والے کارڈز، ہاتھ لگانے پر رُک جائیں۔',
-            },
-            {
-              id: 'landing' as SponsoredAdDisplayMode,
-              icon: LayoutList,
-              titleEn: 'Landing Page Feed (Vertical)',
-              titleUr: 'لینڈنگ پیج فیڈ (اوپر سے نیچے)',
-              descEn: 'Full stacked company offer cards visible as passengers or drivers scroll down/up.',
-              descUr: 'مسافر اور ڈرائیور کے نیچے سکرول کرنے پر پورے لینڈنگ کارڈز کی صورت میں اشتہارات نظر آئیں۔',
-            },
-            {
-              id: 'both' as SponsoredAdDisplayMode,
-              icon: Megaphone,
-              titleEn: 'Both (Slider + Landing Feed)',
-              titleUr: 'دونوں ساتھ (سلائیڈر + لینڈنگ)',
-              descEn: 'Top sliding carousel strip plus detailed landing cards down the screen.',
-              descUr: 'اوپر چلتا ہوا سلائیڈر اور نیچے تفصیلی لینڈنگ اشتہارات دونوں دکھائیں۔',
-            },
-          ].map((modeOpt) => {
-            const Icon = modeOpt.icon;
-            const selected = activeDisplayMode === modeOpt.id;
-            return (
+        <div className="grid lg:grid-cols-2 gap-4">
+          {/* PASSENGER CONTROL PANEL */}
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/40 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Users className="w-4 h-4 text-[#B8860B] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-bold text-ds-text truncate">
+                    {tr(lang, 'Passenger App (Pro Lite)', 'مسافر ایپ (پرو لائٹ)')}
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {tr(lang, 'Shown to passengers only', 'صرف مسافر اشتہارات دکھیں گے')}
+                  </div>
+                </div>
+              </div>
               <button
-                key={modeOpt.id}
                 type="button"
                 disabled={savingMode}
-                onClick={() =>
-                  updateGlobalDisplaySettings({
-                    sponsoredAdsEnabled: true,
-                    sponsoredAdsDisplayMode: modeOpt.id,
-                  })
-                }
-                className={`text-start rounded-xl border p-3.5 transition-all cursor-pointer disabled:opacity-60 ${
-                  selected
-                    ? 'border-[#D4A017] bg-[#FFFDF5] ring-1 ring-[#D4A017]/50'
-                    : 'border-zinc-200 bg-white hover:border-zinc-300'
+                onClick={() => updateGlobalDisplaySettings({ sponsoredAdsEnabled: !passengerAdsEnabled })}
+                className={`px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
+                  passengerAdsEnabled
+                    ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 font-display text-sm font-bold text-ds-text">
-                    <Icon className={`w-4 h-4 ${selected ? 'text-[#B8860B]' : 'text-zinc-500'}`} />
-                    <span>{lang === 'ur' ? modeOpt.titleUr : modeOpt.titleEn}</span>
-                  </span>
-                  <span
-                    className={`text-[11px] font-bold ${
-                      selected ? 'text-[#9A6F00]' : 'text-zinc-400'
+                {passengerAdsEnabled
+                  ? tr(lang, 'Passenger Ads: ON', 'مسافر اشتہارات: آن')
+                  : tr(lang, 'Passenger Ads: OFF', 'مسافر اشتہارات: آف')}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {modeOptions.map((opt) => {
+                const Icon = opt.icon;
+                const active = passengerDisplayMode === opt.id;
+                return (
+                  <button
+                    key={`pax-${opt.id}`}
+                    type="button"
+                    disabled={savingMode}
+                    onClick={() =>
+                      updateGlobalDisplaySettings({
+                        sponsoredAdsEnabled: true,
+                        sponsoredAdsDisplayMode: opt.id,
+                      })
+                    }
+                    className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'border-[#D4A017] bg-[#FFFDF5] text-[#9A6F00]'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300'
                     }`}
                   >
-                    {selected ? tr(lang, 'Active', 'چالو') : tr(lang, 'Select', 'منتخب کریں')}
-                  </span>
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'ur' ? opt.labelUr : opt.labelEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* DRIVER / PARTNER CONTROL PANEL */}
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/40 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Car className="w-4 h-4 text-[#B8860B] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-bold text-ds-text truncate">
+                    {tr(lang, 'Driver App (Pro Partner)', 'ڈرائیور ایپ (پرو پارٹنر)')}
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {tr(lang, 'Shown to drivers only (independent)', 'صرف ڈرائیور اشتہارات کے لیے الگ کنٹرول')}
+                  </div>
                 </div>
-                <p className="text-[11.5px] text-zinc-600 mt-1.5 leading-snug">
-                  {lang === 'ur' ? modeOpt.descUr : modeOpt.descEn}
-                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingMode}
+                onClick={() => updateGlobalDisplaySettings({ partnerAdsEnabled: !partnerAdsEnabled })}
+                className={`px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
+                  partnerAdsEnabled
+                    ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
+                }`}
+              >
+                {partnerAdsEnabled
+                  ? tr(lang, 'Driver Ads: ON', 'ڈرائیور اشتہارات: آن')
+                  : tr(lang, 'Driver Ads: OFF', 'ڈرائیور اشتہارات: آف')}
               </button>
-            );
-          })}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {modeOptions.map((opt) => {
+                const Icon = opt.icon;
+                const active = partnerDisplayMode === opt.id;
+                return (
+                  <button
+                    key={`drv-${opt.id}`}
+                    type="button"
+                    disabled={savingMode}
+                    onClick={() =>
+                      updateGlobalDisplaySettings({
+                        partnerAdsEnabled: true,
+                        partnerAdsDisplayMode: opt.id,
+                      })
+                    }
+                    className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'border-[#D4A017] bg-[#FFFDF5] text-[#9A6F00]'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'ur' ? opt.labelUr : opt.labelEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -695,20 +796,136 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
               <p className="text-[11.5px] text-zinc-500">
                 {tr(
                   lang,
-                  'Publishing remains locked until every mandatory field below passes verification.',
-                  'جب تک نیچے دی گئی تمام 6 شرائط پوری نہ ہوں، اشتہار پبلش نہیں ہو سکے گا۔'
+                  'Choose exactly who sees this ad (Passenger, Driver, or Both) and pick the card shape.',
+                  'یہاں سے منتخب کریں کہ اشتہار صرف مسافر کو دکھے، صرف ڈرائیور کو، یا دونوں کو — اور کارڈ کی شکل چنیں۔'
                 )}
               </p>
             </div>
             {editingAdId && (
               <button
                 type="button"
-                onClick={resetForm}
-                className="px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                onClick={() => resetForm()}
+                className="px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {tr(lang, 'Cancel Edit', 'ترمیم ختم')}
               </button>
             )}
+          </div>
+
+          {/* TARGET AUDIENCE SEPARATION BUTTONS */}
+          <div className="space-y-1.5">
+            <span className="text-xs font-bold text-zinc-700 block">
+              {tr(lang, '1. Target Audience (Who Sees This Ad?) *', '1. یہ اشتہار کس کے لیے ہے؟ *')}
+            </span>
+            <div className="grid sm:grid-cols-3 gap-2">
+              {[
+                {
+                  id: 'passenger' as SponsoredAdTargetAudience,
+                  icon: Users,
+                  titleEn: 'Passenger Only',
+                  titleUr: 'صرف مسافر',
+                  subEn: 'Pro Lite Screen',
+                  subUr: 'صرف مسافر اسکرین',
+                },
+                {
+                  id: 'partner' as SponsoredAdTargetAudience,
+                  icon: Car,
+                  titleEn: 'Driver Only',
+                  titleUr: 'صرف ڈرائیور',
+                  subEn: 'Partner App Only',
+                  subUr: 'صرف ڈرائیور ایپ',
+                },
+                {
+                  id: 'both' as SponsoredAdTargetAudience,
+                  icon: Megaphone,
+                  titleEn: 'Both (Include All)',
+                  titleUr: 'دونوں (مسافر + ڈرائیور)',
+                  subEn: 'Both Apps',
+                  subUr: 'دونوں ایپس پر',
+                },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = targetAudience === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTargetAudience(opt.id)}
+                    className={`text-start rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#D4A017] bg-[#FFFDF5] ring-1 ring-[#D4A017]/50'
+                        : 'border-zinc-200 bg-white hover:border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-display text-xs font-bold text-ds-text">
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#B8860B]' : 'text-zinc-500'}`} />
+                      <span className="truncate">{lang === 'ur' ? opt.titleUr : opt.titleEn}</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                      {lang === 'ur' ? opt.subUr : opt.subEn}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* CARD SHAPE SELECTOR BUTTONS */}
+          <div className="space-y-1.5">
+            <span className="text-xs font-bold text-zinc-700 block">
+              {tr(lang, '2. Card Layout Shape *', '2. کارڈ کا سائز / ڈیزائن *')}
+            </span>
+            <div className="grid sm:grid-cols-3 gap-2">
+              {[
+                {
+                  id: 'standard' as SponsoredAdCardShape,
+                  icon: RectangleHorizontal,
+                  titleEn: 'Standard Card',
+                  titleUr: 'موجودہ / اسٹینڈرڈ',
+                  subEn: 'Sleek banner strip',
+                  subUr: 'موجودہ چوڑا بینر',
+                },
+                {
+                  id: 'box' as SponsoredAdCardShape,
+                  icon: Square,
+                  titleEn: 'Box Card',
+                  titleUr: 'ڈبہ / چوکور کارڈ',
+                  subEn: 'Compact square box',
+                  subUr: 'چوکور ڈبے والا انداز',
+                },
+                {
+                  id: 'tall' as SponsoredAdCardShape,
+                  icon: RectangleVertical,
+                  titleEn: 'Tall Card',
+                  titleUr: 'لمبا / بڑا کارڈ',
+                  subEn: 'Vertical full poster',
+                  subUr: 'اونچا تفصیلی کارڈ',
+                },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = cardShape === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCardShape(opt.id)}
+                    className={`text-start rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#D4A017] bg-[#FFFDF5] ring-1 ring-[#D4A017]/50'
+                        : 'border-zinc-200 bg-white hover:border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-display text-xs font-bold text-ds-text">
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#B8860B]' : 'text-zinc-500'}`} />
+                      <span className="truncate">{lang === 'ur' ? opt.titleUr : opt.titleEn}</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                      {lang === 'ur' ? opt.subUr : opt.subEn}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3.5">
@@ -721,7 +938,11 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                 maxLength={80}
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                placeholder={tr(lang, 'e.g. PakWheels Auto Care', 'مثال: پاک ویلز آٹو کیئر')}
+                placeholder={
+                  targetAudience === 'partner'
+                    ? tr(lang, 'e.g. Shell Lubricants / Tyre Shop', 'مثال: شیل آئل / ٹائر ورکشاپ')
+                    : tr(lang, 'e.g. PakWheels Auto Care', 'مثال: پاک ویلز آٹو کیئر')
+                }
                 className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm text-ds-text focus:outline-none focus:border-[#D4A017]"
               />
             </label>
@@ -735,7 +956,11 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                 maxLength={100}
                 value={headline}
                 onChange={(e) => setHeadline(e.target.value)}
-                placeholder={tr(lang, 'e.g. 25% OFF Car AC Service', 'مثال: کار اے سی سروس پر 25% رعایت')}
+                placeholder={
+                  targetAudience === 'partner'
+                    ? tr(lang, 'e.g. 20% OFF Engine Oil for Drivers', 'مثال: ڈرائیور حضرات کے لیے آئل چینج پر 20% رعایت')
+                    : tr(lang, 'e.g. 25% OFF Car AC Service', 'مثال: کار اے سی سروس پر 25% رعایت')
+                }
                 className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm text-ds-text focus:outline-none focus:border-[#D4A017]"
               />
             </label>
@@ -750,11 +975,19 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
               maxLength={240}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={tr(
-                lang,
-                'Exclusive PRO RIDER passenger offer across Islamabad & Rawalpindi...',
-                'پرو رائیڈر مسافروں کے لیے اسلام آباد اور راولپنڈی میں خصوصی رعایت...'
-              )}
+              placeholder={
+                targetAudience === 'partner'
+                  ? tr(
+                      lang,
+                      'Special driver discount on oil change, tuning, and tyre balancing...',
+                      'پرو رائیڈر ڈرائیورز کے لیے انجن آئل اور ٹیوننگ پر خصوصی رعایت...'
+                    )
+                  : tr(
+                      lang,
+                      'Exclusive PRO RIDER passenger offer across Islamabad & Rawalpindi...',
+                      'پرو رائیڈر مسافروں کے لیے اسلام آباد اور راولپنڈی میں خصوصی رعایت...'
+                    )
+              }
               className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm text-ds-text focus:outline-none focus:border-[#D4A017]"
             />
           </label>
@@ -766,7 +999,7 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                 <ImagePlus className="w-4 h-4 text-[#B8860B]" />
                 {tr(lang, 'Ad Banner Photo * (Auto-compressed)', 'اشتہار کی بینر تصویر *')}
               </span>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#11131A] text-[#F5D061] text-xs font-bold cursor-pointer hover:opacity-95">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#11131A] text-[#F5D061] text-xs font-bold cursor-pointer hover:opacity-95 whitespace-nowrap shrink-0">
                 <Upload className="w-3.5 h-3.5" />
                 <span>{tr(lang, 'Upload Image', 'تصویر اپلوڈ کریں')}</span>
                 <input
@@ -925,7 +1158,11 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                 : editingAdId
                 ? tr(lang, 'Update Sponsored Ad', 'اشتہار اپڈیٹ کریں')
                 : allRequirementsMet
-                ? tr(lang, 'Publish Ad Live on Pro Lite', 'اشتہار پرو لائٹ پر پبلش کریں')
+                ? targetAudience === 'partner'
+                  ? tr(lang, 'Publish Ad for Drivers Only', 'ڈرائیور ایپ پر اشتہار پبلش کریں')
+                  : targetAudience === 'both'
+                  ? tr(lang, 'Publish Ad for Passenger & Driver', 'مسافر اور ڈرائیور دونوں پر پبلش کریں')
+                  : tr(lang, 'Publish Ad for Passengers Only', 'مسافر ایپ پر اشتہار پبلش کریں')
                 : tr(
                     lang,
                     `Complete Requirements (${metCount}/${requirementChecks.length}) to Publish`,
@@ -967,11 +1204,20 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
           </div>
 
           <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-              {tr(lang, 'Live Passenger Pro Lite Preview', 'مسافر پرو لائٹ پری ویو')}
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-zinc-500">
+              <span className="uppercase tracking-wider">
+                {tr(lang, 'Live Card Preview', 'کارڈ کا لائیو نمونہ')}
+              </span>
+              <span className="text-zinc-700">
+                {getAudienceLabel(targetAudience)} · {getShapeLabel(cardShape)}
+              </span>
             </div>
 
-            <div className={`rounded-2xl border bg-white p-3 space-y-2.5 ${accentStyle.border}`}>
+            <div
+              className={`rounded-2xl border bg-white p-3 space-y-2.5 mx-auto ${accentStyle.border} ${
+                cardShape === 'box' ? 'max-w-[290px]' : cardShape === 'tall' ? 'max-w-[280px]' : ''
+              }`}
+            >
               <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold">
                 <span className={`uppercase tracking-wider truncate ${accentStyle.badge}`}>
                   {tr(lang, 'Sponsored', 'اسپانسرڈ')} · {companyName.trim() || tr(lang, 'Brand Name', 'کمپنی کا نام')}
@@ -979,7 +1225,9 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                 <span className="text-zinc-500 shrink-0">{targetCity}</span>
               </div>
 
-              <div className="w-full h-32 rounded-xl overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-800 to-amber-950/60 flex items-center justify-center">
+              <div
+                className={`w-full ${previewImgHeightCls} rounded-xl overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-800 to-amber-950/60 flex items-center justify-center`}
+              >
                 {imageUrl && !previewImgError ? (
                   <img
                     src={imageUrl}
@@ -1003,8 +1251,8 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                   {description.trim() ||
                     tr(
                       lang,
-                      'Offer description and special passenger discount details appear here.',
-                      'مسافروں کے لیے خصوصی آفر اور ڈسکاؤنٹ کی تفصیل یہاں نظر آئے گی۔'
+                      'Offer description and special discount details appear here.',
+                      'خصوصی آفر اور ڈسکاؤنٹ کی تفصیل یہاں نظر آئے گی۔'
                     )}
                 </p>
               </div>
@@ -1025,47 +1273,72 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
 
       {/* 3. PUBLISHED & SAVED ADS INVENTORY TABLE */}
       <div className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-bold text-ds-text">
-              {tr(lang, `Managed Sponsored Ads (${ads.length})`, `محفوظ شدہ اشتہارات (${ads.length})`)}
+              {tr(lang, `Managed Sponsored Ads (${filteredAds.length})`, `محفوظ شدہ اشتہارات (${filteredAds.length})`)}
             </h3>
             <p className="text-xs text-zinc-500">
               {tr(
                 lang,
-                'Pause, resume, edit placement, or remove campaigns across web and mobile.',
-                'یہاں سے آپ کسی بھی اشتہار کو آن/آف، ایڈٹ یا ڈیلیٹ کر سکتے ہیں۔'
+                'Filter between Passenger Only, Driver Only, and Shared ads; pause or edit any campaign.',
+                'یہاں سے مسافر، ڈرائیور یا دونوں کے اشتہارات الگ الگ دیکھیں اور آن/آف یا ایڈٹ کریں۔'
               )}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={loadingList}
-            onClick={() => void loadAds()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-bold text-zinc-700 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
-            <span>{tr(lang, 'Refresh', 'ری فریش')}</span>
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-lg">
+              {[
+                { id: 'all' as const, labelEn: 'All', labelUr: 'تمام' },
+                { id: 'passenger' as const, labelEn: 'Passenger', labelUr: 'مسافر' },
+                { id: 'partner' as const, labelEn: 'Driver', labelUr: 'ڈرائیور' },
+                { id: 'both' as const, labelEn: 'Both', labelUr: 'دونوں' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setInventoryFilter(f.id)}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                    inventoryFilter === f.id
+                      ? 'bg-white text-ds-text shadow-xs'
+                      : 'text-zinc-600 hover:text-ds-text'
+                  }`}
+                >
+                  {lang === 'ur' ? f.labelUr : f.labelEn}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={loadingList}
+              onClick={() => void loadAds()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-bold text-zinc-700 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+              <span>{tr(lang, 'Refresh', 'ری فریش')}</span>
+            </button>
+          </div>
         </div>
 
         {loadingList && ads.length === 0 ? (
           <div className="py-8 text-center text-xs text-zinc-500">
             {tr(lang, 'Loading campaigns...', 'اشتہارات لوڈ ہو رہے ہیں...')}
           </div>
-        ) : ads.length === 0 ? (
+        ) : filteredAds.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-200 py-8 px-4 text-center space-y-1.5">
             <Megaphone className="w-6 h-6 text-zinc-400 mx-auto" />
             <p className="text-xs font-bold text-zinc-700">
-              {tr(lang, 'No sponsored ads created yet.', 'ابھی کوئی اشتہار نہیں بنایا گیا۔')}
+              {tr(lang, 'No sponsored ads match this filter.', 'اس کیٹیگری میں ابھی کوئی اشتہار موجود نہیں۔')}
             </p>
             <p className="text-[11px] text-zinc-500">
-              {tr(lang, 'Use the Create Ad form above to publish your first partner offer.', 'پہلا اشتہار لگانے کے لیے اوپر والا فارم پُر کریں۔')}
+              {tr(lang, 'Use the Create Ad form above to publish an offer.', 'نیا اشتہار لگانے کے لیے اوپر والا فارم پُر کریں۔')}
             </p>
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-3.5">
-            {ads.map((ad) => {
+            {filteredAds.map((ad) => {
               const isBusy = busyAdId === ad.id;
               const isActive = Number(ad.is_active) !== 0;
               const expiresShort = ad.expires_at ? ad.expires_at.slice(0, 10) : '—';
@@ -1102,7 +1375,11 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                     </div>
                     <p className="text-[11.5px] text-zinc-600 line-clamp-1">{ad.description}</p>
 
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-zinc-600 tabular-nums pt-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-zinc-600 tabular-nums pt-0.5">
+                      <span className="text-zinc-800">{getAudienceLabel(ad.target_audience)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{getShapeLabel(ad.card_shape)}</span>
+                      <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
                         <Eye className="w-3 h-3 text-zinc-400" />
                         {Number(ad.views_count || 0).toLocaleString()}
@@ -1111,13 +1388,7 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                         <MousePointerClick className="w-3 h-3 text-zinc-400" />
                         {Number(ad.clicks_count || 0).toLocaleString()}
                       </span>
-                      <span>
-                        {ad.display_placement === 'both'
-                          ? tr(lang, 'Slider + Landing', 'دونوں')
-                          : ad.display_placement === 'landing'
-                          ? tr(lang, 'Landing', 'لینڈنگ')
-                          : tr(lang, 'Slider', 'سلائیڈر')}
-                      </span>
+                      <span aria-hidden="true">·</span>
                       <span>Exp {expiresShort}</span>
                     </div>
 

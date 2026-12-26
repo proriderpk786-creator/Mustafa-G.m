@@ -1165,8 +1165,8 @@ export function registerAppRoutes(app: Express) {
       sponsoredAds: db
         .prepare(
           `SELECT id, company_name, headline, description, image_url, cta_label, cta_type, cta_value,
-                  target_city, display_placement, accent_tone, duration_days, expires_at,
-                  is_active, sort_order, views_count, clicks_count, created_at, updated_at
+                  target_city, display_placement, accent_tone, target_audience, card_shape,
+                  duration_days, expires_at, is_active, sort_order, views_count, clicks_count, created_at, updated_at
            FROM sponsored_ads
            WHERE is_active = 1 AND datetime(expires_at) > datetime('now')
            ORDER BY sort_order ASC, created_at DESC
@@ -1184,8 +1184,8 @@ export function registerAppRoutes(app: Express) {
     const ads = db
       .prepare(
         `SELECT id, company_name, headline, description, image_url, cta_label, cta_type, cta_value,
-                target_city, display_placement, accent_tone, duration_days, expires_at,
-                is_active, sort_order, views_count, clicks_count, created_at, updated_at
+                target_city, display_placement, accent_tone, target_audience, card_shape,
+                duration_days, expires_at, is_active, sort_order, views_count, clicks_count, created_at, updated_at
          FROM sponsored_ads
          WHERE is_active = 1 AND datetime(expires_at) > datetime('now')
          ORDER BY sort_order ASC, created_at DESC

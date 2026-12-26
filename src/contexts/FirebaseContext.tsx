@@ -338,6 +338,14 @@ function mapFirestoreAdDoc(docId: string, data: Record<string, any>): SponsoredA
       data.accentTone === 'emerald' || data.accentTone === 'blue' || data.accentTone === 'obsidian'
         ? data.accentTone
         : 'gold',
+    target_audience:
+      data.targetAudience === 'partner' || data.targetAudience === 'both'
+        ? data.targetAudience
+        : 'passenger',
+    card_shape:
+      data.cardShape === 'box' || data.cardShape === 'tall'
+        ? data.cardShape
+        : 'standard',
     duration_days: Number(data.durationDays) || 30,
     expires_at: String(data.expiresAt || ''),
     is_active: data.isActive === false ? 0 : 1,
@@ -4962,6 +4970,14 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ad.accent_tone === 'emerald' || ad.accent_tone === 'blue' || ad.accent_tone === 'obsidian'
               ? ad.accent_tone
               : 'gold',
+          targetAudience:
+            ad.target_audience === 'partner' || ad.target_audience === 'both'
+              ? ad.target_audience
+              : 'passenger',
+          cardShape:
+            ad.card_shape === 'box' || ad.card_shape === 'tall'
+              ? ad.card_shape
+              : 'standard',
           durationDays: Math.min(365, Math.max(1, Math.round(Number(ad.duration_days) || 30))),
           expiresAt: String(ad.expires_at || '').slice(0, 40),
           isActive: Number(ad.is_active) !== 0,

@@ -46,6 +46,8 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   autoVerifyCompletePartnerDocs: true,
   sponsoredAdsEnabled: true,
   sponsoredAdsDisplayMode: 'slider',
+  partnerAdsEnabled: true,
+  partnerAdsDisplayMode: 'slider',
   disabledFleetIdsCsv: 'fleet-sedan,fleet-suv,fleet-luxury',
   monthlyPickDropMinLocks: {
     economy: 15000,

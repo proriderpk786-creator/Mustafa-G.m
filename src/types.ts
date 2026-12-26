@@ -341,6 +341,8 @@ export interface UiControlsConfig {
   autoVerifyCompletePartnerDocs?: boolean;
   sponsoredAdsEnabled?: boolean;
   sponsoredAdsDisplayMode?: SponsoredAdDisplayMode;
+  partnerAdsEnabled?: boolean;
+  partnerAdsDisplayMode?: SponsoredAdDisplayMode;
   disabledFleetIdsCsv?: string;
   monthlyPickDropMinLocks?: Record<string, number>;
   instantCommissionEnabled?: boolean;
@@ -356,6 +358,8 @@ export interface UiControlsConfig {
 export type SponsoredAdDisplayMode = 'slider' | 'landing' | 'both';
 export type SponsoredAdCtaType = 'whatsapp' | 'phone' | 'url';
 export type SponsoredAdAccentTone = 'gold' | 'emerald' | 'blue' | 'obsidian';
+export type SponsoredAdTargetAudience = 'passenger' | 'partner' | 'both';
+export type SponsoredAdCardShape = 'standard' | 'box' | 'tall';
 
 export interface SponsoredAd {
   id: string;
@@ -369,6 +373,8 @@ export interface SponsoredAd {
   target_city: string;
   display_placement: SponsoredAdDisplayMode;
   accent_tone: SponsoredAdAccentTone;
+  target_audience?: SponsoredAdTargetAudience;
+  card_shape?: SponsoredAdCardShape;
   duration_days: number;
   expires_at: string;
   is_active: number;

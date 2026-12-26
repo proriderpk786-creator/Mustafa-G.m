@@ -812,7 +812,7 @@
     },
     "SponsoredAd": {
       "title": "SponsoredAd",
-      "description": "Super Admin created sponsored partner advertisement for Pro Lite slider and landing feed.",
+      "description": "Super Admin created sponsored partner advertisement for Passenger Pro Lite and Driver Pro Partner apps with selectable card shapes.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
@@ -826,6 +826,8 @@
         "targetCity": { "type": "string", "minLength": 2, "maxLength": 60 },
         "displayPlacement": { "type": "string", "enum": ["slider", "landing", "both"] },
         "accentTone": { "type": "string", "enum": ["gold", "emerald", "blue", "obsidian"] },
+        "targetAudience": { "type": "string", "enum": ["passenger", "partner", "both"] },
+        "cardShape": { "type": "string", "enum": ["standard", "box", "tall"] },
         "durationDays": { "type": "number" },
         "expiresAt": { "type": "string", "maxLength": 40 },
         "isActive": { "type": "boolean" },

@@ -618,7 +618,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'companyName', 'headline', 'description', 'imageUrl',
           'ctaLabel', 'ctaType', 'ctaValue', 'targetCity', 'displayPlacement',
-          'accentTone', 'durationDays', 'expiresAt', 'isActive', 'sortOrder',
+          'accentTone', 'targetAudience', 'cardShape',
+          'durationDays', 'expiresAt', 'isActive', 'sortOrder',
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() <= 64 && data.id == expectedAdId
@@ -632,6 +633,8 @@ service cloud.firestore {
         && data.targetCity is string && data.targetCity.size() >= 2 && data.targetCity.size() <= 60
         && data.displayPlacement is string && data.displayPlacement in ['slider', 'landing', 'both']
         && data.accentTone is string && data.accentTone in ['gold', 'emerald', 'blue', 'obsidian']
+        && (!('targetAudience' in data) || (data.targetAudience is string && data.targetAudience in ['passenger', 'partner', 'both']))
+        && (!('cardShape' in data) || (data.cardShape is string && data.cardShape in ['standard', 'box', 'tall']))
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 365
         && data.expiresAt is string && data.expiresAt.size() >= 8 && data.expiresAt.size() <= 40
         && data.isActive is bool

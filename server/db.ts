@@ -606,6 +606,8 @@ export function initDatabase() {
       target_city TEXT NOT NULL DEFAULT 'All Pakistan',
       display_placement TEXT NOT NULL DEFAULT 'both' CHECK(display_placement IN ('slider', 'landing', 'both')),
       accent_tone TEXT NOT NULL DEFAULT 'gold' CHECK(accent_tone IN ('gold', 'emerald', 'blue', 'obsidian')),
+      target_audience TEXT NOT NULL DEFAULT 'passenger' CHECK(target_audience IN ('passenger', 'partner', 'both')),
+      card_shape TEXT NOT NULL DEFAULT 'standard' CHECK(card_shape IN ('standard', 'box', 'tall')),
       duration_days INTEGER NOT NULL DEFAULT 30,
       expires_at TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
@@ -728,6 +730,16 @@ export function initDatabase() {
   }
   for (const [col, sql] of dutyMigrations) {
     if (!dutyCols.has(col)) db.exec(sql);
+  }
+
+  const adCols = new Set(
+    (db.prepare(`PRAGMA table_info(sponsored_ads)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!adCols.has('target_audience')) {
+    db.exec(`ALTER TABLE sponsored_ads ADD COLUMN target_audience TEXT NOT NULL DEFAULT 'passenger'`);
+  }
+  if (!adCols.has('card_shape')) {
+    db.exec(`ALTER TABLE sponsored_ads ADD COLUMN card_shape TEXT NOT NULL DEFAULT 'standard'`);
   }
 
   const profileCols = new Set(

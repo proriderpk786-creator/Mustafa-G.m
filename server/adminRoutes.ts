@@ -2658,6 +2658,8 @@ function logAdminAudit(
     const targetCity = String(body?.target_city ?? body?.targetCity ?? 'All Pakistan').trim().slice(0, 60) || 'All Pakistan';
     const placementRaw = String(body?.display_placement ?? body?.displayPlacement ?? 'both').trim().toLowerCase();
     const toneRaw = String(body?.accent_tone ?? body?.accentTone ?? 'gold').trim().toLowerCase();
+    const audienceRaw = String(body?.target_audience ?? body?.targetAudience ?? 'passenger').trim().toLowerCase();
+    const shapeRaw = String(body?.card_shape ?? body?.cardShape ?? 'standard').trim().toLowerCase();
     const durationDays = Math.max(1, Math.min(365, Math.round(Number(body?.duration_days ?? body?.durationDays ?? 30) || 30)));
     const sortOrder = Math.max(0, Math.min(10000, Math.round(Number(body?.sort_order ?? body?.sortOrder ?? 100) || 100)));
     const isActive = body?.is_active === 0 || body?.isActive === false ? 0 : 1;
@@ -2695,6 +2697,14 @@ function logAdminAudit(
       | 'emerald'
       | 'blue'
       | 'obsidian';
+    const targetAudience = (['passenger', 'partner', 'both'].includes(audienceRaw) ? audienceRaw : 'passenger') as
+      | 'passenger'
+      | 'partner'
+      | 'both';
+    const cardShape = (['standard', 'box', 'tall'].includes(shapeRaw) ? shapeRaw : 'standard') as
+      | 'standard'
+      | 'box'
+      | 'tall';
 
     return {
       errors,
@@ -2709,6 +2719,8 @@ function logAdminAudit(
         target_city: targetCity,
         display_placement: displayPlacement,
         accent_tone: accentTone,
+        target_audience: targetAudience,
+        card_shape: cardShape,
         duration_days: durationDays,
         sort_order: sortOrder,
         is_active: isActive,
@@ -2741,9 +2753,9 @@ function logAdminAudit(
     db.prepare(
       `INSERT INTO sponsored_ads (
         id, company_name, headline, description, image_url, cta_label, cta_type, cta_value,
-        target_city, display_placement, accent_tone, duration_days, expires_at,
-        is_active, sort_order, views_count, clicks_count, created_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, datetime('now'), datetime('now'))`
+        target_city, display_placement, accent_tone, target_audience, card_shape,
+        duration_days, expires_at, is_active, sort_order, views_count, clicks_count, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, datetime('now'), datetime('now'))`
     ).run(
       id,
       clean.company_name,
@@ -2756,6 +2768,8 @@ function logAdminAudit(
       clean.target_city,
       clean.display_placement,
       clean.accent_tone,
+      clean.target_audience,
+      clean.card_shape,
       clean.duration_days,
       expiresAt,
       clean.is_active,
@@ -2789,6 +2803,8 @@ function logAdminAudit(
       target_city: req.body?.target_city ?? req.body?.targetCity ?? existing.target_city,
       display_placement: req.body?.display_placement ?? req.body?.displayPlacement ?? existing.display_placement,
       accent_tone: req.body?.accent_tone ?? req.body?.accentTone ?? existing.accent_tone,
+      target_audience: req.body?.target_audience ?? req.body?.targetAudience ?? existing.target_audience ?? 'passenger',
+      card_shape: req.body?.card_shape ?? req.body?.cardShape ?? existing.card_shape ?? 'standard',
       duration_days: req.body?.duration_days ?? req.body?.durationDays ?? existing.duration_days,
       sort_order: req.body?.sort_order ?? req.body?.sortOrder ?? existing.sort_order,
       is_active: req.body?.is_active ?? req.body?.isActive ?? existing.is_active,
@@ -2809,8 +2825,8 @@ function logAdminAudit(
       `UPDATE sponsored_ads SET
         company_name = ?, headline = ?, description = ?, image_url = ?,
         cta_label = ?, cta_type = ?, cta_value = ?, target_city = ?,
-        display_placement = ?, accent_tone = ?, duration_days = ?, expires_at = ?,
-        is_active = ?, sort_order = ?, updated_at = datetime('now')
+        display_placement = ?, accent_tone = ?, target_audience = ?, card_shape = ?,
+        duration_days = ?, expires_at = ?, is_active = ?, sort_order = ?, updated_at = datetime('now')
        WHERE id = ?`
     ).run(
       clean.company_name,
@@ -2823,6 +2839,8 @@ function logAdminAudit(
       clean.target_city,
       clean.display_placement,
       clean.accent_tone,
+      clean.target_audience,
+      clean.card_shape,
       clean.duration_days,
       nextExpiresAt,
       clean.is_active,
