@@ -404,6 +404,7 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
   const [proLitePeekHintActive, setProLitePeekHintActive] = useState<boolean>(false);
   const proLiteUserInteractedRef = useRef<boolean>(false);
   const proLiteSheetDragYRef = useRef<number | null>(null);
+  const proLiteSheetDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const proLiteSheetDragActiveRef = useRef<boolean>(false);
   const proLiteBodyRef = useRef<HTMLDivElement | null>(null);
   const [proLiteDragPreviewPx, setProLiteDragPreviewPx] = useState<number>(0);
@@ -5453,8 +5454,10 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           const handleSheetTouchStart = (e: React.TouchEvent, fromBody = false) => {
             proLiteUserInteractedRef.current = true;
             setProLitePeekHintActive(false);
-            const y = e.touches[0]?.clientY ?? null;
+            const x = e.touches[0]?.clientX ?? 0;
+            const y = e.touches[0]?.clientY ?? 0;
             proLiteSheetDragYRef.current = y;
+            proLiteSheetDragStartRef.current = { x, y };
             if (!fromBody) {
               proLiteSheetDragActiveRef.current = true;
               return;
@@ -5465,15 +5468,26 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           };
 
           const handleSheetTouchMove = (e: React.TouchEvent, fromBody = false) => {
+            const start = proLiteSheetDragStartRef.current;
             const startY = proLiteSheetDragYRef.current;
-            if (startY === null) return;
+            if (!start || startY === null) return;
+            const curX = e.touches[0]?.clientX;
             const curY = e.touches[0]?.clientY;
-            if (typeof curY !== 'number') return;
+            if (typeof curX !== 'number' || typeof curY !== 'number') return;
+            const deltaX = curX - start.x;
             const deltaY = curY - startY;
+
+            // CRITICAL FIX: If horizontal movement is greater than vertical movement (e.g. swiping vehicle cards left/right),
+            // NEVER trigger vertical sheet dragging/collapsing!
+            if (Math.abs(deltaX) > Math.abs(deltaY) || Math.abs(deltaX) > 8) {
+              proLiteSheetDragActiveRef.current = false;
+              setProLiteDragPreviewPx(0);
+              return;
+            }
 
             if (fromBody && !proLiteSheetDragActiveRef.current) {
               const scrollTop = proLiteBodyRef.current?.scrollTop ?? 0;
-              if (scrollTop <= 2 && deltaY > 6) {
+              if (scrollTop <= 2 && deltaY > 12) {
                 proLiteSheetDragActiveRef.current = true;
                 proLiteSheetDragYRef.current = curY;
               }
@@ -5498,14 +5512,16 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             const startY = proLiteSheetDragYRef.current;
             const wasActive = proLiteSheetDragActiveRef.current;
             proLiteSheetDragYRef.current = null;
+            proLiteSheetDragStartRef.current = null;
             proLiteSheetDragActiveRef.current = false;
             setProLiteDragPreviewPx(0);
             if (startY === null || !wasActive) return;
             const endY = e.changedTouches[0]?.clientY ?? startY;
             const deltaY = endY - startY;
-            if (deltaY < -18) {
+            // Require deliberate vertical movement (> 35px) to change sheet state
+            if (deltaY < -35) {
               setProLiteSheetState((prev) => (prev === 'peek' ? 'compact' : 'expanded'));
-            } else if (deltaY > 18) {
+            } else if (deltaY > 35) {
               setProLiteSheetState((prev) => (prev === 'expanded' ? 'compact' : 'peek'));
             }
           };
