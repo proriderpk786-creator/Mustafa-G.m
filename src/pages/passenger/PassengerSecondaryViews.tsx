@@ -1360,8 +1360,8 @@ export const PassengerBookingsView: React.FC<{
 
               {/* Scrollable Content */}
               <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-4 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-                {/* Visual Seat Status & Route Sheet for Monthly / Route-Seat Bookings (Mockup 4 & 2-S1) */}
-                {(isMonthly || Boolean(parseRouteSeatTag(dbBooking.notes))) && (() => {
+                {/* Visual Seat Status & Route Sheet for Route-Seat Bookings */}
+                {Boolean(parseRouteSeatTag(dbBooking.notes)) && (() => {
                   const seatTag = parseRouteSeatTag(dbBooking.notes);
                   const matchedRt = seatTag?.routeId
                     ? driverRoutes.find((r) => r.id === seatTag.routeId) || null

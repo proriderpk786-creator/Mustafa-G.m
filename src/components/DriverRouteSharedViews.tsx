@@ -368,8 +368,8 @@ export const DriverRouteCard: React.FC<DriverRouteCardProps> = ({
     ? route.return_departure_time
     : route.end_arrival_time || '5:30 PM';
 
-  const pickupArea = formatFullReadableArea(route.start_address, tr(lang, 'Pick-up', 'پک اپ'));
-  const dropoffArea = formatFullReadableArea(route.end_address, tr(lang, 'Drop-off', 'ڈراپ آف'));
+  const pickupArea = extractShortAreaName(route.start_address, tr(lang, 'Pick-up', 'پک اپ'), lang);
+  const dropoffArea = extractShortAreaName(route.end_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang);
   const routeActiveDaysCount = [22, 26, 30].includes(Number(route.package_days))
     ? Number(route.package_days)
     : Array.isArray(route.schedule_days) && route.schedule_days.length >= 6

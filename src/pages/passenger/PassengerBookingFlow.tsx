@@ -120,6 +120,8 @@ import {
   buildBookingWhatsAppUrl,
   extractShortAreaName,
   extractValidGpsCoord,
+  formatShortcutDaysRange,
+  formatSimpleTimeRange,
   getGoogleMapsPinUrl,
   getGoogleMapsRouteUrl,
   getScheduledWindowInfo,
@@ -274,7 +276,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     boostAvailableRideFareInFirestore,
     submitAvailableRideRatingInFirestore,
   } = useFirebase();
-  const { isDark, passengerHomeStyle } = useTheme();
+  const { isDark, passengerHomeStyle, uiControls } = useTheme();
   const hasFixedTopHeader = passengerHomeStyle !== 'lite';
 
   // Initialize booking mode & service type (supports direct launch from home poster buttons & refresh restore)
@@ -567,7 +569,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [pendingScheduleConfirm, setPendingScheduleConfirm] = useState<{ viaWhatsApp: boolean } | null>(null);
   const [reviewPaymentDropdownOpen, setReviewPaymentDropdownOpen] = useState(false);
-  const [scheduleSubStep, setScheduleSubStep] = useState<ScheduleWizardSubStep>('time');
+  const [scheduleSubStep, setScheduleSubStep] = useState<ScheduleWizardSubStep>('days');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -578,6 +580,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
   const [cancellingTrackingId, setCancellingTrackingId] = useState<string | null>(null);
   const [homeResetNonce, setHomeResetNonce] = useState<number>(0);
   const [routeBrowserOpen, setRouteBrowserOpen] = useState(false);
+  const [routeBrowserInitialId, setRouteBrowserInitialId] = useState<string | null>(null);
   const [matchingRoutesCount, setMatchingRoutesCount] = useState<number | null>(null);
   const [checkingMatchingRoutes, setCheckingMatchingRoutes] = useState(false);
   const [selectedRouteSeatContext, setSelectedRouteSeatContext] = useState<{
@@ -601,6 +604,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       setViewActiveTripTab(false);
       setConfirmedBooking(null);
       setBookingMode('schedule');
+      setRouteBrowserInitialId(null);
       setRouteBrowserOpen(true);
     };
     window.addEventListener('pr:open-driver-routes', handleOpenRoutesEvent);
@@ -675,7 +679,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
     setSelectedRouteSeatContext(null);
     setShowReviewModal(false);
     setReviewPaymentDropdownOpen(false);
-    setScheduleSubStep('time');
+    setScheduleSubStep('days');
     setSubmitError(null);
     setPredictiveRoute(null);
     setDynamicPricing(null);
@@ -2860,7 +2864,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 setStartDate(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
               }
               if (passengersCount < 1) setPassengersCount(1);
-              setScheduleSubStep('time');
+              setScheduleSubStep('days');
               setCurrentStep(3);
               return;
             }
@@ -3108,6 +3112,9 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       setPickup(pt);
                       setResolvingAddress(null);
                     }
+                  }}
+                  onUserPick={() => {
+                    window.setTimeout(() => setCurrentStep(2), 260);
                   }}
                 />
               </div>
@@ -3497,7 +3504,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       );
                     }
                     if (passengersCount < 1) setPassengersCount(1);
-                    setScheduleSubStep('time');
+                    setScheduleSubStep('days');
                     setCurrentStep(3);
                   }
                 }}
@@ -4049,7 +4056,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                     if (bookingMode === 'go_now') {
                       setCurrentStep(2);
                     } else {
-                      setScheduleSubStep('days');
+                      setScheduleSubStep('trip_type');
                       setCurrentStep(3);
                     }
                   }}
@@ -4933,11 +4940,13 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#ECE4CE] dark:border-zinc-800">
                         {(
                           [
-                            { id: 'pick_and_drop', label: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ') },
-                            { id: 'ride_sharing', label: tr(lang, 'Ride Share', 'رائیڈ شیئر') },
-                            { id: 'fuel_sharing', label: tr(lang, 'Fuel Share', 'فیول شیئر') },
+                            { id: 'pick_and_drop', label: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ'), enabled: uiControls?.servicePickDropEnabled !== false },
+                            { id: 'ride_sharing', label: tr(lang, 'Ride Share', 'رائیڈ شیئر'), enabled: uiControls?.serviceRideSharingEnabled !== false },
+                            { id: 'fuel_sharing', label: tr(lang, 'Fuel Share', 'فیول شیئر'), enabled: uiControls?.serviceFuelSharingEnabled !== false },
                           ] as const
-                        ).map(({ id, label }) => {
+                        )
+                          .filter((s) => s.enabled)
+                          .map(({ id, label }) => {
                           const active = serviceType === id;
                           return (
                             <button
@@ -5100,7 +5109,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                         disabled={submitting}
                         onClick={() => {
                           setShowReviewModal(false);
-                          setScheduleSubStep('time');
+                          setScheduleSubStep('days');
                           setCurrentStep(3);
                         }}
                         className="pr-no-3d text-xs font-extrabold underline underline-offset-4 text-[#0D0D10] dark:text-zinc-200 hover:text-[#9A6E08] cursor-pointer"
@@ -5239,8 +5248,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           );
         }
 
-        if (liveConfirmed && !isGoNowBooking) {
-          const parsedSeatTag = parseRouteSeatTag(liveConfirmed.notes);
+        const parsedSeatTag = liveConfirmed ? parseRouteSeatTag(liveConfirmed.notes) : null;
+        if (liveConfirmed && !isGoNowBooking && parsedSeatTag) {
           const matchedRoute = parsedSeatTag?.routeId
             ? driverRoutes.find((r) => r.id === parsedSeatTag.routeId) || null
             : null;
@@ -5335,9 +5344,59 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           );
         }
 
+        const calcCoordDistKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+          const R = 6371;
+          const dLat = ((bLat - aLat) * Math.PI) / 180;
+          const dLng = ((bLng - aLng) * Math.PI) / 180;
+          const x =
+            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos((aLat * Math.PI) / 180) *
+              Math.cos((bLat * Math.PI) / 180) *
+              Math.sin(dLng / 2) *
+              Math.sin(dLng / 2);
+          return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+        };
+
+        const publishedPU = {
+          lat: Number(liveConfirmed?.pickup_lat ?? pickup?.lat ?? 33.6844),
+          lng: Number(liveConfirmed?.pickup_lng ?? pickup?.lng ?? 73.0479),
+        };
+        const publishedDO = {
+          lat: Number(liveConfirmed?.dropoff_lat ?? dropoff?.lat ?? 33.693),
+          lng: Number(liveConfirmed?.dropoff_lng ?? dropoff?.lng ?? 73.065),
+        };
+
+        const matchingDriverRoutes = !isGoNowBooking
+          ? driverRoutes
+              .filter((rt) => rt && rt.is_active !== false)
+              .map((rt) => {
+                const pts = [
+                  { lat: Number(rt.start_lat), lng: Number(rt.start_lng) },
+                  ...(rt.stops || []).map((s) => ({ lat: Number(s.lat), lng: Number(s.lng) })),
+                  { lat: Number(rt.end_lat), lng: Number(rt.end_lng) },
+                ].filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+                const bestPu =
+                  pts.length > 0
+                    ? Math.min(...pts.map((p) => calcCoordDistKm(publishedPU.lat, publishedPU.lng, p.lat, p.lng)))
+                    : 99;
+                const bestDo =
+                  pts.length > 0
+                    ? Math.min(...pts.map((p) => calcCoordDistKm(publishedDO.lat, publishedDO.lng, p.lat, p.lng)))
+                    : 99;
+                const isClose = bestPu <= 14 && bestDo <= 14;
+                return { route: rt, score: bestPu + bestDo, isClose };
+              })
+              .sort((a, b) => {
+                if (a.isClose !== b.isClose) return a.isClose ? -1 : 1;
+                return a.score - b.score;
+              })
+              .slice(0, 6)
+              .map((item) => item.route)
+          : [];
+
         return (
           <div
-            className={`max-w-lg w-full mx-auto px-3.5 pb-8 sm:px-6 sm:pb-6 ${
+            className={`max-w-lg w-full mx-auto px-3.5 pb-8 sm:px-6 sm:pb-6 space-y-4 ${
               hasFixedTopHeader ? 'pt-[4.85rem] sm:pt-[5rem]' : 'pt-4 sm:pt-6'
             }`}
           >
@@ -5346,7 +5405,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
               initial={{ opacity: 0, y: 16, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={BOOKING_CARD_SPRING}
-              className={`rounded-ds-3xl border p-4 sm:p-6 space-y-4 text-center transition-colors bg-ds-surface text-ds-text ${
+              className={`rounded-ds-3xl border p-4 sm:p-5 space-y-3.5 text-center transition-colors bg-ds-surface text-ds-text ${
                 isDark ? 'shadow-xl' : 'shadow-sm'
               } ${
                 liveStage === 'active'
@@ -5363,7 +5422,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   animate={{ opacity: 1, scale: 1, rotate: 0 }}
                   exit={{ opacity: 0, scale: 0.72, rotate: 10 }}
                   transition={BOOKING_CARD_SPRING}
-                  className={`w-12 h-12 rounded-full border-2 flex items-center justify-center mx-auto ${
+                  className={`w-11 h-11 rounded-full border-2 flex items-center justify-center mx-auto ${
                     liveStage === 'active'
                       ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400'
                       : liveStage === 'pending'
@@ -5372,11 +5431,11 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   }`}
                 >
                   {liveStage === 'active' ? (
-                    <CarFront className="w-6 h-6 stroke-[2.2]" />
+                    <CarFront className="w-5 h-5 stroke-[2.2]" />
                   ) : liveStage === 'pending' ? (
-                    <Clock className="w-6 h-6 stroke-[2.2]" />
+                    <Clock className="w-5 h-5 stroke-[2.2]" />
                   ) : (
-                    <CheckCircle2 className="w-6 h-6 stroke-[2.5]" />
+                    <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />
                   )}
                 </motion.div>
               </AnimatePresence>
@@ -5388,58 +5447,46 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.22 }}
-                  className="space-y-1.5"
+                  className="space-y-1"
                 >
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <AnimatedStatusBadge status={liveRawStatus} lang={lang} />
                     {liveStage === 'pending' && windowInfo.active && (
-                      <span className="px-2.5 py-0.5 rounded-full text-ds-micro font-bold bg-ds-gold/15 text-ds-gold-deep border border-ds-gold/40">
+                      <span className="text-ds-micro font-bold text-ds-gold-deep">
                         {windowInfo.label}
                       </span>
                     )}
                   </div>
                   <h2 className="font-display text-ds-lg sm:text-ds-xl font-extrabold text-ds-text">
                     {liveStage === 'pending'
-                      ? tr(lang, 'Queued in Rides — Searching Captains', 'رائیڈز میں شامل — کیپٹن تلاش جاری')
+                      ? tr(lang, 'Ride Published!', 'رائیڈ پبلش ہو گئی!')
                       : liveStage === 'active'
-                      ? tr(lang, 'Ride Confirmed — Active!', 'رائیڈ کنفرم ہو گئی — ایکٹیو!')
+                      ? tr(lang, 'Ride Confirmed!', 'رائیڈ کنفرم ہو گئی!')
                       : liveStage === 'cancelled'
                       ? tr(lang, 'Ride Cancelled', 'رائیڈ منسوخ ہو گئی')
-                      : tr(lang, 'Trip Safely Completed!', 'سفر مکمل ہو گیا!')}
+                      : tr(lang, 'Trip Completed!', 'سفر مکمل ہو گیا!')}
                   </h2>
-                  <p className="text-ds-xs mt-1 max-w-md mx-auto leading-relaxed text-ds-text-muted">
+                  <p className="text-ds-xs max-w-md mx-auto text-ds-text-muted">
                     {liveStage === 'pending'
                       ? tr(
                           lang,
-                          `Your ${trService(lang, liveConfirmed?.service_type || serviceType)} booking stays open in My Rides for ${monthlyExpiryHours} hours. As soon as a Captain accepts or sends a fare offer, just tap Confirm Captain in My Rides — your ride locks immediately and the 22/26-day schedule calendar opens for both of you.`,
-                          `آپ کی ${trService(lang, liveConfirmed?.service_type || serviceType)} بُکنگ ${monthlyExpiryHours} گھنٹے تک رائیڈز میں کھلی رہے گی۔ جونہی کوئی کیپٹن قبول کرے یا آفر بھیجے، آپ رائیڈز میں جا کر صرف "کیپٹن کنفرم کریں" پر کلک کریں — رائیڈ فوراً کنفرم ہو کر آپ دونوں کا کیلنڈر کھل جائے گا۔`
+                          'Captains can send offers, or check matching driver routes below.',
+                          'کیپٹن آپ کو آفر بھیجیں گے، یا نیچے ڈرائیور روٹس دیکھیں۔'
                         )
                       : liveStage === 'active'
                       ? tr(
                           lang,
-                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} is confirmed for your ride.` : 'A verified Pro Partner is confirmed for your ride.'} Open Active rides to view your schedule calendar or track live arrival.`,
-                          `${liveConfirmed?.partner_name ? `${liveConfirmed.partner_name} آپ کی رائیڈ کے لیے کنفرم ہو چکے ہیں۔` : 'تصدیق شدہ پرو پارٹنر آپ کی رائیڈ کے لیے کنفرم ہو چکا ہے۔'} کیلنڈر یا لائیو ٹریکنگ کے لیے ایکٹیو رائیڈز کھولیں۔`
+                          `${liveConfirmed?.partner_name || 'Your Captain'} is confirmed for this ride.`,
+                          `${liveConfirmed?.partner_name || 'آپ کے کیپٹن'} کی تصدیق ہو چکی ہے۔`
                         )
                       : liveStage === 'cancelled'
-                      ? tr(
-                          lang,
-                          'This ride request was cancelled cleanly. You can book a new ride anytime.',
-                          'یہ رائیڈ درخواست منسوخ کر دی گئی ہے۔ آپ کسی بھی وقت نئی رائیڈ بُک کر سکتے ہیں۔'
-                        )
-                      : tr(
-                          lang,
-                          'Your trip has been marked completed. You can view your invoice or rate your driver in Completed rides.',
-                          'آپ کا سفر مکمل ہو چکا ہے۔ آپ مکمل رائیڈز میں انوائس دیکھ سکتے ہیں یا ڈرائیور کو ریٹنگ دے سکتے ہیں۔'
-                        )}
+                      ? tr(lang, 'This ride was cancelled.', 'یہ رائیڈ منسوخ کر دی گئی۔')
+                      : tr(lang, 'Thank you for riding with us.', 'سفر مکمل ہو چکا ہے۔')}
                   </p>
                   {liveStage === 'pending' && applicantsCount > 0 && (
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-500 text-xs font-bold">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-500 text-xs font-bold">
                       <Users className="w-3.5 h-3.5" />
-                      {tr(
-                        lang,
-                        `${applicantsCount} Captain(s) Applied · Reviewing in Admin Panel`,
-                        `${applicantsCount} کیپٹن درخواست دے چکے · ایڈمن پینل جائزہ جاری`
-                      )}
+                      {tr(lang, `${applicantsCount} Offers`, `${applicantsCount} آفرز`)}
                     </div>
                   )}
                 </motion.div>
@@ -5645,6 +5692,119 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 </button>
               )}
             </motion.div>
+
+            {/* MATCHING PUBLISHED DRIVER ROUTE CARDS BELOW PUBLISHED RIDE */}
+            {!isGoNowBooking && matchingDriverRoutes.length > 0 && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <h3 className="font-display text-sm sm:text-base font-black text-ds-text">
+                    {tr(lang, 'Driver Routes on Your Way', 'آپ کے روٹ کے ڈرائیورز')}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRouteBrowserInitialId(null);
+                      setRouteBrowserOpen(true);
+                    }}
+                    className="text-xs font-extrabold text-ds-gold-deep dark:text-ds-gold-bright hover:underline cursor-pointer"
+                  >
+                    {tr(lang, 'View All', 'سب دیکھیں')}
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {matchingDriverRoutes.map((rt) => {
+                    const rtPickup = extractShortAreaName(rt.start_address, tr(lang, 'Pick-up', 'پک اپ'), lang);
+                    const rtDropoff = extractShortAreaName(rt.end_address, tr(lang, 'Drop-off', 'ڈراپ آف'), lang);
+                    const rtTime = formatSimpleTimeRange(
+                      rt.pickup_first_time || rt.leave_home_time || '8:30 AM',
+                      rt.is_round_trip && rt.return_departure_time ? rt.return_departure_time : rt.end_arrival_time,
+                      lang
+                    );
+                    const rtDays = formatShortcutDaysRange(rt.schedule_days, lang);
+                    const rtSeatsOpen = Math.max(
+                      0,
+                      (Array.isArray(rt.seats) ? rt.seats.filter((s) => s.status === 'available').length : Number(rt.available_seats_count ?? 1))
+                    );
+                    const rtFareText =
+                      Number(rt.per_passenger_fare_pkr || 0) > 0
+                        ? `Rs. ${Number(rt.per_passenger_fare_pkr).toLocaleString()}`
+                        : null;
+
+                    return (
+                      <div
+                        key={rt.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setRouteBrowserInitialId(rt.id);
+                          setRouteBrowserOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setRouteBrowserInitialId(rt.id);
+                            setRouteBrowserOpen(true);
+                          }
+                        }}
+                        className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] ${
+                          isDark
+                            ? 'bg-ds-obsidian-soft border-white/15 hover:border-ds-gold/60 text-white'
+                            : 'bg-white border-zinc-200 shadow-xs hover:border-ds-gold text-[#0D0D10]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                              <span className="font-display text-[15px] font-black truncate">{rtPickup}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                              <span className="font-display text-[15px] font-black truncate">{rtDropoff}</span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11.5px] font-bold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                            <span>{rtTime}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{rtDays}</span>
+                            {rtSeatsOpen > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-emerald-600 dark:text-emerald-400">
+                                  {tr(lang, `${rtSeatsOpen} seats`, `${rtSeatsOpen} سیٹیں`)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 flex flex-col items-end gap-1.5">
+                          {rtFareText && (
+                            <span className="font-mono text-sm font-black text-ds-gold-deep dark:text-ds-gold-bright tabular-nums">
+                              {rtFareText}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRouteBrowserInitialId(rt.id);
+                              setRouteBrowserOpen(true);
+                            }}
+                            className="pr-no-3d pr-no-recolor min-h-[38px] px-4 py-1.5 rounded-xl bg-[#0D0D10] text-[#F5D680] border border-[#DBA92F]/70 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>{tr(lang, 'Open', 'کھولیں')}</span>
+                            <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}
@@ -5808,7 +5968,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
       )}
       <PassengerRouteBrowserModal
         open={routeBrowserOpen}
-        onClose={() => setRouteBrowserOpen(false)}
+        onClose={() => {
+          setRouteBrowserOpen(false);
+          setRouteBrowserInitialId(null);
+        }}
         lang={lang}
         config={config}
         pickup={pickup}
@@ -5816,6 +5979,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         serviceType={serviceType}
         packageDays={selectedPackageDays}
         isRoundTrip={returnJourney}
+        initialRouteId={routeBrowserInitialId}
         onSelectSeatForStandardBooking={(selection: RouteSeatHandoffSelection) => {
           const rt = selection.route;
           const canonCat = normalizeFleetCategoryId(rt.vehicle_category_id, rt.vehicle_name);

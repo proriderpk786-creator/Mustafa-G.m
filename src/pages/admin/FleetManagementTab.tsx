@@ -1052,16 +1052,25 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             <div className="mt-5 pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
               <button
                 type="button"
+                role="switch"
+                aria-checked={f.is_active === 1}
                 onClick={() => handleToggleActive(f)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors ${
+                className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
                   f.is_active === 1
-                    ? 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                    : 'bg-zinc-100 border-zinc-300 text-zinc-600'
                 }`}
                 title={f.is_active === 1 ? tr(lang, 'Disable this category', 'یہ کیٹیگری بند کریں') : tr(lang, 'Enable this category', 'یہ کیٹیگری فعال کریں')}
               >
-                <Power className="w-3.5 h-3.5" />
-                {f.is_active === 1 ? tr(lang, 'Disable', 'بند کریں') : tr(lang, 'Enable', 'فعال کریں')}
+                <Power className={`w-3.5 h-3.5 ${f.is_active === 1 ? 'text-emerald-600' : 'text-zinc-400'}`} />
+                <span>{f.is_active === 1 ? tr(lang, 'ON · فعال', 'آن · فعال') : tr(lang, 'OFF · بند', 'آف · بند')}</span>
+                <span
+                  className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
+                    f.is_active === 1 ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
+                  }`}
+                >
+                  <span className="w-3.5 h-3.5 rounded-full bg-white block shadow-sm" />
+                </span>
               </button>
 
               <div className="flex items-center gap-1.5">

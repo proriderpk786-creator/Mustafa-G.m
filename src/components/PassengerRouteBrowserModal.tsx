@@ -37,6 +37,7 @@ interface PassengerRouteBrowserModalProps {
   serviceType: ServiceType;
   packageDays: number;
   isRoundTrip: boolean;
+  initialRouteId?: string | null;
   onSelectSeatForStandardBooking?: (selection: RouteSeatHandoffSelection) => void;
 }
 
@@ -138,6 +139,7 @@ export const PassengerRouteBrowserModal: React.FC<PassengerRouteBrowserModalProp
   serviceType,
   packageDays,
   isRoundTrip,
+  initialRouteId = null,
   onSelectSeatForStandardBooking,
 }) => {
   const { isDark } = useTheme();
@@ -176,10 +178,10 @@ export const PassengerRouteBrowserModal: React.FC<PassengerRouteBrowserModalProp
 
   useEffect(() => {
     if (!open) return;
-    setSelectedRouteId(null);
+    setSelectedRouteId(initialRouteId || null);
     setRouteViewScope(pickup && dropoff ? 'matched' : 'all');
     void loadMatchingRoutes();
-  }, [open, pickup, dropoff, loadMatchingRoutes]);
+  }, [open, initialRouteId, pickup, dropoff, loadMatchingRoutes]);
 
   useEffect(() => {
     if (!open) return;

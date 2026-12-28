@@ -56,6 +56,95 @@ if (canvasProto && !canvasProto.__prClearRectGuarded) {
   }
 }
 
+// Guard Leaflet's L.Map zoom/pan transition callbacks against firing after map.remove() deletes _mapPane
+const mapProto = (L.Map as unknown as { prototype?: Record<string, any> })?.prototype;
+if (mapProto && !mapProto.__prZoomTeardownGuarded) {
+  mapProto.__prZoomTeardownGuarded = true;
+
+  const origGetMapPanePos = mapProto._getMapPanePos;
+  if (typeof origGetMapPanePos === 'function') {
+    mapProto._getMapPanePos = function (this: any) {
+      if (!this._mapPane || !this._mapPane._leaflet_pos) {
+        return new L.Point(0, 0);
+      }
+      return origGetMapPanePos.call(this);
+    };
+  }
+
+  const origOnZoomTransitionEnd = mapProto._onZoomTransitionEnd;
+  if (typeof origOnZoomTransitionEnd === 'function') {
+    mapProto._onZoomTransitionEnd = function (this: any) {
+      if (
+        this.__prDestroyed ||
+        !this._animatingZoom ||
+        !this._mapPane ||
+        !this._container ||
+        !this._container._leaflet_id
+      ) {
+        this._animatingZoom = false;
+        return;
+      }
+      return origOnZoomTransitionEnd.call(this);
+    };
+  }
+
+  const origOnPanTransitionEnd = mapProto._onPanTransitionEnd;
+  if (typeof origOnPanTransitionEnd === 'function') {
+    mapProto._onPanTransitionEnd = function (this: any) {
+      if (this.__prDestroyed || !this._mapPane || !this._container) {
+        return;
+      }
+      return origOnPanTransitionEnd.call(this);
+    };
+  }
+
+  const origAnimateZoom = mapProto._animateZoom;
+  if (typeof origAnimateZoom === 'function') {
+    mapProto._animateZoom = function (this: any, ...args: any[]) {
+      if (
+        this.__prDestroyed ||
+        !this._mapPane ||
+        !this._container ||
+        !this._container._leaflet_id
+      ) {
+        this._animatingZoom = false;
+        return this;
+      }
+      return origAnimateZoom.apply(this, args);
+    };
+  }
+
+  const origMoveStart = mapProto._moveStart;
+  if (typeof origMoveStart === 'function') {
+    mapProto._moveStart = function (this: any, ...args: any[]) {
+      if (this.__prDestroyed || !this._mapPane || !this._container) {
+        return this;
+      }
+      return origMoveStart.apply(this, args);
+    };
+  }
+
+  const origMapRemove = mapProto.remove;
+  if (typeof origMapRemove === 'function') {
+    mapProto.remove = function (this: any) {
+      this.__prDestroyed = true;
+      this._animatingZoom = false;
+      try {
+        if (this._flyToFrame) {
+          L.Util.cancelAnimFrame(this._flyToFrame);
+          this._flyToFrame = null;
+        }
+        if (this._panAnim && typeof this._panAnim.stop === 'function') {
+          this._panAnim.stop();
+        }
+      } catch {
+        // ignore
+      }
+      return origMapRemove.call(this);
+    };
+  }
+}
+
 interface LeafletStreetMapProps {
   center?: [number, number];
   zoom?: number;
@@ -518,7 +607,8 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
         if (cinematicIntro && !searchingRadarPickup) {
           if (!centerPinMode) setGlidePinPhase('gliding');
           introTimer = window.setTimeout(() => {
-            if (!mapInstanceRef.current) return;
+            const activeMap = mapInstanceRef.current as any;
+            if (!activeMap || activeMap.__prDestroyed || !activeMap._mapPane) return;
             programmaticUntilRef.current = Date.now() + 980;
             syncedCenterRef.current = { lat: initialLat, lng: initialLng };
             map.flyTo([initialLat, initialLng], zoom, {
@@ -545,6 +635,7 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
       resizeObs = new ResizeObserver(() => {
         try {
+          if ((map as any).__prDestroyed || !(map as any)._mapPane) return;
           map.invalidateSize({ pan: false });
         } catch {
           // ignore
@@ -623,6 +714,11 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
       expressAreasLayerRef.current = null;
       appliedStyleKeyRef.current = null;
       try {
+        (map as any).__prDestroyed = true;
+        (map as any)._animatingZoom = false;
+        if (typeof (map as any).stop === 'function') {
+          (map as any).stop();
+        }
         const defaultRenderer = (map as any)?._renderer;
         if (defaultRenderer?._redrawRequest) {
           L.Util.cancelAnimFrame(defaultRenderer._redrawRequest);
@@ -924,7 +1020,8 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     map.setView([rLat, rLng], 14.5, { animate: true });
 
     const t1 = window.setTimeout(() => {
-      if (!mapInstanceRef.current) return;
+      const activeMap = mapInstanceRef.current as any;
+      if (!activeMap || activeMap.__prDestroyed || !activeMap._mapPane) return;
       programmaticUntilRef.current = Date.now() + 900;
       map.flyTo([rLat, rLng], 13.75, { animate: true, duration: 0.9 });
     }, 3200);
@@ -1572,7 +1669,8 @@ export const LeafletStreetMap: React.FC<LeafletStreetMapProps> = ({
     }
 
     const runAutoTrack = (force: boolean) => {
-      if (!mapInstanceRef.current || isDraggingRef.current) return;
+      const activeMap = mapInstanceRef.current as any;
+      if (!activeMap || activeMap.__prDestroyed || !activeMap._mapPane || isDraggingRef.current) return;
       if (!force && Date.now() < userInteractionPausedUntilRef.current) {
         return;
       }

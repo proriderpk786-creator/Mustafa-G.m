@@ -496,6 +496,9 @@ function toUrduInitial(word: string): string {
   return map[first] || first;
 }
 
+const NOISE_STREET_PREFIX_RE =
+  /^(house|h\.?\s*no|plot|flat|apt|apartment|shop|office|floor|street|st\.?|gali|lane|rd|road|block|blk|mohalla|village|union council|tehsil|district|گلی|مکان|پلاٹ|بلاک|سڑک)\b[\s#.:-]*[\da-z-]*$/i;
+
 function formatAreaShortcut(rawArea: string, lang: Language): string {
   let text = rawArea.replace(/\s+/g, ' ').trim();
   if (!text) return text;
@@ -503,52 +506,54 @@ function formatAreaShortcut(rawArea: string, lang: Language): string {
   // Compact parenthetical notes e.g. "F-7 Markaz (Jinnah Super)" -> "F-7 Markaz"
   text = text.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
 
-  // Extract phase suffix if present so shortcuts preserve e.g. "B. Town Ph 7"
+  // Extract phase suffix if present so landmarks keep e.g. "Bahria Town Ph 8"
   const phaseMatch = text.match(/\b(?:phase|ph|فیز)\s*[-#:]?\s*(\d+[a-z]?|[ivx]+)\b/i);
   const phaseSuffixEn = phaseMatch ? ` Ph ${phaseMatch[1].toUpperCase()}` : '';
   const phaseSuffixUr = phaseMatch ? ` ${phaseMatch[1].toUpperCase()}` : '';
 
   const lower = text.toLowerCase();
 
-  // Named Pakistani town & landmark shortcuts
-  if (/\bbahria\s*town\b|بحریہ\s*ٹاؤن/i.test(text)) {
-    const civic = /civic\s*center|سول|سفاری|safari|enclave|انکلیو/i.test(text);
-    if (civic && /enclave|انکلیو/i.test(text)) {
-      return lang === 'ur' ? 'بی انکلیو' : 'B. Enclave';
-    }
-    return lang === 'ur' ? `بی ٹاؤن${phaseSuffixUr}` : `B. Town${phaseSuffixEn}`;
-  }
+  // Prominent Pakistani landmarks & towns (clear recognizable names)
   if (/\bbahria\s*enclave\b|بحریہ\s*انکلیو/i.test(text)) {
-    return lang === 'ur' ? 'بی انکلیو' : 'B. Enclave';
+    return lang === 'ur' ? 'بحریہ انکلیو' : 'Bahria Enclave';
+  }
+  if (/\bbahria\s*town\b|بحریہ\s*ٹاؤن/i.test(text)) {
+    if (/civic\s*center/i.test(text)) {
+      return lang === 'ur' ? 'بحریہ سول سینٹر' : 'Bahria Civic Ctr';
+    }
+    if (/safari/i.test(text)) {
+      return lang === 'ur' ? 'بحریہ سفاری' : 'Bahria Safari';
+    }
+    return lang === 'ur' ? `بحریہ ٹاؤن${phaseSuffixUr}` : `Bahria Town${phaseSuffixEn}`;
   }
   if (/\bgh?[ao]u?ri\s*town\b|(?:غوری|گوری|گھوڑی|گھوری)\s*ٹا[ؤو]ن/i.test(text)) {
     return lang === 'ur' ? `غوری ٹاؤن${phaseSuffixUr}` : `Ghauri Town${phaseSuffixEn}`;
   }
   if (/\bgulberg\s*greens?\b|گلبرگ\s*گرینز/i.test(text)) {
-    return lang === 'ur' ? 'جی گرینز' : 'G. Greens';
+    return lang === 'ur' ? 'گلبرگ گرینز' : 'Gulberg Greens';
   }
   if (/\bjohar\s*town\b|جوہر\s*ٹاؤن/i.test(text)) {
-    return lang === 'ur' ? `جے ٹاؤن${phaseSuffixUr}` : `J. Town${phaseSuffixEn}`;
+    return lang === 'ur' ? `جوہر ٹاؤن${phaseSuffixUr}` : `Johar Town${phaseSuffixEn}`;
   }
   if (/\bmodel\s*town\b|ماڈل\s*ٹاؤن/i.test(text)) {
-    return lang === 'ur' ? 'ایم ٹاؤن' : 'M. Town';
+    return lang === 'ur' ? 'ماڈل ٹاؤن' : 'Model Town';
   }
   if (/\bsatellite\s*town\b|سیٹلائٹ\s*ٹاؤن/i.test(text)) {
-    return lang === 'ur' ? 'ایس ٹاؤن' : 'S. Town';
+    return lang === 'ur' ? 'سیٹلائٹ ٹاؤن' : 'Satellite Town';
   }
   if (/\bfaisal\s*town\b|فیصل\s*ٹاؤن/i.test(text)) {
-    return lang === 'ur' ? 'ایف ٹاؤن' : 'F. Town';
+    return lang === 'ur' ? 'فیصل ٹاؤن' : 'Faisal Town';
   }
   if (/\bkorang\s*town\b|کورنگ\s*ٹاؤن/i.test(text)) {
-    return lang === 'ur' ? 'کے ٹاؤن' : 'K. Town';
+    return lang === 'ur' ? 'کورنگ ٹاؤن' : 'Korang Town';
   }
   if (/\bchaklala\s*scheme\b|چکلالہ\s*اسکیم/i.test(text)) {
     const num = text.match(/\b(iii|ii|i|3|2|1)\b/i)?.[1]?.toUpperCase() || '';
     const numTxt = num ? ` ${num}` : '';
-    return lang === 'ur' ? `سی اسکیم${numTxt}` : `C. Scheme${numTxt}`;
+    return lang === 'ur' ? `چکلالہ اسکیم${numTxt}` : `Chaklala Scheme${numTxt}`;
   }
   if (/\bs[ao]a?wa?n\s*garden\b|سوان\s*گارڈن/i.test(text)) {
-    return lang === 'ur' ? 'ایس گارڈن' : 'S. Garden';
+    return lang === 'ur' ? 'سوان گارڈن' : 'Sawan Garden';
   }
   if (/\bt[-\s]?chowk\b|ٹی\s*چوک/i.test(text)) {
     return lang === 'ur' ? 'ٹی چوک' : 'T-Chowk';
@@ -577,14 +582,35 @@ function formatAreaShortcut(rawArea: string, lang: Language): string {
   if (/\bgiga\s*mall\b|گیگا\s*مال/i.test(text)) {
     return lang === 'ur' ? 'گیگا مال' : 'Giga Mall';
   }
+  if (/\bcommercial\s*market\b|کمرشل\s*مارکیٹ/i.test(text)) {
+    return lang === 'ur' ? 'کمرشل مارکیٹ' : 'Commercial Market';
+  }
+  if (/\bcommittee\s*chowk\b|کمیٹی\s*چوک/i.test(text)) {
+    return lang === 'ur' ? 'کمیٹی چوک' : 'Committee Chowk';
+  }
+  if (/\braja\s*baza+r\b|راجہ\s*بازار/i.test(text)) {
+    return lang === 'ur' ? 'راجہ بازار' : 'Raja Bazar';
+  }
+  if (/\bshamsabad\b|شمس\s*آباد/i.test(text)) {
+    return lang === 'ur' ? 'شمس آباد' : 'Shamsabad';
+  }
+  if (/\bmurree\s*road\b|مری\s*روڈ/i.test(text)) {
+    return lang === 'ur' ? 'مری روڈ' : 'Murree Road';
+  }
   if (/\bairport\b|ایئرپورٹ/i.test(text)) {
     return lang === 'ur' ? 'ایئرپورٹ' : 'Airport';
+  }
+  if (/\bpims\b|پمز/i.test(text)) {
+    return lang === 'ur' ? 'پمز ہسپتال' : 'PIMS';
   }
   if (/\bnust\b|نسٹ/i.test(text)) {
     return lang === 'ur' ? 'نسٹ' : 'NUST';
   }
   if (/\bcomsats\b|کامسیٹس/i.test(text)) {
     return lang === 'ur' ? 'کامسیٹس' : 'COMSATS';
+  }
+  if (/\brawat\b|روات/i.test(text)) {
+    return lang === 'ur' ? 'روات' : 'Rawat';
   }
 
   // Islamabad Sectors e.g. F-7 Markaz, G-11/3, I-8 Markaz
@@ -598,19 +624,6 @@ function formatAreaShortcut(rawArea: string, lang: Language): string {
     return `${rawCode}${hasMarkaz ? ' Markaz' : ''}`;
   }
 
-  // Generic "<Name> Town" shortcut: "Gulshan Town" -> "G. Town", "گلشن ٹاؤن" -> "جی ٹاؤن"
-  const enTownMatch = text.match(/^([A-Za-z]+)\s+Town\b(.*)$/i);
-  if (enTownMatch && lang === 'en') {
-    const initial = enTownMatch[1][0].toUpperCase();
-    const rest = enTownMatch[2].replace(/\bphase\b/gi, 'Ph').trim();
-    return `${initial}. Town${rest ? ` ${rest}` : ''}`.slice(0, 32);
-  }
-  const urTownMatch = text.match(/^([\u0600-\u06FF]+)\s+ٹاؤن(.*)$/);
-  if (urTownMatch && lang === 'ur') {
-    const initial = toUrduInitial(urTownMatch[1]);
-    return `${initial} ٹاؤن${phaseSuffixUr}`.slice(0, 32);
-  }
-
   // Fallback tidy formatting
   if (lang === 'en') {
     return text
@@ -620,7 +633,7 @@ function formatAreaShortcut(rawArea: string, lang: Language): string {
       .replace(/\bInterchange\b/gi, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 34);
+      .slice(0, 28);
   }
 
   return text
@@ -628,8 +641,11 @@ function formatAreaShortcut(rawArea: string, lang: Language): string {
     .replace(/\bSector\b/gi, 'سیکٹر')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 36);
+    .slice(0, 30);
 }
+
+const FAMOUS_LANDMARK_HINT_RE =
+  /\b(bahria|dha|blue\s*area|faizabad|zero\s*point|saddar|gulberg|ghauri|gauri|faisal\s*town|satellite\s*town|chaklala|johar\s*town|model\s*town|korang|sawan|pwd|giga\s*mall|centaurus|airport|nust|comsats|pims|commercial\s*market|committee\s*chowk|raja\s*baza+r|shamsabad|murree\s*road|rawat|t[-\s]?chowk|[defghi][-\s]?\d{1,2})\b|بحریہ|ڈی\s*ایچ\s*اے|بلیو\s*ایریا|فیض\s*آباد|صدر|سیٹلائٹ|چکلالہ|غوری|گلبرگ|ایئرپورٹ/i;
 
 export function extractShortAreaName(
   address?: string,
@@ -641,19 +657,38 @@ export function extractShortAreaName(
   const clean = pickSegmentForLanguage(raw, lang);
   const parts = clean
     .split(/[,،]/)
-    .map((p) => p.trim())
+    .map((p) => p.replace(/\b\d{4,6}\b/g, '').trim())
     .filter((p) => p && !CITY_COUNTRY_TAIL_RE.test(p));
 
-  if (parts.length === 0) {
+  // Scan the entire cleaned address first if a prominent Pakistani landmark / sector appears anywhere
+  if (FAMOUS_LANDMARK_HINT_RE.test(clean)) {
+    const landmarkPart = parts.find((p) => FAMOUS_LANDMARK_HINT_RE.test(p));
+    if (landmarkPart) {
+      const idx = parts.indexOf(landmarkPart);
+      const nextPart = idx >= 0 ? parts[idx + 1] : '';
+      const combined =
+        nextPart && /\b(phase|ph|civic|markaz|فیز|مرکز|\d+)\b/i.test(nextPart)
+          ? `${landmarkPart} ${nextPart}`
+          : landmarkPart;
+      return formatAreaShortcut(combined, lang) || fallback;
+    }
+    return formatAreaShortcut(clean, lang) || fallback;
+  }
+
+  // Filter out house/street/plot numbers so cards highlight area/locality name
+  const areaParts = parts.filter((p) => !NOISE_STREET_PREFIX_RE.test(p));
+  const pool = areaParts.length > 0 ? areaParts : parts;
+
+  if (pool.length === 0) {
     const firstPart = clean.split(/[,،]/)[0]?.trim() || clean;
     return formatAreaShortcut(firstPart, lang) || fallback;
   }
 
-  let candidate = parts[0];
-  if (parts.length >= 2 && GENERIC_SUB_UNIT_RE.test(parts[0])) {
-    candidate = `${parts[1]} ${parts[0]}`;
-  } else if (parts.length >= 2 && /\b(phase|ph|civic|markaz|فیز|مرکز)\b/i.test(parts[1])) {
-    candidate = `${parts[0]} ${parts[1]}`;
+  let candidate = pool[0];
+  if (pool.length >= 2 && GENERIC_SUB_UNIT_RE.test(pool[0])) {
+    candidate = `${pool[1]} ${pool[0]}`;
+  } else if (pool.length >= 2 && /\b(phase|ph|civic|markaz|فیز|مرکز)\b/i.test(pool[1])) {
+    candidate = `${pool[0]} ${pool[1]}`;
   }
 
   return formatAreaShortcut(candidate, lang) || fallback;

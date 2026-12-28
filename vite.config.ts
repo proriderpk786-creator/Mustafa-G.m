@@ -124,9 +124,11 @@ export default defineConfig(({mode}) => {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/react-dom/') || id.includes('/react/')) return 'react-vendor';
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'firebase-vendor';
+            if (id.includes('/maplibre-gl/')) return 'maplibre-vendor';
+            if (id.includes('/leaflet/')) return 'leaflet-vendor';
             if (id.includes('/@vis.gl/react-google-maps/')) return 'maps-vendor';
             if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'motion-vendor';
-            if (id.includes('/jspdf/')) return 'pdf-vendor';
+            if (id.includes('/jspdf/') || id.includes('/html2canvas/')) return 'pdf-vendor';
             return undefined;
           },
         },

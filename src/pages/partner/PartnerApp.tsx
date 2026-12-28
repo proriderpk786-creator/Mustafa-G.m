@@ -4158,18 +4158,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
   const hasRidesBellAlert = sharedRequestsCount > 0 || unseenApprovedRequestedCount > 0;
 
   const navItems: Array<{ id: PartnerTab; label: string; icon: any; badge?: number; alertRed?: boolean; hasBell?: boolean }> = [
-    { id: 'requests', label: lang === 'ur' ? 'ہوم' : 'Home', icon: Home, badge: instantRequestsCount || undefined },
-    { id: 'routes', label: lang === 'ur' ? 'میرا روٹ اور سیٹیں' : 'My Route & Seats', icon: RouteIcon },
+    { id: 'requests', label: tr(lang, 'Instant Rides', 'انسٹنٹ رائیڈز'), icon: Home, badge: instantRequestsCount || undefined },
+    { id: 'routes', label: tr(lang, 'My Route', 'میرا روٹ'), icon: RouteIcon },
     {
       id: 'trips',
-      label: tr(lang, 'Rides', 'رائیڈز'),
+      label: tr(lang, 'My Trips', 'مائی سواری / ٹرپس'),
       icon: Navigation,
       badge: tripsBadgeTotal || undefined,
       alertRed: unseenApprovedRequestedCount > 0,
       hasBell: hasRidesBellAlert,
     },
-    { id: 'earnings', label: t(lang, 'earnings'), icon: TrendingUp },
-    { id: 'wallet', label: t(lang, 'wallet'), icon: WalletIcon },
+    { id: 'earnings', label: tr(lang, 'My Earnings', 'مائی ارننگ'), icon: TrendingUp },
+    { id: 'wallet', label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
     { id: 'vehicle', label: t(lang, 'vehicle'), icon: Car },
     { id: 'documents', label: t(lang, 'documents'), icon: FileCheck },
     { id: 'notifications', label: t(lang, 'notifications'), icon: Bell, badge: unreadCount || undefined },
@@ -5191,18 +5191,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       >
         {(
           [
-            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Home', 'ہوم'), icon: Home, badge: instantRequestsCount || undefined },
+            { kind: 'tab', id: 'requests' as PartnerTab, label: tr(lang, 'Instant', 'انسٹنٹ'), icon: Home, badge: instantRequestsCount || undefined },
             {
               kind: 'tab',
               id: 'trips' as PartnerTab,
-              label: tr(lang, 'Rides', 'رائیڈز'),
+              label: tr(lang, 'My Trips', 'مائی سواری'),
               icon: Navigation,
               badge: tripsBadgeTotal || undefined,
               alertRed: unseenApprovedRequestedCount > 0,
               hasBell: hasRidesBellAlert,
             },
             { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
-            { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Wallet', 'والیٹ'), icon: WalletIcon },
+            { kind: 'tab', id: 'wallet' as PartnerTab, label: tr(lang, 'Earnings', 'مائی ارننگ'), icon: WalletIcon },
             { kind: 'tab', id: 'profile' as PartnerTab, label: tr(lang, 'Profile', 'پروفائل'), icon: UserIcon },
           ] as const
         ).map((item) => {

@@ -62,7 +62,8 @@ function applyUiControlsOverridesToConfig(cfg: PublicConfig): PublicConfig {
     driverRingDurationSec: ringDurationSec,
     fleet: Array.isArray(cfg.fleet)
       ? cfg.fleet.map((item) => {
-          const nextActive = disabledSet ? (disabledSet.has(item.id) ? 0 : 1) : item.is_active;
+          const isExplicitlyDisabled = disabledSet && disabledSet.has(item.id);
+          const nextActive = isExplicitlyDisabled ? 0 : (item.is_active !== undefined ? Number(item.is_active) : 1);
           if (!instantCommEnabled) {
             return { ...item, is_active: nextActive, commission_enabled: 0 };
           }

@@ -11,3 +11,12 @@ android
 *.log
 .env
 !.env.example
+https:
+backups
+*.db*
+*.log
+.DS_Store
+*.mp4
+*.m4v
+*.mov
+bun.lock

@@ -289,14 +289,14 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
       if (name) {
         return tr(
           l,
-          `Assalam-o-Alaikum ${name} Sahib! Welcome. How can I help you accept rides, publish routes, or manage your profile and documents today?`,
-          `السلام علیکم ${name} صاحب! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کر سکتی ہوں؟`
+          `Assalam-o-Alaikum ${name} Sahib! Welcome to PRO RIDER AI. I can help you with Instant Rides, My Trips (مائی سواری), My Earnings (مائی ارننگ), or publish routes!`,
+          `السلام علیکم ${name} صاحب! پرو رائیڈر اے آئی میں خوش آمدید۔ میں آپ کو انسٹنٹ رائیڈز، مائی سواری (ٹرپس)، مائی ارننگ (آمدنی) یا روٹس میں مدد کر سکتی ہوں!`
         );
       }
       return tr(
         l,
-        'Assalam-o-Alaikum Captain! Welcome. How can I help you accept rides, publish routes, or manage your profile and documents today?',
-        'السلام علیکم کیپٹن! خوش آمدید۔ سواری لینے، روٹ بنانے اور پروفائل یا ڈاکومنٹس میں آپ کی کیا مدد کر سکتی ہوں؟'
+        'Assalam-o-Alaikum Captain! Welcome to PRO RIDER AI. I can help you with Instant Rides, My Trips (مائی سواری), My Earnings (مائی ارننگ), or publish routes!',
+        'السلام علیکم کیپٹن! پرو رائیڈر اے آئی میں خوش آمدید۔ میں آپ کو انسٹنٹ رائیڈز، مائی سواری (ٹرپس)، مائی ارننگ (آمدنی) یا روٹس میں مدد کر سکتی ہوں!'
       );
     }
     if (persona === 'passenger') {

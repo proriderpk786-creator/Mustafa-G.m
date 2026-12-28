@@ -348,6 +348,9 @@ export interface UiControlsConfig {
   instantCommissionEnabled?: boolean;
   instantCommissionPct?: number;
   instantCommissionFleetMap?: Record<string, number>;
+  servicePickDropEnabled?: boolean;
+  serviceRideSharingEnabled?: boolean;
+  serviceFuelSharingEnabled?: boolean;
   easypaisaNumber?: string;
   jazzcashNumber?: string;
   bankName?: string;

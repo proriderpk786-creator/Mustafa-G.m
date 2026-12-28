@@ -396,6 +396,121 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
         )}
       </div>
 
+      {/* CORE SERVICES FEATURE TOGGLES CARD */}
+      <div className="rounded-3xl border border-zinc-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
+        <div>
+          <h2 className="font-display text-lg font-bold flex items-center gap-2 text-ds-text">
+            <Layers className="w-5 h-5 text-ds-gold-deep" />
+            {tr(lang, 'Core Services Feature Toggles', 'بنیادی سروسز کے فیچر ٹاگلس (آن/آف)')}
+          </h2>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            {tr(
+              lang,
+              'Enable or temporarily disable core travel modes platform-wide. When turned off, the service is hidden from passenger booking and partner dispatch.',
+              'پوری ایپ پر کسی بھی سروس کو عارضی طور پر بند یا آن کریں۔ بند کرنے پر وہ سروس پیسنجر اور ڈرائیور اسکرین سے چھپ جائے گی۔'
+            )}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Pick & Drop */}
+          <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
+            <div>
+              <p className="font-bold text-xs text-ds-text">
+                {tr(lang, 'Pick & Drop Service', 'پِک اینڈ ڈراپ سروس')}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {tr(lang, 'Monthly & Instant P&D', 'ماہانہ اور انسٹنٹ پِک اینڈ ڈراپ')}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draftControls.servicePickDropEnabled !== false}
+              onClick={() => updateField('servicePickDropEnabled', draftControls.servicePickDropEnabled === false)}
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
+                draftControls.servicePickDropEnabled !== false
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
+              }`}
+            >
+              <span>{draftControls.servicePickDropEnabled !== false ? 'ON · فعال' : 'OFF · بند'}</span>
+              <span
+                className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
+                  draftControls.servicePickDropEnabled !== false ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
+                }`}
+              >
+                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
+              </span>
+            </button>
+          </div>
+
+          {/* Ride Sharing */}
+          <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
+            <div>
+              <p className="font-bold text-xs text-ds-text">
+                {tr(lang, 'Ride Sharing Service', 'رائیڈ شیئرنگ سروس')}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {tr(lang, 'Shared Commuter Pooling', 'اشتراکی سفر اور پولنگ')}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draftControls.serviceRideSharingEnabled !== false}
+              onClick={() => updateField('serviceRideSharingEnabled', draftControls.serviceRideSharingEnabled === false)}
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
+                draftControls.serviceRideSharingEnabled !== false
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
+              }`}
+            >
+              <span>{draftControls.serviceRideSharingEnabled !== false ? 'ON · فعال' : 'OFF · بند'}</span>
+              <span
+                className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
+                  draftControls.serviceRideSharingEnabled !== false ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
+                }`}
+              >
+                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
+              </span>
+            </button>
+          </div>
+
+          {/* Fuel Sharing */}
+          <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
+            <div>
+              <p className="font-bold text-xs text-ds-text">
+                {tr(lang, 'Fuel Sharing Service', 'فیول شیئرنگ سروس')}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {tr(lang, 'Fuel Cost Split Travel', 'اخراجات کی تقسیم')}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draftControls.serviceFuelSharingEnabled !== false}
+              onClick={() => updateField('serviceFuelSharingEnabled', draftControls.serviceFuelSharingEnabled === false)}
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
+                draftControls.serviceFuelSharingEnabled !== false
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
+              }`}
+            >
+              <span>{draftControls.serviceFuelSharingEnabled !== false ? 'ON · فعال' : 'OFF · بند'}</span>
+              <span
+                className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
+                  draftControls.serviceFuelSharingEnabled !== false ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
+                }`}
+              >
+                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* PASSENGER HOME LAYOUT MODES (#1 CLASSIC / #2 EXPRESS MAP / #3 SIMPLE LITE) */}
       <div className="rounded-3xl border-2 border-ds-gold/45 bg-gradient-to-br from-amber-50/55 via-white to-white p-5 sm:p-6 space-y-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">

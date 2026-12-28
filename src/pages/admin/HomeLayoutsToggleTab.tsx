@@ -324,14 +324,21 @@ export const HomeLayoutsToggleTab: React.FC<HomeLayoutsToggleTabProps> = ({
                       aria-checked={isOn}
                       disabled={savingId !== null}
                       onClick={() => handleToggleLayout(style.id)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all shrink-0 cursor-pointer disabled:opacity-60 ${
                         isOn
-                          ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
-                          : 'bg-zinc-200 border-zinc-300 text-zinc-700 hover:bg-zinc-300'
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                          : 'bg-zinc-100 border-zinc-300 text-zinc-600'
                       }`}
                     >
-                      <Power className="w-3.5 h-3.5" />
-                      <span>{isOn ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}</span>
+                      <Power className={`w-3.5 h-3.5 ${isOn ? 'text-emerald-600' : 'text-zinc-400'}`} />
+                      <span>{isOn ? tr(lang, 'ON · فعال', 'آن · فعال') : tr(lang, 'OFF · بند', 'آف · بند')}</span>
+                      <span
+                        className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
+                          isOn ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
+                        }`}
+                      >
+                        <span className="w-3.5 h-3.5 rounded-full bg-white block shadow-sm" />
+                      </span>
                     </button>
                   </div>
 
@@ -523,14 +530,21 @@ export const HomeLayoutsToggleTab: React.FC<HomeLayoutsToggleTabProps> = ({
                       aria-checked={isOn}
                       disabled={savingId !== null}
                       onClick={() => handleToggleDriverLayout(style.id)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all shrink-0 cursor-pointer disabled:opacity-60 ${
                         isOn
-                          ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
-                          : 'bg-zinc-200 border-zinc-300 text-zinc-700 hover:bg-zinc-300'
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                          : 'bg-zinc-100 border-zinc-300 text-zinc-600'
                       }`}
                     >
-                      <Power className="w-3.5 h-3.5" />
-                      <span>{isOn ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}</span>
+                      <Power className={`w-3.5 h-3.5 ${isOn ? 'text-emerald-600' : 'text-zinc-400'}`} />
+                      <span>{isOn ? tr(lang, 'ON · فعال', 'آن · فعال') : tr(lang, 'OFF · بند', 'آف · بند')}</span>
+                      <span
+                        className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
+                          isOn ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
+                        }`}
+                      >
+                        <span className="w-3.5 h-3.5 rounded-full bg-white block shadow-sm" />
+                      </span>
                     </button>
                   </div>
 

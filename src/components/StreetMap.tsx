@@ -32,7 +32,9 @@ import {
 import { D3DemandLayer } from './D3DemandLayer';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LeafletStreetMap } from './LeafletStreetMap';
-import { MapLibre3DExpressMap } from './MapLibre3DExpressMap';
+const MapLibre3DExpressMap = React.lazy(() =>
+  import('./MapLibre3DExpressMap').then((mod) => ({ default: mod.MapLibre3DExpressMap }))
+);
 import type {
   DemandHotspot,
   DemandMapData,
@@ -2121,6 +2123,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 />
               }
             >
+              <React.Suspense fallback={null}>
               <MapLibre3DExpressMap
                 center={safeCenter}
                 zoom={zoom}
@@ -2158,6 +2161,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   }
                 }}
               />
+              </React.Suspense>
             </ErrorBoundary>
           ) : (
             <LeafletStreetMap

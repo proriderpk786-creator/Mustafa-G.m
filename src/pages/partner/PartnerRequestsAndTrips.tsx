@@ -2815,12 +2815,10 @@ export const PartnerRequestsView: React.FC<{
                   );
 
                   // =========================================================================
-                  // DRIVER MODE #3: EXPRESS PRO COCKPIT (Sculpted Obsidian-Gold Telemetry Card)
+                  // DRIVER MODE #3: EXPRESS PRO COCKPIT (Clean Low-Text Landmark Card)
                   // =========================================================================
                   if (isProExpress) {
                     const fareNum = Number(ride.proposed_fare_pkr || 0);
-                    const distNum = Math.max(1, Number(ride.distance_km || 1));
-                    const perKmYield = Math.round(fareNum / distNum);
                     return (
                       <div
                         role="button"
@@ -2832,118 +2830,55 @@ export const PartnerRequestsView: React.FC<{
                             setDetailsRequest(ride);
                           }
                         }}
-                        className={`pr-no-3d pr-pop-btn relative rounded-[1.75rem] p-3.5 sm:p-4 space-y-3 cursor-pointer select-none transition-all ${
+                        className={`pr-no-3d pr-pop-btn relative rounded-[1.5rem] p-3.5 sm:p-4 space-y-2.5 cursor-pointer select-none transition-all ${
                           isRouteSeatRequest
                             ? isDark
                               ? 'border-2 border-red-500 bg-gradient-to-b from-red-950/80 to-[#240B0E] text-red-50 shadow-[0_0_24px_rgba(239,68,68,0.38)] ring-1 ring-red-400/50'
                               : 'border-2 border-red-600 bg-red-50 text-red-950 shadow-[0_10px_26px_rgba(220,38,38,0.22)] ring-1 ring-red-500/40'
                             : isDark
-                            ? 'border-[1.5px] bg-gradient-to-b from-[#171A26] to-[#0D1018] border-[#D4A017]/50 text-white shadow-[0_14px_34px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/[0.04] hover:border-[#F4C430]'
-                            : 'border-[1.5px] bg-white border-[#D4A017]/55 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(13,27,42,0.14),0_2px_8px_-2px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.03] hover:border-[#F4C430]'
+                            ? 'border-[1.5px] bg-gradient-to-b from-[#171A26] to-[#0D1018] border-[#D4A017]/50 text-white shadow-[0_14px_34px_-12px_rgba(0,0,0,0.8)] hover:border-[#F4C430]'
+                            : 'border-[1.5px] bg-white border-[#D4A017]/55 text-[#0D0D10] shadow-xs hover:border-[#F4C430]'
                         }`}
                       >
                         {routeSeatAlertBanner}
-                        {/* Top Telemetry Strip: Category + Live Rs/km Profitability Yield + Seats */}
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="relative flex h-2.5 w-2.5 shrink-0">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#F4C430] opacity-75" />
-                              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#D4A017]" />
-                            </span>
-                            <span className="text-[11.5px] font-black tracking-tight truncate">
-                              {categoryTitle}
-                            </span>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                              isDark ? 'bg-white/10 text-zinc-200' : 'bg-zinc-100 text-zinc-700'
-                            }`}>
-                              {vehicleShort}
-                            </span>
-                          </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="pr-no-recolor px-2 py-0.5 rounded-full bg-[#0B0D14] border border-[#D4A017]/55 text-[#F5D266] font-mono text-[10px] font-black tabular-nums">
-                              Rs {perKmYield}/km
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                isFemale
-                                  ? 'bg-pink-500/15 text-pink-600 dark:text-pink-300'
-                                  : isDark
-                                  ? 'bg-blue-500/15 text-blue-300'
-                                  : 'bg-blue-50 text-blue-700'
-                              }`}
-                            >
-                              {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')} · {seatsNum}
-                            </span>
-                          </div>
+                        {/* Top Single Quiet Line */}
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                          <span className="truncate text-[#C49218] dark:text-[#F5D266]">
+                            {categoryTitle} · {seatsNum} {tr(lang, seatsNum > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+                          </span>
+                          <span className={isFemale ? 'text-pink-500 font-extrabold shrink-0' : 'text-blue-500 font-extrabold shrink-0'}>
+                            {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')}
+                          </span>
                         </div>
 
-                        {/* Vertical A -> B Route Track with Gold Connector */}
-                        <div className={`rounded-2xl border p-3 space-y-1.5 ${
-                          isDark ? 'bg-white/[0.03] border-white/10' : 'bg-[#FAF8F3] border-[#EAE0C8]/90'
-                        }`}>
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="mt-0.5 w-5 h-5 rounded-full bg-emerald-500/15 border border-emerald-500/50 text-emerald-600 dark:text-emerald-400 text-[10px] font-black flex items-center justify-center shrink-0">
-                              A
-                            </span>
-                            <p dir="auto" className={`text-[13px] sm:text-[14px] font-extrabold leading-snug line-clamp-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                        {/* Pickup & Drop-off Landmarks */}
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                            <p dir="auto" className={`font-display text-[15px] font-black leading-snug truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                               {pickupShort}
                             </p>
                           </div>
-
-                          <div className="flex items-center gap-2 ps-[9px]">
-                            <span className="w-[1.5px] h-5 border-s-2 border-dashed border-[#D4A017]/75 shrink-0" />
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums ${
-                              isDark ? 'bg-white/8 text-[#F5D266]' : 'bg-white border border-[#E5D5AC] text-[#7A5706]'
-                            }`}>
-                              {ride.distance_km} {tr(lang, 'km', 'کلومیٹر')}
-                            </span>
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold truncate ${
-                              isDark ? 'bg-white/6 text-zinc-300' : 'bg-white border border-zinc-200 text-zinc-700'
-                            }`}>
-                              <Clock className="w-3 h-3 text-[#D4A017] shrink-0" />
-                              <span className="truncate">{simpleTimeDisplay}</span>
-                            </span>
-                          </div>
-
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="mt-0.5 w-5 h-5 rounded-full bg-[#D4A017]/20 border border-[#D4A017]/65 text-[#C49218] dark:text-[#F5D266] flex items-center justify-center shrink-0">
-                              <MapPin className="w-3 h-3" />
-                            </span>
-                            <p dir="auto" className={`text-[13px] sm:text-[14px] font-extrabold leading-snug line-clamp-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full bg-[#D4A017] shrink-0" />
+                            <p dir="auto" className={`font-display text-[15px] font-black leading-snug truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                               {dropoffShort}
                             </p>
+                            <span className="ms-auto text-[11px] font-mono font-bold text-zinc-400 tabular-nums shrink-0">
+                              {ride.distance_km} km
+                            </span>
                           </div>
-
-                          {isMonthly && autoMatchByRideId.get(ride.id) && (() => {
-                            const rm = autoMatchByRideId.get(ride.id)!;
-                            return (
-                              <div className="pt-1 flex flex-wrap items-center gap-1.5">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black">
-                                  <Sparkles className="w-3 h-3 shrink-0" />
-                                  {formatMatchScoreBadgeText(rm, lang)}
-                                </span>
-                                <span className={`text-[10px] font-bold truncate ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
-                                  {rm.routeTitle}
-                                </span>
-                              </div>
-                            );
-                          })()}
                         </div>
 
-                        {/* Sculpted Obsidian-Gold Pro Fare & Action Dock */}
-                        <div className="pr-no-recolor rounded-[1.35rem] bg-[#0B0D14] border border-[#D4A017]/45 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        {/* Clean Bottom Row: Time/Days + Budget + Open Button */}
+                        <div className="pr-no-recolor rounded-2xl bg-[#0B0D14] border border-[#D4A017]/40 px-3.5 py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.12em] text-zinc-400">
-                              <span>{tr(lang, 'PRO FARE', 'پرو کرایہ')}</span>
-                              <span>·</span>
-                              <span className="truncate font-mono text-zinc-300">{shortcutDaysDisplay}</span>
-                            </div>
-                            <div className="font-display text-[18px] sm:text-xl font-black tracking-tight tabular-nums text-[#F5D266] leading-tight whitespace-nowrap">
+                            <div className="font-display text-[17px] sm:text-lg font-black tabular-nums text-[#F5D266] leading-tight">
                               Rs. {fareNum.toLocaleString()}
                             </div>
-                            <div className="text-[10px] font-mono text-zinc-400 truncate">
-                              {expiryLabel}
+                            <div className="text-[11px] font-semibold text-zinc-300 truncate tabular-nums">
+                              {simpleTimeDisplay} · {shortcutDaysDisplay}
                             </div>
                           </div>
 
@@ -2953,9 +2888,9 @@ export const PartnerRequestsView: React.FC<{
                               e.stopPropagation();
                               setDetailsRequest(ride);
                             }}
-                            className="pr-no-recolor pr-no-3d shrink-0 min-h-[42px] px-4 py-2 rounded-full bg-gradient-to-b from-[#F7D358] via-[#F4C430] to-[#D4A017] text-[#0B0D14] text-[12px] font-black inline-flex items-center justify-center gap-1.5 border border-[#B88912] border-b-[3px] border-b-[#926B09] shadow-[0_6px_18px_rgba(244,196,48,0.38),inset_0_1px_0_rgba(255,255,255,0.5)] active:translate-y-[1px] active:scale-[0.98] transition-all whitespace-nowrap"
+                            className="pr-no-recolor pr-no-3d shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-b from-[#F7D358] via-[#F4C430] to-[#D4A017] text-[#0B0D14] text-xs font-black inline-flex items-center justify-center gap-1 active:scale-[0.98] transition-all whitespace-nowrap"
                           >
-                            <span>{tr(lang, 'Inspect & Bid', 'تفصیل اور بولی')}</span>
+                            <span>{tr(lang, 'Open', 'کھولیں')}</span>
                             <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
                           </button>
                         </div>
@@ -2966,7 +2901,7 @@ export const PartnerRequestsView: React.FC<{
                   }
 
                   // =========================================================================
-                  // DRIVER MODE #2: LITE MODE (Airy, Ultra-Clean Minimal 3-Column Cards)
+                  // DRIVER MODE #2: LITE MODE (Airy, Ultra-Clean Minimal Card)
                   // =========================================================================
                   if (driverHomeStyle === 'lite') {
                     return (
@@ -2981,105 +2916,49 @@ export const PartnerRequestsView: React.FC<{
                           }
                         }}
                         style={!isDark && !isRouteSeatRequest ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                        className={`pr-no-3d pr-pop-btn relative rounded-[1.55rem] px-3.5 py-3.5 sm:px-4 sm:py-4 space-y-2.5 cursor-pointer select-none transition-all ${
+                        className={`pr-no-3d pr-pop-btn relative rounded-[1.45rem] p-3.5 sm:p-4 space-y-2.5 cursor-pointer select-none transition-all ${
                           isRouteSeatRequest
                             ? isDark
                               ? 'border-2 border-red-500 bg-red-950/70 text-red-50 shadow-[0_0_22px_rgba(239,68,68,0.35)] ring-1 ring-red-400/50'
                               : 'border-2 border-red-600 bg-red-50 text-red-950 shadow-[0_8px_22px_rgba(220,38,38,0.2)] ring-1 ring-red-500/40'
                             : isDark
-                            ? 'border-[1.5px] bg-[#141720] border-white/15 text-white shadow-[0_12px_28px_-10px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.04] hover:border-[#D4A017]/75'
-                            : 'border-[1.5px] bg-white border-zinc-200 text-[#0D0D10] shadow-[0_10px_24px_-10px_rgba(15,23,42,0.12),0_2px_6px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03] hover:border-[#D4A017]/75'
+                            ? 'border-[1.5px] bg-[#141720] border-white/15 text-white hover:border-[#D4A017]/75'
+                            : 'border-[1.5px] bg-white border-zinc-200 text-[#0D0D10] shadow-xs hover:border-[#D4A017]/75'
                         }`}
                       >
                         {routeSeatAlertBanner}
-                        {/* Airy Single-Line Subtle Meta Strip */}
-                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              style={{
-                                backgroundColor: isFemale
-                                  ? 'var(--pr-female-accent, #EC4899)'
-                                  : 'var(--pr-male-accent, #2563EB)',
-                              }}
-                              className="pr-no-recolor w-2 h-2 rounded-full shrink-0"
-                            />
-                            <span className={`font-bold truncate ${isDark ? 'text-zinc-200' : 'text-zinc-800'}`}>
-                              {categoryTitle} · {vehicleShort}
-                            </span>
-                          </div>
-                          <span className={`font-semibold tabular-nums shrink-0 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                            {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')} · {seatsNum} {tr(lang, seatsNum > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                          <span className={`truncate ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                            {categoryTitle} · {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')} · {seatsNum} {tr(lang, seatsNum > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+                          </span>
+                          <span className="font-mono font-bold text-zinc-400 tabular-nums shrink-0">
+                            {ride.distance_km} km
                           </span>
                         </div>
 
-                        {/* Clean Responsive Body (2-col on mobile + airy 3-col on sm+) */}
-                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(100px,auto)] sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(136px,auto)] items-stretch gap-2.5 sm:gap-3.5">
-                          {/* Col 1: Pickup -> Dotted Line + km -> Drop-off */}
-                          <div className="order-1 flex flex-col justify-center space-y-1 min-w-0">
-                            <div className="flex items-start gap-1.5 min-w-0">
-                              <span className="mt-1 w-2.5 h-2.5 rounded-full bg-[#0F8A6C] ring-2 ring-[#0F8A6C]/20 shrink-0" />
-                              <p dir="auto" className={`text-[12.5px] sm:text-[13.5px] font-bold leading-snug line-clamp-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-[#0F8A6C] shrink-0" />
+                              <p dir="auto" className={`font-display text-[15px] font-black truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                                 {pickupShort}
                               </p>
                             </div>
-                            <div className="flex items-center gap-1.5 ps-[4px]">
-                              <span className="w-[1.5px] h-4 border-s border-dashed border-[#0F8A6C]/70 shrink-0" />
-                              <span className={`text-[10px] font-semibold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                                {ride.distance_km} {tr(lang, 'km', 'کلومیٹر')}
-                              </span>
-                            </div>
-                            <div className="flex items-start gap-1.5 min-w-0">
-                              <MapPin className="w-3.5 h-3.5 text-[#0F8A6C] shrink-0 mt-0.5" />
-                              <p dir="auto" className={`text-[12.5px] sm:text-[13.5px] font-bold leading-snug line-clamp-2 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                              <p dir="auto" className={`font-display text-[15px] font-black truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                                 {dropoffShort}
                               </p>
                             </div>
-                          </div>
-
-                          {/* Col 2: Clean Time Pill + Days Chip + Expiry (Wraps gracefully below on narrow phones) */}
-                          <div className="order-3 col-span-2 sm:col-span-1 sm:order-2 sm:row-start-1 sm:col-start-2 flex flex-row flex-wrap sm:flex-col items-center sm:items-stretch sm:justify-center gap-1.5 min-w-0">
-                            <div
-                              className={`rounded-xl border px-2 py-1.5 flex items-center gap-1.5 min-w-0 ${
-                                isDark
-                                  ? 'bg-white/[0.04] border-white/10 text-zinc-100'
-                                  : 'bg-[#FAF9F6] border-zinc-200/80 text-zinc-800'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3 text-[#C49218] shrink-0" />
-                              <span className="text-[10.5px] sm:text-[11.5px] font-bold truncate">
-                                {simpleTimeDisplay}
-                              </span>
+                            <div className={`text-[11.5px] font-bold truncate tabular-nums pt-0.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                              {simpleTimeDisplay} · {shortcutDaysDisplay}
                             </div>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold max-w-full ${
-                                isDark
-                                  ? 'bg-white/10 text-zinc-100'
-                                  : 'bg-zinc-900 text-white'
-                              }`}
-                            >
-                              <CalendarDays className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{shortcutDaysDisplay}</span>
-                            </span>
-                            <span className={`text-[10px] font-mono font-semibold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                              {expiryLabel}
-                            </span>
                           </div>
 
-                          {/* Col 3: Soft Tinted Fare Tray + Crisp Open CTA */}
-                          <div
-                            className={`order-2 sm:order-3 sm:row-start-1 sm:col-start-3 rounded-2xl border p-2 sm:p-2.5 flex flex-col items-center justify-between gap-2 text-center ${
-                              isDark
-                                ? 'bg-white/[0.04] border-white/10'
-                                : 'bg-[#FAF6EC] border-[#EAE0C8]'
-                            }`}
-                          >
-                            <div className="space-y-0.5">
-                              <div className={`text-[9.5px] font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                                {tr(lang, 'Fare', 'کرایہ')}
-                              </div>
-                              <div className={`font-display text-[14px] sm:text-lg font-black tracking-tight tabular-nums leading-none whitespace-nowrap ${isDark ? 'text-[#F5D266]' : 'text-[#0D0D10]'}`}>
-                                Rs. {Number(ride.proposed_fare_pkr).toLocaleString()}
-                              </div>
+                          <div className="shrink-0 flex flex-col items-end gap-2">
+                            <div className={`font-display text-base sm:text-lg font-black tabular-nums whitespace-nowrap ${isDark ? 'text-[#F5D266]' : 'text-[#0D0D10]'}`}>
+                              Rs. {Number(ride.proposed_fare_pkr).toLocaleString()}
                             </div>
                             <button
                               type="button"
@@ -3087,10 +2966,8 @@ export const PartnerRequestsView: React.FC<{
                                 e.stopPropagation();
                                 setDetailsRequest(ride);
                               }}
-                              className={`pr-no-recolor pr-no-3d w-full min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1 active:scale-[0.97] transition-all whitespace-nowrap ${
-                                isDark
-                                  ? 'bg-[#F4C430] text-[#0D0D10]'
-                                  : 'bg-[#0D0D10] text-white'
+                              className={`pr-no-recolor pr-no-3d min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 active:scale-[0.97] transition-all whitespace-nowrap ${
+                                isDark ? 'bg-[#F4C430] text-[#0D0D10]' : 'bg-[#0D0D10] text-white'
                               }`}
                             >
                               <span>{tr(lang, 'Open', 'کھولیں')}</span>
@@ -3105,7 +2982,7 @@ export const PartnerRequestsView: React.FC<{
                   }
 
                   // =========================================================================
-                  // DRIVER MODE #1: GENERAL MODE (Flagship Split Card with Obsidian-Gold Fare Panel)
+                  // DRIVER MODE #1: GENERAL MODE (Clean Split Landmark Card)
                   // =========================================================================
                   return (
                     <div
@@ -3119,118 +2996,56 @@ export const PartnerRequestsView: React.FC<{
                         }
                       }}
                       style={!isDark && !isRouteSeatRequest ? { backgroundColor: 'var(--pr-surface, #FFFFFF)' } : undefined}
-                      className={`pr-no-3d pr-pop-btn relative rounded-[1.6rem] overflow-hidden cursor-pointer select-none transition-all ${
+                      className={`pr-no-3d pr-pop-btn relative rounded-[1.45rem] overflow-hidden cursor-pointer select-none transition-all ${
                         isRouteSeatRequest
                           ? isDark
                             ? 'border-2 border-red-500 bg-red-950/70 text-red-50 shadow-[0_0_24px_rgba(239,68,68,0.38)] ring-1 ring-red-400/50'
                             : 'border-2 border-red-600 bg-red-50 text-red-950 shadow-[0_10px_26px_rgba(220,38,38,0.22)] ring-1 ring-red-500/40'
                           : isDark
-                          ? 'border-[1.5px] bg-[#141722] border-white/15 text-white shadow-[0_14px_32px_-10px_rgba(0,0,0,0.7)] ring-1 ring-white/[0.04] hover:border-[#D4A017]/75'
-                          : 'border-[1.5px] bg-white border-zinc-200 text-[#0D0D10] shadow-[0_12px_28px_-10px_rgba(15,23,42,0.13),0_2px_8px_-2px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.03] hover:border-[#D4A017]/75'
+                          ? 'border-[1.5px] bg-[#141722] border-white/15 text-white hover:border-[#D4A017]/75'
+                          : 'border-[1.5px] bg-white border-zinc-200 text-[#0D0D10] shadow-xs hover:border-[#D4A017]/75'
                       }`}
                     >
                       {routeSeatAlertBanner && <div className="px-3 pt-2.5">{routeSeatAlertBanner}</div>}
                       <div className="flex items-stretch">
-                        {/* Left Main Details Section */}
-                        <div className="flex-1 min-w-0 p-3.5 sm:p-4 space-y-2.5">
-                          {/* Top Badges Strip */}
-                          <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wide border ${
-                                  isDark
-                                    ? 'bg-white/6 border-white/12 text-zinc-100'
-                                    : 'bg-[#F8F7F4] border-zinc-200 text-[#18181B]'
-                                }`}
-                              >
-                                {categoryTitle}
-                              </span>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-extrabold border border-[#E5C97B] bg-[#FDF6DE] dark:bg-amber-950/45 dark:border-amber-600/40 text-[#7A5706] dark:text-[#F4C430]">
-                                {vehicleShort}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                style={{
-                                  backgroundColor: isFemale
-                                    ? 'var(--pr-female-accent, #EC4899)'
-                                    : 'var(--pr-male-accent, #2563EB)',
-                                  color: '#FFFFFF',
-                                }}
-                                className="pr-no-recolor inline-flex items-center px-2 py-0.5 rounded-md text-[9.5px] font-black uppercase tracking-wide"
-                              >
-                                {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')}
-                              </span>
-                              <span className={`text-[10.5px] font-bold tabular-nums ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                                {tr(lang, `Seat: ${seatsNum}`, `سیٹ: ${seatsNum}`)}
-                              </span>
-                            </div>
+                        {/* Left Clean Landmarks + Schedule */}
+                        <div className="flex-1 min-w-0 p-3.5 sm:p-4 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                            <span className={`truncate ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                              {categoryTitle} · {seatsNum} {tr(lang, seatsNum > 1 ? 'Seats' : 'Seat', 'سیٹ')}
+                            </span>
+                            <span className={isFemale ? 'text-pink-500 font-extrabold shrink-0' : 'text-blue-600 font-extrabold shrink-0'}>
+                              {isFemale ? tr(lang, 'Female', 'فی میل') : tr(lang, 'Male', 'میل')}
+                            </span>
                           </div>
 
-                          {/* Pickup -> Dotted Line + km -> Drop-off */}
                           <div className="space-y-1">
-                            <div className="flex items-start gap-2 min-w-0">
-                              <span className="mt-1 w-3 h-3 rounded-full border-2 border-[#0F8A6C] flex items-center justify-center shrink-0">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#0F8A6C]" />
-                              </span>
-                              <p dir="auto" className={`text-[13px] sm:text-[14px] font-extrabold leading-snug line-clamp-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#0F8A6C] shrink-0" />
+                              <p dir="auto" className={`font-display text-[15px] font-black leading-snug truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                                 {pickupShort}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2 ps-[5px]">
-                              <span className="w-[1.5px] h-3.5 border-s border-dashed border-[#0F8A6C]/70 shrink-0" />
-                              <span className={`inline-flex items-center gap-1 text-[10.5px] font-semibold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                                <Route className="w-3 h-3 text-[#0F8A6C] shrink-0" />
-                                {ride.distance_km} {tr(lang, 'km', 'کلومیٹر')}
-                              </span>
-                            </div>
-                            <div className="flex items-start gap-2 min-w-0">
-                              <MapPin className="w-3.5 h-3.5 text-[#0F8A6C] fill-[#0F8A6C]/15 shrink-0 mt-0.5" />
-                              <p dir="auto" className={`text-[13px] sm:text-[14px] font-extrabold leading-snug line-clamp-1 ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
+                              <p dir="auto" className={`font-display text-[15px] font-black leading-snug truncate ${isDark ? 'text-white' : 'text-[#0D0D10]'}`}>
                                 {dropoffShort}
                               </p>
                             </div>
                           </div>
 
-                          {/* Compact Schedule & Expiry Row */}
-                          <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold ${
-                                isDark
-                                  ? 'bg-white/5 border-white/10 text-zinc-200'
-                                  : 'bg-[#FAF9F6] border-zinc-200 text-zinc-800'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3 text-[#C49218] shrink-0" />
-                              <span>{simpleTimeDisplay}</span>
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black ${
-                                isDark ? 'bg-white/12 text-white' : 'bg-[#0D0D10] text-white'
-                              }`}
-                            >
-                              <CalendarDays className="w-3 h-3 shrink-0" />
-                              <span>{shortcutDaysDisplay}</span>
-                            </span>
-                            <span className={`text-[10px] font-mono font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                              {expiryLabel}
-                            </span>
+                          <div className={`text-[11.5px] font-bold tabular-nums truncate ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
+                            {simpleTimeDisplay} · {shortcutDaysDisplay} · {ride.distance_km} km
                           </div>
                         </div>
 
-                        {/* Right Obsidian & Royal Gold Fare Panel (Signature General Mode Split) */}
-                        <div className="pr-no-recolor w-[104px] sm:w-[144px] shrink-0 bg-gradient-to-b from-[#1A1C24] via-[#12141B] to-[#0A0B0F] border-s border-[#D4A017]/35 px-2 sm:px-3.5 py-3 sm:py-3.5 flex flex-col items-center justify-between text-center gap-2">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-[#F4C430]/15 border border-[#F4C430]/35 text-[#F5D266] whitespace-nowrap">
-                            {alreadyApplied || myPendingOffer
-                              ? tr(lang, 'Offer Sent', 'آفر بھیجی')
-                              : tr(lang, 'Active', 'ایکٹو')}
-                          </span>
-
+                        {/* Right Obsidian & Royal Gold Budget + Open Panel */}
+                        <div className="pr-no-recolor w-[108px] sm:w-[136px] shrink-0 bg-gradient-to-b from-[#1A1C24] via-[#12141B] to-[#0A0B0F] border-s border-[#D4A017]/35 px-2.5 sm:px-3 py-3.5 flex flex-col items-center justify-between text-center gap-2">
                           <div className="space-y-0.5 max-w-full">
-                            <div className="text-[9.5px] font-bold uppercase tracking-wider text-zinc-400">
-                              {isMonthly ? tr(lang, 'Monthly', 'ماہانہ') : tr(lang, 'Offer', 'کرایہ')}
+                            <div className="text-[10px] font-bold text-zinc-400">
+                              {isMonthly ? tr(lang, 'Monthly', 'ماہانہ') : tr(lang, 'Budget', 'بجٹ')}
                             </div>
-                            <div className="font-display text-[15px] sm:text-[21px] font-black tracking-tight tabular-nums leading-none text-[#F5D266] whitespace-nowrap">
+                            <div className="font-display text-[15px] sm:text-lg font-black tracking-tight tabular-nums leading-none text-[#F5D266] whitespace-nowrap">
                               Rs. {Number(ride.proposed_fare_pkr).toLocaleString()}
                             </div>
                           </div>
@@ -3241,7 +3056,7 @@ export const PartnerRequestsView: React.FC<{
                               e.stopPropagation();
                               setDetailsRequest(ride);
                             }}
-                            className="pr-no-recolor pr-no-3d w-full min-h-[38px] px-2.5 py-2 rounded-xl bg-gradient-to-r from-[#E5B82E] via-[#F4C430] to-[#D4A017] text-[#0D0D10] text-xs sm:text-[13px] font-black inline-flex items-center justify-center gap-1 shadow-[0_6px_16px_rgba(212,160,23,0.35)] active:scale-[0.97] transition-all whitespace-nowrap"
+                            className="pr-no-recolor pr-no-3d w-full min-h-[38px] px-2.5 py-2 rounded-xl bg-gradient-to-r from-[#E5B82E] via-[#F4C430] to-[#D4A017] text-[#0D0D10] text-xs font-black inline-flex items-center justify-center gap-1 active:scale-[0.97] transition-all whitespace-nowrap"
                           >
                             <span>{tr(lang, 'Open', 'کھولیں')}</span>
                             <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
@@ -3249,40 +3064,6 @@ export const PartnerRequestsView: React.FC<{
                         </div>
                       </div>
 
-                      {isMonthly && (
-                        <div className="px-3.5 pb-2.5 flex items-center justify-between gap-2">
-                          <span className={`text-[10.5px] font-bold truncate ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                            {tr(lang, `Admin Phone: ${adminContact.displayPhone}`, `ایڈمن نمبر: ${adminContact.displayPhone}`)}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <a
-                              href={adminContact.telHref}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-extrabold"
-                            >
-                              <Phone className="w-3 h-3" />
-                              <span>{tr(lang, 'Call Admin', 'ایڈمن کال')}</span>
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                triggerExternalUrl(
-                                  adminContact.buildWhatsappUrl(
-                                    `Assalam-o-Alaikum Admin, I am Pro Partner (${profile.vehicle_name || 'Captain'}) inquiring about Monthly Pick & Drop ${ride.id} (${ride.pickup_address} -> ${ride.dropoff_address}, Time: ${ride.pickup_time || ''}).`
-                                  )
-                                )
-                              }
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-extrabold ${
-                                isDark
-                                  ? 'bg-zinc-900 border-emerald-500/40 text-emerald-300'
-                                  : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
-                              }`}
-                            >
-                              <MessageSquare className="w-3 h-3" />
-                              <span>WhatsApp</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
                       {statusBanner && <div className="px-3.5 pb-3 pt-1">{statusBanner}</div>}
                     </div>
                   );

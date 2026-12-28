@@ -26,6 +26,7 @@ interface LocationAutocompleteProps {
   placeholder: string;
   value: MapPoint | null;
   onSelect: (pt: MapPoint | null) => void;
+  onUserPick?: (pt: MapPoint) => void;
   onRequestMapPick?: () => void;
   pinColor?: 'green' | 'red';
   disabled?: boolean;
@@ -476,6 +477,7 @@ const LocationAutocompleteInner: React.FC<
   placeholder,
   value,
   onSelect,
+  onUserPick,
   onRequestMapPick,
   pinColor = 'green',
   disabled = false,
@@ -788,7 +790,9 @@ const LocationAutocompleteInner: React.FC<
             return;
           }
           const displayLabel = place.formattedAddress || place.displayName || item.label;
-          onSelect({ label: displayLabel, lat, lng });
+          const pickedPt = { label: displayLabel, lat, lng };
+          onSelect(pickedPt);
+          onUserPick?.(pickedPt);
           setQuery(displayLabel);
           setOpen(false);
           onFocusChange?.(false);
@@ -816,7 +820,9 @@ const LocationAutocompleteInner: React.FC<
         );
         return;
       }
-      onSelect({ label: item.label, lat: latNum, lng: lngNum });
+      const pickedPt = { label: item.label, lat: latNum, lng: lngNum };
+      onSelect(pickedPt);
+      onUserPick?.(pickedPt);
       setQuery(item.label);
       setOpen(false);
       onFocusChange?.(false);
@@ -836,7 +842,9 @@ const LocationAutocompleteInner: React.FC<
       writeStoredLastGps(lat, lng);
       try {
         const resolvedLabel = await reverseGeocodePakistan(lat, lng);
-        onSelect({ label: resolvedLabel, lat, lng });
+        const pickedPt = { label: resolvedLabel, lat, lng };
+        onSelect(pickedPt);
+        onUserPick?.(pickedPt);
         setQuery(resolvedLabel);
         setOpen(false);
       } finally {
