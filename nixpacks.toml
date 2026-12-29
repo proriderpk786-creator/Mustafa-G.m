@@ -2,7 +2,7 @@
 nixPkgs = ["nodejs_22", "python3", "gcc", "gnumake"]
 
 [phases.install]
-cmds = ["npm install --legacy-peer-deps --no-audit --no-fund"]
+cmds = ["npm install --include=dev --legacy-peer-deps --no-audit --no-fund"]
 
 [phases.build]
 cmds = ["npm run build"]

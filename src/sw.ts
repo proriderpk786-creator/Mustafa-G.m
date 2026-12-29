@@ -1,6 +1,6 @@
 import { clientsClaim } from 'workbox-core';
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
-import { registerRoute } from 'workbox-routing';
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { CacheFirst, NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { ExpirationPlugin } from 'workbox-expiration';
@@ -62,13 +62,51 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261229-v19';
+const SW_PURGE_VERSION = 'pr-sw-20261229-v20';
 
 sw.skipWaiting();
 clientsClaim();
 
 cleanupOutdatedCaches();
 precacheAndRoute((self as unknown as SWGlobal).__WB_MANIFEST);
+
+try {
+  const precacheIndexHandler = createHandlerBoundToURL('index.html');
+  const navigationHandler = async (options: {
+    request: Request;
+    url: URL;
+    event: Event;
+    params?: unknown;
+  }) => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
+    try {
+      const networkResp = await fetch(options.request, {
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (networkResp && networkResp.status < 500) {
+        return networkResp;
+      }
+    } catch {
+      // Network offline or timeout — fall back to precached SPA shell cleanly
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+    try {
+      return await precacheIndexHandler(options as any);
+    } catch {
+      return fetch(options.request);
+    }
+  };
+
+  registerRoute(
+    new NavigationRoute(navigationHandler as any, {
+      denylist: [/^\/api\//, /^\/\.well-known\//, /^\/admin(?:\/|$)/],
+    })
+  );
+} catch {
+  // Ignore if index.html is unavailable in dev mode
+}
 
 sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>) => void }) => {
   event.waitUntil(

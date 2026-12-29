@@ -208,10 +208,19 @@ async function startServer() {
   });
 
   const httpServer = http.createServer(app);
-  // Keep-alive & header timeout tuning prevents random 502s behind reverse proxies under peak concurrency
+  // Keep-alive & header timeout tuning prevents random 502s behind Railway/Cloudflare reverse proxies
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
-  httpServer.requestTimeout = 35_000;
+  httpServer.requestTimeout = 60_000;
+
+  httpServer.on('clientError', (err: any, socket) => {
+    if (err?.code === 'ECONNRESET' || !socket.writable) return;
+    try {
+      socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+    } catch {
+      // ignore closed client socket
+    }
+  });
 
   attachWebSocketServer(httpServer);
 
@@ -290,8 +299,12 @@ async function startServer() {
         res.send(getInjectedIndexHtml());
       });
     } else {
-      app.get('/', (_req, res) => {
-        res.send('<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h1>PRO RIDER AI Server Running</h1><p>Frontend assets are building or pending build.</p><p><a href="/api/health">Check API Health</a></p></body></html>');
+      app.get('*', (req, res) => {
+        if (req.path.startsWith('/api/')) {
+          res.status(404).json({ error: 'API route not found' });
+          return;
+        }
+        res.status(503).send('<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h1>PRO RIDER AI Server Running</h1><p>Frontend assets are initializing. Please refresh in a moment.</p><p><a href="/api/health">Check API Health</a></p></body></html>');
       });
     }
   }

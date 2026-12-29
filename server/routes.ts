@@ -986,12 +986,22 @@ export function registerAppRoutes(app: Express) {
       return;
     }
 
+    const safeParseJsonArray = (raw: unknown, fallback: unknown[] = []): unknown[] => {
+      if (typeof raw !== 'string' || !raw.trim()) return fallback;
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
     const fleet = db
       .prepare('SELECT * FROM fleet_categories ORDER BY sort_order ASC')
       .all()
       .map((f: any) => ({
         ...f,
-        services_eligible: JSON.parse(f.services_eligible || '[]'),
+        services_eligible: safeParseJsonArray(f.services_eligible, []),
       }));
 
     const zones = db.prepare('SELECT * FROM service_zones WHERE is_active = 1').all();
@@ -1033,7 +1043,10 @@ export function registerAppRoutes(app: Express) {
       scheduleDefaults: {
         pickupTime: getSetting('schedule_default_pickup', '08:00 AM'),
         dropTime: getSetting('schedule_default_drop', '05:30 PM'),
-        allowedDays: JSON.parse(getSetting('schedule_allowed_days', '["Mon","Tue","Wed","Thu","Fri","Sat"]')),
+        allowedDays: safeParseJsonArray(
+          getSetting('schedule_allowed_days', '["Mon","Tue","Wed","Thu","Fri","Sat"]'),
+          ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        ),
         ratePerKm: Number(getSetting('schedule_rate_per_km', '38')),
       },
       themeConfig: {
@@ -9381,78 +9394,86 @@ Return ONLY a valid JSON object with EXACTLY these keys:
   });
 
   app.post('/api/push/test', requireAuth, async (req: AuthedRequest, res: Response) => {
-    const targetUserId = req.auth!.sub;
-    const targetRole = req.auth!.role;
+    try {
+      const targetUserId = req.auth!.sub;
+      const targetRole = req.auth!.role;
 
-    const sentCount = await sendPushToUser(targetUserId, targetRole, {
-      title: targetRole === 'partner' ? '🔔 PRO RIDER ٹیسٹ رائیڈ الرٹ' : '🔔 PRO RIDER Test Notification',
-      body:
-        targetRole === 'partner'
-          ? 'آپ کا بیک گراؤنڈ رائیڈ نوٹیفکیشن 100% فعال ہے — ایپ بند ہونے پر بھی رائیڈ الرٹ آئے گا!'
-          : 'Background ride notifications are active on your device.',
-      tag: `prorider-test-${Date.now()}`,
-      url: targetRole === 'partner' ? '/?portal=partner' : '/?portal=passenger',
-      urgent: true,
-      playSound: true,
-    });
+      const sentCount = await sendPushToUser(targetUserId, targetRole, {
+        title: targetRole === 'partner' ? '🔔 PRO RIDER ٹیسٹ رائیڈ الرٹ' : '🔔 PRO RIDER Test Notification',
+        body:
+          targetRole === 'partner'
+            ? 'آپ کا بیک گراؤنڈ رائیڈ نوٹیفکیشن 100% فعال ہے — ایپ بند ہونے پر بھی رائیڈ الرٹ آئے گا!'
+            : 'Background ride notifications are active on your device.',
+        tag: `prorider-test-${Date.now()}`,
+        url: targetRole === 'partner' ? '/?portal=partner' : '/?portal=passenger',
+        urgent: true,
+        playSound: true,
+      });
 
-    res.json({ sentCount });
+      res.json({ sentCount });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Push test failed.' });
+    }
   });
 
   app.post('/api/push/dispatch-ride', requireAuth, async (req: AuthedRequest, res: Response) => {
-    const b = req.body || {};
-    const id = String(b.id || '').trim();
-    const pickupLat = Number(b.pickup_lat ?? b.pickupLat);
-    const pickupLng = Number(b.pickup_lng ?? b.pickupLng);
-    if (!id || !Number.isFinite(pickupLat) || !Number.isFinite(pickupLng)) {
-      res.status(400).json({ error: 'Booking id and pickup coordinates required.' });
-      return;
-    }
-    const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
-    const bookingModeVal = String(b.booking_mode || b.bookingMode || 'go_now');
-    const serviceTypeVal = String(b.service_type || b.serviceType || 'pick_and_drop');
-    const fleetNameVal = String(b.vehicle_category_name || b.vehicleCategoryName || 'Go Now');
-    const normalizedRide = {
-      id,
-      booking_mode: bookingModeVal,
-      service_type: serviceTypeVal,
-      vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || 'fleet-economy',
-      vehicle_category_name: fleetNameVal,
-      pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
-      dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),
-      pickup_lat: pickupLat,
-      pickup_lng: pickupLng,
-      dropoff_lat: Number(b.dropoff_lat ?? b.dropoffLat ?? 0) || undefined,
-      dropoff_lng: Number(b.dropoff_lng ?? b.dropoffLng ?? 0) || undefined,
-      proposed_fare_pkr: Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0),
-      distance_km: Number(b.distance_km ?? b.distanceKm ?? 0),
-      duration_min: Number(b.duration_min ?? b.durationMin ?? 0) || undefined,
-      passenger_display: String(b.passenger_display || b.passengerName || 'Passenger').split(' ')[0],
-      status: 'searching',
-      created_at: new Date().toISOString(),
-      dispatchedAtMs: Date.now(),
-    };
-
-    const wsSent = emitToApprovedOnlinePartners(
-      'booking:created',
-      normalizedRide,
-      normalizedRide.vehicle_category_id,
-      bookingModeVal === 'go_now',
-      {
-        bookingMode: bookingModeVal,
-        serviceType: serviceTypeVal,
-        rideCategoryName: fleetNameVal,
-        openReach: true,
+    try {
+      const b = req.body || {};
+      const id = String(b.id || '').trim();
+      const pickupLat = Number(b.pickup_lat ?? b.pickupLat);
+      const pickupLng = Number(b.pickup_lng ?? b.pickupLng);
+      if (!id || !Number.isFinite(pickupLat) || !Number.isFinite(pickupLng)) {
+        res.status(400).json({ error: 'Booking id and pickup coordinates required.' });
+        return;
       }
-    );
-    emitToRole('admin', 'booking:created', normalizedRide);
+      const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
+      const bookingModeVal = String(b.booking_mode || b.bookingMode || 'go_now');
+      const serviceTypeVal = String(b.service_type || b.serviceType || 'pick_and_drop');
+      const fleetNameVal = String(b.vehicle_category_name || b.vehicleCategoryName || 'Go Now');
+      const normalizedRide = {
+        id,
+        booking_mode: bookingModeVal,
+        service_type: serviceTypeVal,
+        vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || 'fleet-economy',
+        vehicle_category_name: fleetNameVal,
+        pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
+        dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),
+        pickup_lat: pickupLat,
+        pickup_lng: pickupLng,
+        dropoff_lat: Number(b.dropoff_lat ?? b.dropoffLat ?? 0) || undefined,
+        dropoff_lng: Number(b.dropoff_lng ?? b.dropoffLng ?? 0) || undefined,
+        proposed_fare_pkr: Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0),
+        distance_km: Number(b.distance_km ?? b.distanceKm ?? 0),
+        duration_min: Number(b.duration_min ?? b.durationMin ?? 0) || undefined,
+        passenger_display: String(b.passenger_display || b.passengerName || 'Passenger').split(' ')[0],
+        status: 'searching',
+        created_at: new Date().toISOString(),
+        dispatchedAtMs: Date.now(),
+      };
 
-    const stats = await sendPushToPartnerDispatch(
-      normalizedRide,
-      fleetNameVal,
-      dispatchRadiusKm
-    );
-    res.json({ dispatched: true, radiusKm: dispatchRadiusKm, wsSent, ...stats });
+      const wsSent = emitToApprovedOnlinePartners(
+        'booking:created',
+        normalizedRide,
+        normalizedRide.vehicle_category_id,
+        bookingModeVal === 'go_now',
+        {
+          bookingMode: bookingModeVal,
+          serviceType: serviceTypeVal,
+          rideCategoryName: fleetNameVal,
+          openReach: true,
+        }
+      );
+      emitToRole('admin', 'booking:created', normalizedRide);
+
+      const stats = await sendPushToPartnerDispatch(
+        normalizedRide,
+        fleetNameVal,
+        dispatchRadiusKm
+      );
+      res.json({ dispatched: true, radiusKm: dispatchRadiusKm, wsSent, ...stats });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Push dispatch failed.' });
+    }
   });
 
   app.post('/api/public/account-deletion-request', (req: Request, res: Response) => {

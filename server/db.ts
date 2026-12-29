@@ -15,8 +15,8 @@ try {
   db.pragma('busy_timeout = 10000');
   db.pragma('synchronous = NORMAL');
   db.pragma('temp_store = MEMORY');
-  db.pragma('cache_size = -64000');
-  db.pragma('mmap_size = 268435456');
+  db.pragma('cache_size = -16000');
+  db.pragma('mmap_size = 33554432');
   db.pragma('wal_autocheckpoint = 1000');
 } catch {
   // fallback
@@ -146,7 +146,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS partner_documents (
       id TEXT PRIMARY KEY,
       partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back', 'vehicle_registration', 'vehicle_registration_back', 'vehicle_photo')),
+      doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back', 'vehicle_registration', 'vehicle_registration_back', 'vehicle_photo', 'character_certificate')),
       file_name TEXT NOT NULL,
       file_data_url TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
@@ -791,15 +791,18 @@ export function initDatabase() {
     .get() as { sql?: string } | undefined;
   if (
     docTableMeta?.sql &&
-    (!docTableMeta.sql.includes('driving_licence_back') || !docTableMeta.sql.includes('vehicle_registration_back'))
+    (!docTableMeta.sql.includes('driving_licence_back') ||
+      !docTableMeta.sql.includes('vehicle_registration_back') ||
+      !docTableMeta.sql.includes('character_certificate'))
   ) {
     db.pragma('foreign_keys = OFF');
     db.transaction(() => {
       db.exec(`
+        DROP TABLE IF EXISTS partner_documents_v2;
         CREATE TABLE partner_documents_v2 (
           id TEXT PRIMARY KEY,
           partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back', 'vehicle_registration', 'vehicle_registration_back', 'vehicle_photo')),
+          doc_type TEXT NOT NULL CHECK(doc_type IN ('profile_photo', 'cnic_front', 'cnic_back', 'driving_licence', 'driving_licence_back', 'vehicle_registration', 'vehicle_registration_back', 'vehicle_photo', 'character_certificate')),
           file_name TEXT NOT NULL,
           file_data_url TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
@@ -897,35 +900,37 @@ function seedInitialData() {
     .prepare('SELECT id, admin_setup_completed FROM users WHERE email = ? AND role = ?')
     .get(SUPER_ADMIN_EMAIL, 'admin') as { id: string; admin_setup_completed: number } | undefined;
 
-  const defaultAdminPassHash = hashPassword('ProRider#78600');
-  const defaultRecoveryPhraseHash = hashPassword('ProRiderRecovery786');
-  const defaultRecoveryKeyHash = hashPassword('PRK-7860-7860-7860-7860');
+  if (!adminRow || adminRow.admin_setup_completed !== 1) {
+    const defaultAdminPassHash = hashPassword('ProRider#78600');
+    const defaultRecoveryPhraseHash = hashPassword('ProRiderRecovery786');
+    const defaultRecoveryKeyHash = hashPassword('PRK-7860-7860-7860-7860');
 
-  if (!adminRow) {
-    db.prepare(`
-      INSERT INTO users (
-        id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified,
-        status, admin_setup_completed, recovery_phrase_hash, recovery_key_hash
-      ) VALUES (?, 'admin', ?, ?, ?, ?, ?, 'Islamabad', 1, 'active', 1, ?, ?)
-    `).run(
-      'admin-super-01',
-      'PRO RIDER AI Super Admin',
-      '03125007782',
-      '03125007782',
-      SUPER_ADMIN_EMAIL,
-      defaultAdminPassHash,
-      defaultRecoveryPhraseHash,
-      defaultRecoveryKeyHash
-    );
-  } else if (adminRow.admin_setup_completed !== 1) {
-    db.prepare(`
-      UPDATE users
-      SET password_hash = ?,
-          admin_setup_completed = 1,
-          recovery_phrase_hash = COALESCE(NULLIF(recovery_phrase_hash, ''), ?),
-          recovery_key_hash = COALESCE(NULLIF(recovery_key_hash, ''), ?)
-      WHERE id = ?
-    `).run(defaultAdminPassHash, defaultRecoveryPhraseHash, defaultRecoveryKeyHash, adminRow.id);
+    if (!adminRow) {
+      db.prepare(`
+        INSERT INTO users (
+          id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified,
+          status, admin_setup_completed, recovery_phrase_hash, recovery_key_hash
+        ) VALUES (?, 'admin', ?, ?, ?, ?, ?, 'Islamabad', 1, 'active', 1, ?, ?)
+      `).run(
+        'admin-super-01',
+        'PRO RIDER AI Super Admin',
+        '03125007782',
+        '03125007782',
+        SUPER_ADMIN_EMAIL,
+        defaultAdminPassHash,
+        defaultRecoveryPhraseHash,
+        defaultRecoveryKeyHash
+      );
+    } else {
+      db.prepare(`
+        UPDATE users
+        SET password_hash = ?,
+            admin_setup_completed = 1,
+            recovery_phrase_hash = COALESCE(NULLIF(recovery_phrase_hash, ''), ?),
+            recovery_key_hash = COALESCE(NULLIF(recovery_key_hash, ''), ?)
+        WHERE id = ?
+      `).run(defaultAdminPassHash, defaultRecoveryPhraseHash, defaultRecoveryKeyHash, adminRow.id);
+    }
   }
 
   // 2. Seed / Upsert Complete Fleet Categories conforming to user rules and screenshots
