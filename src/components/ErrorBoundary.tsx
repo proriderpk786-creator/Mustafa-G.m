@@ -44,12 +44,14 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     const errName = error instanceof Error ? error.name : 'Error';
     console.error(`[PR-DIAG ${this.state.errorCode}] UI Boundary:`, error, info.componentStack);
     try {
+      const lang = detectPreferredLanguage();
+      const safeDiag = sanitizeUserFacingError(rawMsg, lang, this.state.errorCode).message;
       localStorage.setItem(
         'pr_last_crash_diag',
         JSON.stringify({
           code: this.state.errorCode,
           name: errName.slice(0, 60),
-          message: rawMsg.slice(0, 200),
+          message: safeDiag.slice(0, 200),
           path: typeof window !== 'undefined' ? window.location.pathname : '',
           ts: new Date().toISOString(),
         })

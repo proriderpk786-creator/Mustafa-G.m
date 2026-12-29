@@ -2724,8 +2724,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       toast.info(
         tr(
           lang,
-          'Saved locally/server. Driver cloud record is not in Firestore yet — ask driver to open/refresh their app once with verified email, then tap Approve again.',
-          'مقامی سرور پر محفوظ ہو گیا۔ ڈرائیور کی کلاؤڈ فائل ابھی Firestore پر نہیں بنی — ڈرائیور ایک بار ایپ کھول کر ریفریش کریں، پھر دوبارہ منظور کریں۔'
+          'Saved locally/server. Driver cloud record is not synced yet — ask driver to open/refresh their app once with verified email, then tap Approve again.',
+          'مقامی سرور پر محفوظ ہو گیا۔ ڈرائیور کی کلاؤڈ فائل ابھی سنک نہیں ہوئی — ڈرائیور ایک بار ایپ کھول کر ریفریش کریں، پھر دوبارہ منظور کریں۔'
         )
       );
     }
@@ -2798,8 +2798,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         toast.warning(
           tr(
             lang,
-            'Approved on local server. Connect Google Cloud Sync (prorider.pk786@gmail.com) to push balance live to mobile.',
-            'سرور پر منظور ہو گیا۔ موبائل ایپ پر لائیو بیلنس بھیجنے کے لیے گوگل کلاؤڈ سنک (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+            'Approved on local server. Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) to push balance live to mobile.',
+            'سرور پر منظور ہو گیا۔ موبائل ایپ پر لائیو بیلنس بھیجنے کے لیے پرو رائیڈر کلاؤڈ سنک (prorider.pk786@gmail.com) کنیکٹ کریں۔'
           )
         );
       }
@@ -3678,7 +3678,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             >
               {syncingCloud
                 ? tr(lang, 'Connecting...', 'منسلک ہو رہا ہے...')
-                : tr(lang, 'Connect Google Cloud Sync', 'گوگل کلاؤڈ سنک کنیکٹ کریں')}
+                : tr(lang, 'Connect PRO RIDER Cloud Sync', 'پرو رائیڈر کلاؤڈ سنک کنیکٹ کریں')}
             </button>
           </div>
         )}
@@ -4928,7 +4928,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <p className="text-xs text-zinc-500">
                       {tr(
                         lang,
-                        'Tip: Click "Sync Cloud Docs" above with prorider.pk786@gmail.com to fetch online Firestore submissions.',
+                        'Tip: Click "Sync Cloud Docs" above with prorider.pk786@gmail.com to fetch online cloud submissions.',
                         'کلاؤڈ سے درخواستیں دیکھنے کے لیے اوپر "کلاؤڈ دستاویزات سنک کریں" پر کلک کریں۔'
                       )}
                     </p>
@@ -5345,8 +5345,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 toast.warning(
                                   tr(
                                     lang,
-                                    'Connect Google Cloud Sync (prorider.pk786@gmail.com) so this balance reflects immediately on the driver mobile.',
-                                    'ڈرائیور کے موبائل پر فوری بیلنس بھیجنے کے لیے اوپر "کلاؤڈ دستاویزات سنک کریں" (Google) سے لاگ اِن کریں۔'
+                                    'Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) so this balance reflects immediately on the driver mobile.',
+                                    'ڈرائیور کے موبائل پر فوری بیلنس بھیجنے کے لیے اوپر "پرو رائیڈر کلاؤڈ سنک" کنیکٹ کریں۔'
                                   )
                                 );
                               }
@@ -6185,7 +6185,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 >
                   {syncingCloud
                     ? tr(lang, 'Connecting...', 'منسلک ہو رہا ہے...')
-                    : tr(lang, 'Connect Google Cloud Sync', 'گوگل کلاؤڈ سنک کنیکٹ کریں')}
+                    : tr(lang, 'Connect PRO RIDER Cloud Sync', 'پرو رائیڈر کلاؤڈ سنک کنیکٹ کریں')}
                 </button>
               </div>
             )}

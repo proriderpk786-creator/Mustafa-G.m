@@ -1,14 +1,37 @@
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-const defaultDbDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.cwd();
-export const DB_PATH = process.env.DATABASE_PATH
+const primaryDbDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.cwd();
+const primaryDbPath = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
-  : path.resolve(defaultDbDir, 'prorider.db');
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-export const db = new Database(DB_PATH);
+  : path.resolve(primaryDbDir, 'prorider.db');
+
+function openDatabaseResilient(): { dbPath: string; instance: Database.Database } {
+  const candidates = [
+    primaryDbPath,
+    path.resolve(process.cwd(), 'prorider.db'),
+    path.resolve(os.tmpdir(), 'prorider.db'),
+  ];
+  let lastErr: unknown;
+  for (const candidate of candidates) {
+    try {
+      fs.mkdirSync(path.dirname(candidate), { recursive: true });
+      const instance = new Database(candidate);
+      return { dbPath: candidate, instance };
+    } catch (err) {
+      lastErr = err;
+      console.error(`[PRO RIDER AI] Could not open SQLite at ${candidate}, trying fallback:`, err);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Failed to initialize SQLite database');
+}
+
+const openedDb = openDatabaseResilient();
+export const DB_PATH = openedDb.dbPath;
+export const db = openedDb.instance;
 
 try {
   db.pragma('journal_mode = WAL');

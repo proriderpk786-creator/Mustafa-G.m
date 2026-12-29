@@ -208,10 +208,10 @@ export const AUTH_LAYOUTS: LayoutMeta<AuthLayoutId>[] = [
   },
   {
     id: 'onboarding-carousel',
-    nameEn: '5-Slide Onboarding + Unified Sign-In',
-    nameUr: '5 سلائیڈ آن بورڈنگ + یونیفائیڈ سائن ان',
-    descEn: '5-card illustrated feature tour followed by Passenger / Driver unified sign-in',
-    descUr: '5 خوبصورت تعارفی سلائیڈز اور اس کے بعد مسافر / ڈرائیور یونیفائیڈ سائن ان',
+    nameEn: 'Gold Skyline Splash + Glassy Sign-In (Default)',
+    nameUr: 'گولڈ اسکائی لائن اسپلیش + گلاسی سائن اِن (ڈیفالٹ)',
+    descEn: '4-second circular emblem cityscape entrance followed by frosted-glass Passenger & Captain sign-in',
+    descUr: 'گولڈ لوگو، اڑتے پرندے اور چلتی گاڑیوں والی 4 سیکنڈ انٹری اور گلاسی سائن اِن اسکرین',
   },
   {
     id: 'hero-sheet',
@@ -432,7 +432,7 @@ export const ThemeProvider: React.FC<{
     () => ({
       themeId: isValidTheme(adminThemeIdRaw) ? adminThemeIdRaw : 'classic-ivory',
       homeLayout: isValidHome(adminHomeRaw) ? adminHomeRaw : 'onboarding',
-      authLayout: isValidAuth(adminAuthRaw) ? adminAuthRaw : 'pro-obsidian',
+      authLayout: isValidAuth(adminAuthRaw) ? adminAuthRaw : 'onboarding-carousel',
       forceGlobal: adminForceRaw,
       updatedAt: adminUpdatedRaw,
     }),

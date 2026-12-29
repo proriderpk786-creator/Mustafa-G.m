@@ -505,18 +505,15 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
   }
 
   if (code === 'auth/unauthorized-domain' || code === 'auth/app-not-authorized') {
-    return 'Phone OTP is not authorized on this domain yet. Add this domain to Firebase Console Authorized Domains or use Google / Email sign-in. (فائر بیس میں یہ ویب ڈومین شامل نہیں، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
+    return 'SMS OTP is temporarily unavailable on this connection. Please sign in with Google or Email to continue. (موبائل او ٹی پی اس وقت دستیاب نہیں، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
   }
   if (code === 'auth/invalid-app-credential' || code === 'auth/missing-app-credential') {
-    return 'reCAPTCHA app verification failed for SMS OTP. Refresh the page or sign in with Google / Email. (موبائل او ٹی پی سیکیورٹی تصدیق مکمل نہیں ہو سکی، صفحہ ریفریش کریں یا Google استعمال کریں)';
+    return 'App security verification could not complete for SMS OTP. Refresh the page or sign in with Google / Email. (موبائل او ٹی پی سیکیورٹی تصدیق مکمل نہیں ہو سکی، صفحہ ریفریش کریں یا Google استعمال کریں)';
   }
   if (code === 'auth/operation-not-allowed') {
     const rawLower = rawMessage.toLowerCase();
     if (rawLower.includes('region') || rawLower.includes('sms unable to be sent')) {
-      console.warn(
-        '[PRO RIDER AI] Firebase SMS Region Policy blocked +92 SMS. Enable Pakistan (+92) under Firebase Console -> Authentication -> Settings -> SMS region policy.'
-      );
-      return 'SMS OTP for Pakistan (+92) is blocked by SMS Region Policy. Please sign in with Google or Email instead. (پاکستان +92 کے لیے SMS ریجن ابھی فائر بیس میں فعال نہیں، براہِ کرم Google یا Email سے لاگ اِن کریں)';
+      return 'SMS OTP is temporarily unavailable in your region right now. Please sign in with Google or Email instead. (موبائل او ٹی پی عارضی طور پر دستیاب نہیں، براہِ کرم Google یا Email سے لاگ اِن کریں)';
     }
     return 'Mobile OTP sign-in is temporarily unavailable right now. Please sign in with Google or Email instead. (موبائل او ٹی پی لاگ اِن اس وقت بند ہے، براہِ کرم Google یا ای میل سے لاگ اِن کریں)';
   }
@@ -560,7 +557,12 @@ export function formatFirebaseAuthError(err: unknown, providerName = 'Auth'): st
     return 'Network error while signing in. Please check your internet connection. (انٹرنیٹ کنکشن چیک کریں)';
   }
   const lower = rawMessage.toLowerCase();
-  if (!rawMessage || lower.includes('firebase') || lower.includes('firestore') || lower.includes('auth/')) {
+  if (
+    !rawMessage ||
+    /firebase|firestore|firebaseapp|identitytoolkit|googleapis|railway|vercel|aistudio|github|google\s*cloud|auth\//i.test(
+      lower
+    )
+  ) {
     return `${providerName} sign-in could not be completed. Please try Google or Email sign-in, or check your internet connection. (لاگ اِن مکمل نہیں ہو سکا، براہِ کرم دوبارہ کوشش کریں)`;
   }
   return rawMessage;

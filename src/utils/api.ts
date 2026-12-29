@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { auth } from '../firebase';
 import type { UserRole } from '../types';
+import { detectPreferredLanguage, isTechnicalOrSensitiveMessage, sanitizeUserFacingError } from './friendlyError';
 
 const TOKEN_KEYS: Record<UserRole, string> = {
   passenger: 'pr_token_passenger',
@@ -597,9 +598,11 @@ export async function apiRequest<T = any>(
   }
 
   if (!res.ok) {
-    const rawMsg = String(data?.error || data?.message || trimmed || '').toLowerCase();
+    const rawCandidate = String(data?.error || data?.message || trimmed || `Request failed (${res.status})`);
+    const rawMsg = rawCandidate.toLowerCase();
     const isRailwayDownMessage =
       rawMsg.includes('application not found') ||
+      rawMsg.includes('application failed to respond') ||
       rawMsg.includes('plan limit') ||
       rawMsg.includes('payment required') ||
       rawMsg.includes('service unavailable') ||
@@ -613,11 +616,10 @@ export async function apiRequest<T = any>(
     if (missingBackend && !isAiRoute) {
       expressBackendOfflineUntil = Date.now() + EXPRESS_OFFLINE_TTL_MS;
     }
-    throw new ApiRequestError(
-      data?.error || data?.message || `Request failed (${res.status})`,
-      res.status,
-      missingBackend
-    );
+    const safeErrMessage = isTechnicalOrSensitiveMessage(rawCandidate)
+      ? sanitizeUserFacingError(rawCandidate, detectPreferredLanguage()).message
+      : rawCandidate;
+    throw new ApiRequestError(safeErrMessage, res.status, missingBackend);
   }
 
   if (expressBackendOfflineUntil > 0 && !isAiRoute) {

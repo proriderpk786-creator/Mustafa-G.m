@@ -510,8 +510,8 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
         toast.error(
           tr(
             lang,
-            'Sign in with Super Admin Google account to publish ads to Firebase.',
-            'فائر بیس پر اشتہار پبلش کرنے کے لیے سپر ایڈمن گوگل اکاؤنٹ سے سائن ان کریں۔'
+            'Sign in with Super Admin Google account to publish ads to PRO RIDER Cloud.',
+            'پرو رائیڈر کلاؤڈ پر اشتہار پبلش کرنے کے لیے سپر ایڈمن گوگل اکاؤنٹ سے سائن ان کریں۔'
           )
         );
         return;

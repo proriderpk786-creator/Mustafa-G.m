@@ -8272,7 +8272,7 @@ Return ONLY a valid JSON object with EXACTLY these keys:
       res.json(parsed);
     } catch (err: any) {
       console.error('[OCR Error]', err);
-      res.status(500).json({ error: err.message || 'OCR processing failed' });
+      res.status(500).json({ error: 'Document scan could not be completed. Please retry with a clearer photo.' });
     }
   });
 
@@ -8282,7 +8282,7 @@ Return ONLY a valid JSON object with EXACTLY these keys:
   app.post('/api/auth/google/firebase', async (req: Request, res: Response) => {
     const { idToken, role, city } = req.body || {};
     if (!idToken || !['passenger', 'partner', 'admin'].includes(role)) {
-      res.status(400).json({ error: 'Valid Firebase ID token and portal role required.' });
+      res.status(400).json({ error: 'Valid sign-in token and portal role required.' });
       return;
     }
 
@@ -8295,7 +8295,7 @@ Return ONLY a valid JSON object with EXACTLY these keys:
       firebaseApiKey = '';
     }
     if (!firebaseApiKey) {
-      res.status(503).json({ error: 'Firebase configuration missing on server.' });
+      res.status(503).json({ error: 'Authentication service is temporarily unavailable.' });
       return;
     }
 
@@ -8310,7 +8310,7 @@ Return ONLY a valid JSON object with EXACTLY these keys:
         }
       );
       if (!verifyResp.ok) {
-        res.status(401).json({ error: 'Google Firebase token verification failed.' });
+        res.status(401).json({ error: 'Sign-in verification failed. Please sign in again.' });
         return;
       }
       const verifyData = (await verifyResp.json()) as {
@@ -8596,35 +8596,26 @@ Return ONLY a valid JSON object with EXACTLY these keys:
   // ===========================================================================
   const formatGeminiError = (err: any, fallbackMsg: string): { status: number; message: string } => {
     const raw = String(err?.message || '');
+    console.error('[PRO RIDER AI] Assistant route error:', raw || err);
     if (raw.includes('GEMINI_API_KEY is missing')) {
       return {
         status: 503,
-        message:
-          'GEMINI_API_KEY is missing from the server environment. Add GEMINI_API_KEY in Railway/Vercel Environment Variables or Settings > Secrets.',
+        message: 'AI assistant service is temporarily unavailable. Please try again shortly.',
       };
     }
     if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED')) {
       return {
         status: 429,
-        message:
-          'Google Search / Maps Grounding quota is unavailable on the current free-tier Gemini key. Standard AI Chat, Live Voice, Audio Transcription, and Interactive Google Maps remain active — or select a billing-enabled API key in Settings > Secrets.',
+        message: 'Live map search is temporarily busy. Standard AI Chat and Live Voice remain active.',
       };
     }
     if (raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID')) {
       return {
         status: 403,
-        message: 'Gemini API key permission denied or invalid. Please check your key in Settings > Secrets.',
+        message: 'AI assistant service is temporarily unavailable. Please try again shortly.',
       };
     }
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed?.error?.message) {
-        return { status: 502, message: String(parsed.error.message) };
-      }
-    } catch {
-      // not JSON
-    }
-    return { status: 502, message: raw || fallbackMsg };
+    return { status: 502, message: fallbackMsg };
   };
 
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
@@ -9310,7 +9301,8 @@ Return ONLY a valid JSON object with EXACTLY these keys:
     try {
       res.json({ publicKey: getVapidPublicKey() });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Unable to provide VAPID public key.' });
+      console.error('[Push Key Error]', err);
+      res.status(500).json({ error: 'Unable to provide notification key right now.' });
     }
   });
 
@@ -9412,7 +9404,8 @@ Return ONLY a valid JSON object with EXACTLY these keys:
 
       res.json({ sentCount });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Push test failed.' });
+      console.error('[Push Test Error]', err);
+      res.status(500).json({ error: 'Push test could not be sent right now.' });
     }
   });
 
@@ -9472,7 +9465,8 @@ Return ONLY a valid JSON object with EXACTLY these keys:
       );
       res.json({ dispatched: true, radiusKm: dispatchRadiusKm, wsSent, ...stats });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Push dispatch failed.' });
+      console.error('[Push Dispatch Error]', err);
+      res.status(500).json({ error: 'Push dispatch failed.' });
     }
   });
 
@@ -9538,7 +9532,8 @@ Return ONLY a valid JSON object with EXACTLY these keys:
       const extraction = await scanPartnerDocumentWithGemini({ base64Image, mimeType, docType });
       res.json(extraction);
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Document OCR scan failed.' });
+      console.error('[Partner OCR Error]', err);
+      res.status(500).json({ error: 'Document scan could not be completed. Please try again.' });
     }
   });
 
@@ -9775,7 +9770,8 @@ Return ONLY a valid JSON object with EXACTLY these keys:
         images_checked: checkedDocTypes,
       });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'AI onboarding verification failed.' });
+      console.error('[Partner Verify Onboarding Error]', err);
+      res.status(500).json({ error: 'Document verification could not be completed. Please try again.' });
     }
   });
 
@@ -10263,7 +10259,8 @@ Return ONLY a valid JSON object with EXACTLY these keys:
         suggestedStops: autoDetectedStops,
       });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Route preview failed.' });
+      console.error('[Route Preview Error]', err);
+      res.status(500).json({ error: 'Route preview could not be generated right now.' });
     }
   });
 

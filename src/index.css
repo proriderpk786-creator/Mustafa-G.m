@@ -1594,25 +1594,27 @@ nav.fixed.bottom-0 button:not(.pr-no-3d):active {
   will-change: transform;
 }
 
-/* Luxury Metallic Gold + Black Shaded Brand Wordmark (works seamlessly on both Light & Dark themes) */
+/* Refined Luxury Architectural Wordmark (clean single-line editorial contrast, zero jagged outline) */
 .pr-wordmark-gold-black {
-  background: linear-gradient(180deg, #FFF6CC 0%, #F4CA54 34%, #D49B1A 68%, #8E5F08 100%);
+  background: linear-gradient(135deg, #0F1117 0%, #26231D 48%, #8F6408 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  color: transparent;
-  -webkit-text-stroke: 0.75px rgba(10, 10, 14, 0.88);
-  filter: drop-shadow(0 1.5px 0 rgba(10, 10, 14, 0.92)) drop-shadow(0 3px 6px rgba(10, 10, 14, 0.28));
+  color: #111318;
+  letter-spacing: -0.025em;
+  text-shadow: none;
+  filter: none;
 }
 
 [data-theme-mode="dark"] .pr-wordmark-gold-black,
 .dark .pr-wordmark-gold-black {
-  background: linear-gradient(180deg, #FFF8D6 0%, #F7D368 38%, #DDA424 72%, #A6720E 100%);
+  background: linear-gradient(180deg, #FFF7D6 0%, #F5CE62 52%, #D49B1A 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 0.65px rgba(5, 5, 8, 0.9);
-  filter: drop-shadow(0 1.5px 0 rgba(0, 0, 0, 0.96)) drop-shadow(0 3px 10px rgba(244, 196, 48, 0.22));
+  color: #F5CE62;
+  letter-spacing: -0.025em;
+  filter: drop-shadow(0 2px 10px rgba(244, 196, 48, 0.2));
 }
 
 /* Seamless Dark Mode Blend: turns white illustration background 100% transparent while preserving rich gold tones */
@@ -2517,6 +2519,140 @@ html.pr-app-hidden *::after {
   will-change: transform, opacity;
 }
 
+/* Gold-Class Dynamic Cityscape Splash & Glassy Backdrop GPU Animations */
+@keyframes pr-bird-glide-ltr {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12vw, 10px, 0) scale(0.9);
+  }
+  12% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.92;
+    transform: translate3d(42vw, -12px, 0) scale(1);
+  }
+  88% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(106vw, -24px, 0) scale(0.86);
+  }
+}
+
+@keyframes pr-bird-glide-rtl {
+  0% {
+    opacity: 0;
+    transform: translate3d(108vw, -6px, 0) scaleX(-1) scale(0.85);
+  }
+  14% {
+    opacity: 0.72;
+  }
+  55% {
+    opacity: 0.82;
+    transform: translate3d(44vw, -18px, 0) scaleX(-1) scale(0.95);
+  }
+  88% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-14vw, -8px, 0) scaleX(-1) scale(0.82);
+  }
+}
+
+@keyframes pr-car-cruise-ltr {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24%, 0, 0);
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(124%, 0, 0);
+  }
+}
+
+@keyframes pr-car-cruise-rtl {
+  0% {
+    opacity: 0;
+    transform: translate3d(124%, 0, 0);
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-24%, 0, 0);
+  }
+}
+
+@keyframes pr-horizon-breath {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes pr-splash-medallion-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.pr-bird-glide-ltr {
+  animation: pr-bird-glide-ltr 16s linear infinite;
+  will-change: transform, opacity;
+}
+
+.pr-bird-glide-rtl {
+  animation: pr-bird-glide-rtl 20s linear infinite;
+  will-change: transform, opacity;
+}
+
+.pr-car-cruise-ltr {
+  animation: pr-car-cruise-ltr 7.8s linear infinite;
+  will-change: transform, opacity;
+}
+
+.pr-car-cruise-ltr-slow {
+  animation: pr-car-cruise-ltr 11.4s linear infinite;
+  will-change: transform, opacity;
+}
+
+.pr-car-cruise-rtl {
+  animation: pr-car-cruise-rtl 9.2s linear infinite;
+  will-change: transform, opacity;
+}
+
+.pr-horizon-breath {
+  animation: pr-horizon-breath 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.pr-splash-medallion-in {
+  animation: pr-splash-medallion-in 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pr-marquee-viewport {
     overflow-x: auto;
@@ -2535,7 +2671,16 @@ html.pr-app-hidden *::after {
   .pr-holo-float,
   .pr-holo-aura,
   .pr-holo-wave-ring,
-  .pr-holo-wave-ring-delay {
+  .pr-holo-wave-ring-delay,
+  .pr-bird-glide-ltr,
+  .pr-bird-glide-rtl,
+  .pr-car-cruise-ltr,
+  .pr-car-cruise-ltr-slow,
+  .pr-car-cruise-rtl,
+  .pr-horizon-breath,
+  .pr-orbit-ring-spin,
+  .pr-orbit-ring-spin-reverse,
+  .pr-orbital-float {
     animation: none !important;
   }
 }

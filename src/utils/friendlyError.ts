@@ -9,10 +9,11 @@ export interface FriendlyErrorResult {
 // Patterns that indicate raw technical/internal errors or infrastructure leaks
 // that must NEVER be shown directly to passengers or drivers.
 const INFRA_LEAK_RE =
-  /\b(firebase|firestore|vercel|railway|sqlite|sqlite3|better-sqlite3|postgres|postgresql|supabase|neon|cloud\s*sql|googleapis|identitytoolkit|authinfo|operationtype|tenantid|emailverified|isanonymous|providerinfo|providerid|userid|permission[-_ ]denied|missing or insufficient permissions|resource[-_ ]exhausted|econnrefused|econnreset|enotfound|etimedout|syntaxerror|typeerror|referenceerror|rangeerror|urierror|sqlstate|sqlite_|internal server error|bad gateway|service unavailable|gateway timeout|cors|stack trace|cannot read propert|undefined is not|null is not)\b/i;
+  /\b(firebase|firestore|firebaseapp|vercel|railway|nixpacks|heroku|netlify|cloudflare|aistudio|ai\s*studio|github|google\s*cloud|developers\.google|console\.firebase|console\.cloud|web\.app|run\.app|sqlite|sqlite3|better-sqlite3|postgres|postgresql|supabase|neon|cloud\s*sql|googleapis|identitytoolkit|authinfo|operationtype|tenantid|emailverified|isanonymous|providerinfo|providerid|userid|permission[-_ ]denied|missing or insufficient permissions|resource[-_ ]exhausted|econnrefused|econnreset|enotfound|etimedout|syntaxerror|typeerror|referenceerror|rangeerror|urierror|sqlstate|sqlite_|internal server error|bad gateway|service unavailable|gateway timeout|application failed to respond|application not found|gemini_api_key|billing[- ]enabled|free[- ]tier|settings\s*>\s*secrets|environment variables|cors|stack trace|cannot read propert|undefined is not|null is not)\b|(فائر\s*بیس|ریلوے|ورسل|گٹ\s*ہب|اے\s*آئی\s*اسٹوڈیو)/i;
 
 const RAW_JSON_RE = /^\s*[\[{][\s\S]*"(?:error|code|message|authInfo|operationType|path|status)"[\s\S]*[\]}]\s*$/i;
 const STACK_OR_PATH_RE = /(?:at\s+[A-Za-z0-9_.$]+\s*\(|\b(?:src|server|node_modules)\/[^\s:]+\.(?:ts|tsx|js|jsx|mjs):\d+)/i;
+const RAW_HTML_RE = /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|<script[\s>]|<title[\s>]/i;
 
 const FRIENDLY_MESSAGES: Record<string, { en: string; ur: string }> = {
   'PR-E101': {
@@ -60,9 +61,10 @@ function classifyErrorCode(raw: string): string {
     return 'PR-E101';
   }
   if (
-    /failed to fetch|networkerror|network request failed|econnrefused|econnreset|enotfound|etimedout|\btimeout\b|timed out|\boffline\b|\bunavailable\b|bad gateway|gateway timeout|\b502\b|\b503\b|\b504\b/.test(
+    /failed to fetch|networkerror|network request failed|econnrefused|econnreset|enotfound|etimedout|\btimeout\b|timed out|\boffline\b|\bunavailable\b|bad gateway|gateway timeout|application failed to respond|application not found|\b502\b|\b503\b|\b504\b/.test(
       lower
-    )
+    ) ||
+    RAW_HTML_RE.test(raw)
   ) {
     return 'PR-E102';
   }
@@ -91,6 +93,7 @@ function classifyErrorCode(raw: string): string {
 export function isTechnicalOrSensitiveMessage(input: string): boolean {
   const trimmed = String(input || '').trim();
   if (!trimmed) return false;
+  if (RAW_HTML_RE.test(trimmed)) return true;
   if (RAW_JSON_RE.test(trimmed)) return true;
   if (INFRA_LEAK_RE.test(trimmed)) return true;
   if (STACK_OR_PATH_RE.test(trimmed)) return true;

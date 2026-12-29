@@ -98,7 +98,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfig = {
   themeConfig: {
     themeId: 'classic-ivory',
     homeLayout: 'onboarding',
-    authLayout: 'pro-obsidian',
+    authLayout: 'onboarding-carousel',
     forceGlobal: false,
     updatedAt: 0,
   },

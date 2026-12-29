@@ -477,8 +477,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         onShowToast(
           tr(
             lang,
-            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to update bookings in Cloud mode.',
-            'کلاؤڈ پر بکنگ اپڈیٹ کرنے کے لیے اوپر Google Cloud Sync (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+            'Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) at the top to update bookings in Cloud mode.',
+            'کلاؤڈ پر بکنگ اپڈیٹ کرنے کے لیے اوپر پرو رائیڈر کلاؤڈ سنک (prorider.pk786@gmail.com) کنیکٹ کریں۔'
           ),
           'warning'
         );
@@ -531,8 +531,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         onShowToast(
           tr(
             lang,
-            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to update bookings in Cloud mode.',
-            'کلاؤڈ پر بکنگ اپڈیٹ کرنے کے لیے اوپر Google Cloud Sync (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+            'Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) at the top to update bookings in Cloud mode.',
+            'کلاؤڈ پر بکنگ اپڈیٹ کرنے کے لیے اوپر پرو رائیڈر کلاؤڈ سنک (prorider.pk786@gmail.com) کنیکٹ کریں۔'
           ),
           'warning'
         );
@@ -592,8 +592,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         onShowToast(
           tr(
             lang,
-            'Connect Google Cloud Sync at top to update this cloud ride.',
-            'کلاؤڈ رائیڈ اپڈیٹ کرنے کے لیے اوپر گوگل کلاؤڈ سنک کنیکٹ کریں۔'
+            'Connect PRO RIDER Cloud Sync at top to update this cloud ride.',
+            'کلاؤڈ رائیڈ اپڈیٹ کرنے کے لیے اوپر پرو رائیڈر کلاؤڈ سنک کنیکٹ کریں۔'
           ),
           'warning'
         );
@@ -753,8 +753,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         onShowToast(
           tr(
             lang,
-            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to approve Monthly partners in Cloud mode.',
-            'ماہانہ بکنگ پر ڈرائیور منظور کرنے کے لیے اوپر Google Cloud Sync (prorider.pk786@gmail.com) کنیکٹ کریں۔'
+            'Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) at the top to approve Monthly partners in Cloud mode.',
+            'ماہانہ بکنگ پر ڈرائیور منظور کرنے کے لیے اوپر پرو رائیڈر کلاؤڈ سنک (prorider.pk786@gmail.com) کنیکٹ کریں۔'
           ),
           'warning'
         );
@@ -801,8 +801,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         onShowToast(
           tr(
             lang,
-            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to decline applications in Cloud mode.',
-            'درخواست مسترد کرنے کے لیے اوپر Google Cloud Sync کنیکٹ کریں۔'
+            'Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) at the top to decline applications in Cloud mode.',
+            'درخواست مسترد کرنے کے لیے اوپر پرو رائیڈر کلاؤڈ سنک کنیکٹ کریں۔'
           ),
           'warning'
         );
@@ -890,8 +890,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         onShowToast(
           tr(
             lang,
-            'Connect Google Cloud Sync (prorider.pk786@gmail.com) at the top to save Auto-Matches in Cloud mode.',
-            'آٹو میچ محفوظ کرنے کے لیے اوپر Google Cloud Sync کنیکٹ کریں۔'
+            'Connect PRO RIDER Cloud Sync (prorider.pk786@gmail.com) at the top to save Auto-Matches in Cloud mode.',
+            'آٹو میچ محفوظ کرنے کے لیے اوپر پرو رائیڈر کلاؤڈ سنک کنیکٹ کریں۔'
           ),
           'warning'
         );
@@ -937,8 +937,8 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       onShowToast(
         tr(
           lang,
-          'Could not auto-connect pairs. Ensure Google Cloud Sync or backend is online.',
-          'آٹو میچ کنیکٹ نہیں ہو سکا۔ گوگل کلاؤڈ سنک چیک کریں۔'
+          'Could not auto-connect pairs. Ensure PRO RIDER Cloud Sync or live service is online.',
+          'آٹو میچ کنیکٹ نہیں ہو سکا۔ پرو رائیڈر کلاؤڈ سنک چیک کریں۔'
         ),
         'warning'
       );

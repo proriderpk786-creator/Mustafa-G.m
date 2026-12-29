@@ -15,6 +15,37 @@ import type { Language } from '../types';
 export const OFFICIAL_BRAND_LOGO =
   '/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png';
 
+export const BrandWordmark: React.FC<{
+  dark?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}> = ({ dark, size = 'md', className = '' }) => {
+  const { isDark } = useTheme();
+  const effectiveDark = dark ?? isDark;
+  const textSize =
+    size === 'sm'
+      ? 'text-[17px] sm:text-[19px]'
+      : size === 'lg'
+      ? 'text-[23px] sm:text-[26px]'
+      : 'text-[19px] sm:text-[21px]';
+
+  return (
+    <span
+      className={`pr-no-recolor inline-flex items-baseline gap-1 font-display font-extrabold tracking-[-0.025em] leading-none whitespace-nowrap select-none ${textSize} ${className}`}
+    >
+      <span className={effectiveDark ? 'text-[#F6D778]' : 'text-[#A8750C]'}>PRO</span>
+      <span className={effectiveDark ? 'text-white' : 'text-[#111318]'}>RIDER</span>
+      <span
+        className={`text-[0.76em] font-black tracking-[0.06em] ${
+          effectiveDark ? 'text-[#F4C430]' : 'text-[#C68E12]'
+        }`}
+      >
+        AI
+      </span>
+    </span>
+  );
+};
+
 export const BrandLogo: React.FC<{ dark?: boolean; compact?: boolean; lang?: Language }> = ({
   dark,
   compact = false,
@@ -26,18 +57,7 @@ export const BrandLogo: React.FC<{ dark?: boolean; compact?: boolean; lang?: Lan
     <div className={`inline-flex items-center ${compact ? 'gap-2' : 'gap-2.5'} select-none shrink-0`}>
       <LuxuryMonogram size={compact ? 'sm' : 'md'} dark={effectiveDark} />
       <div className="flex flex-col leading-none">
-        <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <span
-            className={`pr-no-recolor pr-wordmark-gold-black font-display font-black tracking-tight leading-none ${
-              compact ? 'text-[19px] sm:text-[21px]' : 'text-[22px] sm:text-[24px]'
-            }`}
-          >
-            PRO RIDER
-          </span>
-          <span className="pr-no-recolor inline-flex items-center justify-center px-1.5 py-[2px] rounded-md bg-[#0D0D10] border border-[#D4A017]/75 text-[#F5D266] font-display font-black text-[9.5px] sm:text-[10px] leading-none tracking-wider shadow-[0_2px_6px_rgba(0,0,0,0.28)]">
-            AI
-          </span>
-        </div>
+        <BrandWordmark dark={effectiveDark} size={compact ? 'sm' : 'md'} />
         {!compact && (
           <span
             className={`text-ds-micro font-semibold tracking-wide mt-0.5 whitespace-nowrap ${
@@ -61,17 +81,17 @@ export const LuxuryMonogram: React.FC<{
   const effectiveDark = dark ?? isDark;
   const sizeClasses =
     size === 'sm'
-      ? 'w-9 h-9 rounded-xl'
+      ? 'w-9 h-9 rounded-full'
       : size === 'lg'
-      ? 'w-12 h-12 rounded-2xl'
-      : 'w-10 h-10 rounded-xl';
+      ? 'w-12 h-12 rounded-full'
+      : 'w-10 h-10 rounded-full';
 
   return (
     <div
-      className={`pr-no-recolor relative inline-flex items-center justify-center overflow-hidden border select-none shrink-0 bg-[#050507] transition-transform active:scale-95 ${sizeClasses} ${
+      className={`pr-no-recolor relative inline-flex items-center justify-center overflow-hidden border-[1.5px] select-none shrink-0 bg-[#050507] transition-transform active:scale-95 ${sizeClasses} ${
         effectiveDark
-          ? 'border-[#DFB44B]/80 shadow-[0_0_16px_rgba(218,170,50,0.32)]'
-          : 'border-[#C99B2E]/90 shadow-[0_4px_12px_rgba(13,13,16,0.22)]'
+          ? 'border-[#E6BE53]/85 shadow-[0_0_16px_rgba(229,184,59,0.34)]'
+          : 'border-[#C99B2E] shadow-[0_4px_12px_rgba(13,13,16,0.2)]'
       } ${className}`}
     >
       <img
@@ -358,7 +378,7 @@ export const PWAInstallBanner: React.FC<{ lang?: Language; routePath?: string }>
   const [showGuide, setShowGuide] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setReadyAfterSplash(true), 2200);
+    const timer = window.setTimeout(() => setReadyAfterSplash(true), 4500);
     return () => window.clearTimeout(timer);
   }, []);
 

@@ -81,6 +81,7 @@ import { LookingForCaptainFullScreenView } from './LookingForCaptainFullScreenVi
 import { DEFAULT_PUBLIC_CONFIG } from '../../config/defaultConfig';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { isValidPakistanMapPoint } from '../../utils/pakistanGeo';
+import { sanitizeUserFacingError } from '../../utils/friendlyError';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr, trBookingStatus, trDay, trService } from '../../i18n/translations';
@@ -1941,7 +1942,10 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
         await onRefreshBookings();
         return;
       }
-      const errMsg = err.message || tr(lang, 'Unable to confirm booking. Please try again.', 'بُکنگ مکمل نہیں ہو سکی۔ براہ کرم دوبارہ کوشش کریں۔');
+      const errMsg = sanitizeUserFacingError(
+        err?.message || tr(lang, 'Unable to confirm booking. Please try again.', 'بُکنگ مکمل نہیں ہو سکی۔ براہ کرم دوبارہ کوشش کریں۔'),
+        lang
+      ).message;
       setSubmitError(errMsg);
       toast.error(errMsg);
     } finally {

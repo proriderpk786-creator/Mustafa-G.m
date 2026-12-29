@@ -62,7 +62,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261229-v20';
+const SW_PURGE_VERSION = 'pr-sw-20261229-v21';
 
 sw.skipWaiting();
 clientsClaim();
@@ -84,7 +84,8 @@ try {
       const networkResp = await fetch(options.request, {
         ...(controller ? { signal: controller.signal } : {}),
       });
-      if (networkResp && networkResp.status < 500) {
+      // Only serve live network HTML when status is 2xx (prevents 404/502/503 proxy error screens from overriding the app shell)
+      if (networkResp && networkResp.ok) {
         return networkResp;
       }
     } catch {

@@ -1328,8 +1328,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
           : isQuota && effectiveTool !== 'chat'
           ? tr(
               lang,
-              'Google Maps/Search quota is currently full. Switch to "AI Chat" for instant answers.',
-              'میپس/سرچ کی حد پوری ہو چکی ہے — فوری جواب کے لیے "اے آئی چیٹ" استعمال کریں۔'
+              'Live map search is temporarily busy. Switch to "AI Chat" for instant answers.',
+              'نقشہ سرچ اس وقت مصروف ہے — فوری جواب کے لیے "اے آئی چیٹ" استعمال کریں۔'
             )
           : isHighDemand
           ? tr(
