@@ -857,6 +857,7 @@ const DOC_FRIENDLY_LABELS: Record<PartnerDocument['doc_type'], { en: string; ur:
   driving_licence_back: { en: 'Licence Back', ur: 'لائسنس بیک', sensitive: true },
   vehicle_registration: { en: 'Vehicle Book Front', ur: 'گاڑی کاپی فرنٹ', sensitive: true },
   vehicle_registration_back: { en: 'Vehicle Book Back', ur: 'گاڑی کاپی بیک', sensitive: true },
+  character_certificate: { en: 'Police Character Cert', ur: 'پولیس کریکٹر سرٹیفیکیٹ', sensitive: true },
 };
 
 const DOC_SLOTS_ORDER: PartnerDocument['doc_type'][] = [
@@ -868,6 +869,7 @@ const DOC_SLOTS_ORDER: PartnerDocument['doc_type'][] = [
   'driving_licence_back',
   'vehicle_registration',
   'vehicle_registration_back',
+  'character_certificate',
 ];
 
 // Screen 30: Pro Partner Clean Profile (Matched to Passenger Mode) + Compact Documents Mini-Cards Vault

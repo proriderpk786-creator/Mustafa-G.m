@@ -77,6 +77,10 @@ import {
   resolvePickupPoint,
 } from '../../utils/voiceAgentActions';
 import {
+  detectExplicitCityZonesInQuery,
+  findCityZoneByName,
+} from '../../utils/pakistanGeo';
+import {
   ApiRequestError,
   apiRequest,
   getRoleToken,
@@ -972,12 +976,34 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       return { ok: true, activeTab: target };
     }
     if (name === 'schedule_driver_route') {
+      if (uiControls?.driverScheduleEnabled === false) {
+        return {
+          ok: false,
+          scheduleDisabledByAdmin: true,
+          modelGuidance:
+            'Inform the driver politely in Pakistani Urdu or English that Driver Route Scheduling is currently turned OFF by the Admin.',
+        };
+      }
+
+      const enabledServicePool: PartnerRouteRideServiceId[] = [];
+      if (uiControls?.servicePickDropEnabled !== false) enabledServicePool.push('pick_and_drop');
+      if (uiControls?.serviceRideSharingEnabled !== false) enabledServicePool.push('ride_sharing');
+      if (uiControls?.serviceFuelSharingEnabled !== false) enabledServicePool.push('fuel_sharing');
+      if (enabledServicePool.length === 0) {
+        return {
+          ok: false,
+          servicesDisabledByAdmin: true,
+          modelGuidance:
+            'Inform the driver politely that Pick & Drop, Ride Sharing, and Fuel Sharing route services are currently disabled by the Admin.',
+        };
+      }
+
       const startQuery = String(args.startQuery || '').trim();
       const endQuery = String(args.endQuery || '').trim();
       const missingFields: string[] = [];
       if (!startQuery) missingFields.push('pickupLocation');
       if (!endQuery) missingFields.push('dropoffLocation');
-      if (!Array.isArray(args.serviceTypes) || args.serviceTypes.length === 0) missingFields.push('serviceTypes (pick_and_drop / ride_sharing / fuel_sharing)');
+      if (!Array.isArray(args.serviceTypes) || args.serviceTypes.length === 0) missingFields.push(`serviceTypes (${enabledServicePool.join(' / ')})`);
       if (!String(args.pickupTime || '').trim()) missingFields.push('morningPickupTime');
       if (!String(args.endArrivalTime || '').trim()) missingFields.push('morningDropoffTime');
       if (args.isRoundTrip !== false && !String(args.returnDepartureTime || '').trim()) missingFields.push('returnPickupTime');
@@ -992,21 +1018,49 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         };
       }
 
+      const driverHomeCity = String(profile?.operating_city || user?.city || 'Islamabad').trim();
+      const driverCityZone = findCityZoneByName(driverHomeCity);
       const cachedGps =
         profile?.current_lat && profile?.current_lng
           ? { lat: Number(profile.current_lat), lng: Number(profile.current_lng) }
           : null;
+      const routeResolveOpts = {
+        cityLockName: driverHomeCity,
+        strictCityLock: true,
+      };
 
       const [startPoint, endPoint] = await Promise.all([
-        resolvePickupPoint(startQuery, cachedGps),
-        resolvePakistanPlaceQuery(endQuery, cachedGps),
+        resolvePickupPoint(startQuery, cachedGps, undefined, routeResolveOpts),
+        resolvePakistanPlaceQuery(endQuery, cachedGps, routeResolveOpts),
       ]);
       if (!startPoint || !endPoint) {
+        const failedPart = !startPoint ? startQuery : endQuery;
+        const lockedLabel = driverCityZone?.label || driverHomeCity;
+        const lockedRadius = driverCityZone?.radiusKm || 100;
         return {
           ok: false,
           startResolved: Boolean(startPoint),
           endResolved: Boolean(endPoint),
-          modelGuidance: 'Ask the driver politely to clarify the starting point or destination sector/society and CITY name (e.g. Faizabad Islamabad/Rawalpindi vs Faisalabad).',
+          lockedCity: lockedLabel,
+          modelGuidance: `Could not locate "${failedPart}" inside ${lockedLabel} (${lockedRadius} km service area). NEVER silently pick a location from another city (like Lahore, Faisalabad, Gujranwala, or Hyderabad)! Ask the driver politely in Pakistani Urdu or English for a nearby famous chowk/sector/landmark in ${driverHomeCity} — OR tell them to explicitly include the destination city name if they intentionally want an intercity route.`,
+        };
+      }
+
+      const directDistanceKm = haversineDistanceKm(startPoint.lat, startPoint.lng, endPoint.lat, endPoint.lng);
+      const explicitStartCities = detectExplicitCityZonesInQuery(startQuery);
+      const explicitEndCities = detectExplicitCityZonesInQuery(endQuery);
+      const hasExplicitCrossCityIntent =
+        explicitEndCities.length > 0 &&
+        (!driverCityZone || explicitEndCities.some((z) => z.id !== driverCityZone.id)) ||
+        (explicitStartCities.length > 0 && explicitEndCities.length > 0 && explicitStartCities[0].id !== explicitEndCities[0].id);
+
+      if (directDistanceKm > 115 && !hasExplicitCrossCityIntent) {
+        return {
+          ok: false,
+          distanceKm: Math.round(directDistanceKm),
+          startAddress: startPoint.label,
+          endAddress: endPoint.label,
+          modelGuidance: `Safety block: "${startPoint.label}" to "${endPoint.label}" is ${Math.round(directDistanceKm)} km apart (another city), and the driver did not explicitly specify an intercity route. Politely inform the driver of both resolved places and ask them to clarify the exact local area in ${driverHomeCity} OR confirm the other city name explicitly.`,
         };
       }
 
@@ -1014,7 +1068,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         ? args.stopsQueries.map((s: any) => String(s || '').trim()).filter(Boolean).slice(0, 6)
         : [];
       const resolvedStopPts = (
-        await Promise.all(rawStopQueries.map((q) => resolvePakistanPlaceQuery(q, cachedGps)))
+        await Promise.all(rawStopQueries.map((q) => resolvePakistanPlaceQuery(q, cachedGps, routeResolveOpts)))
       ).filter((pt): pt is MapPoint => Boolean(pt));
 
       const leaveTime = normalizeAiTimeLabel(args.pickupTime, '8:30 AM');
@@ -1092,14 +1146,16 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         ? 26
         : 22;
 
-      const allowedServices: PartnerRouteRideServiceId[] = ['pick_and_drop', 'ride_sharing', 'fuel_sharing'];
       let serviceTypes: PartnerRouteRideServiceId[] = Array.isArray(args.serviceTypes)
         ? args.serviceTypes
             .map((s: any) => String(s || '').trim().toLowerCase() as PartnerRouteRideServiceId)
-            .filter((s) => allowedServices.includes(s))
+            .filter((s) => enabledServicePool.includes(s))
         : [];
       if (serviceTypes.length === 0) {
-        serviceTypes = ['pick_and_drop', 'ride_sharing'];
+        serviceTypes = enabledServicePool.filter((s) => s !== 'fuel_sharing');
+        if (serviceTypes.length === 0) {
+          serviceTypes = [enabledServicePool[0]];
+        }
       }
 
       const totalCap = Math.max(1, Math.min(28, Number(profile?.seating_capacity || 4)));
@@ -1188,7 +1244,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           perPassengerFarePkr,
           serviceTypes,
           availableSeats: seats.filter((s) => s.status === 'available').length,
-          modelGuidance: 'Route Preview is now open on screen! Read back ALL collected details clearly (Service, Pickup → Stops → Drop-off, Morning Pickup & Drop-off times, Return Pickup & Drop-off times, Travel Days, Package 22/26/30, Seats, Per Passenger Fare) and ask driver for explicit confirmation before calling schedule_driver_route with autoPublish=true and confirmedByDriver=true.',
+          modelGuidance: `${
+            directDistanceKm > 115
+              ? `NOTE: This is an INTERCITY route (${Math.round(distanceKm)} km) from ${startPoint.label} to ${endPoint.label} — explicitly highlight the city names and distance so the driver verifies it! `
+              : ''
+          }Route Preview is now open on screen! Read back ALL collected details clearly (Service, Pickup → Stops → Drop-off, Morning Pickup & Drop-off times, Return Pickup & Drop-off times, Travel Days, Package 22/26/30, Seats, Per Passenger Fare) and ask driver for explicit confirmation before calling schedule_driver_route with autoPublish=true and confirmedByDriver=true.`,
         };
       }
 
@@ -3635,19 +3695,49 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     };
   }, [gpsSharing, pushPartnerGpsUpdate]);
 
+  const strictDriverVerificationOn =
+    (uiControls?.strictDriverVerificationEnabled ?? config?.uiControls?.strictDriverVerificationEnabled) !== false;
+  const characterCertificateRequired =
+    (uiControls?.characterCertificateRequired ?? config?.uiControls?.characterCertificateRequired) === true;
+
+  // Guard: If Admin Strict Verification is ON and a stale local session still holds is_online=1 while unapproved, reset to offline cleanly
+  useEffect(() => {
+    if (!strictDriverVerificationOn || !profile) return;
+    const isProfileApproved = approved || String(profile.verification_status || '').toLowerCase() === 'approved';
+    if (!isProfileApproved && profile.is_online === 1) {
+      const storageUid = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id);
+      const resetProf: PartnerProfile = { ...profile, is_online: 0 };
+      profileRef.current = resetProf;
+      setProfile(resetProf);
+      setGpsSharing(false);
+      writeStoredPartnerProfile(storageUid, resetProf);
+      void clearOnlinePartnerInFirestore();
+    }
+  }, [strictDriverVerificationOn, approved, profile?.verification_status, profile?.is_online, firebaseUser?.uid, user?.firebase_uid, user?.id, profile?.user_id]);
+
   const handleToggleOnline = async (desiredOnline?: boolean) => {
     if (!profile) return;
     const nextOnline = typeof desiredOnline === 'boolean' ? desiredOnline : !profile.is_online;
     if (nextOnline === Boolean(profile.is_online)) return;
     setAvailabilityError(null);
 
-    // Only block drivers who are explicitly rejected or suspended; allow everyone else to go Online freely
     if (nextOnline) {
-      const hasVehicleBasics = Boolean(profile.vehicle_name?.trim() && profile.vehicle_number?.trim());
-      const uploadedDocsCount = Array.isArray(documents)
-        ? documents.filter((d) => Boolean(d?.file_data_url || d?.file_name)).length
-        : 0;
       const statusLower = String(profile.verification_status || 'incomplete').toLowerCase();
+      const isProfileApproved = approved || statusLower === 'approved';
+      const hasDocType = (docType: PartnerDocument['doc_type']) =>
+        Array.isArray(documents) &&
+        documents.some((d) => d?.doc_type === docType && d?.status !== 'rejected' && Boolean(d?.file_data_url || d?.file_name));
+
+      const hasAllRequiredDocs =
+        hasDocType('profile_photo') &&
+        hasDocType('cnic_front') &&
+        hasDocType('cnic_back') &&
+        hasDocType('driving_licence') &&
+        hasDocType('driving_licence_back') &&
+        hasDocType('vehicle_registration') &&
+        hasDocType('vehicle_photo') &&
+        (!characterCertificateRequired || hasDocType('character_certificate')) &&
+        Boolean(profile.vehicle_name?.trim() && profile.vehicle_number?.trim());
 
       if (statusLower === 'rejected' || statusLower === 'suspended') {
         const msg = tr(
@@ -3661,7 +3751,37 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         return;
       }
 
-      if (!approved && (!hasVehicleBasics || uploadedDocsCount < 2)) {
+      if (characterCertificateRequired && !hasDocType('character_certificate')) {
+        const msg = tr(
+          lang,
+          'Police Character Certificate is required by Admin before going Online. Opening Documents.',
+          'ایڈمن کی طرف سے پولیس کریکٹر سرٹیفیکیٹ لازمی ہے — آن لائن ہونے کے لیے پہلے کریکٹر سرٹیفیکیٹ اپ لوڈ کریں۔'
+        );
+        setAvailabilityError(msg);
+        toast.warning(msg);
+        setTab('documents');
+        return;
+      }
+
+      if (strictDriverVerificationOn && !isProfileApproved) {
+        const msg = hasAllRequiredDocs && statusLower === 'under_review'
+          ? tr(
+              lang,
+              'Your documents are currently under verification. You can go Online once approved.',
+              'آپ کی دستاویزات کی تصدیق جاری ہے۔ منظوری کے بعد ہی آپ آن لائن ہو سکیں گے۔'
+            )
+          : tr(
+              lang,
+              'Complete live selfie, CNIC (front & back), Licence, Vehicle Book & Vehicle photo verification first to go Online.',
+              'آن لائن ہونے کے لیے پہلے اپنا واضح چہرہ (سیلفی)، شناختی کارڈ، لائسنس، گاڑی کی بک اور فوٹو کیمرے سے تصدیق کروائیں۔'
+            );
+        setAvailabilityError(msg);
+        toast.warning(msg);
+        setTab('documents');
+        return;
+      }
+
+      if (!isProfileApproved && !hasAllRequiredDocs) {
         toast.info(
           tr(
             lang,
@@ -3778,8 +3898,25 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         body: { isOnline: nextOnline, instantBookingEnabled: profile.instant_booking_enabled !== 0 },
       });
       await loadAll();
-    } catch {
-      // Optimistic local state already applied successfully
+    } catch (err: any) {
+      if (nextOnline && !isBackendOfflineError(err)) {
+        const revertedProfile: PartnerProfile = { ...profile, is_online: 0 };
+        profileRef.current = revertedProfile;
+        setProfile(revertedProfile);
+        setGpsSharing(false);
+        writeStoredPartnerProfile(storageUid, revertedProfile);
+        void clearOnlinePartnerInFirestore();
+        const serverMsg =
+          err?.message ||
+          tr(
+            lang,
+            'Please complete verification documents before going Online.',
+            'آن لائن ہونے کے لیے پہلے اپنی دستاویزات کی تصدیق مکمل کریں۔'
+          );
+        setAvailabilityError(serverMsg);
+        toast.warning(serverMsg);
+        setTab('documents');
+      }
     }
   };
 

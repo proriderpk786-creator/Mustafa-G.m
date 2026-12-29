@@ -52,6 +52,13 @@ import {
   PICK_AND_DROP_MIN_MONTHLY_FARE_PKR,
 } from '../src/utils/scheduledFarePricing.ts';
 import {
+  findCityZoneByName,
+  getCityZoneBoundingBox,
+  isPointInsideCityZone,
+  resolveEffectiveCityLock,
+  type PakistanCityZone,
+} from '../src/utils/pakistanGeo.ts';
+import {
   getGeminiClient,
   runAiChat,
   runDriverAssistanceAnalysis,
@@ -1133,6 +1140,16 @@ export function registerAppRoutes(app: Express) {
               'auto_verify_complete_partner_docs',
               parsed.autoVerifyCompletePartnerDocs === false ? '0' : '1'
             ) !== '0',
+          strictDriverVerificationEnabled:
+            getSetting(
+              'strict_driver_verification_enabled',
+              parsed.strictDriverVerificationEnabled === false ? '0' : '1'
+            ) !== '0',
+          characterCertificateRequired:
+            getSetting(
+              'character_certificate_required',
+              parsed.characterCertificateRequired ? '1' : '0'
+            ) === '1',
           sponsoredAdsEnabled: parsed.sponsoredAdsEnabled !== false,
           sponsoredAdsDisplayMode: ['slider', 'landing', 'both'].includes(parsed.sponsoredAdsDisplayMode)
             ? parsed.sponsoredAdsDisplayMode
@@ -1552,6 +1569,49 @@ export function registerAppRoutes(app: Express) {
     let biasLng =
       Number.isFinite(rawLng) && rawLng >= 60.8 && rawLng <= 77.6 ? rawLng : NaN;
 
+    const lockCityParam = String(req.query.lockCity || req.query.city || '').trim();
+    const lockLatParam = Number(req.query.lockLat);
+    const lockLngParam = Number(req.query.lockLng);
+    const lockRadiusParam = Number(req.query.lockRadiusKm);
+    const strictLockRequested = Boolean(lockCityParam || (Number.isFinite(lockLatParam) && Number.isFinite(lockLngParam) && lockRadiusParam > 0));
+
+    const { zone: resolvedLockZone, isExplicitCityInQuery } = resolveEffectiveCityLock({
+      query: q,
+      homeCityName: lockCityParam || undefined,
+      gpsCoords:
+        Number.isFinite(biasLat) && Number.isFinite(biasLng)
+          ? { lat: biasLat, lng: biasLng }
+          : null,
+      strictCityLock: true,
+    });
+
+    let activeLockZone: PakistanCityZone | null = resolvedLockZone;
+    if (!activeLockZone && strictLockRequested && Number.isFinite(lockLatParam) && Number.isFinite(lockLngParam) && lockRadiusParam > 0) {
+      activeLockZone = {
+        id: lockCityParam || 'custom',
+        label: lockCityParam || 'Selected City',
+        primaryQueryCity: lockCityParam || 'Islamabad Rawalpindi',
+        centerLat: lockLatParam,
+        centerLng: lockLngParam,
+        radiusKm: Math.min(150, Math.max(15, lockRadiusParam)),
+        aliases: [],
+        queryPatterns: [],
+      };
+    } else if (!strictLockRequested && !isExplicitCityInQuery && String(req.query.unbounded || '') === '1') {
+      activeLockZone = null;
+    }
+
+    if (activeLockZone) {
+      if (
+        !Number.isFinite(biasLat) ||
+        !Number.isFinite(biasLng) ||
+        !isPointInsideCityZone(biasLat, biasLng, activeLockZone)
+      ) {
+        biasLat = activeLockZone.centerLat;
+        biasLng = activeLockZone.centerLng;
+      }
+    }
+
     // If query names a specific city anywhere in Pakistan, shift bias toward the named city
     const CITY_BIAS_CENTERS: Array<{ re: RegExp; lat: number; lng: number }> = [
       { re: /\b(islamabad|isb)\b/i, lat: 33.6844, lng: 73.0479 },
@@ -1602,18 +1662,20 @@ export function registerAppRoutes(app: Express) {
       { re: /\b(vehari)\b/i, lat: 30.0445, lng: 72.3556 },
       { re: /\b(khanewal)\b/i, lat: 30.3017, lng: 71.9321 },
     ];
-    for (const city of CITY_BIAS_CENTERS) {
-      if (city.re.test(q)) {
-        if (
-          !Number.isFinite(biasLat) ||
-          !Number.isFinite(biasLng) ||
-          Math.abs(biasLat - city.lat) > 1.2 ||
-          Math.abs(biasLng - city.lng) > 1.2
-        ) {
-          biasLat = city.lat;
-          biasLng = city.lng;
+    if (!activeLockZone) {
+      for (const city of CITY_BIAS_CENTERS) {
+        if (city.re.test(q)) {
+          if (
+            !Number.isFinite(biasLat) ||
+            !Number.isFinite(biasLng) ||
+            Math.abs(biasLat - city.lat) > 1.2 ||
+            Math.abs(biasLng - city.lng) > 1.2
+          ) {
+            biasLat = city.lat;
+            biasLng = city.lng;
+          }
+          break;
         }
-        break;
       }
     }
     const hasBias = Number.isFinite(biasLat) && Number.isFinite(biasLng);
@@ -1629,15 +1691,28 @@ export function registerAppRoutes(app: Express) {
       lng >= 60.8 &&
       lng <= 77.6;
 
+    const isInsideActiveZone = (lat: number, lng: number) =>
+      isInsidePakistan(lat, lng) && (!activeLockZone || isPointInsideCityZone(lat, lng, activeLockZone));
+
     // 1. Try Google Places API if key exists and billing is not in cooldown
     if (apiKey && Date.now() > googleGeocodeDeniedUntil) {
       try {
         const searchBody: Record<string, any> = {
-          textQuery: q,
+          textQuery: activeLockZone && !isExplicitCityInQuery && !/pakistan/i.test(q)
+            ? `${q}, ${activeLockZone.primaryQueryCity}`
+            : q,
           regionCode: 'PK',
           pageSize: 7,
         };
-        if (hasBias) {
+        if (activeLockZone) {
+          const bbox = getCityZoneBoundingBox(activeLockZone);
+          searchBody.locationRestriction = {
+            rectangle: {
+              low: { latitude: bbox.minLat, longitude: bbox.minLng },
+              high: { latitude: bbox.maxLat, longitude: bbox.maxLng },
+            },
+          };
+        } else if (hasBias) {
           searchBody.locationBias = {
             circle: {
               center: { latitude: biasLat, longitude: biasLng },
@@ -1665,42 +1740,52 @@ export function registerAppRoutes(app: Express) {
             label: item.formattedAddress || item.displayName?.text || q,
             lat: Number(item.location?.latitude),
             lng: Number(item.location?.longitude),
-          })).filter((x: any) => isInsidePakistan(x.lat, x.lng));
+          })).filter((x: any) => isInsideActiveZone(x.lat, x.lng));
         }
       } catch {
         // Fall through
       }
     }
 
-    // 2. Fallback to Nominatim OpenStreetMap Search (Free, zero quota limit, covers Pakistan thoroughly)
+    // 2. Fallback to Nominatim OpenStreetMap Search (bounded strictly to activeLockZone when locked!)
     if (results.length === 0) {
-      try {
-        const cleanQ = q.replace(/,\s*pakistan\s*$/i, '').trim() || q;
-        const viewboxParam = hasBias
-          ? `&viewbox=${(biasLng - 0.35).toFixed(4)},${(biasLat + 0.35).toFixed(4)},${(biasLng + 0.35).toFixed(4)},${(biasLat - 0.35).toFixed(4)}`
+      const cleanQ = q.replace(/,\s*pakistan\s*$/i, '').trim() || q;
+      const runNominatim = async (queryText: string, boundedBox: boolean) => {
+        const bbox = activeLockZone ? getCityZoneBoundingBox(activeLockZone) : null;
+        const viewboxParam = bbox
+          ? `&viewbox=${bbox.minLng},${bbox.maxLat},${bbox.maxLng},${bbox.minLat}${boundedBox ? '&bounded=1' : ''}`
+          : hasBias
+          ? `&viewbox=${(biasLng - 0.45).toFixed(4)},${(biasLat + 0.45).toFixed(4)},${(biasLng + 0.45).toFixed(4)},${(biasLat - 0.45).toFixed(4)}`
           : '';
         const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(cleanQ + ', Pakistan')}&countrycodes=pk&limit=7${viewboxParam}`,
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(queryText)}&countrycodes=pk&limit=8${viewboxParam}`,
           {
             headers: { 'User-Agent': 'ProRiderAI-App/1.0' },
             signal: AbortSignal.timeout(6000),
           }
         );
-        if (nomRes.ok) {
-          const nomList = (await nomRes.json()) as any[];
-          results = nomList.map((item: any, idx: number) => ({
+        if (!nomRes.ok) return [];
+        const nomList = (await nomRes.json()) as any[];
+        return nomList
+          .map((item: any, idx: number) => ({
             id: String(item.place_id || `nom_${idx}`),
             label: String(item.display_name || '').split(',').slice(0, 4).join(',').trim() || q,
             lat: Number(item.lat),
             lng: Number(item.lon),
-          })).filter((x: any) => isInsidePakistan(x.lat, x.lng));
+          }))
+          .filter((x: any) => isInsideActiveZone(x.lat, x.lng));
+      };
+      try {
+        results = await runNominatim(`${cleanQ}, Pakistan`, Boolean(activeLockZone));
+        if (results.length === 0 && activeLockZone && !isExplicitCityInQuery) {
+          results = await runNominatim(`${cleanQ}, ${activeLockZone.primaryQueryCity}, Pakistan`, true);
         }
       } catch {
         // Fall through
       }
     }
 
-    // 3. Ultimate Pakistan Landmark Dictionary Fallback (ignore generic words so unrelated cities/areas don't falsely match)
+    // 3. Ultimate Pakistan Landmark Dictionary Fallback (filtered by active city lock so wrong cities NEVER appear)
     if (results.length === 0) {
       const lower = q.toLowerCase();
       const genericStopWords = new Set([
@@ -1716,21 +1801,37 @@ export function registerAppRoutes(app: Express) {
         { label: 'Blue Area / Jinnah Avenue, Islamabad', lat: 33.7077, lng: 73.0485 },
         { label: 'PIMS Hospital, Sector G-8/3, Islamabad', lat: 33.7056, lng: 73.0645 },
         { label: 'Centaurus Mall, Jinnah Avenue, Islamabad', lat: 33.7083, lng: 73.0531 },
+        { label: 'Pir Wadhai (General Bus Stand), Rawalpindi', lat: 33.6331, lng: 73.0309 },
+        { label: 'Mandi Mor, IJP Road, Islamabad / Rawalpindi', lat: 33.6384, lng: 73.0168 },
+        { label: 'Peshawar Mor (Srinagar Highway), Islamabad', lat: 33.6811, lng: 73.0372 },
+        { label: '26 Number Chungi, Islamabad', lat: 33.6288, lng: 72.9395 },
+        { label: 'Golra Mor, Islamabad', lat: 33.6534, lng: 72.9818 },
+        { label: 'Tarnol, Islamabad', lat: 33.6478, lng: 72.9056 },
+        { label: 'Taxila, Rawalpindi Region', lat: 33.7463, lng: 72.7897 },
+        { label: 'Wah Cantt, Rawalpindi Region', lat: 33.7715, lng: 72.7511 },
+        { label: 'Rawat T-Chowk, Islamabad / Rawalpindi', lat: 33.5035, lng: 73.1925 },
+        { label: 'Gujar Khan, Rawalpindi Region', lat: 33.2541, lng: 73.3045 },
         { label: 'Burma Town, Islamabad', lat: 33.6347, lng: 73.1335 },
         { label: 'Ghauri Town Phase 1, Islamabad', lat: 33.6205, lng: 73.1215 },
         { label: 'Ghauri Town, Islamabad', lat: 33.6185, lng: 73.1330 },
         { label: 'Khanna Dak, Islamabad', lat: 33.6355, lng: 73.1205 },
         { label: 'Tarlai Kalan, Islamabad', lat: 33.6421, lng: 73.1388 },
         { label: 'Saddar, Murree Road, Rawalpindi', lat: 33.5973, lng: 73.0479 },
+        { label: 'Liaquat Bagh, Rawalpindi', lat: 33.6119, lng: 73.0637 },
+        { label: 'Mareer Chowk, Rawalpindi', lat: 33.6008, lng: 73.0622 },
         { label: 'Faizabad Interchange, Islamabad/Rawalpindi', lat: 33.6601, lng: 73.0782 },
         { label: 'Allama Iqbal International Airport, Lahore', lat: 31.5216, lng: 74.4036 },
         { label: 'Gulberg III / MM Alam Road, Lahore', lat: 31.5098, lng: 74.3491 },
+        { label: 'Kalma Chowk, Lahore', lat: 31.5035, lng: 74.3315 },
+        { label: 'Badami Bagh (Lari Adda), Lahore', lat: 31.5944, lng: 74.3095 },
         { label: 'Johar Town / Model Town, Lahore', lat: 31.4697, lng: 74.2728 },
         { label: 'DHA / Cantt, Lahore', lat: 31.4712, lng: 74.3825 },
         { label: 'Jinnah International Airport, Karachi', lat: 24.9065, lng: 67.1607 },
         { label: 'Clifton / Shahrah-e-Faisal, Karachi', lat: 24.8483, lng: 67.0298 },
+        { label: 'Sohrab Goth, Karachi', lat: 24.9436, lng: 67.0882 },
         { label: 'Gulshan-e-Iqbal / Johar, Karachi', lat: 24.918, lng: 67.0971 },
         { label: 'University Road / Hayatabad, Peshawar', lat: 34.0083, lng: 71.5055 },
+        { label: 'Haji Camp Adda, Peshawar', lat: 34.0068, lng: 71.5844 },
         { label: 'Cantt / Bosan Road, Multan', lat: 30.1978, lng: 71.4697 },
         { label: 'D Ground / Peoples Colony, Faisalabad', lat: 31.4108, lng: 73.1072 },
         { label: 'Jinnah Road / Cantt, Quetta', lat: 30.1841, lng: 67.0014 },
@@ -1743,6 +1844,7 @@ export function registerAppRoutes(app: Express) {
       ];
       results = database
         .filter((item) => {
+          if (!isInsideActiveZone(item.lat, item.lng)) return false;
           const lbl = item.label.toLowerCase();
           return lbl.includes(lower) || (significantWords.length > 0 && significantWords.some((w) => lbl.includes(w)));
         })
@@ -1754,7 +1856,10 @@ export function registerAppRoutes(app: Express) {
         }));
     }
 
-    res.json({ results });
+    res.json({
+      results,
+      lockedZone: activeLockZone ? { id: activeLockZone.id, label: activeLockZone.label, radiusKm: activeLockZone.radiusKm } : null,
+    });
   });
 
   const KNOWN_PK_ZONES: Array<{ label: string; lat: number; lng: number; maxKm: number }> = [
@@ -5225,6 +5330,36 @@ export function registerAppRoutes(app: Express) {
     return true;
   };
 
+  const isStrictDriverVerificationEnabled = (): boolean => {
+    const direct = db
+      .prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .get('strict_driver_verification_enabled') as { value?: string } | undefined;
+    if (direct?.value === '0') return false;
+    if (direct?.value === '1') return true;
+    try {
+      const parsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+      if (parsed && parsed.strictDriverVerificationEnabled === false) return false;
+    } catch {
+      // default enabled
+    }
+    return true;
+  };
+
+  const isCharacterCertificateRequired = (): boolean => {
+    const direct = db
+      .prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .get('character_certificate_required') as { value?: string } | undefined;
+    if (direct?.value === '1') return true;
+    if (direct?.value === '0') return false;
+    try {
+      const parsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
+      if (parsed && parsed.characterCertificateRequired === true) return true;
+    } catch {
+      // default off
+    }
+    return false;
+  };
+
   const evaluateAndAutoApprovePartnerIfComplete = (
     partnerId: string
   ): { autoApproved: boolean; verificationStatus: string; missingGroups: string[] } => {
@@ -5241,16 +5376,31 @@ export function registerAppRoutes(app: Express) {
         .filter((d) => d.status !== 'rejected' && String(d.file_data_url || '').length > 10)
         .map((d) => d.doc_type)
     );
+    const strictOn = isStrictDriverVerificationEnabled();
+    const charCertRequired = isCharacterCertificateRequired();
     const missingGroups: string[] = [];
     if (!activeTypes.has('profile_photo')) missingGroups.push('profile_photo');
-    if (!activeTypes.has('cnic_front') && !activeTypes.has('cnic_back')) missingGroups.push('cnic');
-    if (!activeTypes.has('driving_licence') && !activeTypes.has('driving_licence_back')) {
-      missingGroups.push('driving_licence');
-    }
-    if (!activeTypes.has('vehicle_registration') && !activeTypes.has('vehicle_registration_back')) {
-      missingGroups.push('vehicle_registration');
+    if (strictOn) {
+      if (!activeTypes.has('cnic_front') || !activeTypes.has('cnic_back')) missingGroups.push('cnic');
+      if (!activeTypes.has('driving_licence') || !activeTypes.has('driving_licence_back')) {
+        missingGroups.push('driving_licence');
+      }
+      if (!activeTypes.has('vehicle_registration') || !activeTypes.has('vehicle_registration_back')) {
+        missingGroups.push('vehicle_registration');
+      }
+    } else {
+      if (!activeTypes.has('cnic_front') && !activeTypes.has('cnic_back')) missingGroups.push('cnic');
+      if (!activeTypes.has('driving_licence') && !activeTypes.has('driving_licence_back')) {
+        missingGroups.push('driving_licence');
+      }
+      if (!activeTypes.has('vehicle_registration') && !activeTypes.has('vehicle_registration_back')) {
+        missingGroups.push('vehicle_registration');
+      }
     }
     if (!activeTypes.has('vehicle_photo')) missingGroups.push('vehicle_photo');
+    if (charCertRequired && !activeTypes.has('character_certificate')) {
+      missingGroups.push('character_certificate');
+    }
 
     if (curStatus === 'approved') {
       return { autoApproved: false, verificationStatus: 'approved', missingGroups };
@@ -5607,6 +5757,7 @@ export function registerAppRoutes(app: Express) {
       'vehicle_registration',
       'vehicle_registration_back',
       'vehicle_photo',
+      'character_certificate',
     ];
     if (!validTypes.includes(docType) || !fileName || !fileDataUrl) {
       res.status(400).json({ error: 'Document type, file name, and uploaded file data are required.' });
@@ -5877,41 +6028,82 @@ export function registerAppRoutes(app: Express) {
 
   app.post('/api/partner/availability', requireRole('partner'), (req: AuthedRequest, res: Response) => {
     const { isOnline, instantBookingEnabled } = req.body || {};
+    const wantsOnline = Boolean(isOnline);
+
+    if (wantsOnline) {
+      const profileRow = db
+        .prepare('SELECT verification_status FROM partner_profiles WHERE user_id = ?')
+        .get(req.auth!.sub) as { verification_status?: string } | undefined;
+      const vStatus = String(profileRow?.verification_status || 'incomplete').toLowerCase();
+      if (vStatus === 'rejected' || vStatus === 'suspended') {
+        res.status(403).json({
+          error: 'Your driver account is suspended or rejected and requires Admin approval.',
+          code: 'ACCOUNT_BLOCKED',
+          verificationStatus: vStatus,
+        });
+        return;
+      }
+      if (isStrictDriverVerificationEnabled() && vStatus !== 'approved') {
+        res.status(403).json({
+          error:
+            'Driver verification required before going Online. Please complete Selfie, CNIC, Licence, Vehicle Book, and Vehicle Photo verification first.',
+          code: 'STRICT_VERIFICATION_REQUIRED',
+          verificationStatus: vStatus,
+        });
+        return;
+      }
+      if (isCharacterCertificateRequired()) {
+        const charDoc = db
+          .prepare(`SELECT status, file_data_url FROM partner_documents WHERE partner_id = ? AND doc_type = 'character_certificate'`)
+          .get(req.auth!.sub) as { status?: string; file_data_url?: string } | undefined;
+        if (!charDoc || charDoc.status === 'rejected' || String(charDoc.file_data_url || '').length <= 10) {
+          res.status(403).json({
+            error:
+              'Police Character Certificate is required by Admin before going Online. Please upload your Character Certificate.',
+            code: 'CHARACTER_CERTIFICATE_REQUIRED',
+            verificationStatus: vStatus,
+          });
+          return;
+        }
+      }
+    }
+
     if (typeof instantBookingEnabled === 'boolean') {
       db.prepare(`
         UPDATE partner_profiles 
         SET is_online = ?, 
             instant_booking_enabled = ?,
-            verification_status = CASE WHEN verification_status = 'incomplete' THEN 'under_review' ELSE verification_status END,
+            verification_status = CASE WHEN verification_status = 'incomplete' AND ? = 1 THEN 'under_review' ELSE verification_status END,
             updated_at = datetime('now') 
         WHERE user_id = ?
-      `).run(isOnline ? 1 : 0, instantBookingEnabled ? 1 : 0, req.auth!.sub);
+      `).run(wantsOnline ? 1 : 0, instantBookingEnabled ? 1 : 0, wantsOnline ? 1 : 0, req.auth!.sub);
       updatePushDeviceState({
         userId: req.auth!.sub,
         role: 'partner',
-        isOnline: Boolean(isOnline),
+        isOnline: wantsOnline,
         isLoggedIn: true,
       });
-      res.json({ isOnline: Boolean(isOnline), instantBookingEnabled: Boolean(instantBookingEnabled) });
+      res.json({ isOnline: wantsOnline, instantBookingEnabled: Boolean(instantBookingEnabled) });
       return;
     }
     db.prepare(`
       UPDATE partner_profiles 
       SET is_online = ?, 
-          verification_status = CASE WHEN verification_status = 'incomplete' THEN 'under_review' ELSE verification_status END,
+          verification_status = CASE WHEN verification_status = 'incomplete' AND ? = 1 THEN 'under_review' ELSE verification_status END,
           updated_at = datetime('now') 
       WHERE user_id = ?
     `).run(
-      isOnline ? 1 : 0,
+      wantsOnline ? 1 : 0,
+      wantsOnline ? 1 : 0,
       req.auth!.sub
     );
     updatePushDeviceState({
       userId: req.auth!.sub,
       role: 'partner',
-      isOnline: Boolean(isOnline),
+      isOnline: wantsOnline,
       isLoggedIn: true,
     });
-    res.json({ isOnline: Boolean(isOnline) });
+    res.json({ isOnline: wantsOnline });
   });
 
   app.post('/api/partner/instant-opt-in', requireRole('partner'), (req: AuthedRequest, res: Response) => {
@@ -7862,33 +8054,68 @@ export function registerAppRoutes(app: Express) {
       }
       const mimeType = matches[1];
       const base64Data = matches[2];
+      const requestedDocType = String(docType || 'document').trim();
+
+      const docSpecificRuleMap: Record<string, string> = {
+        profile_photo:
+          'EXPECTED: A LIVE CLOSE-UP DRIVER SELFIE / HEAD-AND-SHOULDERS PORTRAIT ONLY. Check strictly: (1) Single real human face centered & clearly visible, well-lit, front-facing, eyes/mouth visible without sunglasses or mask covering face (selfieFaceClear=true). (2) Must be a head-and-shoulders close-up portrait, NOT a full-body or distant photo, NOT an empty room/wall/ceiling/vehicle (selfieCloseFaceOnly=true). (3) NOT a photo of another phone screen or printed ID photo (isScreenRecapture=false). If any of these fail, set docValid=false and imageQuality accordingly.',
+        cnic_front:
+          'EXPECTED: FRONT SIDE of an authentic Pakistani CNIC / Smart NIC / NICOP card (green/white NADRA card with photo, name, father name, and 13-digit CNIC number XXXXX-XXXXXXX-X). Set docTypeMatch=true ONLY if this is genuinely a Pakistani CNIC front card. If it is the back side, a random object, blank paper, blurry/unreadable number, or different document, set docTypeMatch=false and docValid=false.',
+        cnic_back:
+          'EXPECTED: BACK SIDE of an authentic Pakistani CNIC / Smart NIC / NICOP card (Urdu/English address, QR code or barcode, registrar signature). Set docTypeMatch=true ONLY if this is genuinely the back of a Pakistani CNIC and text is clear (imageQuality="sharp").',
+        driving_licence:
+          'EXPECTED: FRONT SIDE of an authentic Driving Licence card/book (Pakistan CTO/ITP/Punjab/Sindh/KPK/Balochistan/NHMP or valid official licence). Extract licenceNumber and licenceExpiry cleanly. Set docTypeMatch=true ONLY if this is genuinely a driving licence card and readable.',
+        driving_licence_back:
+          'EXPECTED: BACK SIDE of an authentic Driving Licence card/book (vehicle class table / LTV / HTV / M.Car / barcode / issuer info). Set docTypeMatch=true ONLY if this is genuinely a driving licence back side and clear.',
+        vehicle_registration:
+          'EXPECTED: FRONT / main details page of an authentic Pakistani Vehicle Registration Book or Excise Smart Card showing registration number (plate), make/model, owner name, chassis/engine details. Set docTypeMatch=true ONLY if this is genuinely a vehicle registration document and readable.',
+        vehicle_registration_back:
+          'EXPECTED: BACK SIDE / token tax page of a Pakistani Vehicle Registration Smart Card or Excise Registration Book. Set docTypeMatch=true ONLY if this is genuinely a vehicle registration card back or tax page and clear.',
+        vehicle_photo:
+          'EXPECTED: Real exterior photo of the driver vehicle (Car, Motorcycle/Bike, Auto Rickshaw, Van, or Coaster) taken outdoors/street showing the vehicle clearly and ideally its number plate readable. Set docTypeMatch=true ONLY if a real vehicle is clearly photographed (not a screenshot, wall, document, or selfie). Set vehiclePlateVisible=true if the license plate is readable and extract plate text into vehicleNumber.',
+        character_certificate:
+          'EXPECTED: Official Pakistani Police Character Certificate / Police Clearance Certificate (Punjab PKM, Islamabad Police, Sindh/KPK/Balochistan Police Khidmat Markaz). Set docTypeMatch=true ONLY if this is genuinely an official Police Character / Clearance Certificate document with stamp/QR/text readable (imageQuality="sharp"). Reject selfies, CNIC cards, vehicles, blank pages, or blurry images.',
+      };
+      const specificRules =
+        docSpecificRuleMap[requestedDocType] ||
+        'Verify the uploaded image matches the requested official document cleanly and is sharp/readable.';
 
       const ai = getGeminiClient('v1beta');
-      const prompt = `You are an expert OCR and document analysis engine for Pakistani official documents (CNIC, Driving Licence, Vehicle Registration Book / Smart Card).
-Analyze the provided image (${docType || 'document'}) and extract all readable information accurately.
+      const prompt = `You are a strict KYC & Legal Document Verification Vision Engine for a Pakistani ride-hailing platform (PRO RIDER AI).
+Analyze this uploaded image for slot: "${requestedDocType}".
+${specificRules}
 
-Return a valid JSON object with EXACTLY the following keys:
+Return ONLY a valid JSON object with EXACTLY these keys:
 {
-  "fullName": "Extracted Full Name in English or Urdu",
-  "cnicNumber": "Extracted CNIC number formatted as XXXXX-XXXXXXX-X",
-  "fatherName": "Extracted Father Name",
-  "cnicIssueDate": "Extracted CNIC Date of Issue (YYYY-MM-DD)",
-  "cnicExpiry": "Extracted CNIC Expiry Date (YYYY-MM-DD)",
-  "licenceNumber": "Extracted Driving Licence Number",
-  "licenceExpiry": "Extracted Licence Expiry Date (YYYY-MM-DD)",
-  "vehicleName": "Extracted Vehicle Name/Model (e.g. Suzuki Alto, Suzuki Mehran, Toyota Corolla)",
-  "vehicleType": "Exactly one of: Bike, Rickshaw, Car, Van, Coaster (empty string if not a vehicle doc)",
+  "docValid": true,
+  "docTypeMatch": true,
+  "selfieFaceClear": false,
+  "selfieCloseFaceOnly": false,
+  "singleFaceOnly": true,
+  "vehicleVisible": false,
+  "vehiclePlateVisible": false,
+  "isScreenRecapture": false,
+  "fullName": "Extracted Full Name in English or Urdu, or empty string",
+  "cnicNumber": "Extracted CNIC formatted XXXXX-XXXXXXX-X, or empty string",
+  "fatherName": "Extracted Father/Husband Name, or empty string",
+  "cnicIssueDate": "YYYY-MM-DD or empty string",
+  "cnicExpiry": "YYYY-MM-DD or empty string",
+  "licenceNumber": "Extracted Driving Licence Number, or empty string",
+  "licenceExpiry": "YYYY-MM-DD or empty string",
+  "vehicleName": "Extracted Vehicle Make & Model (e.g. Suzuki Alto, Honda City, Toyota Corolla), or empty string",
+  "vehicleType": "Exactly one of: Bike, Rickshaw, Car, Van, Coaster, or empty string",
   "modelYear": "4-digit model year integer if visible (e.g. 2018), or empty string",
-  "engineCc": "Engine displacement in CC integer if visible (e.g. 660, 796, 1000, 1300, 1500, 1800, 2000, 70, 125), or empty string",
-  "vehicleNumber": "Extracted Registration Number/Plate (e.g. LE-21-9988)",
-  "ownerName": "Extracted Owner Name from registration book",
-  "taxPaidStatus": "Extracted Tax Status (e.g. Tax Paid / Active / Exempt)",
-  "taxDueDate": "Extracted Token / Tax Paid Upto Date (YYYY-MM-DD)",
+  "engineCc": "Engine displacement in CC integer if visible (e.g. 660, 1000, 1300), or empty string",
+  "vehicleNumber": "Extracted Registration Plate Number (e.g. LEA-21-9988 or RIM-452), or empty string",
+  "ownerName": "Extracted Owner Name from registration book, or empty string",
+  "taxPaidStatus": "Extracted Tax Status (e.g. Paid / Active / Exempt), or empty string",
+  "taxDueDate": "YYYY-MM-DD or empty string",
   "imageQuality": "sharp" | "blurry" | "unreadable",
-  "qualityMessage": "Quality feedback message",
+  "qualityMessage": "Short English explanation of clarity or issue",
+  "rejectionReasonEn": "If docValid is false, clear polite reason in English telling user what to fix; empty string if valid",
+  "rejectionReasonUr": "If docValid is false, clear polite reason in natural Pakistani Urdu telling user why photo was rejected and how to retake cleanly; empty string if valid",
   "confidence": 0.95
-}
-If a field is not present in this specific image, return empty string "" for that field.`;
+}`;
 
       const runOcrModel = (modelName: string) =>
         ai.models.generateContent({
@@ -7911,9 +8138,13 @@ If a field is not present in this specific image, return empty string "" for tha
 
       let response;
       try {
-        response = await runOcrModel('gemini-3.1-flash-lite');
+        response = await runOcrModel('gemini-helium');
       } catch {
-        response = await runOcrModel('gemini-2.5-flash');
+        try {
+          response = await runOcrModel('gemini-3.1-flash-lite');
+        } catch {
+          response = await runOcrModel('gemini-2.5-flash');
+        }
       }
 
       const text = response.text || '{}';
@@ -7925,7 +8156,77 @@ If a field is not present in this specific image, return empty string "" for tha
         parsed = JSON.parse(cleaned);
       }
 
-      if (['vehicle_registration', 'vehicle_registration_back'].includes(String(docType || ''))) {
+      const imageQuality = ['sharp', 'blurry', 'unreadable'].includes(String(parsed.imageQuality))
+        ? String(parsed.imageQuality)
+        : 'sharp';
+      const isScreenRecapture = Boolean(parsed.isScreenRecapture);
+      let docTypeMatch = parsed.docTypeMatch !== false;
+      let docValid = parsed.docValid !== false && docTypeMatch && imageQuality === 'sharp' && !isScreenRecapture;
+
+      let rejectionReasonEn = String(parsed.rejectionReasonEn || '').trim();
+      let rejectionReasonUr = String(parsed.rejectionReasonUr || '').trim();
+
+      if (requestedDocType === 'profile_photo') {
+        const faceClear = Boolean(parsed.selfieFaceClear);
+        const closeFace = parsed.selfieCloseFaceOnly !== false;
+        const singleFace = parsed.singleFaceOnly !== false;
+        if (!faceClear || !closeFace || !singleFace || isScreenRecapture || imageQuality !== 'sharp') {
+          docValid = false;
+          docTypeMatch = faceClear;
+          if (!rejectionReasonEn) {
+            rejectionReasonEn = !closeFace
+              ? 'Take a close-up clear selfie showing ONLY your face & shoulders (no full-body shot).'
+              : !faceClear
+              ? 'Your face is not clearly visible. Remove sunglasses/mask and look directly into good light.'
+              : 'Live selfie is blurry or unclear. Please retake in bright lighting.';
+          }
+          if (!rejectionReasonUr) {
+            rejectionReasonUr = !closeFace
+              ? 'پوری تصویر نہیں، صرف اپنے چہرے کی قریب سے صاف ستھری سیلفی لیں۔'
+              : !faceClear
+              ? 'چہرہ واضح نظر نہیں آ رہا۔ چشمہ یا ماسک ہٹا کر روشنی میں سیدھا کیمرے کی طرف دیکھیں۔'
+              : 'سیلفی دھندلی یا کم روشنی میں ہے۔ براہِ کرم دوبارہ صاف سیلفی لیں۔';
+          }
+        }
+      } else if (requestedDocType === 'vehicle_photo') {
+        const vehicleVisible = Boolean(parsed.vehicleVisible ?? docTypeMatch);
+        if (!vehicleVisible || imageQuality !== 'sharp' || isScreenRecapture) {
+          docValid = false;
+          docTypeMatch = vehicleVisible;
+          if (!rejectionReasonEn) {
+            rejectionReasonEn =
+              'Please take a clear exterior photo showing your real vehicle and number plate.';
+          }
+          if (!rejectionReasonUr) {
+            rejectionReasonUr =
+              'براہِ کرم گاڑی کی واضح بیرونی تصویر لیں جس میں گاڑی اور نمبر پلیٹ صاف دکھائی دے۔';
+          }
+        }
+      } else if (!docValid) {
+        if (!rejectionReasonEn) {
+          rejectionReasonEn = !docTypeMatch
+            ? 'This photo does not match the required document. Please scan the correct document clearly.'
+            : 'Document text is blurry or unreadable. Hold steady inside the frame and retake.';
+        }
+        if (!rejectionReasonUr) {
+          rejectionReasonUr = !docTypeMatch
+            ? 'یہ تصویر مطلوبہ دستاویز سے میل نہیں کھاتی۔ براہِ کرم درست اور اصل دستاویز کیمرا فریم میں رکھیں۔'
+            : 'دستاویز کی تحریر دھندلی یا پڑھنے کے قابل نہیں۔ کیمرہ سیدھا رکھ کر دوبارہ صاف تصویر لیں۔';
+        }
+      }
+
+      parsed = {
+        ...parsed,
+        docType: requestedDocType,
+        docValid,
+        docTypeMatch,
+        imageQuality,
+        isScreenRecapture,
+        rejectionReasonEn: docValid ? '' : rejectionReasonEn,
+        rejectionReasonUr: docValid ? '' : rejectionReasonUr,
+      };
+
+      if (['vehicle_registration', 'vehicle_registration_back', 'vehicle_photo'].includes(requestedDocType)) {
         const parsedYear = parseYear(parsed.modelYear || parsed.vehicleName);
         const parsedCc = parseEngineCc(parsed.engineCc);
         const classified = classifyPakistanVehicleCategory({

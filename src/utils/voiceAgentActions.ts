@@ -1,7 +1,13 @@
 import type { Booking, FleetCategory, MapPoint, PublicConfig, RouteResult, ServiceType } from '../types';
 import { calculateGoNowEstimate, getGoNowMinFareFloor, getGoNowRatePerKm } from './instantFarePricing';
 import { calculateMonthlyScheduleFare } from './scheduledFarePricing';
-import { isInsidePakistanCoords } from './pakistanGeo';
+import {
+  detectExplicitCityZonesInQuery,
+  isInsidePakistanCoords,
+  isPointInsideCityZone,
+  resolveEffectiveCityLock,
+  type PakistanCityZone,
+} from './pakistanGeo';
 
 export interface FrequentRouteSummary {
   pickupAddress: string;
@@ -924,6 +930,185 @@ const KNOWN_PK_LANDMARKS: Array<{
     lat: 33.6421,
     lng: 73.1388,
   },
+  {
+    keywords: [
+      'pir wadhai',
+      'pirwadhai',
+      'peer wadhai',
+      'pir wadhai adda',
+      'pir wadhai mor',
+      'pir wadhai morr',
+      'پیر ودھائی',
+      'پیرودھائی',
+      'پیر ودھائ',
+      'اڈہ پیر ودھائی',
+    ],
+    searchHint: 'Pir Wadhai General Bus Stand Rawalpindi',
+    label: 'Pir Wadhai (General Bus Stand), Rawalpindi',
+    lat: 33.6331,
+    lng: 73.0309,
+  },
+  {
+    keywords: ['mandi mor', 'mandi morr', 'sabzi mandi', 'منڈی موڑ', 'منڈی مور', 'سبزی منڈی'],
+    searchHint: 'Mandi Mor IJP Road Islamabad Rawalpindi',
+    label: 'Mandi Mor, IJP Road, Islamabad / Rawalpindi',
+    lat: 33.6384,
+    lng: 73.0168,
+  },
+  {
+    keywords: ['ijp road', 'ijp', 'آئی جے پی روڈ', 'آئی جے پی'],
+    searchHint: 'IJP Road Islamabad Rawalpindi',
+    label: 'IJP Road, Islamabad / Rawalpindi',
+    lat: 33.6432,
+    lng: 73.0425,
+  },
+  {
+    keywords: ['peshawar mor', 'peshawar morr', 'پشاور موڑ', 'پشاور مور'],
+    searchHint: 'Peshawar Mor G-9 Islamabad',
+    label: 'Peshawar Mor (Srinagar Highway), Islamabad',
+    lat: 33.6811,
+    lng: 73.0372,
+  },
+  {
+    keywords: ['26 number chungi', 'chungi 26', 'chungi number 26', '26 نمبر چونگی', 'چونگی نمبر 26'],
+    searchHint: '26 Number Chungi Islamabad',
+    label: '26 Number Chungi, Islamabad',
+    lat: 33.6288,
+    lng: 72.9395,
+  },
+  {
+    keywords: ['chungi 22', 'chungi number 22', '22 number chungi', '22 نمبر چونگی', 'چونگی نمبر 22'],
+    searchHint: 'Chungi No 22 Rawalpindi',
+    label: 'Chungi No. 22, Rawalpindi',
+    lat: 33.5829,
+    lng: 73.0372,
+  },
+  {
+    keywords: ['liaquat bagh', 'لیاقت باغ'],
+    searchHint: 'Liaquat Bagh Murree Road Rawalpindi',
+    label: 'Liaquat Bagh, Rawalpindi',
+    lat: 33.6119,
+    lng: 73.0637,
+  },
+  {
+    keywords: ['mareer chowk', 'mareer hassan', 'مریڑ چوک'],
+    searchHint: 'Mareer Chowk Rawalpindi',
+    label: 'Mareer Chowk, Rawalpindi',
+    lat: 33.6008,
+    lng: 73.0622,
+  },
+  {
+    keywords: ['waris khan', 'وارث خان'],
+    searchHint: 'Waris Khan Murree Road Rawalpindi',
+    label: 'Waris Khan, Murree Road, Rawalpindi',
+    lat: 33.6227,
+    lng: 73.0668,
+  },
+  {
+    keywords: ['golra mor', 'golra morr', 'golra sharif', 'گولڑہ موڑ', 'گولڑہ'],
+    searchHint: 'Golra Mor Islamabad',
+    label: 'Golra Mor, Islamabad',
+    lat: 33.6534,
+    lng: 72.9818,
+  },
+  {
+    keywords: ['tarnol', 'ترنول'],
+    searchHint: 'Tarnol GT Road Islamabad',
+    label: 'Tarnol, Islamabad',
+    lat: 33.6478,
+    lng: 72.9056,
+  },
+  {
+    keywords: ['sangjani', 'سنگجانی'],
+    searchHint: 'Sangjani GT Road Islamabad',
+    label: 'Sangjani, Islamabad',
+    lat: 33.6667,
+    lng: 72.8382,
+  },
+  {
+    keywords: ['taxila', 'ٹیکسلا'],
+    searchHint: 'Taxila Rawalpindi',
+    label: 'Taxila, Rawalpindi Region',
+    lat: 33.7463,
+    lng: 72.7897,
+  },
+  {
+    keywords: ['hasanabdal', 'hassan abdal', 'حسن ابدال'],
+    searchHint: 'Hasanabdal',
+    label: 'Hasanabdal, Rawalpindi / Attock Region',
+    lat: 33.8195,
+    lng: 72.689,
+  },
+  {
+    keywords: ['rawat', 't chowk', 't-chowk', 'روات', 'ٹی چوک'],
+    searchHint: 'Rawat T-Chowk GT Road',
+    label: 'Rawat T-Chowk, Islamabad / Rawalpindi',
+    lat: 33.5035,
+    lng: 73.1925,
+  },
+  {
+    keywords: ['mandra', 'مندرہ'],
+    searchHint: 'Mandra GT Road Rawalpindi',
+    label: 'Mandra, Rawalpindi Region',
+    lat: 33.3688,
+    lng: 73.2498,
+  },
+  {
+    keywords: ['gujar khan', 'گوجر خان'],
+    searchHint: 'Gujar Khan Rawalpindi',
+    label: 'Gujar Khan, Rawalpindi Region',
+    lat: 33.2541,
+    lng: 73.3045,
+  },
+  {
+    keywords: ['kahuta', 'کہوٹہ'],
+    searchHint: 'Kahuta Rawalpindi',
+    label: 'Kahuta, Rawalpindi Region',
+    lat: 33.5919,
+    lng: 73.3894,
+  },
+  {
+    keywords: ['murree', 'مری'],
+    searchHint: 'Murree Mall Road',
+    label: 'Murree, Rawalpindi Region',
+    lat: 33.907,
+    lng: 73.3943,
+  },
+  {
+    keywords: ['fateh jang', 'فتح جنگ'],
+    searchHint: 'Fateh Jang',
+    label: 'Fateh Jang, Islamabad / Attock Region',
+    lat: 33.5673,
+    lng: 72.6427,
+  },
+  {
+    keywords: ['kalma chowk', 'کلمہ چوک'],
+    searchHint: 'Kalma Chowk Lahore',
+    label: 'Kalma Chowk, Lahore',
+    lat: 31.5035,
+    lng: 74.3315,
+  },
+  {
+    keywords: ['badami bagh', 'lari adda lahore', 'بادامی باغ', 'لاری اڈہ لاہور'],
+    searchHint: 'Badami Bagh Lari Adda Lahore',
+    label: 'Badami Bagh (Lari Adda), Lahore',
+    lat: 31.5944,
+    lng: 74.3095,
+  },
+  {
+    keywords: ['sohrab goth', 'سہراب گوٹھ'],
+    searchHint: 'Sohrab Goth Karachi',
+    label: 'Sohrab Goth, Karachi',
+    lat: 24.9436,
+    lng: 67.0882,
+  },
+  {
+    keywords: ['haji camp', 'حاجی کیمپ'],
+    searchHint: 'Haji Camp Adda Peshawar',
+    label: 'Haji Camp Adda, Peshawar',
+    lat: 34.0068,
+    lng: 71.5844,
+  },
 ];
 
 export function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -1196,7 +1381,32 @@ export function normalizePakistanPlaceQuery(rawQuery: string): string {
   s = replaceUrduBoundaryWord(s, 'انکلیو', 'Enclave');
   s = replaceUrduBoundaryWord(s, 'اسکیم|سکیم', 'Scheme');
 
-  // Major Pakistani areas & cities in Urdu (including Burma Town & Ghauri Town phonetic variants)
+  // Major Pakistani areas, bus stands & cities in Urdu (including Pir Wadhai, Mandi Mor, Burma Town & Ghauri Town)
+  s = replaceUrduBoundaryWord(s, 'پیر\\s*ودھائی|پیرودھائی|پیر\\s*ودھائ|peer\\s*wadhai|pirwadhai', 'Pir Wadhai Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'منڈی\\s*موڑ|منڈی\\s*مور', 'Mandi Mor IJP Road');
+  s = replaceUrduBoundaryWord(s, 'پشاور\\s*(?:موڑ|مور)', 'Peshawar Mor Islamabad');
+  s = replaceUrduBoundaryWord(s, 'پشاور\\s*روڈ', 'Peshawar Road Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'آئی\\s*جے\\s*پی(?:\\s*روڈ)?', 'IJP Road');
+  s = replaceUrduBoundaryWord(s, '26\\s*نمبر\\s*چونگی|چونگی\\s*نمبر\\s*26|چھبیس\\s*نمبر\\s*چونگی', '26 Number Chungi Islamabad');
+  s = replaceUrduBoundaryWord(s, '22\\s*نمبر\\s*چونگی|چونگی\\s*نمبر\\s*22', 'Chungi No 22 Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'گولڑہ\\s*موڑ|گولڑہ', 'Golra Mor Islamabad');
+  s = replaceUrduBoundaryWord(s, 'ترنول', 'Tarnol Islamabad');
+  s = replaceUrduBoundaryWord(s, 'سنگجانی', 'Sangjani Islamabad');
+  s = replaceUrduBoundaryWord(s, 'لیاقت\\s*باغ', 'Liaquat Bagh Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'مریڑ\\s*چوک', 'Mareer Chowk Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'وارث\\s*خان', 'Waris Khan Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'روات', 'Rawat');
+  s = replaceUrduBoundaryWord(s, 'ٹی\\s*چوک', 'T-Chowk Rawat');
+  s = replaceUrduBoundaryWord(s, 'مندرہ', 'Mandra Rawalpindi');
+  s = replaceUrduBoundaryWord(s, 'گوجر\\s*خان', 'Gujar Khan');
+  s = replaceUrduBoundaryWord(s, 'کہوٹہ', 'Kahuta');
+  s = replaceUrduBoundaryWord(s, 'حسن\\s*ابدال', 'Hasanabdal');
+  s = replaceUrduBoundaryWord(s, 'فتح\\s*جنگ', 'Fateh Jang');
+  s = replaceUrduBoundaryWord(s, 'مری', 'Murree');
+  s = replaceUrduBoundaryWord(s, 'کلمہ\\s*چوک', 'Kalma Chowk Lahore');
+  s = replaceUrduBoundaryWord(s, 'بادامی\\s*باغ', 'Badami Bagh Lahore');
+  s = replaceUrduBoundaryWord(s, 'سہراب\\s*گوٹھ', 'Sohrab Goth Karachi');
+  s = replaceUrduBoundaryWord(s, 'حاجی\\s*کیمپ', 'Haji Camp Peshawar');
   s = replaceUrduBoundaryWord(s, 'برما\\s*ٹاؤن|برما\\s*ٹاون', 'Burma Town');
   s = replaceUrduBoundaryWord(s, '(?:غوری|گوری|گھوڑی|گھوری)\\s*(?:ٹاؤن|ٹاون)', 'Ghauri Town');
   s = replaceUrduBoundaryWord(s, 'اسلام\\s*آباد|اسلام\\s*اباد', 'Islamabad');
@@ -1273,9 +1483,15 @@ export function normalizePakistanPlaceQuery(rawQuery: string): string {
   return s.replace(/\s{2,}/g, ' ').trim();
 }
 
+export interface PlaceResolveOptions {
+  cityLockName?: string | null;
+  strictCityLock?: boolean;
+}
+
 export async function resolvePakistanPlaceQuery(
   query: string,
-  fallbackGps?: { lat: number; lng: number } | null
+  fallbackGps?: { lat: number; lng: number } | null,
+  options?: PlaceResolveOptions
 ): Promise<MapPoint | null> {
   const rawQ = String(query || '').trim();
   if (!rawQ) return null;
@@ -1297,6 +1513,25 @@ export async function resolvePakistanPlaceQuery(
   const rawLower = rawQ.toLowerCase();
   const normLower = normalizedQ.toLowerCase();
 
+  const effectiveBias =
+    fallbackGps && isInsidePakistanCoords(fallbackGps.lat, fallbackGps.lng)
+      ? fallbackGps
+      : getStoredLastGpsCoords();
+
+  // Resolve active City Geofence Lock:
+  // - If user explicitly named a Pakistani city (e.g. "Lahore", "Peshawar"), switch lock to that city.
+  // - Otherwise lock strictly to the user's/driver's home city zone (e.g. 100km Twin Cities for Pindi/Islamabad).
+  const {
+    zone: lockedZone,
+    isExplicitCityInQuery,
+    explicitZones,
+  } = resolveEffectiveCityLock({
+    query: normalizedQ,
+    homeCityName: options?.cityLockName,
+    gpsCoords: effectiveBias,
+    strictCityLock: options?.strictCityLock,
+  });
+
   const coordMatch = normalizedQ.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (coordMatch) {
     const lat = Number(coordMatch[1]);
@@ -1311,39 +1546,22 @@ export async function resolvePakistanPlaceQuery(
   const isInsidePakistan = (lat: number, lng: number) =>
     isValidFiniteCoord(lat, lng) && isInsidePakistanCoords(lat, lng);
 
-  // Detect explicit city mention across ALL of Pakistan so queries stay anchored to the right city
+  const isAllowedByCityLock = (lat: number, lng: number): boolean => {
+    if (!lockedZone) return true;
+    if (explicitZones.length > 1) {
+      return explicitZones.some((z) => isPointInsideCityZone(lat, lng, z));
+    }
+    return isPointInsideCityZone(lat, lng, lockedZone);
+  };
+
+  // Detect explicit city names cleanly (compound phrases like "Karachi Company" or "Peshawar Mor" are ignored)
+  const detectedZonesForFilter = detectExplicitCityZonesInQuery(normalizedQ);
   const mentionedCities: string[] = [];
-  if (/rawalpindi|pindi|راولپنڈی|پنڈی/i.test(normLower)) mentionedCities.push('rawalpindi', 'islamabad');
-  if (/islamabad|isb|اسلام آباد/i.test(normLower)) mentionedCities.push('islamabad', 'rawalpindi');
-  if (/lahore|lhr|لاہور/i.test(normLower)) mentionedCities.push('lahore');
-  if (/karachi|khi|کراچی/i.test(normLower)) mentionedCities.push('karachi');
-  if (/peshawar|پشاور/i.test(normLower)) mentionedCities.push('peshawar');
-  if (/multan|ملتان/i.test(normLower)) mentionedCities.push('multan');
-  if (/faisalabad|فیصل آباد/i.test(normLower)) mentionedCities.push('faisalabad');
-  if (/quetta|کوئٹہ/i.test(normLower)) mentionedCities.push('quetta');
-  if (/gujranwala|گوجرانوالہ/i.test(normLower)) mentionedCities.push('gujranwala');
-  if (/sialkot|سیالکوٹ/i.test(normLower)) mentionedCities.push('sialkot');
-  if (/hyderabad|حیدرآباد/i.test(normLower)) mentionedCities.push('hyderabad');
-  if (/abbottabad|ایبٹ آباد/i.test(normLower)) mentionedCities.push('abbottabad');
-  if (/bahawalpur|بہاولپور/i.test(normLower)) mentionedCities.push('bahawalpur');
-  if (/sargodha|سرگودھا/i.test(normLower)) mentionedCities.push('sargodha');
-  if (/sukkur|سکھر/i.test(normLower)) mentionedCities.push('sukkur');
-  if (/mardan|مردان/i.test(normLower)) mentionedCities.push('mardan');
-  if (/swat|mingora|سوات/i.test(normLower)) mentionedCities.push('swat', 'mingora');
-  if (/wah\s*cantt|taxila|واہ|ٹیکسلا/i.test(normLower)) mentionedCities.push('wah', 'taxila');
-  if (/mirpur|میرپور/i.test(normLower)) mentionedCities.push('mirpur');
-  if (/muzaffarabad|مظفرآباد/i.test(normLower)) mentionedCities.push('muzaffarabad');
+  for (const z of detectedZonesForFilter) {
+    mentionedCities.push(...z.aliases);
+  }
   if (/gilgit|گلگت/i.test(normLower)) mentionedCities.push('gilgit');
   if (/skardu|سکردو/i.test(normLower)) mentionedCities.push('skardu');
-  if (/gujrat|گجرات/i.test(normLower)) mentionedCities.push('gujrat');
-  if (/jhelum|جہلم/i.test(normLower)) mentionedCities.push('jhelum');
-  if (/sahiwal|ساہیوال/i.test(normLower)) mentionedCities.push('sahiwal');
-  if (/okara|اوکاڑہ/i.test(normLower)) mentionedCities.push('okara');
-  if (/rahim\s*yar\s*khan|ryk|رحیم یار خان/i.test(normLower)) mentionedCities.push('rahim yar khan');
-  if (/dera\s*ghazi\s*khan|dg\s*khan/i.test(normLower)) mentionedCities.push('dera ghazi khan');
-  if (/larkana|لاڑکانہ/i.test(normLower)) mentionedCities.push('larkana');
-  if (/nawabshah|نواب شاہ/i.test(normLower)) mentionedCities.push('nawabshah');
-  if (/gwadar|گوادر/i.test(normLower)) mentionedCities.push('gwadar');
 
   // Extract explicit phase / sector / scheme / sub-location qualifiers so generic landmarks NEVER override them
   const explicitPhaseMatch = normLower.match(/\bphase\s*(\d+[a-z]?)\b/i);
@@ -1374,6 +1592,9 @@ export async function resolvePakistanPlaceQuery(
   let landmarkMatch: (typeof KNOWN_PK_LANDMARKS)[number] | undefined;
   let bestKwLen = 0;
   for (const lm of KNOWN_PK_LANDMARKS) {
+    if (!isAllowedByCityLock(lm.lat, lm.lng)) {
+      continue;
+    }
     const lmTextLower = `${lm.label} ${lm.searchHint}`.toLowerCase();
     if (mentionedCities.length > 0 && !mentionedCities.some((c) => lmTextLower.includes(c))) {
       continue;
@@ -1404,11 +1625,17 @@ export async function resolvePakistanPlaceQuery(
   }
 
   // Always preserve user's normalized place query so phases/blocks/streets/sub-sectors are NEVER stripped away!
-  // Only append city/Pakistan context if not already present.
+  // When locked inside a city zone and the user did NOT name another city, append the locked city context so search anchors locally.
+  const lockedCitySuffix =
+    lockedZone && !isExplicitCityInQuery && mentionedCities.length === 0
+      ? `, ${lockedZone.primaryQueryCity}, Pakistan`
+      : mentionedCities.length === 0 && !/pakistan/i.test(normLower)
+      ? ', Pakistan'
+      : '';
   const searchQuery =
-    landmarkMatch && !hasGranularSubQualifier && normLower.length <= landmarkMatch.searchHint.length + 4
+    landmarkMatch && !hasGranularSubQualifier && normLower.length <= landmarkMatch.searchHint.length + 12
       ? landmarkMatch.searchHint
-      : `${normalizedQ}${mentionedCities.length === 0 && !/pakistan/i.test(normLower) ? ', Pakistan' : ''}`;
+      : `${normalizedQ}${lockedCitySuffix}`;
 
   const ROMAN_PHASE_MAP: Record<string, string> = {
     '1': 'i', '2': 'ii', '3': 'iii', '4': 'iv', '5': 'v', '6': 'vi', '7': 'vii', '8': 'viii',
@@ -1434,22 +1661,26 @@ export async function resolvePakistanPlaceQuery(
 
   try {
     const baseUrl = getApiBaseUrl();
-    const effectiveBias =
-      fallbackGps && isInsidePakistan(fallbackGps.lat, fallbackGps.lng)
-        ? fallbackGps
-        : getStoredLastGpsCoords();
+    const biasAnchor = lockedZone
+      ? { lat: lockedZone.centerLat, lng: lockedZone.centerLng }
+      : effectiveBias;
     const biasParams =
-      effectiveBias && isInsidePakistan(effectiveBias.lat, effectiveBias.lng)
-        ? `&lat=${effectiveBias.lat}&lng=${effectiveBias.lng}`
+      biasAnchor && isInsidePakistan(biasAnchor.lat, biasAnchor.lng)
+        ? `&lat=${biasAnchor.lat}&lng=${biasAnchor.lng}`
         : '';
+    const lockParams = lockedZone
+      ? `&lockCity=${encodeURIComponent(lockedZone.id)}&lockLat=${lockedZone.centerLat}&lockLng=${lockedZone.centerLng}&lockRadiusKm=${lockedZone.radiusKm}`
+      : '';
     const res = await fetch(
-      `${baseUrl}/api/map/search?q=${encodeURIComponent(searchQuery)}${biasParams}`,
+      `${baseUrl}/api/map/search?q=${encodeURIComponent(searchQuery)}${biasParams}${lockParams}`,
       { signal: AbortSignal.timeout(7500) }
     );
     if (res.ok) {
       const json = (await res.json()) as { results?: Array<{ label: string; lat: number; lng: number }> };
       const rawResults = Array.isArray(json?.results) ? json.results : [];
-      const results = rawResults.filter((r) => isInsidePakistan(r.lat, r.lng));
+      const results = rawResults.filter(
+        (r) => isInsidePakistan(r.lat, r.lng) && isAllowedByCityLock(r.lat, r.lng)
+      );
       if (results.length > 0) {
         let candidates = results;
         if (mentionedCities.length > 0) {
@@ -1461,23 +1692,31 @@ export async function resolvePakistanPlaceQuery(
         const qualifierMatched = candidates.filter((r) => matchesExplicitQualifiers(String(r.label || '')));
         if (qualifierMatched.length > 0) {
           candidates = qualifierMatched;
-        } else if (landmarkMatch && (explicitPhaseToken || explicitSectorToken || explicitSchemeToken)) {
+        } else if (
+          landmarkMatch &&
+          isAllowedByCityLock(landmarkMatch.lat, landmarkMatch.lng) &&
+          (explicitPhaseToken || explicitSectorToken || explicitSchemeToken)
+        ) {
           // Map search returned wrong phase/sector (e.g. Phase 7 instead of Phase 4): trust verified exact landmarkMatch
           return { label: landmarkMatch.label, lat: landmarkMatch.lat, lng: landmarkMatch.lng };
         }
 
         let best = candidates[0];
-        if (fallbackGps && isInsidePakistan(fallbackGps.lat, fallbackGps.lng) && candidates.length > 1) {
+        const sortAnchor =
+          effectiveBias && isAllowedByCityLock(effectiveBias.lat, effectiveBias.lng)
+            ? effectiveBias
+            : lockedZone
+            ? { lat: lockedZone.centerLat, lng: lockedZone.centerLng }
+            : null;
+        if (sortAnchor && candidates.length > 1) {
           const sorted = [...candidates].sort(
             (a, b) =>
-              haversineDistanceKm(fallbackGps.lat, fallbackGps.lng, a.lat, a.lng) -
-              haversineDistanceKm(fallbackGps.lat, fallbackGps.lng, b.lat, b.lng)
+              haversineDistanceKm(sortAnchor.lat, sortAnchor.lng, a.lat, a.lng) -
+              haversineDistanceKm(sortAnchor.lat, sortAnchor.lng, b.lat, b.lng)
           );
-          if (haversineDistanceKm(fallbackGps.lat, fallbackGps.lng, sorted[0].lat, sorted[0].lng) < 80) {
-            best = sorted[0];
-          }
+          best = sorted[0];
         }
-        if (best && isInsidePakistan(best.lat, best.lng)) {
+        if (best && isInsidePakistan(best.lat, best.lng) && isAllowedByCityLock(best.lat, best.lng)) {
           const resolvedLabel = String(best.label).split(',').slice(0, 4).join(',').trim();
           return {
             label: resolvedLabel || landmarkMatch?.label || normalizedQ,
@@ -1491,7 +1730,7 @@ export async function resolvePakistanPlaceQuery(
     // Fallback to verified exact dictionary entry below
   }
 
-  if (landmarkMatch) {
+  if (landmarkMatch && isAllowedByCityLock(landmarkMatch.lat, landmarkMatch.lng)) {
     return { label: landmarkMatch.label, lat: landmarkMatch.lat, lng: landmarkMatch.lng };
   }
 
@@ -1501,7 +1740,8 @@ export async function resolvePakistanPlaceQuery(
 export async function resolvePickupPoint(
   pickupQuery: string | undefined,
   cachedGps?: { lat: number; lng: number } | null,
-  onGpsResolved?: (pt: { lat: number; lng: number }) => void
+  onGpsResolved?: (pt: { lat: number; lng: number }) => void,
+  options?: PlaceResolveOptions
 ): Promise<MapPoint | null> {
   const raw = String(pickupQuery || '').trim();
   if (isGpsPickupAlias(raw)) {
@@ -1511,7 +1751,7 @@ export async function resolvePickupPoint(
     const label = await reverseGeocodeCoordinates(gps.lat, gps.lng);
     return { label, lat: gps.lat, lng: gps.lng };
   }
-  return await resolvePakistanPlaceQuery(raw, cachedGps);
+  return await resolvePakistanPlaceQuery(raw, cachedGps, options);
 }
 
 export async function fetchRoadRoute(pickup: MapPoint, dropoff: MapPoint): Promise<RouteResult> {

@@ -988,6 +988,8 @@ export const ThemeProvider: React.FC<{
         : 10,
       broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
       autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
+      strictDriverVerificationEnabled: raw.strictDriverVerificationEnabled !== false,
+      characterCertificateRequired: raw.characterCertificateRequired === true,
       sponsoredAdsEnabled: raw.sponsoredAdsEnabled !== false,
       sponsoredAdsDisplayMode:
         raw.sponsoredAdsDisplayMode === 'landing' || raw.sponsoredAdsDisplayMode === 'both'

@@ -44,6 +44,8 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   driverRingDurationSec: 10,
   broadcastAllRidesToAllDrivers: true,
   autoVerifyCompletePartnerDocs: true,
+  strictDriverVerificationEnabled: true,
+  characterCertificateRequired: false,
   sponsoredAdsEnabled: true,
   sponsoredAdsDisplayMode: 'slider',
   partnerAdsEnabled: true,

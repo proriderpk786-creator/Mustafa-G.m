@@ -1071,6 +1071,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [partnerDocsLoadingId, setPartnerDocsLoadingId] = useState<string | null>(null);
   const [loadedPartnerDocsIds, setLoadedPartnerDocsIds] = useState<Record<string, boolean>>({});
   const [savingAutoVerifyDocs, setSavingAutoVerifyDocs] = useState(false);
+  const [savingStrictVerifyDocs, setSavingStrictVerifyDocs] = useState(false);
+  const [savingCharCertToggle, setSavingCharCertToggle] = useState(false);
   const toast = useToast();
 
   const tokenRef = useRef(token);
@@ -3052,6 +3054,172 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleToggleStrictDriverVerification = async (nextVal: boolean) => {
+    if (savingStrictVerifyDocs) return;
+    setSavingStrictVerifyDocs(true);
+    const nowTs = Date.now();
+    const nextUiControls = {
+      ...currentUiControls,
+      strictDriverVerificationEnabled: nextVal,
+    };
+    try {
+      try {
+        await runAdminApi(() =>
+          apiRequest('/api/admin/settings', {
+            method: 'PUT',
+            role: 'admin',
+            body: { strict_driver_verification_enabled: nextVal ? '1' : '0' },
+          })
+        );
+        await runAdminApi(() =>
+          apiRequest('/api/admin/theme', {
+            method: 'PUT',
+            role: 'admin',
+            body: {
+              themeId: adminDefaultConfig.themeId,
+              homeLayout: adminDefaultConfig.homeLayout,
+              authLayout: adminDefaultConfig.authLayout,
+              forceGlobal: true,
+              uiControls: nextUiControls,
+            },
+          })
+        );
+      } catch (backendErr: any) {
+        if (!isNotFoundOrOfflineError(backendErr)) {
+          toast.error(
+            backendErr?.message ||
+              tr(lang, 'Could not update Strict Verification switch.', 'سخت ڈرائیور ویریفیکیشن سوئچ اپڈیٹ نہ ہو سکا۔')
+          );
+          return;
+        }
+      }
+      await savePublicLayoutConfigToFirestore({
+        themeId: adminDefaultConfig.themeId,
+        homeLayout: adminDefaultConfig.homeLayout,
+        authLayout: adminDefaultConfig.authLayout,
+        forceGlobal: true,
+        clientUpdatedAtMs: nowTs,
+        uiControls: nextUiControls,
+      }).catch(() => false);
+      setSettings((prev) => ({
+        ...prev,
+        strict_driver_verification_enabled: nextVal ? '1' : '0',
+      }));
+      window.dispatchEvent(
+        new CustomEvent('pr:apply-local-config', {
+          detail: {
+            themeId: adminDefaultConfig.themeId,
+            homeLayout: adminDefaultConfig.homeLayout,
+            authLayout: adminDefaultConfig.authLayout,
+            forceGlobal: true,
+            updatedAt: nowTs,
+            uiControls: nextUiControls,
+          },
+        })
+      );
+      await onRefreshConfig?.();
+      window.dispatchEvent(new Event('pr:refresh-config'));
+      toast.success(
+        nextVal
+          ? tr(
+              lang,
+              'Strict Driver KYC ON — drivers must pass Live Selfie + CNIC + Licence + Vehicle verification before going Online.',
+              'سخت ویریفیکیشن آن ہو گئی — اب ڈرائیور واضح سیلفی، شناختی کارڈ، لائسنس اور گاڑی کی تصدیق کے بغیر آن لائن نہیں ہو سکیں گے۔'
+            )
+          : tr(
+              lang,
+              'Normal Mode (Strict OFF) — unverified drivers can go Online normally (only rejected/suspended stay blocked).',
+              'نارمل موڈ (سخت پابندی بند) — اب نئے ڈرائیورز تصدیق مکمل ہونے سے پہلے بھی آن لائن ہو سکیں گے۔'
+            )
+      );
+    } finally {
+      setSavingStrictVerifyDocs(false);
+    }
+  };
+
+  const handleToggleCharacterCertificateRequired = async (nextVal: boolean) => {
+    if (savingCharCertToggle) return;
+    setSavingCharCertToggle(true);
+    const nowTs = Date.now();
+    const nextUiControls = {
+      ...currentUiControls,
+      characterCertificateRequired: nextVal,
+    };
+    try {
+      try {
+        await runAdminApi(() =>
+          apiRequest('/api/admin/settings', {
+            method: 'PUT',
+            role: 'admin',
+            body: { character_certificate_required: nextVal ? '1' : '0' },
+          })
+        );
+        await runAdminApi(() =>
+          apiRequest('/api/admin/theme', {
+            method: 'PUT',
+            role: 'admin',
+            body: {
+              themeId: adminDefaultConfig.themeId,
+              homeLayout: adminDefaultConfig.homeLayout,
+              authLayout: adminDefaultConfig.authLayout,
+              forceGlobal: true,
+              uiControls: nextUiControls,
+            },
+          })
+        );
+      } catch (backendErr: any) {
+        if (!isNotFoundOrOfflineError(backendErr)) {
+          toast.error(
+            backendErr?.message ||
+              tr(lang, 'Could not update Character Certificate toggle.', 'کریکٹر سرٹیفیکیٹ سوئچ اپڈیٹ نہ ہو سکا۔')
+          );
+          return;
+        }
+      }
+      await savePublicLayoutConfigToFirestore({
+        themeId: adminDefaultConfig.themeId,
+        homeLayout: adminDefaultConfig.homeLayout,
+        authLayout: adminDefaultConfig.authLayout,
+        forceGlobal: true,
+        clientUpdatedAtMs: nowTs,
+        uiControls: nextUiControls,
+      }).catch(() => false);
+      setSettings((prev) => ({
+        ...prev,
+        character_certificate_required: nextVal ? '1' : '0',
+      }));
+      window.dispatchEvent(
+        new CustomEvent('pr:apply-local-config', {
+          detail: {
+            themeId: adminDefaultConfig.themeId,
+            homeLayout: adminDefaultConfig.homeLayout,
+            authLayout: adminDefaultConfig.authLayout,
+            forceGlobal: true,
+            updatedAt: nowTs,
+            uiControls: nextUiControls,
+          },
+        })
+      );
+      await onRefreshConfig?.();
+      window.dispatchEvent(new Event('pr:refresh-config'));
+      toast.success(
+        nextVal
+          ? tr(
+              lang,
+              'Police Character Certificate is now MANDATORY for driver verification & going Online.',
+              'پولیس کریکٹر سرٹیفیکیٹ آن ہو گیا — اب ڈرائیورز کے لیے یہ لازمی دستاویز بن گئی ہے۔'
+            )
+          : tr(
+              lang,
+              'Police Character Certificate set to OPTIONAL (OFF) — drivers can register & go Online without it.',
+              'پولیس کریکٹر سرٹیفیکیٹ اختیاری (آف) کر دیا گیا — اب ڈرائیور اس کے بغیر بھی آن لائن ہو سکتے ہیں۔'
+            )
+      );
+    } finally {
+      setSavingCharCertToggle(false);
+    }
+  };
+
   const saveFareChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFleetId) return;
@@ -4516,6 +4684,63 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
               </div>
 
+              {/* Super Admin Strict Driver KYC & Online Lock ON/OFF Control */}
+              {(() => {
+                const strictVerifyOn =
+                  settings.strict_driver_verification_enabled !== undefined
+                    ? settings.strict_driver_verification_enabled !== '0'
+                    : currentUiControls.strictDriverVerificationEnabled !== false;
+                return (
+                  <div
+                    className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${
+                      strictVerifyOn
+                        ? 'border-blue-300 bg-blue-50/75'
+                        : 'border-zinc-300 bg-zinc-50/80'
+                    }`}
+                  >
+                    <div className="space-y-0.5 max-w-2xl">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className={`w-4 h-4 ${strictVerifyOn ? 'text-blue-700' : 'text-zinc-600'}`} />
+                        <span className="font-bold text-sm text-ds-text">
+                          {tr(
+                            lang,
+                            'Strict Driver KYC & Online Gate',
+                            'سخت ڈرائیور ویریفیکیشن اور آن لائن پابندی'
+                          )}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-ds-2xs font-mono font-bold uppercase ${
+                            strictVerifyOn ? 'bg-blue-700 text-white' : 'bg-zinc-600 text-white'
+                          }`}
+                        >
+                          {strictVerifyOn ? tr(lang, 'STRICT ON', 'سخت پابندی آن') : tr(lang, 'NORMAL (OFF)', 'نارمل (آف)')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-700">
+                        {strictVerifyOn
+                          ? tr(
+                              lang,
+                              'When ON: tapping Online sends unverified drivers straight to step-by-step KYC (Live Face Selfie, Front/Back CNIC, Licence, Vehicle Book & Vehicle Photos) — no skipping.',
+                              'آن ہونے پر: غیر تصدیق شدہ ڈرائیور آن لائن بٹن دباتے ہی سیدھا دستاویزات پر چلا جائے گا — واضح چہرہ سیلفی، شناختی کارڈ فرنٹ/بیک، لائسنس اور گاڑی کی تصدیق کے بغیر آن لائن نہیں ہو سکے گا۔'
+                            )
+                          : tr(
+                              lang,
+                              'When OFF (Normal Mode): drivers can go Online and upload documents flexibly without strict camera/Online locks.',
+                              'بند ہونے پر (نارمل موڈ): ڈرائیور آسانی سے آن لائن ہو سکیں گے اور مرحلہ وار سخت لاک ہٹا دیا گیا ہے۔'
+                            )}
+                      </p>
+                    </div>
+                    <AdminSlidingToggle
+                      checked={strictVerifyOn}
+                      disabled={savingStrictVerifyDocs}
+                      onLabel={tr(lang, 'ON', 'آن')}
+                      offLabel={tr(lang, 'OFF', 'آف')}
+                      onToggle={() => void handleToggleStrictDriverVerification(!strictVerifyOn)}
+                    />
+                  </div>
+                );
+              })()}
+
               {/* Super Admin Auto-Verification ON/OFF Control */}
               {(() => {
                 const autoVerifyOn =
@@ -4552,8 +4777,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         {autoVerifyOn
                           ? tr(
                               lang,
-                              'When ON: drivers who upload all 5 required documents cleanly are auto-verified; incomplete or flagged files wait for your review.',
-                              'آن ہونے پر: جن ڈرائیورز کے تمام 5 لازمی دستاویزات پورے اور درست ہوں وہ خود بخود ویریفائی ہو جاتے ہیں؛ ادھورے دستاویزات آپ کے ریویو میں رکتے ہیں۔'
+                              'When ON: drivers who upload all required documents cleanly are auto-verified; incomplete or flagged files wait for your review.',
+                              'آن ہونے پر: جن ڈرائیورز کے تمام لازمی دستاویزات پورے اور درست ہوں وہ خود بخود ویریفائی ہو جاتے ہیں؛ ادھورے دستاویزات آپ کے ریویو میں رکتے ہیں۔'
                             )
                           : tr(
                               lang,
@@ -4562,22 +4787,70 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             )}
                       </p>
                     </div>
-                    <button
-                      type="button"
+                    <AdminSlidingToggle
+                      checked={autoVerifyOn}
                       disabled={savingAutoVerifyDocs}
-                      onClick={() => void handleToggleAutoVerifyCompleteDocs(!autoVerifyOn)}
-                      className={`px-4 py-2 rounded-xl text-xs font-extrabold border transition-colors shrink-0 ${
-                        autoVerifyOn
-                          ? 'bg-emerald-700 text-white border-emerald-800 hover:bg-emerald-800'
-                          : 'bg-ds-obsidian text-ds-gold-bright border-ds-gold/60 hover:bg-zinc-800'
-                      } disabled:opacity-60`}
-                    >
-                      {savingAutoVerifyDocs
-                        ? '...'
-                        : autoVerifyOn
-                        ? tr(lang, 'Auto-Verify ON · Tap to Turn OFF', 'خودکار آن ہے · بند کریں')
-                        : tr(lang, 'Manual Mode (OFF) · Tap to Turn ON', 'دستی موڈ (آف) · آن کریں')}
-                    </button>
+                      onLabel={tr(lang, 'ON', 'آن')}
+                      offLabel={tr(lang, 'OFF', 'آف')}
+                      onToggle={() => void handleToggleAutoVerifyCompleteDocs(!autoVerifyOn)}
+                    />
+                  </div>
+                );
+              })()}
+
+              {/* Super Admin Police Character Certificate Requirement ON/OFF Control */}
+              {(() => {
+                const charCertOn =
+                  settings.character_certificate_required !== undefined
+                    ? settings.character_certificate_required === '1'
+                    : currentUiControls.characterCertificateRequired === true;
+                return (
+                  <div
+                    className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${
+                      charCertOn
+                        ? 'border-indigo-300 bg-indigo-50/75'
+                        : 'border-zinc-300 bg-zinc-50/80'
+                    }`}
+                  >
+                    <div className="space-y-0.5 max-w-2xl">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className={`w-4 h-4 ${charCertOn ? 'text-indigo-700' : 'text-zinc-600'}`} />
+                        <span className="font-bold text-sm text-ds-text">
+                          {tr(
+                            lang,
+                            'Police Character Certificate Requirement',
+                            'پولیس کریکٹر سرٹیفیکیٹ (کریکٹر سرٹیفیکیٹ بٹن)'
+                          )}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-ds-2xs font-mono font-bold uppercase ${
+                            charCertOn ? 'bg-indigo-700 text-white' : 'bg-zinc-600 text-white'
+                          }`}
+                        >
+                          {charCertOn ? tr(lang, 'REQUIRED (ON)', 'لازمی (آن)') : tr(lang, 'OPTIONAL (OFF)', 'اختیاری (آف)')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-700">
+                        {charCertOn
+                          ? tr(
+                              lang,
+                              'When ON: drivers MUST upload and verify their Police Character Certificate before final submission & going Online.',
+                              'آن ہونے پر: ہر ڈرائیور کو رجسٹریشن مکمل کرنے اور آن لائن ہونے کے لیے پولیس کریکٹر سرٹیفیکیٹ اپلوڈ کرنا لازمی ہے۔'
+                            )
+                          : tr(
+                              lang,
+                              'When OFF (Default): Character Certificate is optional — drivers can register & go Online smoothly, and you can turn this ON anytime later.',
+                              'آف ہونے پر (نارمل): کریکٹر سرٹیفیکیٹ اختیاری ہے — جب ضرورت ہو تب آپ یہاں سے ایک بٹن دبا کر لازمی (ON) کر سکتے ہیں۔'
+                            )}
+                      </p>
+                    </div>
+                    <AdminSlidingToggle
+                      checked={charCertOn}
+                      disabled={savingCharCertToggle}
+                      onLabel={tr(lang, 'ON', 'آن')}
+                      offLabel={tr(lang, 'OFF', 'آف')}
+                      onToggle={() => void handleToggleCharacterCertificateRequired(!charCertOn)}
+                    />
                   </div>
                 );
               })()}

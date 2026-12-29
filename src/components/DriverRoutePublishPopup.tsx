@@ -278,6 +278,7 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
                     placeholder={tr(lang, 'Enter pickup area, sector or stop...', 'پک اپ علاقہ، سیکٹر یا چوک لکھیں...')}
                     value={pickupPoint}
                     pinColor="green"
+                    cityLockName={profile?.operating_city || 'Islamabad'}
                     onSelect={(pt) => onChangePickupPoint(pt)}
                   />
                 </div>
@@ -301,6 +302,7 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
                     placeholder={tr(lang, 'Enter destination area or office hub...', 'آخری منزل یا آفس ایریا لکھیں...')}
                     value={endPoint}
                     pinColor="red"
+                    cityLockName={profile?.operating_city || 'Islamabad'}
                     onSelect={(pt) => {
                       onChangeEndPoint(pt);
                       if (pt && pickupPoint) {
@@ -779,6 +781,7 @@ export const DriverRoutePublishPopup: React.FC<DriverRoutePublishPopupProps> = (
                           placeholder={tr(lang, 'Search stop chowk or landmark...', 'اسٹاپ یا چوک کا نام لکھیں...')}
                           value={wp.point}
                           pinColor="green"
+                          cityLockName={profile?.operating_city || 'Islamabad'}
                           onSelect={(pt) => onUpdateWaypointPoint(wp.id, pt)}
                         />
                       </div>

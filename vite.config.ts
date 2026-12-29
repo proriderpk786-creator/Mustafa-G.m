@@ -106,7 +106,7 @@ export default defineConfig(({mode}) => {
           ],
         },
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/fleet/*.webp', 'assets/avatars/*.webp', 'assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/fleet/*.webp', 'assets/avatars/*.webp', 'assets/aistudio/onboarding_*.webp', 'assets/aistudio/card_*.webp', 'assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         devOptions: {

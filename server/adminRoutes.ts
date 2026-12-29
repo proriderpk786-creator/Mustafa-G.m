@@ -1617,6 +1617,8 @@ function logAdminAudit(
           : 10,
         broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
         autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
+        strictDriverVerificationEnabled: raw.strictDriverVerificationEnabled !== false,
+        characterCertificateRequired: raw.characterCertificateRequired === true,
         sponsoredAdsEnabled: raw.sponsoredAdsEnabled !== false,
         sponsoredAdsDisplayMode: pickEnum(
           raw.sponsoredAdsDisplayMode,
@@ -1686,6 +1688,14 @@ function logAdminAudit(
         upsert.run(
           'auto_verify_complete_partner_docs',
           sanitizedUiControls.autoVerifyCompletePartnerDocs !== false ? '1' : '0'
+        );
+        upsert.run(
+          'strict_driver_verification_enabled',
+          sanitizedUiControls.strictDriverVerificationEnabled !== false ? '1' : '0'
+        );
+        upsert.run(
+          'character_certificate_required',
+          sanitizedUiControls.characterCertificateRequired ? '1' : '0'
         );
         if (sanitizedUiControls.easypaisaNumber) upsert.run('easypaisa_account', sanitizedUiControls.easypaisaNumber);
         if (sanitizedUiControls.jazzcashNumber) upsert.run('jazzcash_account', sanitizedUiControls.jazzcashNumber);

@@ -195,7 +195,8 @@ service cloud.firestore {
           'driving_licence_back',
           'vehicle_registration',
           'vehicle_registration_back',
-          'vehicle_photo'
+          'vehicle_photo',
+          'character_certificate'
         ]
         && data.docType == expectedDocType
         && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200

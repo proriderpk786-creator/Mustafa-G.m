@@ -135,6 +135,26 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.isSe
   }
 }
 
+if (typeof window !== 'undefined') {
+  try {
+    const pathname = window.location.pathname;
+    const savedPortal = sessionStorage.getItem('pr_last_portal_route') || localStorage.getItem('pr_last_portal_route');
+    const target =
+      pathname.startsWith('/passenger') || (pathname === '/' && savedPortal === '/passenger')
+        ? 'passenger'
+        : pathname.startsWith('/partner') || (pathname === '/' && savedPortal === '/partner')
+        ? 'partner'
+        : pathname === '/'
+        ? 'welcome'
+        : '';
+    if (target === 'passenger') void import('./pages/passenger/PassengerApp').catch(() => {});
+    else if (target === 'partner') void import('./pages/partner/PartnerApp').catch(() => {});
+    else if (target === 'welcome') void import('./pages/WelcomePage').catch(() => {});
+  } catch {
+    // ignore preloading error
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
@@ -152,8 +172,8 @@ if (typeof window !== 'undefined') {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
   };
   if (typeof winAny.requestIdleCallback === 'function') {
-    winAny.requestIdleCallback(warmPortals, { timeout: 1800 });
+    winAny.requestIdleCallback(warmPortals, { timeout: 1200 });
   } else {
-    window.setTimeout(warmPortals, 900);
+    window.setTimeout(warmPortals, 600);
   }
 }

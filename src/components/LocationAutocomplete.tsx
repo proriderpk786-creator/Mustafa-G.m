@@ -9,7 +9,14 @@ import {
   isLikelyGoogleBillingOrAuthError,
   markGoogleClientMapsBlocked,
 } from '../utils/mapsConfig';
-import { isInsidePakistanCoords } from '../utils/pakistanGeo';
+import {
+  getCityZoneBoundingBox,
+  isInsidePakistanCoords,
+  isPointInsideCityZone,
+  resolveEffectiveCityLock,
+  type PakistanCityZone,
+} from '../utils/pakistanGeo';
+import { normalizePakistanPlaceQuery } from '../utils/voiceAgentActions';
 import { VoiceTranscribeButton } from './VoiceTranscribeButton';
 
 export interface RecentPlaceOption {
@@ -43,6 +50,8 @@ interface LocationAutocompleteProps {
   voiceSearchQuery?: string | null;
   dropdownDirection?: 'down' | 'up';
   hideVoiceButton?: boolean;
+  cityLockName?: string | null;
+  strictCityLock?: boolean;
 }
 
 interface SearchOption {
@@ -198,6 +207,21 @@ const PAKISTAN_LOCAL_AREAS: Array<{ label: string; lat: number; lng: number; max
   { label: 'Satellite Town / University Road, Sargodha', lat: 32.074, lng: 72.6861, maxKm: 10.0 },
   { label: 'Barrage Road / Military Road, Sukkur', lat: 27.7052, lng: 68.8574, maxKm: 10.0 },
   { label: 'Wah Cantt / Taxila', lat: 33.766, lng: 72.7511, maxKm: 8.5 },
+  { label: 'Pir Wadhai (General Bus Stand), Rawalpindi', lat: 33.6331, lng: 73.0309, maxKm: 2.0 },
+  { label: 'Mandi Mor, IJP Road, Islamabad / Rawalpindi', lat: 33.6384, lng: 73.0168, maxKm: 2.0 },
+  { label: 'Peshawar Mor (Srinagar Highway), Islamabad', lat: 33.6811, lng: 73.0372, maxKm: 2.0 },
+  { label: '26 Number Chungi, Islamabad', lat: 33.6288, lng: 72.9395, maxKm: 2.5 },
+  { label: 'Golra Mor, Islamabad', lat: 33.6534, lng: 72.9818, maxKm: 2.2 },
+  { label: 'Tarnol, Islamabad', lat: 33.6478, lng: 72.9056, maxKm: 3.0 },
+  { label: 'Taxila, Rawalpindi Region', lat: 33.7463, lng: 72.7897, maxKm: 5.5 },
+  { label: 'Rawat T-Chowk, Islamabad / Rawalpindi', lat: 33.5035, lng: 73.1925, maxKm: 4.5 },
+  { label: 'Gujar Khan, Rawalpindi Region', lat: 33.2541, lng: 73.3045, maxKm: 6.0 },
+  { label: 'Liaquat Bagh, Rawalpindi', lat: 33.6119, lng: 73.0637, maxKm: 1.5 },
+  { label: 'Mareer Chowk, Rawalpindi', lat: 33.6008, lng: 73.0622, maxKm: 1.5 },
+  { label: 'Kalma Chowk, Lahore', lat: 31.5035, lng: 74.3315, maxKm: 2.5 },
+  { label: 'Badami Bagh (Lari Adda), Lahore', lat: 31.5944, lng: 74.3095, maxKm: 3.0 },
+  { label: 'Sohrab Goth, Karachi', lat: 24.9436, lng: 67.0882, maxKm: 3.0 },
+  { label: 'Haji Camp Adda, Peshawar', lat: 34.0068, lng: 71.5844, maxKm: 2.5 },
   { label: 'Bank Road, Mardan', lat: 34.1986, lng: 72.0404, maxKm: 9.0 },
   { label: 'Mingora, Swat', lat: 34.7717, lng: 72.36, maxKm: 10.0 },
   { label: 'Sector F-1, Mirpur AJK', lat: 33.148, lng: 73.7537, maxKm: 9.0 },
@@ -214,12 +238,16 @@ export function isRawCoordinateLabel(label?: string | null): boolean {
   return RAW_COORDS_RE.test(trimmed);
 }
 
-function searchLocalPakistanAreas(rawQuery: string): SearchOption[] {
-  const q = rawQuery.trim().toLowerCase().replace(/[-,]+/g, ' ').replace(/\s+/g, ' ');
+function searchLocalPakistanAreas(rawQuery: string, lockedZone?: PakistanCityZone | null): SearchOption[] {
+  const normalized = normalizePakistanPlaceQuery(rawQuery) || rawQuery;
+  const q = normalized.trim().toLowerCase().replace(/[-,]+/g, ' ').replace(/\s+/g, ' ');
   if (q.length < 2) return [];
   const tokens = q.split(' ').filter(Boolean);
   const scored: Array<{ area: (typeof PAKISTAN_LOCAL_AREAS)[number]; score: number }> = [];
   for (const area of PAKISTAN_LOCAL_AREAS) {
+    if (lockedZone && !isPointInsideCityZone(area.lat, area.lng, lockedZone)) {
+      continue;
+    }
     const hay = area.label.toLowerCase().replace(/[-,]+/g, ' ');
     let score = 0;
     if (hay.startsWith(q)) score += 100;
@@ -494,6 +522,8 @@ const LocationAutocompleteInner: React.FC<
   voiceSearchQuery = null,
   dropdownDirection = 'down',
   hideVoiceButton = false,
+  cityLockName = null,
+  strictCityLock = true,
   hasGoogleKey,
   placesLib,
 }) => {
@@ -594,16 +624,36 @@ const LocationAutocompleteInner: React.FC<
       setLoading(true);
       setErrorMsg(null);
 
+      const storedGps = readStoredLastGps();
+      const effectiveBias =
+        value && Number.isFinite(value.lat) && Number.isFinite(value.lng)
+          ? { lat: value.lat, lng: value.lng }
+          : storedGps;
+      const normalizedTrimmed = normalizePakistanPlaceQuery(trimmed) || trimmed;
+      const { zone: lockedZone, isExplicitCityInQuery } = resolveEffectiveCityLock({
+        query: normalizedTrimmed,
+        homeCityName: cityLockName,
+        gpsCoords: effectiveBias,
+        strictCityLock,
+      });
+
       // Instant local Pakistan matches shown immediately while cloud providers resolve
-      const instantLocal = searchLocalPakistanAreas(trimmed);
+      const instantLocal = searchLocalPakistanAreas(trimmed, lockedZone);
       if (!cancelled && instantLocal.length > 0) {
         setResults(instantLocal);
       }
+
+      const isAllowedResult = (lat?: number, lng?: number) => {
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return true;
+        if (!isInsidePakistanCoords(lat, lng)) return false;
+        return !lockedZone || isPointInsideCityZone(lat, lng, lockedZone);
+      };
 
       const mergeWithLocal = (primary: SearchOption[]): SearchOption[] => {
         const merged: SearchOption[] = [];
         const seen = new Set<string>();
         for (const item of [...primary, ...instantLocal]) {
+          if (!isAllowedResult(item.lat, item.lng)) continue;
           const norm = item.label.trim().toLowerCase();
           if (!norm || seen.has(norm)) continue;
           seen.add(norm);
@@ -625,10 +675,21 @@ const LocationAutocompleteInner: React.FC<
           if (!sessionTokenRef.current) {
             sessionTokenRef.current = new placesLib.AutocompleteSessionToken();
           }
+          const gBbox = lockedZone ? getCityZoneBoundingBox(lockedZone) : null;
           const req: google.maps.places.AutocompleteRequest = {
-            input: trimmed,
+            input: lockedZone && !isExplicitCityInQuery ? `${normalizedTrimmed}, ${lockedZone.primaryQueryCity}` : normalizedTrimmed,
             sessionToken: sessionTokenRef.current || undefined,
             includedRegionCodes: ['pk'],
+            ...(gBbox
+              ? {
+                  locationRestriction: {
+                    north: gBbox.maxLat,
+                    south: gBbox.minLat,
+                    east: gBbox.maxLng,
+                    west: gBbox.minLng,
+                  },
+                }
+              : {}),
           };
           const res = (await placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions(req)) as {
             suggestions?: google.maps.places.AutocompleteSuggestion[];
@@ -653,21 +714,21 @@ const LocationAutocompleteInner: React.FC<
         }
       }
 
-      const storedGps = readStoredLastGps();
-      const effectiveBias =
-        value && Number.isFinite(value.lat) && Number.isFinite(value.lng)
-          ? { lat: value.lat, lng: value.lng }
-          : storedGps;
-
       // 2. Backend proxy (when Railway backend is online)
       if (!isExpressBackendKnownOffline()) {
         try {
-          const biasParams = effectiveBias ? `&lat=${effectiveBias.lat}&lng=${effectiveBias.lng}` : '';
+          const biasAnchor = lockedZone
+            ? { lat: lockedZone.centerLat, lng: lockedZone.centerLng }
+            : effectiveBias;
+          const biasParams = biasAnchor ? `&lat=${biasAnchor.lat}&lng=${biasAnchor.lng}` : '';
+          const lockParams = lockedZone
+            ? `&lockCity=${encodeURIComponent(lockedZone.id)}&lockLat=${lockedZone.centerLat}&lockLng=${lockedZone.centerLng}&lockRadiusKm=${lockedZone.radiusKm}`
+            : '';
           const res = await apiRequest<{
             results: Array<{ id: string; label: string; lat: number; lng: number }>;
-          }>(`/api/map/search?q=${encodeURIComponent(trimmed)}${biasParams}`, { timeoutMs: 2500 });
+          }>(`/api/map/search?q=${encodeURIComponent(normalizedTrimmed)}${biasParams}${lockParams}`, { timeoutMs: 2500 });
           if (!cancelled && Array.isArray(res.results) && res.results.length > 0) {
-            const pkResults = res.results.filter((x) => isInsidePakistanCoords(x.lat, x.lng));
+            const pkResults = res.results.filter((x) => isAllowedResult(x.lat, x.lng));
             if (pkResults.length > 0) {
               setResults(mergeWithLocal(pkResults));
               setLoading(false);
@@ -679,13 +740,22 @@ const LocationAutocompleteInner: React.FC<
         }
       }
 
-      // 4. Direct browser Photon (Komoot) search across ALL of Pakistan (biased only when live/selected GPS exists)
+      // 4. Direct browser Photon (Komoot) search anchored & bounded to lockedZone
       try {
-        const biasQuery = effectiveBias ? `&lat=${effectiveBias.lat}&lon=${effectiveBias.lng}` : '';
+        const bbox = lockedZone ? getCityZoneBoundingBox(lockedZone) : null;
+        const biasAnchor = lockedZone
+          ? { lat: lockedZone.centerLat, lng: lockedZone.centerLng }
+          : effectiveBias;
+        const biasQuery = biasAnchor ? `&lat=${biasAnchor.lat}&lon=${biasAnchor.lng}` : '';
+        const bboxQuery = bbox ? `&bbox=${bbox.minLng},${bbox.minLat},${bbox.maxLng},${bbox.maxLat}` : '';
+        const photonSearchQ =
+          lockedZone && !isExplicitCityInQuery
+            ? `${normalizedTrimmed} ${lockedZone.primaryQueryCity} Pakistan`
+            : `${normalizedTrimmed} Pakistan`;
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const tId = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
         const pRes = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${trimmed} Pakistan`)}${biasQuery}&limit=7`,
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(photonSearchQ)}${biasQuery}${bboxQuery}&limit=7`,
           { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) }
         );
         if (tId !== null) window.clearTimeout(tId);
@@ -712,7 +782,7 @@ const LocationAutocompleteInner: React.FC<
                 lng: Array.isArray(coords) ? Number(coords[0]) : NaN,
               };
             })
-            .filter((x) => x.label.length > 0 && isInsidePakistanCoords(x.lat, x.lng));
+            .filter((x) => x.label.length > 0 && isAllowedResult(x.lat, x.lng));
           if (!cancelled && photonList.length > 0) {
             setResults(mergeWithLocal(photonList));
             setLoading(false);
@@ -723,12 +793,20 @@ const LocationAutocompleteInner: React.FC<
         // Fall through to Nominatim
       }
 
-      // 5. Direct OpenStreetMap Nominatim search restricted to Pakistan
+      // 5. Direct OpenStreetMap Nominatim search restricted to lockedZone / Pakistan
       try {
+        const bbox = lockedZone ? getCityZoneBoundingBox(lockedZone) : null;
+        const viewboxQuery = bbox
+          ? `&viewbox=${bbox.minLng},${bbox.maxLat},${bbox.maxLng},${bbox.minLat}&bounded=1`
+          : '';
+        const nomSearchQ =
+          lockedZone && !isExplicitCityInQuery
+            ? `${normalizedTrimmed}, ${lockedZone.primaryQueryCity}`
+            : normalizedTrimmed;
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const tId = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
         const nRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pk&limit=6&q=${encodeURIComponent(trimmed)}`,
+          `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=pk&limit=6${viewboxQuery}&q=${encodeURIComponent(nomSearchQ)}`,
           { headers: { Accept: 'application/json' }, ...(ctrl ? { signal: ctrl.signal } : {}) }
         );
         if (tId !== null) window.clearTimeout(tId);
@@ -745,7 +823,7 @@ const LocationAutocompleteInner: React.FC<
               lat: Number(item.lat),
               lng: Number(item.lon),
             }))
-            .filter((x) => x.label.length > 0 && isInsidePakistanCoords(x.lat, x.lng));
+            .filter((x) => x.label.length > 0 && isAllowedResult(x.lat, x.lng));
           if (!cancelled && nomList.length > 0) {
             setResults(mergeWithLocal(nomList));
             setLoading(false);

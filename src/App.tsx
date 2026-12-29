@@ -850,8 +850,31 @@ export default function App() {
 }
 
 const RouteFallback: React.FC = () => (
-  <div className="min-h-screen bg-[#000000] flex items-center justify-center">
-    <div className="w-9 h-9 rounded-full border-2 border-ds-gold/25 border-t-[#F4C430] animate-spin" />
+  <div className="min-h-screen bg-[#F7F5EE] text-[#0D0D10] flex flex-col items-center justify-center px-6">
+    <div className="w-full max-w-sm space-y-5">
+      <div className="mx-auto w-fit flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#0F1117] text-[#F8FAFC] shadow-[0_12px_30px_rgba(0,0,0,0.16)] border border-[#D4A017]/35">
+        <img
+          src="/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png"
+          alt="PRO RIDER AI"
+          width={32}
+          height={32}
+          className="w-8 h-8 object-contain rounded-lg"
+        />
+        <span className="font-extrabold text-sm tracking-wide">
+          PRO RIDER <span className="text-[#F4C430]">AI</span>
+        </span>
+      </div>
+      <div className="rounded-3xl bg-white/90 border border-[#E5DEC9] p-4 space-y-3 shadow-sm">
+        <div className="h-3.5 w-28 rounded-full bg-[#EFE9D8] animate-pulse" />
+        <div className="h-11 rounded-2xl bg-[#F4EFE0] animate-pulse" />
+        <div className="h-11 rounded-2xl bg-[#F4EFE0] animate-pulse" />
+        <div className="grid grid-cols-3 gap-2.5 pt-1">
+          <div className="h-16 rounded-2xl bg-[#EFE9D8] animate-pulse" />
+          <div className="h-16 rounded-2xl bg-[#EFE9D8] animate-pulse" />
+          <div className="h-16 rounded-2xl bg-[#EFE9D8] animate-pulse" />
+        </div>
+      </div>
+    </div>
   </div>
 );
 

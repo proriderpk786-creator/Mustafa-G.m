@@ -29,9 +29,13 @@ import {
   estimateSignalLightState,
   sanitizePakistanAreaLabel,
 } from '../utils/pakistanExpressMapData';
-import { D3DemandLayer } from './D3DemandLayer';
+const D3DemandLayer = React.lazy(() =>
+  import('./D3DemandLayer').then((mod) => ({ default: mod.D3DemandLayer }))
+);
 import { ErrorBoundary } from './ErrorBoundary';
-import { LeafletStreetMap } from './LeafletStreetMap';
+const LeafletStreetMap = React.lazy(() =>
+  import('./LeafletStreetMap').then((mod) => ({ default: mod.LeafletStreetMap }))
+);
 const MapLibre3DExpressMap = React.lazy(() =>
   import('./MapLibre3DExpressMap').then((mod) => ({ default: mod.MapLibre3DExpressMap }))
 );
@@ -2087,6 +2091,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
           expressMapEnhanced && express3DMode === 'real3d' && mapStyleMode !== 'satellite' ? (
             <ErrorBoundary
               fallback={
+                <React.Suspense fallback={<div className="w-full h-full bg-[#ECE7DA]/70 animate-pulse" />}>
                 <LeafletStreetMap
                   center={safeCenter}
                   zoom={zoom}
@@ -2121,6 +2126,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                   showAreaLabelsLayer={expressAreaNames}
                   lang={lang}
                 />
+                </React.Suspense>
               }
             >
               <React.Suspense fallback={null}>
@@ -2164,6 +2170,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               </React.Suspense>
             </ErrorBoundary>
           ) : (
+            <React.Suspense fallback={<div className="w-full h-full bg-[#ECE7DA]/70 animate-pulse" />}>
             <LeafletStreetMap
               center={safeCenter}
               zoom={zoom}
@@ -2199,6 +2206,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               showAreaLabelsLayer={expressAreaNames}
               lang={lang}
             />
+            </React.Suspense>
           )
         ) : (
           <ErrorBoundary
@@ -2264,6 +2272,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
               expressTrafficSignals={expressTrafficSignals}
             />
 
+            <React.Suspense fallback={null}>
             <D3DemandLayer
               hotspots={resolvedHotspots}
               points={resolvedPoints}
@@ -2277,6 +2286,7 @@ export const StreetMap: React.FC<StreetMapProps> = ({
                 onHotspotSelect?.(hs);
               }}
             />
+            </React.Suspense>
 
             {!hideMarkers && !centerPinMode && safePickup && glidePinPhase === 'idle' && (
               <AdvancedMarker

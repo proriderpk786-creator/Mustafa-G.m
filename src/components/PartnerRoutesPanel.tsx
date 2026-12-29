@@ -1666,6 +1666,7 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
               placeholder={tr(lang, 'Search area, chowk, sector, society...', 'علاقہ، چوک، سیکٹر یا سوسائٹی تلاش کریں...')}
               value={pinDraft}
               pinColor={pinTarget.kind === 'dropoff' ? 'red' : 'green'}
+              cityLockName={profile?.operating_city || 'Islamabad'}
               onSelect={(pt) => {
                 if (pt) {
                   setPinDraft(pt);

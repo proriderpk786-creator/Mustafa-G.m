@@ -33,7 +33,13 @@ import { BrandLogo, LanguageToggle, LuxuryMonogram, PWAInstallButton } from '../
 import { DrawerBellPicker, DrawerSubPageContent, type DrawerPageId } from '../../components/DrawerSubScreens';
 import { ProRiderAiCopilot } from '../../components/ProRiderAiCopilot';
 import { QrScannerModal } from '../../components/QrScannerModal';
-import { isInsidePakistanCoords } from '../../utils/pakistanGeo';
+import {
+  detectExplicitCityZonesInQuery,
+  findCityZoneForCoords,
+  isInsidePakistanCoords,
+  isPointInsideCityZone,
+  resolveEffectiveCityLock,
+} from '../../utils/pakistanGeo';
 import { MandatoryContactModal } from '../../components/MandatoryContactModal';
 import { hasValidContactNumbers } from '../../utils/phonePrivacy';
 import { useLiveRoadDistance } from '../../hooks/useLiveRoadDistance';
@@ -43,8 +49,10 @@ import {
   fetchRoadRoute,
   getCurrentGpsPosition,
   getStoredLastGpsCoords,
+  haversineDistanceKm,
   isGpsPickupAlias,
   matchFleetCategory,
+  normalizePakistanPlaceQuery,
   resolvePakistanPlaceQuery,
   resolvePickupPoint,
   reverseGeocodeCoordinates,
@@ -872,6 +880,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       if (!q) {
         return { ok: false, matches: [], historyMatches: [], message: 'Please provide a location name to search.' };
       }
+      const normalizedQ = normalizePakistanPlaceQuery(q) || q;
       const lower = q.toLowerCase();
       const historyMatches = Array.from(
         new Set(
@@ -881,36 +890,68 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         )
       ).slice(0, 5);
       const biasCoords = passengerLiveLocation || getStoredLastGpsCoords();
-      const searchUrl = biasCoords
-        ? `/api/map/search?q=${encodeURIComponent(q)}&lat=${biasCoords.lat}&lng=${biasCoords.lng}`
-        : `/api/map/search?q=${encodeURIComponent(q)}`;
+      const detectedGpsZone = biasCoords ? findCityZoneForCoords(biasCoords.lat, biasCoords.lng) : null;
+      const { zone: lockedZone } = resolveEffectiveCityLock({
+        query: normalizedQ,
+        homeCityName: detectedGpsZone?.id || user?.city || 'Islamabad',
+        gpsCoords: biasCoords,
+        strictCityLock: true,
+      });
+      const biasAnchor = lockedZone
+        ? { lat: lockedZone.centerLat, lng: lockedZone.centerLng }
+        : biasCoords;
+      const biasPart = biasAnchor ? `&lat=${biasAnchor.lat}&lng=${biasAnchor.lng}` : '';
+      const lockPart = lockedZone
+        ? `&lockCity=${encodeURIComponent(lockedZone.id)}&lockLat=${lockedZone.centerLat}&lockLng=${lockedZone.centerLng}&lockRadiusKm=${lockedZone.radiusKm}`
+        : '';
+      const searchUrl = `/api/map/search?q=${encodeURIComponent(normalizedQ)}${biasPart}${lockPart}`;
       try {
         const res = await apiRequest<{
           results?: Array<{ id: string; label: string; lat: number; lng: number }>;
         }>(searchUrl);
-        const matches = (res?.results || [])
-          .filter((r) => isInsidePakistanCoords(r.lat, r.lng))
+        let matches = (res?.results || [])
+          .filter(
+            (r) =>
+              isInsidePakistanCoords(r.lat, r.lng) &&
+              (!lockedZone || isPointInsideCityZone(r.lat, r.lng, lockedZone))
+          )
           .slice(0, 6)
           .map((r) => ({
             label: r.label,
             lat: r.lat,
             lng: r.lng,
           }));
+        if (matches.length === 0) {
+          const directHit = await resolvePakistanPlaceQuery(q, biasCoords, {
+            cityLockName: detectedGpsZone?.id || user?.city || 'Islamabad',
+            strictCityLock: true,
+          });
+          if (directHit) {
+            matches = [{ label: directHit.label, lat: directHit.lat, lng: directHit.lng }];
+          }
+        }
         return {
           ok: true,
           query: q,
+          lockedCity: lockedZone?.label || null,
           matches,
           historyMatches,
           instruction:
-            'List these matching locations clearly to the passenger (mentioning any matching past history places too) and ask politely which exact one they want.',
+            matches.length > 0
+              ? 'List these matching locations clearly to the passenger (mentioning any matching past history places too) and ask politely which exact one they want.'
+              : `No matching place found inside ${lockedZone?.label || 'the current city zone'}. Ask the passenger politely for a nearby famous chowk, sector, or explicit city name.`,
         };
       } catch {
+        const directHit = await resolvePakistanPlaceQuery(q, biasCoords, {
+          cityLockName: detectedGpsZone?.id || user?.city || 'Islamabad',
+          strictCityLock: true,
+        }).catch(() => null);
         return {
           ok: true,
           query: q,
-          matches: [],
+          matches: directHit ? [{ label: directHit.label, lat: directHit.lat, lng: directHit.lng }] : [],
           historyMatches,
-          instruction: 'Share any matching history locations or ask the passenger to specify the sector/block/landmark.',
+          instruction: 'Share any matching locations or history, or ask the passenger to specify the sector/block/landmark.',
         };
       }
     }
@@ -964,9 +1005,22 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
         };
       }
 
+      const storedGps = passengerLiveLocation || getStoredLastGpsCoords();
+      const detectedGpsZone = storedGps ? findCityZoneForCoords(storedGps.lat, storedGps.lng) : null;
+      const passengerCityLock = detectedGpsZone?.id || user?.city || 'Islamabad';
+      const passengerResolveOpts = {
+        cityLockName: passengerCityLock,
+        strictCityLock: true,
+      };
+
       const resolvedPickup = keepExistingPickup
         ? existingDraft!.pickup
-        : await resolvePickupPoint(pickupQuery, passengerLiveLocation, (freshGps) => setPassengerLiveLocation(freshGps));
+        : await resolvePickupPoint(
+            pickupQuery,
+            passengerLiveLocation,
+            (freshGps) => setPassengerLiveLocation(freshGps),
+            passengerResolveOpts
+          );
 
       if (!resolvedPickup) {
         if (tab !== 'home') setTab('home');
@@ -983,26 +1037,56 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           needsPickup: true,
           ...(recentPickup ? { suggestedRecentPickup: recentPickup } : {}),
           modelGuidance: isGpsPickupAlias(pickupQuery)
-            ? 'Tell the user live GPS is off/unavailable and ask ONCE for their pickup sector or landmark (e.g. F-10, Blue Area).'
-            : `Calmly ask the user to clarify pickup "${pickupQuery}" (e.g. sector or landmark).`,
+            ? 'Tell the user live GPS is off/unavailable and ask ONCE for their pickup sector or landmark (e.g. F-10, Pir Wadhai, Blue Area).'
+            : `Could not locate "${pickupQuery}" inside your active city zone (${detectedGpsZone?.label || passengerCityLock}). Calmly ask the user to clarify pickup (nearby sector/chowk/adda OR city name).`,
         };
       }
       if (!keepExistingPickup && isGpsPickupAlias(pickupQuery)) {
         setPassengerLiveGpsLabel(resolvedPickup.label);
       }
 
+      const pickupZone = findCityZoneForCoords(resolvedPickup.lat, resolvedPickup.lng);
+      const dropoffResolveOpts = {
+        cityLockName: pickupZone?.id || passengerCityLock,
+        strictCityLock: true,
+      };
       const resolvedDropoff = keepExistingDropoff
         ? existingDraft!.dropoff
-        : await resolvePakistanPlaceQuery(dropoffQuery, {
-            lat: resolvedPickup.lat,
-            lng: resolvedPickup.lng,
-          });
+        : await resolvePakistanPlaceQuery(
+            dropoffQuery,
+            {
+              lat: resolvedPickup.lat,
+              lng: resolvedPickup.lng,
+            },
+            dropoffResolveOpts
+          );
       if (!resolvedDropoff) {
         return {
           ok: false,
           needsDropoff: true,
           pickupAddress: resolvedPickup.label,
-          error: `Pickup resolved to ${resolvedPickup.label}, but destination "${dropoffQuery}" could not be located. Please ask for a clearer drop-off landmark or sector.`,
+          error: `Pickup resolved to ${resolvedPickup.label}, but destination "${dropoffQuery}" could not be located inside ${pickupZone?.label || passengerCityLock}. Please ask for a clearer drop-off landmark, sector, or city name.`,
+        };
+      }
+
+      const straightDistKm = haversineDistanceKm(
+        resolvedPickup.lat,
+        resolvedPickup.lng,
+        resolvedDropoff.lat,
+        resolvedDropoff.lng
+      );
+      const explicitDropoffZones = detectExplicitCityZonesInQuery(dropoffQuery);
+      const explicitPickupZones = detectExplicitCityZonesInQuery(pickupQuery);
+      const hasExplicitCrossCity =
+        explicitDropoffZones.length > 0 &&
+        (!pickupZone || explicitDropoffZones.some((z) => z.id !== pickupZone.id)) ||
+        (explicitPickupZones.length > 0 && explicitDropoffZones.length > 0 && explicitPickupZones[0].id !== explicitDropoffZones[0].id);
+      if (straightDistKm > 115 && !hasExplicitCrossCity && !keepExistingDropoff) {
+        return {
+          ok: false,
+          needsDropoff: true,
+          pickupAddress: resolvedPickup.label,
+          modelGuidance: `Safety block: "${resolvedDropoff.label}" is ${Math.round(straightDistKm)} km away from pickup "${resolvedPickup.label}", and the passenger did not explicitly name another city. Ask them politely to clarify their exact local sector/chowk or explicitly name the destination city.`,
         };
       }
 

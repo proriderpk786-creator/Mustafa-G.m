@@ -388,7 +388,8 @@
             "driving_licence_back",
             "vehicle_registration",
             "vehicle_registration_back",
-            "vehicle_photo"
+            "vehicle_photo",
+            "character_certificate"
           ]
         },
         "fileName": {

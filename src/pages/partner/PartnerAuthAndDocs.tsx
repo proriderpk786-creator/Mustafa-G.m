@@ -1482,6 +1482,7 @@ interface PartnerRegDraft {
   fuelType?: string;
   operatingCity?: string;
   services?: ServiceType[];
+  verifiedDocs?: Partial<Record<PartnerDocument['doc_type'], boolean>>;
   updatedAt?: string;
 }
 
@@ -1577,7 +1578,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   onProfileUpdated,
   onLocalDocumentSaved,
 }) => {
-  const { isDark } = useTheme();
+  const { isDark, uiControls: themeUiControls } = useTheme();
   const { firebaseUser, ensureFirebaseCloudSession, syncPartnerApplication, syncPartnerDocument, myPartnerAppCloud } = useFirebase();
   const partnerId = resolveStorageUid(firebaseUser?.uid || user?.firebase_uid, user?.id || profile.user_id) || 'guest';
 
@@ -1670,9 +1671,17 @@ export const PartnerVerificationAndVehicleView: React.FC<{
   );
 
   const toast = useToast();
+  const strictMode =
+    (themeUiControls?.strictDriverVerificationEnabled ?? config?.uiControls?.strictDriverVerificationEnabled) !== false;
+  const characterCertificateRequired =
+    (themeUiControls?.characterCertificateRequired ?? config?.uiControls?.characterCertificateRequired) === true;
   const [saving, setSaving] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [uploadingType, setUploadingType] = useState<string | null>(null);
+  const [verifiedDocs, setVerifiedDocs] = useState<Partial<Record<PartnerDocument['doc_type'], boolean>>>(
+    () => initialDraft?.verifiedDocs || {}
+  );
+  const [docRejections, setDocRejections] = useState<Partial<Record<PartnerDocument['doc_type'], string>>>({});
   const [scannerDoc, setScannerDoc] = useState<{
     docType: PartnerDocument['doc_type'];
     docLabel: string;
@@ -1728,6 +1737,8 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         ? profile.service_eligibility
         : ['pick_and_drop']
     );
+    setVerifiedDocs(d?.verifiedDocs || {});
+    setDocRejections({});
     setHydratedId(partnerId);
   }, [partnerId, hydratedId, user, profile, fleetCategories]);
 
@@ -1784,6 +1795,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
       fuelType,
       operatingCity,
       services,
+      verifiedDocs,
       updatedAt: new Date().toISOString(),
     });
   }, [
@@ -1808,12 +1820,14 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     fuelType,
     operatingCity,
     services,
+    verifiedDocs,
   ]);
 
   const getDoc = (type: PartnerDocument['doc_type']) => documents.find((d) => d.doc_type === type);
 
   const phoneDigits = phone.replace(/\D/g, '');
   const refDigits = referencePhone.replace(/\D/g, '');
+  const cnicDigitsCount = cnicNumber.replace(/\D/g, '').length;
 
   const isApprovedVerified =
     profile.verification_status === 'approved' || myPartnerAppCloud?.verificationStatus === 'approved';
@@ -1821,35 +1835,115 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     ? 'approved'
     : profile.verification_status;
 
+  const isDocReady = (type: PartnerDocument['doc_type']): boolean => {
+    const d = getDoc(type);
+    if (!d?.file_data_url) return false;
+    if (!strictMode || isApprovedVerified) return true;
+    return Boolean(
+      verifiedDocs[type] ||
+        d.status === 'approved' ||
+        String(d.review_notes || '').toLowerCase().includes('verified')
+    );
+  };
+
+  const step1Ready = isApprovedVerified || isDocReady('profile_photo');
+  const step2Ready =
+    isApprovedVerified ||
+    (strictMode
+      ? isDocReady('cnic_front') &&
+        isDocReady('cnic_back') &&
+        fullName.trim().length >= 2 &&
+        cnicDigitsCount === 13
+      : Boolean(getDoc('cnic_front')?.file_data_url && cnicNumber.trim().length >= 5));
+  const step3Ready =
+    isApprovedVerified ||
+    (strictMode
+      ? isDocReady('driving_licence') &&
+        isDocReady('driving_licence_back') &&
+        licenceNumber.trim().length >= 3
+      : Boolean(getDoc('driving_licence')?.file_data_url || licenceNumber.trim().length >= 3));
+  const step4Ready =
+    isApprovedVerified ||
+    (strictMode
+      ? isDocReady('vehicle_registration') &&
+        isDocReady('vehicle_registration_back') &&
+        vehicleNumber.trim().length >= 3 &&
+        vehicleName.trim().length >= 2
+      : Boolean(getDoc('vehicle_registration')?.file_data_url || (vehicleNumber.trim() && vehicleName.trim())));
+  const step5Ready = isApprovedVerified || isDocReady('vehicle_photo');
+  const charCertUploaded = Boolean(getDoc('character_certificate')?.file_data_url);
+  const charCertReady = isApprovedVerified || isDocReady('character_certificate');
+  const step6Ready =
+    isApprovedVerified ||
+    Boolean(
+      fullName.trim().length >= 2 &&
+        phoneDigits.length >= 10 &&
+        refDigits.length >= 10 &&
+        operatingCity &&
+        (!characterCertificateRequired || charCertReady)
+    );
+
+  let highestUnlockedStep = 1;
+  if (step1Ready) {
+    highestUnlockedStep = 2;
+    if (step2Ready) {
+      highestUnlockedStep = 3;
+      if (step3Ready) {
+        highestUnlockedStep = 4;
+        if (step4Ready) {
+          highestUnlockedStep = 5;
+          if (step5Ready) {
+            highestUnlockedStep = 6;
+          }
+        }
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (mode === 'documents' && strictMode && !isApprovedVerified && step > highestUnlockedStep) {
+      setStep(highestUnlockedStep);
+    }
+  }, [mode, strictMode, isApprovedVerified, step, highestUnlockedStep]);
+
   const readinessItems = [
     {
       step: 1,
-      done: isApprovedVerified || Boolean(getDoc('profile_photo')?.file_data_url),
+      done: step1Ready,
       label: tr(lang, 'Live Selfie Photo', 'لائیو سیلفی تصویر'),
     },
     {
       step: 2,
-      done: isApprovedVerified || Boolean(getDoc('cnic_front')?.file_data_url && cnicNumber.trim().length >= 5),
+      done: step2Ready,
       label: tr(lang, 'CNIC Copy & Number', 'شناختی کارڈ کاپی اور نمبر'),
     },
     {
       step: 3,
-      done: isApprovedVerified || Boolean(getDoc('driving_licence')?.file_data_url || licenceNumber.trim().length >= 3),
+      done: step3Ready,
       label: tr(lang, 'Driving Licence', 'ڈرائیونگ لائسنس'),
     },
     {
       step: 4,
-      done: isApprovedVerified || Boolean(getDoc('vehicle_registration')?.file_data_url || (vehicleNumber.trim() && vehicleName.trim())),
+      done: step4Ready,
       label: tr(lang, 'Vehicle Book & Plate', 'گاڑی کی بک اور نمبر پلیٹ'),
     },
     {
       step: 5,
-      done: isApprovedVerified || Boolean(getDoc('vehicle_photo')?.file_data_url),
+      done: step5Ready,
       label: tr(lang, 'Vehicle Exterior Photo', 'گاڑی کی بیرونی تصویر'),
     },
+    ...(characterCertificateRequired
+      ? [
+          {
+            step: 6,
+            done: charCertReady,
+            label: tr(lang, 'Police Character Cert', 'پولیس کریکٹر سرٹیفیکیٹ'),
+          },
+        ]
+      : []),
     {
       step: 6,
-      done: isApprovedVerified || Boolean(fullName.trim().length >= 2 && phoneDigits.length >= 10 && refDigits.length >= 10 && operatingCity),
+      done: Boolean(fullName.trim().length >= 2 && phoneDigits.length >= 10 && refDigits.length >= 10 && operatingCity),
       label: tr(lang, 'Contact & Reference Info', 'رابطہ اور حوالہ نمبر'),
     },
   ];
@@ -1995,15 +2089,17 @@ export const PartnerVerificationAndVehicleView: React.FC<{
     setUploadingType(docType);
     try {
       let ocr: DocumentOcrResult | null = preScannedOcr ?? null;
-      const ocrSupportedTypes: PartnerDocument['doc_type'][] = [
+      const verifySupportedTypes: PartnerDocument['doc_type'][] = [
+        'profile_photo',
         'cnic_front',
         'cnic_back',
         'driving_licence',
         'driving_licence_back',
         'vehicle_registration',
         'vehicle_registration_back',
+        'vehicle_photo',
       ];
-      if (!ocr && ocrSupportedTypes.includes(docType)) {
+      if (!ocr && verifySupportedTypes.includes(docType)) {
         try {
           const res = await apiRequest<DocumentOcrResult>('/api/gemini/ocr', {
             method: 'POST',
@@ -2011,17 +2107,65 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             body: { imageDataUrl: dataUrl, docType },
           });
           ocr = res;
-        } catch {
-          // OCR is optional when backend is unavailable
+        } catch (ocrErr: any) {
+          if (strictMode && !isApprovedVerified) {
+            const failMsg = tr(
+              lang,
+              ocrErr?.message || 'Cloud AI verification could not verify this photo. Check internet and try again.',
+              'کلاؤڈ AI تصدیق مکمل نہ ہو سکی۔ براہِ کرم انٹرنیٹ چیک کر کے دوبارہ صاف تصویر لیں۔'
+            );
+            setDocRejections((prev) => ({ ...prev, [docType]: failMsg }));
+            toast.error(failMsg);
+            return;
+          }
         }
+      }
+
+      if (strictMode && !isApprovedVerified && ocr) {
+        const failedStrict =
+          ocr.docValid === false ||
+          ocr.docTypeMatch === false ||
+          ocr.isScreenRecapture === true ||
+          ocr.imageQuality === 'blurry' ||
+          ocr.imageQuality === 'unreadable' ||
+          (docType === 'profile_photo' &&
+            (ocr.selfieFaceClear === false || ocr.selfieCloseFaceOnly === false));
+        if (failedStrict) {
+          const reason =
+            lang === 'ur'
+              ? ocr.rejectionReasonUr ||
+                ocr.rejectionReasonEn ||
+                ocr.qualityMessage ||
+                'تصویر واضح یا درست نہیں ہے۔ براہِ کرم دوبارہ صاف تصویر لیں۔'
+              : ocr.rejectionReasonEn ||
+                ocr.qualityMessage ||
+                'Photo rejected by AI quality check. Please capture a clear authentic photo.';
+          setDocRejections((prev) => ({ ...prev, [docType]: reason }));
+          setVerifiedDocs((prev) => ({ ...prev, [docType]: false }));
+          toast.error(reason);
+          return;
+        }
+      }
+
+      setDocRejections((prev) => {
+        const next = { ...prev };
+        delete next[docType];
+        return next;
+      });
+      if (ocr || !strictMode) {
+        setVerifiedDocs((prev) => ({ ...prev, [docType]: true }));
       }
 
       if (ocr) {
         applyOcrFieldsToForm(docType, ocr);
         toast.success(
-          lang === 'ur'
-            ? 'ذہین AI نے دستاویز سکین کر کے نیچے فارم خود بخود بھر دیا ہے!'
-            : 'AI scanned your document and auto-filled the form below!'
+          docType === 'profile_photo'
+            ? tr(lang, 'Live selfie verified clear! You may proceed.', 'لائیو سیلفی واضح اور تصدیق شدہ ہے! اب آپ آگے جا سکتے ہیں۔')
+            : docType === 'vehicle_photo'
+            ? tr(lang, 'Vehicle photo verified clearly!', 'گاڑی کی تصویر واضح تصدیق ہو گئی ہے!')
+            : lang === 'ur'
+            ? 'ذہین AI نے دستاویز تصدیق کر کے نیچے فارم خودکار بھر دیا ہے!'
+            : 'AI verified your document and auto-filled the form below!'
         );
       }
 
@@ -2034,7 +2178,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         file_data_url: dataUrl,
         status: 'pending',
         expiry_date: existing?.expiry_date || '',
-        review_notes: '',
+        review_notes: ocr?.docValid ? 'AI Verified Clear & Authentic' : '',
         is_public: docType === 'profile_photo' || docType === 'vehicle_photo' ? 1 : 0,
         uploaded_at: new Date().toISOString(),
       };
@@ -2587,21 +2731,40 @@ export const PartnerVerificationAndVehicleView: React.FC<{
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
           {stepTitles.map((st, idx) => {
             const done = readinessItems[idx]?.done;
+            const locked = strictMode && !isApprovedVerified && st.num > highestUnlockedStep;
             return (
               <button
                 key={st.num}
                 type="button"
-                onClick={() => setStep(st.num)}
-                className={`text-ds-2xs font-bold py-1.5 px-1.5 rounded-lg border text-center truncate transition-all ${
+                disabled={locked}
+                onClick={() => {
+                  if (locked) {
+                    toast.warning(
+                      tr(
+                        lang,
+                        'Complete and verify the current step first before continuing.',
+                        'آگے جانے سے پہلے موجودہ مرحلے کی تصدیق مکمل کریں۔'
+                      )
+                    );
+                    return;
+                  }
+                  setStep(st.num);
+                }}
+                className={`text-ds-2xs font-bold py-1.5 px-1.5 rounded-lg border text-center truncate transition-all flex items-center justify-center gap-1 ${
                   step === st.num
                     ? 'border-ds-gold bg-[#FFF4CC] text-ds-text ring-1 ring-ds-gold'
                     : done
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    : locked
+                    ? 'border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed opacity-70'
                     : 'border-ds-border-warm bg-ds-surface-warm text-zinc-600 hover:border-ds-gold'
                 }`}
               >
-                {done ? '✓ ' : `${st.num}. `}
-                {lang === 'ur' ? st.titleUr : st.titleEn}
+                {locked && <Lock className="w-2.5 h-2.5 shrink-0" />}
+                <span className="truncate">
+                  {done ? '✓ ' : `${st.num}. `}
+                  {lang === 'ur' ? st.titleUr : st.titleEn}
+                </span>
               </button>
             );
           })}
@@ -2614,21 +2777,42 @@ export const PartnerVerificationAndVehicleView: React.FC<{
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold flex items-center gap-2">
               <Camera className="w-5 h-5 text-ds-gold" />
-              {tr(lang, '1. Pro Partner Live Selfie / Profile Photo', '1. پرو پارٹنر لائیو سیلفی یا پروفائل تصویر')}
+              {tr(lang, '1. Pro Partner Live Selfie (Clear Face Only)', '1. پرو پارٹنر لائیو سیلفی (صرف واضح چہرہ)')}
             </h3>
             <p className={`text-xs ${mutedTone} ${urBodyClass}`}>
               {tr(
                 lang,
-                'Upload a clear, front-facing live photo of yourself so passengers recognize you confidently.',
-                'اپنی واضح اور سامنے کی تصویر اپ لوڈ کریں تاکہ مسافر آپ کو آسانی اور اعتماد سے پہچان سکیں۔'
+                'Take a bright, front-facing close-up selfie showing ONLY your clear face and shoulders (no full-body photo). Required to unlock CNIC step.',
+                'روشنی میں سیدھا کیمرے کی طرف دیکھ کر صرف اپنے چہرے کی واضح سیلفی لیں (پوری تصویر نہ لیں)۔ جب تک چہرہ صاف تصدیق نہ ہو اگلا بٹن نہیں کھلے گا۔'
               )}
             </p>
           </div>
 
           <div className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-2xl space-y-4 ${subSurface}`}>
             {getDoc('profile_photo')?.file_data_url ? (
-              <div className="relative w-36 h-36 rounded-2xl overflow-hidden border-2 border-ds-gold shadow-md">
-                <img src={getDoc('profile_photo')?.file_data_url} alt="Selfie" className="w-full h-full object-cover" />
+              <div className="flex flex-col items-center gap-2">
+                <div className={`relative w-36 h-36 rounded-2xl overflow-hidden border-2 shadow-md ${isDocReady('profile_photo') ? 'border-emerald-500' : 'border-amber-500'}`}>
+                  <img src={getDoc('profile_photo')?.file_data_url} alt="Selfie" className="w-full h-full object-cover" />
+                </div>
+                {isDocReady('profile_photo') ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-ds-2xs font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    {tr(lang, 'Face Clear & AI Verified ✓', 'چہرہ واضح اور تصدیق شدہ ✓')}
+                  </span>
+                ) : strictMode && !isApprovedVerified ? (
+                  <button
+                    type="button"
+                    disabled={uploadingType === 'profile_photo'}
+                    onClick={() => {
+                      const d = getDoc('profile_photo');
+                      if (d?.file_data_url) void persistDocumentPayload('profile_photo', d.file_data_url, d.file_name || 'selfie.jpg');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-white text-ds-2xs font-bold hover:bg-amber-600"
+                  >
+                    {uploadingType === 'profile_photo' ? <Loader2 className="w-3 h-3 animate-spin" /> : <ScanLine className="w-3 h-3" />}
+                    <span>{tr(lang, 'Verify Existing Selfie Now', 'موجودہ سیلفی AI سے تصدیق کریں')}</span>
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className="w-24 h-24 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-400">
@@ -2636,10 +2820,31 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </div>
             )}
 
+            {docRejections.profile_photo && (
+              <div className="w-full max-w-md rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{docRejections.profile_photo}</span>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2 justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setScannerDoc({
+                    docType: 'profile_photo',
+                    docLabel: tr(lang, 'Live Face Selfie (Close-up Only)', 'لائیو واضح چہرے کی سیلفی'),
+                  })
+                }
+                className="pr-no-recolor inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-extrabold hover:bg-zinc-900 shadow-md border border-ds-gold/70"
+              >
+                <ScanLine className="w-4 h-4" />
+                <span>{tr(lang, 'Smart Face Camera Scan', 'اسمارٹ چہرہ کیمرہ اسکین')}</span>
+              </button>
+
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ds-obsidian text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
                 {uploadingType === 'profile_photo' ? <Loader2 className="w-4 h-4 animate-spin text-ds-gold" /> : <Camera className="w-4 h-4 text-ds-gold-bright" />}
-                <span>{tr(lang, 'Take Live Selfie', 'لائیو سیلفی لیں')}</span>
+                <span>{tr(lang, 'Device Camera', 'فون کیمرہ')}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -2652,28 +2857,40 @@ export const PartnerVerificationAndVehicleView: React.FC<{
                   }}
                 />
               </label>
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 cursor-pointer shadow-xs border border-zinc-300">
-                <Upload className="w-4 h-4 text-zinc-500" />
-                <span>{tr(lang, 'Upload from Gallery', 'گیلری سے اپ لوڈ')}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void handleDocumentUpload('profile_photo', f);
-                  }}
-                />
-              </label>
+
+              {!strictMode && (
+                <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-zinc-800 text-xs font-bold hover:bg-zinc-50 cursor-pointer shadow-xs border border-zinc-300">
+                  <Upload className="w-4 h-4 text-zinc-500" />
+                  <span>{tr(lang, 'Upload from Gallery', 'گیلری سے اپ لوڈ')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleDocumentUpload('profile_photo', f);
+                    }}
+                  />
+                </label>
+              )}
             </div>
           </div>
 
-          <div className="flex justify-end pt-4 border-t border-zinc-200/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-zinc-200/60">
+            {strictMode && !isApprovedVerified && !step1Ready ? (
+              <span className="text-ds-micro font-bold text-amber-700 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                {tr(lang, 'Verify a clear close-up face selfie to unlock CNIC step.', 'اگلا بٹن کھولنے کے لیے پہلے صاف چہرے کی سیلفی تصدیق کروائیں۔')}
+              </span>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
+              disabled={strictMode && !isApprovedVerified && !step1Ready}
               onClick={() => setStep(2)}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <span>{tr(lang, 'Continue to CNIC', 'شناختی کارڈ پر جائیں')}</span>
               <ChevronRight className="w-4 h-4" />
@@ -2865,6 +3082,45 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
+          {(docRejections.cnic_front || docRejections.cnic_back) && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{docRejections.cnic_front || docRejections.cnic_back}</span>
+            </div>
+          )}
+
+          {strictMode && !isApprovedVerified && !step2Ready && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-ds-micro font-bold text-amber-900 flex items-center justify-between gap-2 flex-wrap">
+              <span className="flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                {tr(
+                  lang,
+                  'Required to continue: Verified CNIC Front + Back, Full Name, and 13-digit CNIC number.',
+                  'آگے بڑھنے کے لیے شناختی کارڈ فرنٹ، بیک، مکمل نام اور 13 ہندسوں کا کارڈ نمبر لازمی ہے۔'
+                )}
+              </span>
+              {((getDoc('cnic_front')?.file_data_url && !isDocReady('cnic_front')) ||
+                (getDoc('cnic_back')?.file_data_url && !isDocReady('cnic_back'))) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cf = getDoc('cnic_front');
+                    const cb = getDoc('cnic_back');
+                    if (cf?.file_data_url && !isDocReady('cnic_front')) {
+                      await persistDocumentPayload('cnic_front', cf.file_data_url, cf.file_name || 'cnic_front.jpg');
+                    }
+                    if (cb?.file_data_url && !isDocReady('cnic_back')) {
+                      await persistDocumentPayload('cnic_back', cb.file_data_url, cb.file_name || 'cnic_back.jpg');
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-ds-2xs font-bold"
+                >
+                  {tr(lang, 'Verify Uploaded CNIC', 'اپ لوڈ شدہ کارڈ چیک کریں')}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap justify-between gap-2 pt-4 border-t border-zinc-200/60">
             <button
               type="button"
@@ -2886,8 +3142,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </button>
               <button
                 type="button"
+                disabled={strictMode && !isApprovedVerified && !step2Ready}
                 onClick={() => setStep(3)}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <span>{tr(lang, 'Continue to Licence', 'لائسنس پر جائیں')}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -3051,6 +3308,45 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
+          {(docRejections.driving_licence || docRejections.driving_licence_back) && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{docRejections.driving_licence || docRejections.driving_licence_back}</span>
+            </div>
+          )}
+
+          {strictMode && !isApprovedVerified && !step3Ready && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-ds-micro font-bold text-amber-900 flex items-center justify-between gap-2 flex-wrap">
+              <span className="flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                {tr(
+                  lang,
+                  'Required to continue: Verified Driving Licence Front & Back and Licence Number.',
+                  'آگے بڑھنے کے لیے ڈرائیونگ لائسنس فرنٹ، بیک اور لائسنس نمبر لازمی ہے۔'
+                )}
+              </span>
+              {((getDoc('driving_licence')?.file_data_url && !isDocReady('driving_licence')) ||
+                (getDoc('driving_licence_back')?.file_data_url && !isDocReady('driving_licence_back'))) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const lf = getDoc('driving_licence');
+                    const lb = getDoc('driving_licence_back');
+                    if (lf?.file_data_url && !isDocReady('driving_licence')) {
+                      await persistDocumentPayload('driving_licence', lf.file_data_url, lf.file_name || 'licence_front.jpg');
+                    }
+                    if (lb?.file_data_url && !isDocReady('driving_licence_back')) {
+                      await persistDocumentPayload('driving_licence_back', lb.file_data_url, lb.file_name || 'licence_back.jpg');
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-ds-2xs font-bold"
+                >
+                  {tr(lang, 'Verify Uploaded Licence', 'اپ لوڈ شدہ لائسنس چیک کریں')}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap justify-between gap-2 pt-4 border-t border-zinc-200/60">
             <button
               type="button"
@@ -3072,8 +3368,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </button>
               <button
                 type="button"
+                disabled={strictMode && !isApprovedVerified && !step3Ready}
                 onClick={() => setStep(4)}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <span>{tr(lang, 'Continue to Vehicle Book', 'گاڑی کی بک پر جائیں')}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -3293,6 +3590,45 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             )}
           </div>
 
+          {(docRejections.vehicle_registration || docRejections.vehicle_registration_back) && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{docRejections.vehicle_registration || docRejections.vehicle_registration_back}</span>
+            </div>
+          )}
+
+          {strictMode && !isApprovedVerified && !step4Ready && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-ds-micro font-bold text-amber-900 flex items-center justify-between gap-2 flex-wrap">
+              <span className="flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                {tr(
+                  lang,
+                  'Required to continue: Verified Registration Front & Back, Plate Number, and Vehicle Model.',
+                  'آگے بڑھنے کے لیے رجسٹریشن بک فرنٹ و بیک، نمبر پلیٹ اور گاڑی کا ماڈل لازمی ہے۔'
+                )}
+              </span>
+              {((getDoc('vehicle_registration')?.file_data_url && !isDocReady('vehicle_registration')) ||
+                (getDoc('vehicle_registration_back')?.file_data_url && !isDocReady('vehicle_registration_back'))) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const rf = getDoc('vehicle_registration');
+                    const rb = getDoc('vehicle_registration_back');
+                    if (rf?.file_data_url && !isDocReady('vehicle_registration')) {
+                      await persistDocumentPayload('vehicle_registration', rf.file_data_url, rf.file_name || 'reg_front.jpg');
+                    }
+                    if (rb?.file_data_url && !isDocReady('vehicle_registration_back')) {
+                      await persistDocumentPayload('vehicle_registration_back', rb.file_data_url, rb.file_name || 'reg_back.jpg');
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-ds-2xs font-bold"
+                >
+                  {tr(lang, 'Verify Uploaded Book', 'اپ لوڈ شدہ بک چیک کریں')}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap justify-between gap-2 pt-4 border-t border-zinc-200/60">
             <button
               type="button"
@@ -3314,8 +3650,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </button>
               <button
                 type="button"
+                disabled={strictMode && !isApprovedVerified && !step4Ready}
                 onClick={() => setStep(5)}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <span>{tr(lang, 'Continue to Vehicle Photos', 'گاڑی کی تصاویر پر جائیں')}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -3344,8 +3681,29 @@ export const PartnerVerificationAndVehicleView: React.FC<{
 
           <div className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-2xl space-y-4 ${subSurface}`}>
             {getDoc('vehicle_photo')?.file_data_url ? (
-              <div className="relative w-full max-w-sm h-40 rounded-xl overflow-hidden border border-zinc-200 bg-white shadow-sm">
-                <img src={getDoc('vehicle_photo')?.file_data_url} alt="Vehicle Photo" className="w-full h-full object-cover" />
+              <div className="flex flex-col items-center gap-2 w-full">
+                <div className={`relative w-full max-w-sm h-40 rounded-xl overflow-hidden border-2 bg-white shadow-sm ${isDocReady('vehicle_photo') ? 'border-emerald-500' : 'border-amber-500'}`}>
+                  <img src={getDoc('vehicle_photo')?.file_data_url} alt="Vehicle Photo" className="w-full h-full object-cover" />
+                </div>
+                {isDocReady('vehicle_photo') ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-ds-2xs font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    {tr(lang, 'Vehicle Photo AI Verified ✓', 'گاڑی کی تصویر تصدیق شدہ ✓')}
+                  </span>
+                ) : strictMode && !isApprovedVerified ? (
+                  <button
+                    type="button"
+                    disabled={uploadingType === 'vehicle_photo'}
+                    onClick={() => {
+                      const d = getDoc('vehicle_photo');
+                      if (d?.file_data_url) void persistDocumentPayload('vehicle_photo', d.file_data_url, d.file_name || 'vehicle.jpg');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-white text-ds-2xs font-bold hover:bg-amber-600"
+                  >
+                    {uploadingType === 'vehicle_photo' ? <Loader2 className="w-3 h-3 animate-spin" /> : <ScanLine className="w-3 h-3" />}
+                    <span>{tr(lang, 'Verify Existing Vehicle Photo', 'موجودہ تصویر AI سے چیک کریں')}</span>
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className="w-20 h-20 rounded-xl bg-zinc-200 flex items-center justify-center text-zinc-400">
@@ -3353,7 +3711,27 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </div>
             )}
 
+            {docRejections.vehicle_photo && (
+              <div className="w-full max-w-md rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{docRejections.vehicle_photo}</span>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2 justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setScannerDoc({
+                    docType: 'vehicle_photo',
+                    docLabel: tr(lang, 'Vehicle Exterior & Number Plate', 'گاڑی کی بیرونی تصویر اور نمبر پلیٹ'),
+                  })
+                }
+                className="pr-no-recolor inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ds-obsidian text-ds-gold-bright text-xs font-extrabold hover:bg-zinc-900 shadow-md border border-ds-gold/70"
+              >
+                <ScanLine className="w-4 h-4" />
+                <span>{tr(lang, 'Smart Vehicle Camera Scan', 'اسمارٹ گاڑی کیمرہ اسکین')}</span>
+              </button>
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-ds-obsidian text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer shadow-md border border-zinc-700">
                 {uploadingType === 'vehicle_photo' ? <Loader2 className="w-4 h-4 animate-spin text-ds-gold" /> : <Camera className="w-4 h-4 text-ds-gold-bright" />}
                 <span>{tr(lang, 'Take Vehicle Photo', 'گاڑی کی تصویر لیں')}</span>
@@ -3386,7 +3764,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
-          <div className="flex justify-between pt-4 border-t border-zinc-200/60">
+          <div className="flex flex-wrap justify-between items-center gap-2 pt-4 border-t border-zinc-200/60">
             <button
               type="button"
               onClick={() => setStep(4)}
@@ -3397,8 +3775,9 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </button>
             <button
               type="button"
+              disabled={strictMode && !isApprovedVerified && !step5Ready}
               onClick={() => setStep(6)}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-ds-gold text-ds-text text-xs font-bold hover:bg-amber-400 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <span>{tr(lang, 'Continue to Review & Submit', 'جائزہ اور حتمی سبمٹ پر جائیں')}</span>
               <ChevronRight className="w-4 h-4" />
@@ -3671,6 +4050,116 @@ export const PartnerVerificationAndVehicleView: React.FC<{
             </div>
           </div>
 
+          {/* Police Character Certificate (Mandatory when Admin toggles ON, Optional trust badge when OFF) */}
+          <div
+            className={`rounded-2xl border p-4 space-y-2.5 ${
+              characterCertificateRequired
+                ? charCertReady
+                  ? 'border-emerald-300 bg-emerald-50/70'
+                  : 'border-indigo-300 bg-indigo-50/75'
+                : 'border-zinc-200 bg-zinc-50/70'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className={`w-4 h-4 shrink-0 ${charCertReady ? 'text-emerald-700' : 'text-indigo-700'}`} />
+                <span className="font-bold text-xs text-ds-text">
+                  {tr(lang, 'Police Character Certificate', 'پولیس کریکٹر سرٹیفیکیٹ')}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-ds-2xs font-bold uppercase ${
+                    characterCertificateRequired
+                      ? 'bg-indigo-700 text-white'
+                      : 'bg-zinc-200 text-zinc-700'
+                  }`}
+                >
+                  {characterCertificateRequired
+                    ? tr(lang, 'Required by Admin', 'ایڈمن کی طرف سے لازمی')
+                    : tr(lang, 'Optional · Trust Badge', 'اختیاری · حفاظتی بیج')}
+                </span>
+              </div>
+              {charCertUploaded && (
+                <span className="text-ds-micro font-bold text-emerald-700">
+                  {charCertReady
+                    ? tr(lang, '✓ Verified', '✓ تصدیق شدہ')
+                    : tr(lang, 'Uploaded (Pending Check)', 'اپ لوڈ ہو گیا (تصدیق باقی)')}
+                </span>
+              )}
+            </div>
+            <p className="text-ds-micro text-zinc-600 leading-relaxed">
+              {characterCertificateRequired
+                ? tr(
+                    lang,
+                    'Admin requires a valid Police Khidmat Markaz Character Certificate before your registration can be submitted or activated.',
+                    'ایڈمن نے پولیس کریکٹر سرٹیفیکیٹ لازمی قرار دیا ہے۔ رجسٹریشن جمع کروانے اور آن لائن ہونے کے لیے اسے صاف اسکین کریں۔'
+                  )
+                : tr(
+                    lang,
+                    'Optional right now — upload your Police Khidmat Markaz Character Certificate anytime for higher passenger trust.',
+                    'فی الحال اختیاری ہے — اگر آپ کے پاس پولیس کریکٹر سرٹیفیکیٹ موجود ہو تو مسافر کے اعتماد کے لیے اپ لوڈ کر سکتے ہیں۔'
+                  )}
+            </p>
+            {docRejections.character_certificate && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-ds-micro font-semibold text-rose-800">
+                {docRejections.character_certificate}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={uploadingType === 'character_certificate'}
+                onClick={() =>
+                  setScannerDoc({
+                    docType: 'character_certificate',
+                    docLabel: tr(lang, 'Police Character Certificate', 'پولیس کریکٹر سرٹیفیکیٹ'),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 text-xs font-bold hover:bg-zinc-800 disabled:opacity-60"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>
+                  {charCertUploaded
+                    ? tr(lang, 'Retake / Scan Certificate', 'دوبارہ کیمرے سے اسکین کریں')
+                    : tr(lang, 'Smart Scan Certificate', 'کیمرے سے سرٹیفیکیٹ اسکین کریں')}
+                </span>
+              </button>
+              {charCertUploaded && !charCertReady && (
+                <button
+                  type="button"
+                  disabled={uploadingType === 'character_certificate'}
+                  onClick={() => {
+                    const existing = getDoc('character_certificate');
+                    if (existing?.file_data_url) {
+                      void persistDocumentPayload(
+                        'character_certificate',
+                        existing.file_data_url,
+                        existing.file_name || 'character_certificate.jpg'
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-400 bg-emerald-50 text-emerald-900 text-xs font-bold hover:bg-emerald-100 disabled:opacity-60"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{tr(lang, 'Verify Existing Photo', 'موجودہ تصویر تصدیق کریں')}</span>
+                </button>
+              )}
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-300 bg-white text-ds-text text-xs font-semibold hover:border-ds-gold cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-ds-gold" />
+                <span>{tr(lang, 'Choose File', 'فائل منتخب کریں')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleDocumentUpload('character_certificate', file);
+                    e.currentTarget.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
           {/* Interactive Readiness Summary (tap any item to jump to that step) */}
           <div className={`p-4 rounded-xl border space-y-2.5 ${subSurface}`}>
             <div className="flex items-center justify-between">
@@ -3721,8 +4210,12 @@ export const PartnerVerificationAndVehicleView: React.FC<{
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 shadow-md disabled:opacity-60"
+                disabled={
+                  saving ||
+                  (characterCertificateRequired && !charCertReady) ||
+                  (strictMode && !isApprovedVerified && !(step1Ready && step2Ready && step3Ready && step4Ready && step5Ready))
+                }
+                className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                 <span>{tr(lang, 'Submit Registration for Admin Approval', 'ایڈمن منظوری کے لیے رجسٹریشن جمع کروائیں')}</span>
@@ -3738,6 +4231,7 @@ export const PartnerVerificationAndVehicleView: React.FC<{
           docType={scannerDoc.docType}
           docLabel={scannerDoc.docLabel}
           lang={lang}
+          strictMode={strictMode && !isApprovedVerified}
           onClose={() => setScannerDoc(null)}
           onComplete={async ({ fileName, fileDataUrl, ocrData }) => {
             await persistDocumentPayload(scannerDoc.docType, fileDataUrl, fileName, ocrData);

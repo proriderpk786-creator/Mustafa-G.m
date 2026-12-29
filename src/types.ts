@@ -170,7 +170,8 @@ export interface PartnerDocument {
     | 'driving_licence_back'
     | 'vehicle_registration'
     | 'vehicle_registration_back'
-    | 'vehicle_photo';
+    | 'vehicle_photo'
+    | 'character_certificate';
   file_name: string;
   file_data_url: string;
   status: 'pending' | 'approved' | 'rejected';
@@ -339,6 +340,8 @@ export interface UiControlsConfig {
   driverRingDurationSec?: number;
   broadcastAllRidesToAllDrivers?: boolean;
   autoVerifyCompletePartnerDocs?: boolean;
+  strictDriverVerificationEnabled?: boolean;
+  characterCertificateRequired?: boolean;
   sponsoredAdsEnabled?: boolean;
   sponsoredAdsDisplayMode?: SponsoredAdDisplayMode;
   partnerAdsEnabled?: boolean;

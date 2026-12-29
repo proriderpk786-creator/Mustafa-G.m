@@ -519,6 +519,58 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
               }}
             />
           </div>
+
+          {/* Strict Driver KYC & Online Gate ON/OFF */}
+          <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
+            <div className="min-w-0">
+              <p className="font-bold text-xs text-ds-text">
+                {tr(lang, 'Strict Driver KYC & Online Lock', 'سخت ڈرائیور ویریفیکیشن')}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {tr(lang, 'Live Selfie + Docs Before Online', 'تصدیق کے بغیر آن لائن بند')}
+              </p>
+            </div>
+            <AdminSlidingToggle
+              checked={draftControls.strictDriverVerificationEnabled !== false}
+              disabled={saving}
+              onLabel={tr(lang, 'ON', 'آن')}
+              offLabel={tr(lang, 'OFF', 'آف')}
+              onToggle={async () => {
+                const nextControls = {
+                  ...draftControls,
+                  strictDriverVerificationEnabled: draftControls.strictDriverVerificationEnabled === false,
+                };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+            />
+          </div>
+
+          {/* Police Character Certificate ON/OFF */}
+          <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
+            <div className="min-w-0">
+              <p className="font-bold text-xs text-ds-text">
+                {tr(lang, 'Police Character Certificate', 'پولیس کریکٹر سرٹیفیکیٹ')}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {tr(lang, 'Mandatory for Driver Online', 'ڈرائیور آن لائن کے لیے لازمی')}
+              </p>
+            </div>
+            <AdminSlidingToggle
+              checked={draftControls.characterCertificateRequired === true}
+              disabled={saving}
+              onLabel={tr(lang, 'ON', 'آن')}
+              offLabel={tr(lang, 'OFF', 'آف')}
+              onToggle={async () => {
+                const nextControls = {
+                  ...draftControls,
+                  characterCertificateRequired: !(draftControls.characterCertificateRequired === true),
+                };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+            />
+          </div>
         </div>
       </div>
 
