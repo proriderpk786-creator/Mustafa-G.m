@@ -62,7 +62,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261229-v21';
+const SW_PURGE_VERSION = 'pr-sw-20261229-v22';
 
 sw.skipWaiting();
 clientsClaim();
@@ -117,7 +117,7 @@ sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>)
           const names = await caches.keys();
           await Promise.all(
             names
-              .filter((name) => /api|runtime|old/i.test(name))
+              .filter((name) => /api|runtime|old|^prorider-media-cache$/i.test(name) || (/^prorider-media-cache-v/i.test(name) && name !== 'prorider-media-cache-v22'))
               .map((name) => caches.delete(name))
           );
         }
@@ -135,6 +135,7 @@ sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>)
 
 registerRoute(({ url }) => url.pathname.startsWith('/api/'), new NetworkOnly());
 registerRoute(({ url }) => url.pathname.startsWith('/.well-known/'), new NetworkOnly());
+registerRoute(({ url }) => url.pathname === '/version.json', new NetworkOnly());
 
 registerRoute(
   ({ url }) =>
@@ -152,10 +153,10 @@ registerRoute(
 
 registerRoute(
   ({ url }) => /^\/assets\/.*\.(?:png|jpg|jpeg|webp|svg)$/i.test(url.pathname),
-  new CacheFirst({
-    cacheName: 'prorider-media-cache',
+  new StaleWhileRevalidate({
+    cacheName: 'prorider-media-cache-v22',
     plugins: [
-      new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 }),
+      new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 7, purgeOnQuotaError: true }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
     ],
   })

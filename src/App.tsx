@@ -262,6 +262,13 @@ export default function App() {
   }, []);
   const [config, setConfig] = useState<PublicConfig>(() => {
     try {
+      const localBuildVer = String(import.meta.env.VITE_APP_BUILD_VERSION || '').trim();
+      const cachedBuildVer = String(localStorage.getItem('pr_cached_public_config_build') || '').trim();
+      if (localBuildVer && cachedBuildVer && cachedBuildVer !== localBuildVer) {
+        localStorage.removeItem('pr_cached_public_config');
+        localStorage.removeItem('pr_cached_public_config_sig');
+        return DEFAULT_PUBLIC_CONFIG;
+      }
       const raw = localStorage.getItem('pr_cached_public_config');
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -594,6 +601,8 @@ export default function App() {
             setConfig(effectiveConfig);
             try {
               localStorage.setItem('pr_cached_public_config', JSON.stringify(effectiveConfig));
+              const localBuildVer = String(import.meta.env.VITE_APP_BUILD_VERSION || '').trim();
+              if (localBuildVer) localStorage.setItem('pr_cached_public_config_build', localBuildVer);
             } catch {
               // ignore quota exceeded for large custom image
             }
@@ -632,6 +641,8 @@ export default function App() {
         lastConfigSigRef.current = buildConfigSig(next);
         try {
           localStorage.setItem('pr_cached_public_config', JSON.stringify(next));
+          const localBuildVer = String(import.meta.env.VITE_APP_BUILD_VERSION || '').trim();
+          if (localBuildVer) localStorage.setItem('pr_cached_public_config_build', localBuildVer);
         } catch {
           // ignore storage quota errors
         }

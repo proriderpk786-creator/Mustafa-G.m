@@ -273,8 +273,25 @@ async function startServer() {
         app.use(
           '/assets',
           express.static(hashedAssetsDir, {
-            maxAge: '365d',
-            immutable: true,
+            etag: true,
+            lastModified: true,
+            setHeaders: (res, filePath) => {
+              const normalized = filePath.replace(/\\/g, '/');
+              const base = path.basename(normalized);
+              const isMutablePublicMedia =
+                normalized.includes('/assets/aistudio/') ||
+                normalized.includes('/assets/fleet/') ||
+                normalized.includes('/assets/avatars/');
+              const isViteHashedBundle =
+                !isMutablePublicMedia &&
+                /-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?|png|jpe?g|webp|svg|avif)$/i.test(base);
+
+              if (isViteHashedBundle) {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+              } else {
+                res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+              }
+            },
           })
         );
       }
@@ -283,8 +300,18 @@ async function startServer() {
           index: false,
           maxAge: '1h',
           setHeaders: (res, filePath) => {
-            if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('manifest.webmanifest')) {
-              res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            const base = path.basename(filePath);
+            if (
+              base === 'index.html' ||
+              base === 'version.json' ||
+              base === 'sw.js' ||
+              base === 'registerSW.js' ||
+              base === 'manifest.webmanifest' ||
+              /^workbox-.*\.js$/i.test(base)
+            ) {
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+              res.setHeader('Pragma', 'no-cache');
+              res.setHeader('Expires', '0');
             }
           },
         })
@@ -295,7 +322,9 @@ async function startServer() {
           return;
         }
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
         res.send(getInjectedIndexHtml());
       });
     } else {

@@ -364,7 +364,7 @@ export function purgeAllLocalRidesCache(): void {
 }
 
 export const MOBILE_CACHE_REFRESH_KEY = 'pr_client_cache_version';
-export const MOBILE_CACHE_REFRESH_VERSION = '20261223_v17';
+export const MOBILE_CACHE_REFRESH_VERSION = '20261229_v22';
 
 export function runOneTimeCleanSlatePurge(): boolean {
   if (typeof window === 'undefined') return false;
@@ -386,15 +386,26 @@ export function runMobileCacheRefreshPurge(): boolean {
     if (window.localStorage.getItem(MOBILE_CACHE_REFRESH_KEY) === MOBILE_CACHE_REFRESH_VERSION) {
       return false;
     }
-    // Clear only stale cached config & media/workbox caches — NEVER delete pr_token_*, pr_user_*, or persistent login keys
+    // Clear stale cached config, legacy UI layout keys & media/workbox caches — NEVER delete pr_token_*, pr_user_*, or persistent login keys
     const staleKeys = [
       'pr_cached_public_config',
       'pr_cached_public_config_sig',
+      'pr_cached_public_config_build',
       'pr_admin_config_lock_until',
       'pr_client_cache_version_prev',
+      'pr_user_home_layout',
+      'pr_user_auth_layout',
+      'pr_last_crash_diag',
     ];
     for (const k of staleKeys) {
       window.localStorage.removeItem(k);
+    }
+
+    try {
+      window.sessionStorage.removeItem('pr_sw_reloaded_ver');
+      window.sessionStorage.removeItem('pr_dismissed_update_ver');
+    } catch {
+      // ignore sessionStorage errors
     }
 
     if ('caches' in window && typeof window.caches?.keys === 'function') {

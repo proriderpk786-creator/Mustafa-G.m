@@ -50,6 +50,11 @@ if (typeof window !== 'undefined') {
       if (versionTag) sessionStorage.setItem('pr_sw_reloaded_ver', versionTag);
       localStorage.setItem('pr_pending_update_bell', '1');
       localStorage.removeItem('pr_cached_public_config');
+      localStorage.removeItem('pr_cached_public_config_sig');
+      localStorage.removeItem('pr_cached_public_config_build');
+      localStorage.removeItem('pr_user_home_layout');
+      localStorage.removeItem('pr_user_auth_layout');
+      sessionStorage.removeItem('pr_dismissed_update_ver');
       if ('caches' in window && typeof window.caches?.keys === 'function') {
         const names = await window.caches.keys();
         await Promise.all(

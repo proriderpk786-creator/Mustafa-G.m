@@ -559,20 +559,30 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   );
 
   // =========================================================================
-  // STAGE 1: CIRCULAR PR LOGO + 3.8s GOLD-CLASS ANIMATED SKYLINE SPLASH
+  // STAGE 1: USER LUXURY SCENIC SPLASH + LIVE 3.8s PROGRESS & INTERACTIVE CONTROLS
   // =========================================================================
   if (!isEditorial && stage === 'intro' && !isModal) {
     return (
       <div
         dir={lang === 'ur' ? 'rtl' : 'ltr'}
-        className="pr-no-recolor relative min-h-[100dvh] w-full flex flex-col justify-between overflow-hidden bg-[#050609] text-white"
+        className="pr-no-recolor relative min-h-[100dvh] w-full flex items-center justify-center overflow-hidden bg-[#061C42] text-white select-none"
       >
-        <GoldCityscapeBackdrop mode="splash" isDark={true} />
+        {/* Full-bleed blurred sapphire/sunset ambient fill for wide & tablet screens */}
+        <picture aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
+          <source srcSet="/assets/aistudio/1798540050680_b167d025.webp?v=20261229v22" type="image/webp" />
+          <img
+            src="/assets/aistudio/1798540050680_b167d025.png?v=20261229v22"
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            className="w-full h-full object-cover scale-110 blur-2xl opacity-70"
+          />
+        </picture>
 
-        {/* Clean Minimal Splash Controls */}
-        <header className="relative z-10 w-full max-w-2xl mx-auto px-5 sm:px-8 pt-4 sm:pt-5 flex items-center justify-between gap-3 shrink-0">
-          <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.16em] uppercase text-[#F5D678]/85">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#F4C430] shadow-[0_0_8px_#F4C430]" />
+        {/* Real Interactive Top Header Controls (always fits cleanly within viewport width) */}
+        <header className="absolute top-0 inset-x-0 z-30 w-full max-w-xl mx-auto px-4 sm:px-6 pt-3.5 sm:pt-5 flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] uppercase text-[#F5D678]">
+            <span className="w-2 h-2 rounded-full bg-[#F4C430] shadow-[0_0_8px_#F4C430]" />
             <span>{tr(lang, 'Travel with Trust', 'اعتماد کے ساتھ سفر')}</span>
           </div>
 
@@ -581,89 +591,86 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
             <button
               type="button"
               onClick={handleHeaderSkip}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-white/15 bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-md text-xs font-bold text-white/95 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-white/20 bg-[#072654]/80 hover:bg-[#0D3878] backdrop-blur-md text-xs font-bold text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {tr(lang, 'Skip', 'اسکپ')}
             </button>
           </div>
         </header>
 
-        {/* Centerpiece: Circular PR Gold Medallion + 3.8s Loading Bar */}
-        <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-6 pb-20 sm:pb-24 flex flex-col items-center justify-center text-center select-none">
-          <div className="pr-splash-medallion-in relative flex flex-col items-center">
-            {/* Concentric Orbital Rings & Volumetric Gold Halo */}
-            <div className="relative flex items-center justify-center">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-[radial-gradient(circle,rgba(244,196,48,0.28)_0%,rgba(212,160,23,0.08)_52%,transparent_74%)] blur-xl"
-              />
-              <div
-                aria-hidden="true"
-                className="pr-orbit-ring-spin pointer-events-none absolute w-44 h-44 sm:w-52 sm:h-52 rounded-full border border-dashed border-[#F4C430]/35"
-              />
-              <div
-                aria-hidden="true"
-                className="pr-orbit-ring-spin-reverse pointer-events-none absolute w-52 h-52 sm:w-60 sm:h-60 rounded-full border border-[#F4C430]/15"
-              />
+        {/* Aspect-Locked 9:16 Luxury Poster Canvas (medallion, sunset & highway stay pixel-sharp) */}
+        <div className="relative z-10 h-[100dvh] w-auto aspect-[9/16] shrink-0 overflow-hidden sm:border-x sm:border-[#F4C430]/25 sm:shadow-[0_0_90px_rgba(0,0,0,0.68)]">
+          <picture className="block w-full h-full">
+            <source srcSet="/assets/aistudio/1798540050680_b167d025.webp?v=20261229v22" type="image/webp" />
+            <img
+              src="/assets/aistudio/1798540050680_b167d025.png?v=20261229v22"
+              alt="PRO RIDER AI — Pakistan Smart Mobility Network"
+              fetchPriority="high"
+              loading="eager"
+              decoding="sync"
+              className="w-full h-full object-cover pointer-events-none"
+            />
+          </picture>
 
-              {/* Circular Gold-Beveled PR Medallion */}
-              <div className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full p-[3px] bg-gradient-to-b from-[#FFF3C4] via-[#E5B83B] to-[#8F620A] shadow-[0_14px_44px_rgba(244,196,48,0.38),0_0_0_1px_rgba(255,255,255,0.12)]">
-                <div className="w-full h-full rounded-full bg-[#050609] overflow-hidden flex items-center justify-center">
-                  <img
-                    src={OFFICIAL_BRAND_LOGO}
-                    alt="PRO RIDER AI"
-                    fetchPriority="high"
-                    className="w-full h-full object-cover scale-[1.06]"
+          {/* Top Scrim blends baked header zone seamlessly behind real interactive Top Header */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 inset-x-0 h-[12%]"
+            style={{
+              background:
+                'linear-gradient(180deg, #061E46 0%, rgba(7,34,76,0.94) 58%, rgba(7,34,76,0) 100%)',
+            }}
+          />
+
+          {/* Live Cobalt-Gold Frosted Glass Progress HUD aligned over the 58%–76% band */}
+          <div className="absolute inset-x-0 top-[58.2%] z-20 flex flex-col items-center px-4">
+            <div className="w-[min(324px,84vw)] rounded-3xl px-4 py-3.5 space-y-3 bg-[#092B5A]/90 backdrop-blur-xl border border-[#F4C430]/45 shadow-[0_14px_38px_rgba(4,16,38,0.62),inset_0_1px_0_rgba(255,255,255,0.18)]">
+              <div className="space-y-1.5">
+                <div className="h-2.5 w-full rounded-full bg-white/[0.12] border border-[#F4C430]/40 overflow-hidden p-[1px]">
+                  <div
+                    className="h-full w-full rounded-full bg-gradient-to-r from-[#C8941D] via-[#F7DA7F] to-[#FFF4C2] shadow-[0_0_14px_rgba(244,196,48,0.68)] transition-transform duration-100 ease-linear"
+                    style={{
+                      transform: `scaleX(${Math.max(0.04, splashProgress / 100)})`,
+                      transformOrigin: lang === 'ur' ? 'right center' : 'left center',
+                    }}
                   />
                 </div>
-              </div>
-            </div>
 
-            {/* Clean Architectural Single-Line Brand Title */}
-            <div className="mt-6 flex flex-col items-center">
-              <BrandWordmark dark={true} size="lg" className="!text-[28px] sm:!text-[34px]" />
-              <p className="mt-1.5 text-[13px] sm:text-sm font-medium text-[#E9DFC6]/85 tracking-wide">
-                {tr(lang, 'Pakistan Smart Mobility Network', 'پاکستان اسمارٹ موبلٹی نیٹ ورک')}
-              </p>
-            </div>
-
-            {/* Smooth 3.8s Golden Loading Indicator */}
-            <div className="mt-7 w-60 sm:w-72 space-y-2">
-              <div className="h-2 w-full rounded-full bg-white/[0.09] border border-[#F4C430]/30 backdrop-blur-md overflow-hidden p-[1px]">
-                <div
-                  className="h-full w-full rounded-full bg-gradient-to-r from-[#C8941D] via-[#F7DA7F] to-[#FFF4C2] shadow-[0_0_14px_rgba(244,196,48,0.65)] transition-transform duration-100 ease-linear"
-                  style={{
-                    transform: `scaleX(${Math.max(0.03, splashProgress / 100)})`,
-                    transformOrigin: lang === 'ur' ? 'right center' : 'left center',
-                  }}
-                />
+                <div className="flex items-center justify-between text-[11.5px] font-semibold text-[#F8E7AE] px-0.5">
+                  <span className="truncate">
+                    {splashProgress < 45
+                      ? tr(lang, 'Preparing luxury ride experience...', 'آپ کے سفر کی تیاری ہو رہی ہے...')
+                      : splashProgress < 88
+                      ? tr(lang, 'Connecting verified captains...', 'تصدیق شدہ کیپٹنز سے رابطہ...')
+                      : tr(lang, 'Ready to ride', 'سفر کے لیے تیار')}
+                  </span>
+                  <span className="font-mono tabular-nums text-[#F4C430] shrink-0 ms-2">
+                    {splashProgress}%
+                  </span>
+                </div>
               </div>
 
-              <div className="flex items-center justify-between text-[11.5px] font-semibold text-[#F6DF96]/90 px-0.5">
-                <span>
-                  {splashProgress < 45
-                    ? tr(lang, 'Preparing luxury ride experience...', 'آپ کے سفر کی تیاری ہو رہی ہے...')
-                    : splashProgress < 88
-                    ? tr(lang, 'Connecting verified captains...', 'تصدیق شدہ کیپٹنز سے رابطہ...')
-                    : tr(lang, 'Ready to ride', 'سفر کے لیے تیار')}
-                </span>
-                <span className="font-mono tabular-nums text-[#F4C430]">{splashProgress}%</span>
-              </div>
+              <button
+                type="button"
+                onClick={goToLogin}
+                className="w-full min-h-[44px] px-5 py-2 rounded-2xl border border-[#F4C430]/60 bg-gradient-to-r from-[#123A72]/95 via-[#184788]/95 to-[#123A72]/95 hover:brightness-110 text-[13px] font-extrabold tracking-wide text-[#F9E396] inline-flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(244,196,48,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all cursor-pointer active:scale-[0.98]"
+              >
+                <span>{tr(lang, 'ENTER NOW', 'ابھی داخل ہوں')}</span>
+                <ArrowRight className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={goToLogin}
-              className="mt-5 min-h-[42px] px-5 py-2 rounded-xl border border-[#F4C430]/35 bg-white/[0.07] hover:bg-white/[0.14] backdrop-blur-md text-xs font-bold text-[#F9E396] inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-            >
-              <span>{tr(lang, 'Enter Now', 'ابھی داخل ہوں')}</span>
-              <ArrowRight className={`w-3.5 h-3.5 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
           </div>
-        </main>
 
-        {/* Bottom Subtle Cityscape Horizon Spacer */}
-        <div className="relative z-10 h-12 sm:h-16 shrink-0" />
+          {/* Subtle Bottom Highway Grounding Gradient */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 inset-x-0 h-14"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(5,16,32,0) 0%, rgba(5,16,32,0.72) 65%, #051020 100%)',
+            }}
+          />
+        </div>
       </div>
     );
   }
