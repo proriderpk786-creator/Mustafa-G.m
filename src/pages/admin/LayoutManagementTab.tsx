@@ -17,6 +17,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 import {
   APP_THEMES,
   AUTH_LAYOUTS,
@@ -190,6 +191,10 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
       tripTypeLayout: uiControls.tripTypeLayout,
       driverSurfaceStyle: uiControls.driverSurfaceStyle,
       profileHeaderStyle: uiControls.profileHeaderStyle,
+      servicePickDropEnabled: uiControls.servicePickDropEnabled !== false,
+      serviceRideSharingEnabled: uiControls.serviceRideSharingEnabled !== false,
+      serviceFuelSharingEnabled: uiControls.serviceFuelSharingEnabled !== false,
+      driverScheduleEnabled: uiControls.driverScheduleEnabled !== false,
       updatedAt: adminDefaultConfig.updatedAt,
     });
     if (isDirtyRef.current || sig === lastSyncedSigRef.current) return;
@@ -267,6 +272,10 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
         tripTypeLayout: mergedControls.tripTypeLayout,
         driverSurfaceStyle: mergedControls.driverSurfaceStyle,
         profileHeaderStyle: mergedControls.profileHeaderStyle,
+        servicePickDropEnabled: mergedControls.servicePickDropEnabled !== false,
+        serviceRideSharingEnabled: mergedControls.serviceRideSharingEnabled !== false,
+        serviceFuelSharingEnabled: mergedControls.serviceFuelSharingEnabled !== false,
+        driverScheduleEnabled: mergedControls.driverScheduleEnabled !== false,
         updatedAt,
       });
       isDirtyRef.current = false;
@@ -341,31 +350,25 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             {/* Master ON / OFF Switch */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={overridesOn}
-              onClick={() => updateField('layoutOverridesEnabled', !overridesOn)}
-              className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border text-xs font-bold transition-all min-h-ds-touch ${
-                overridesOn
-                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
-              }`}
-            >
-              <Power className={`w-4 h-4 ${overridesOn ? 'text-emerald-600' : 'text-zinc-400'}`} />
-              <span>
+            <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-2xl border border-zinc-200 bg-zinc-50">
+              <Power className={`w-4 h-4 ${overridesOn ? 'text-blue-600' : 'text-zinc-400'}`} />
+              <span className="text-xs font-bold text-ds-text">
                 {overridesOn
                   ? tr(lang, 'Layouts: ON', 'لے آؤٹس: آن')
                   : tr(lang, 'Layouts: OFF (Classic)', 'لے آؤٹس: آف (کلاسک)')}
               </span>
-              <span
-                className={`inline-flex items-center w-10 h-5 rounded-full p-0.5 transition-colors ${
-                  overridesOn ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
-                }`}
-              >
-                <span className="w-4 h-4 rounded-full bg-white block" />
-              </span>
-            </button>
+              <AdminSlidingToggle
+                checked={overridesOn}
+                disabled={saving}
+                onLabel={tr(lang, 'ON', 'آن')}
+                offLabel={tr(lang, 'OFF', 'آف')}
+                onToggle={async () => {
+                  const nextControls = { ...draftControls, layoutOverridesEnabled: !overridesOn };
+                  setDraftControls(nextControls);
+                  await handleSaveAndApply(undefined, nextControls);
+                }}
+              />
+            </div>
 
             {/* Primary Save & Apply Globally Button */}
             <button
@@ -412,10 +415,10 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Pick & Drop */}
           <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
-            <div>
+            <div className="min-w-0">
               <p className="font-bold text-xs text-ds-text">
                 {tr(lang, 'Pick & Drop Service', 'پِک اینڈ ڈراپ سروس')}
               </p>
@@ -423,31 +426,25 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                 {tr(lang, 'Monthly & Instant P&D', 'ماہانہ اور انسٹنٹ پِک اینڈ ڈراپ')}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draftControls.servicePickDropEnabled !== false}
-              onClick={() => updateField('servicePickDropEnabled', draftControls.servicePickDropEnabled === false)}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
-                draftControls.servicePickDropEnabled !== false
-                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
-              }`}
-            >
-              <span>{draftControls.servicePickDropEnabled !== false ? 'ON · فعال' : 'OFF · بند'}</span>
-              <span
-                className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
-                  draftControls.servicePickDropEnabled !== false ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
-                }`}
-              >
-                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
-              </span>
-            </button>
+            <AdminSlidingToggle
+              checked={draftControls.servicePickDropEnabled !== false}
+              disabled={saving}
+              onLabel={tr(lang, 'ON', 'آن')}
+              offLabel={tr(lang, 'OFF', 'آف')}
+              onToggle={async () => {
+                const nextControls = {
+                  ...draftControls,
+                  servicePickDropEnabled: draftControls.servicePickDropEnabled === false,
+                };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+            />
           </div>
 
           {/* Ride Sharing */}
           <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
-            <div>
+            <div className="min-w-0">
               <p className="font-bold text-xs text-ds-text">
                 {tr(lang, 'Ride Sharing Service', 'رائیڈ شیئرنگ سروس')}
               </p>
@@ -455,31 +452,25 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                 {tr(lang, 'Shared Commuter Pooling', 'اشتراکی سفر اور پولنگ')}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draftControls.serviceRideSharingEnabled !== false}
-              onClick={() => updateField('serviceRideSharingEnabled', draftControls.serviceRideSharingEnabled === false)}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
-                draftControls.serviceRideSharingEnabled !== false
-                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
-              }`}
-            >
-              <span>{draftControls.serviceRideSharingEnabled !== false ? 'ON · فعال' : 'OFF · بند'}</span>
-              <span
-                className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
-                  draftControls.serviceRideSharingEnabled !== false ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
-                }`}
-              >
-                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
-              </span>
-            </button>
+            <AdminSlidingToggle
+              checked={draftControls.serviceRideSharingEnabled !== false}
+              disabled={saving}
+              onLabel={tr(lang, 'ON', 'آن')}
+              offLabel={tr(lang, 'OFF', 'آف')}
+              onToggle={async () => {
+                const nextControls = {
+                  ...draftControls,
+                  serviceRideSharingEnabled: draftControls.serviceRideSharingEnabled === false,
+                };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+            />
           </div>
 
           {/* Fuel Sharing */}
           <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
-            <div>
+            <div className="min-w-0">
               <p className="font-bold text-xs text-ds-text">
                 {tr(lang, 'Fuel Sharing Service', 'فیول شیئرنگ سروس')}
               </p>
@@ -487,26 +478,46 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                 {tr(lang, 'Fuel Cost Split Travel', 'اخراجات کی تقسیم')}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draftControls.serviceFuelSharingEnabled !== false}
-              onClick={() => updateField('serviceFuelSharingEnabled', draftControls.serviceFuelSharingEnabled === false)}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
-                draftControls.serviceFuelSharingEnabled !== false
-                  ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                  : 'bg-zinc-100 border-zinc-300 text-zinc-600'
-              }`}
-            >
-              <span>{draftControls.serviceFuelSharingEnabled !== false ? 'ON · فعال' : 'OFF · بند'}</span>
-              <span
-                className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
-                  draftControls.serviceFuelSharingEnabled !== false ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
-                }`}
-              >
-                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
-              </span>
-            </button>
+            <AdminSlidingToggle
+              checked={draftControls.serviceFuelSharingEnabled !== false}
+              disabled={saving}
+              onLabel={tr(lang, 'ON', 'آن')}
+              offLabel={tr(lang, 'OFF', 'آف')}
+              onToggle={async () => {
+                const nextControls = {
+                  ...draftControls,
+                  serviceFuelSharingEnabled: draftControls.serviceFuelSharingEnabled === false,
+                };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+            />
+          </div>
+
+          {/* Driver Route Schedule ON/OFF */}
+          <div className="rounded-2xl border border-zinc-200 p-4 flex items-center justify-between gap-3 bg-zinc-50/50">
+            <div className="min-w-0">
+              <p className="font-bold text-xs text-ds-text">
+                {tr(lang, 'Driver Route Schedule', 'ڈرائیور روٹ شیڈول')}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {tr(lang, 'Publish Driver Daily Routes', 'ڈرائیور کا شیڈول روٹ پبلش')}
+              </p>
+            </div>
+            <AdminSlidingToggle
+              checked={draftControls.driverScheduleEnabled !== false}
+              disabled={saving}
+              onLabel={tr(lang, 'ON', 'آن')}
+              offLabel={tr(lang, 'OFF', 'آف')}
+              onToggle={async () => {
+                const nextControls = {
+                  ...draftControls,
+                  driverScheduleEnabled: draftControls.driverScheduleEnabled === false,
+                };
+                setDraftControls(nextControls);
+                await handleSaveAndApply(undefined, nextControls);
+              }}
+            />
           </div>
         </div>
       </div>
@@ -770,12 +781,13 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                   <span className="text-[10.5px] font-bold uppercase tracking-wide text-amber-800">
                     {tr(lang, style.badgeEn, style.badgeUr)}
                   </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isOn}
+                  <AdminSlidingToggle
+                    checked={isOn}
+                    size="sm"
                     disabled={saving || isLastOn}
-                    onClick={async () => {
+                    onLabel={tr(lang, 'ON', 'آن')}
+                    offLabel={tr(lang, 'OFF', 'آف')}
+                    onToggle={async () => {
                       if (isLastOn) return;
                       const nextEnabled = isOn
                         ? enabledList.filter((id) => id !== style.id)
@@ -791,15 +803,7 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                       setDraftControls(nextControls);
                       await handleSaveAndApply(undefined, nextControls);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-colors cursor-pointer disabled:opacity-50 ${
-                      isOn
-                        ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
-                        : 'bg-zinc-200 border-zinc-300 text-zinc-700 hover:bg-zinc-300'
-                    }`}
-                  >
-                    <Power className="w-3 h-3" />
-                    <span>{isOn ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}</span>
-                  </button>
+                  />
                 </div>
 
                 <div
@@ -1647,43 +1651,28 @@ export const LayoutManagementTab: React.FC<LayoutManagementTabProps> = ({
                 )}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draftControls.heroWelcomePortalEnabled === true && draftHome !== 'onboarding'}
-              onClick={() => {
+            <AdminSlidingToggle
+              checked={draftControls.heroWelcomePortalEnabled === true && draftHome !== 'onboarding'}
+              disabled={saving}
+              onLabel={tr(lang, 'Welcome Hero: ON', 'ویلکم ہیرو: آن')}
+              offLabel={tr(lang, 'Welcome Hero: OFF', 'ویلکم ہیرو: آف')}
+              onToggle={async () => {
                 const currentlyOn = draftControls.heroWelcomePortalEnabled === true && draftHome !== 'onboarding';
                 isDirtyRef.current = true;
                 setJustSavedAt(null);
-                if (currentlyOn) {
-                  setDraftHome('onboarding');
-                  setDraftControls((prev) => ({ ...prev, heroWelcomePortalEnabled: false }));
-                } else {
-                  setDraftHome((prev) => (prev === 'onboarding' ? 'sovereign' : prev));
-                  setDraftControls((prev) => ({ ...prev, heroWelcomePortalEnabled: true }));
-                }
+                const nextHome: HomeLayoutId = currentlyOn
+                  ? 'onboarding'
+                  : draftHome === 'onboarding'
+                  ? 'sovereign'
+                  : draftHome;
+                const nextControls = {
+                  ...draftControls,
+                  heroWelcomePortalEnabled: !currentlyOn,
+                };
+                setDraftHome(nextHome);
+                setDraftControls(nextControls);
               }}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-extrabold transition-all shrink-0 ${
-                draftControls.heroWelcomePortalEnabled === true && draftHome !== 'onboarding'
-                  ? 'bg-amber-50 border-ds-gold text-amber-900'
-                  : 'bg-zinc-100 border-zinc-300 text-zinc-700'
-              }`}
-            >
-              <span>
-                {draftControls.heroWelcomePortalEnabled === true && draftHome !== 'onboarding'
-                  ? tr(lang, 'Welcome Hero: ON', 'ویلکم ہیرو: آن')
-                  : tr(lang, 'Welcome Hero: OFF', 'ویلکم ہیرو: آف')}
-              </span>
-              <span
-                className={`inline-flex items-center w-9 h-5 rounded-full p-0.5 transition-colors ${
-                  draftControls.heroWelcomePortalEnabled === true && draftHome !== 'onboarding'
-                    ? 'bg-ds-gold justify-end'
-                    : 'bg-zinc-400 justify-start'
-                }`}
-              >
-                <span className="w-3.5 h-3.5 rounded-full bg-white block" />
-              </span>
-            </button>
+            />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             {HOME_LAYOUTS.map((hl) => {

@@ -14,6 +14,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 import { VehicleImage } from '../../components/BrandMark';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr, trService } from '../../i18n/translations';
@@ -691,21 +692,21 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={policySaving}
-              onClick={() => void handleSaveModelYearPolicy(!allowBelowMinYear)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs shadow-sm transition-all cursor-pointer disabled:opacity-60 ${
-                allowBelowMinYear
-                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                  : 'bg-amber-600 hover:bg-amber-700 text-white'
-              }`}
-            >
-              <Power className="w-3.5 h-3.5" />
-              {allowBelowMinYear
-                ? tr(lang, 'Turn Strict Lock Back ON', 'سخت ماڈل لاک واپس آن کریں')
-                : tr(lang, 'Allow Below Min Model', 'کم ماڈل کی اجازت دیں')}
-            </button>
+            <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-black/15 bg-white">
+              <span className="text-xs font-bold text-ds-text">
+                {allowBelowMinYear
+                  ? tr(lang, 'Allow Below Min Model', 'کم ماڈل کی اجازت')
+                  : tr(lang, 'Strict Model Lock', 'سخت ماڈل لاک')}
+              </span>
+              <AdminSlidingToggle
+                checked={!allowBelowMinYear}
+                size="sm"
+                disabled={policySaving}
+                onLabel={tr(lang, 'LOCK ON', 'آن')}
+                offLabel={tr(lang, 'OFF', 'آف')}
+                onToggle={() => void handleSaveModelYearPolicy(!allowBelowMinYear)}
+              />
+            </div>
           </div>
         </div>
 
@@ -832,20 +833,19 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
             >
               {tr(lang, 'Save %', '٪ محفوظ')}
             </button>
-            <button
-              type="button"
-              disabled={globalCommSaving}
-              onClick={() => void handleSaveGlobalInstantCommission(!instantMasterEnabled)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black transition-colors cursor-pointer disabled:opacity-50 ${
-                instantMasterEnabled
-                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                  : 'bg-[#0D0D10] hover:bg-zinc-800 text-[#F4C430]'
-              }`}
-            >
-              {instantMasterEnabled
-                ? tr(lang, 'Turn OFF (Make FREE)', 'بند کریں (مفت کریں)')
-                : tr(lang, 'Turn ON Commission', 'کمیشن آن کریں')}
-            </button>
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-black/15 bg-white">
+              <span className="text-[11px] font-bold text-zinc-700">
+                {tr(lang, 'Commission', 'کمیشن')}
+              </span>
+              <AdminSlidingToggle
+                checked={instantMasterEnabled}
+                size="sm"
+                disabled={globalCommSaving}
+                onLabel={tr(lang, 'ON', 'آن')}
+                offLabel={tr(lang, 'FREE', 'مفت')}
+                onToggle={() => void handleSaveGlobalInstantCommission(!instantMasterEnabled)}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -974,15 +974,11 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                       : 0;
                     const cardCommOn = instantMasterEnabled && (useGlobalDraft ? effectiveGlobalPct > 0 : vehicleCommEnabled && effectiveCardPct > 0);
                     return (
-                      <button
-                        type="button"
-                        disabled={commissionBusyId === f.id}
-                        onClick={() => void handleToggleVehicleCommission(f)}
-                        title={tr(lang, 'Toggle Instant Commission ON/OFF for this vehicle', 'اس گاڑی کے لیے فوری کمیشن آن یا آف کریں')}
-                        className={`p-2 rounded-xl border text-ds-micro flex items-center justify-between gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                      <div
+                        className={`p-2 rounded-xl border text-ds-micro flex items-center justify-between gap-1 ${
                           cardCommOn
-                            ? 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100'
-                            : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                            ? 'bg-amber-50 border-amber-300 text-amber-950'
+                            : 'bg-emerald-50 border-emerald-300 text-emerald-900'
                         }`}
                       >
                         <span className="truncate font-bold">
@@ -990,14 +986,15 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                             ? tr(lang, `Comm: ${effectiveCardPct}%`, `کمیشن: ${effectiveCardPct}%`)
                             : tr(lang, 'FREE (0%)', 'مفت (0%)')}
                         </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
-                            cardCommOn ? 'bg-[#0D0D10] text-[#F4C430]' : 'bg-emerald-600 text-white'
-                          }`}
-                        >
-                          {commissionBusyId === f.id ? '...' : cardCommOn ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
+                        <AdminSlidingToggle
+                          checked={cardCommOn}
+                          size="sm"
+                          hideText
+                          disabled={commissionBusyId === f.id}
+                          title={tr(lang, 'Toggle Instant Commission ON/OFF for this vehicle', 'اس گاڑی کے لیے فوری کمیشن آن یا آف کریں')}
+                          onToggle={() => void handleToggleVehicleCommission(f)}
+                        />
+                      </div>
                     );
                   })()}
                 </div>
@@ -1050,28 +1047,14 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
 
             {/* Card Action Footer */}
             <div className="mt-5 pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={f.is_active === 1}
-                onClick={() => handleToggleActive(f)}
-                className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
-                  f.is_active === 1
-                    ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                    : 'bg-zinc-100 border-zinc-300 text-zinc-600'
-                }`}
+              <AdminSlidingToggle
+                checked={f.is_active === 1}
+                size="sm"
+                onLabel={tr(lang, 'ON · فعال', 'آن')}
+                offLabel={tr(lang, 'OFF · بند', 'آف')}
                 title={f.is_active === 1 ? tr(lang, 'Disable this category', 'یہ کیٹیگری بند کریں') : tr(lang, 'Enable this category', 'یہ کیٹیگری فعال کریں')}
-              >
-                <Power className={`w-3.5 h-3.5 ${f.is_active === 1 ? 'text-emerald-600' : 'text-zinc-400'}`} />
-                <span>{f.is_active === 1 ? tr(lang, 'ON · فعال', 'آن · فعال') : tr(lang, 'OFF · بند', 'آف · بند')}</span>
-                <span
-                  className={`inline-flex items-center w-9 h-4.5 rounded-full p-0.5 transition-colors ${
-                    f.is_active === 1 ? 'bg-emerald-600 justify-end' : 'bg-zinc-400 justify-start'
-                  }`}
-                >
-                  <span className="w-3.5 h-3.5 rounded-full bg-white block shadow-sm" />
-                </span>
-              </button>
+                onToggle={() => handleToggleActive(f)}
+              />
 
               <div className="flex items-center gap-1.5">
                 <button
@@ -1414,21 +1397,21 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                         }
                         className="w-full px-3 py-2 rounded-xl border border-zinc-200 font-mono font-bold text-xs"
                       />
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-zinc-700">
-                        <input
-                          type="checkbox"
-                          checked={formData.commission_enabled}
-                          onChange={(e) =>
-                            setFormData((prev) => ({ ...prev, commission_enabled: e.target.checked }))
-                          }
-                          className="w-3.5 h-3.5 accent-[#0D0D10] rounded"
-                        />
-                        <span>
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px] font-bold text-zinc-700">
                           {formData.commission_enabled
                             ? tr(lang, 'Instant Commission ON', 'فوری کمیشن آن')
                             : tr(lang, 'OFF (FREE Instant)', 'آف (فوری مفت)')}
                         </span>
-                      </label>
+                        <AdminSlidingToggle
+                          checked={formData.commission_enabled}
+                          size="sm"
+                          hideText
+                          onToggle={() =>
+                            setFormData((prev) => ({ ...prev, commission_enabled: !prev.commission_enabled }))
+                          }
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1502,19 +1485,18 @@ export const FleetManagementTab: React.FC<FleetManagementTabProps> = ({
                   />
                 </div>
 
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.is_active}
-                    onChange={(e) =>
-                      setFormData((prev) => ({ ...prev, is_active: e.target.checked }))
-                    }
-                    className="w-4 h-4 rounded text-ds-gold focus:ring-0 accent-[#D4A017]"
-                  />
+                <div className="inline-flex items-center gap-2.5">
                   <span className="text-xs font-bold text-zinc-800">
                     {tr(lang, 'Category Active (Available for bookings)', 'کیٹیگری فعال ہے (بُکنگ کے لیے دستیاب)')}
                   </span>
-                </label>
+                  <AdminSlidingToggle
+                    checked={formData.is_active}
+                    size="sm"
+                    onLabel={tr(lang, 'ON', 'آن')}
+                    offLabel={tr(lang, 'OFF', 'آف')}
+                    onToggle={() => setFormData((prev) => ({ ...prev, is_active: !prev.is_active }))}
+                  />
+                </div>
               </div>
 
               {/* Modal Actions */}

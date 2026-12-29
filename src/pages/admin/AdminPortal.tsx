@@ -101,6 +101,7 @@ import { LayoutManagementTab } from './LayoutManagementTab';
 import { HomeLayoutsToggleTab } from './HomeLayoutsToggleTab';
 import { AdminAiAssistantTab } from './AdminAiAssistantTab';
 import { AdminAdsTab } from './AdminAdsTab';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 
 type AdminTab =
   | 'dashboard'
@@ -6510,19 +6511,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={callAlertDraftEnabled}
-                  onClick={() => setCallAlertDraftEnabled((v) => !v)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-black tracking-wide shrink-0 transition-all ${
-                    callAlertDraftEnabled
-                      ? 'bg-emerald-500 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]'
-                      : 'bg-zinc-700 text-zinc-200'
-                  }`}
-                >
-                  {callAlertDraftEnabled ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'بند')}
-                </button>
+                <AdminSlidingToggle
+                  checked={callAlertDraftEnabled}
+                  size="sm"
+                  onLabel={tr(lang, 'ON', 'آن')}
+                  offLabel={tr(lang, 'OFF', 'بند')}
+                  onToggle={() => setCallAlertDraftEnabled((v) => !v)}
+                />
               </div>
 
               <div className={`grid grid-cols-2 gap-3 transition-opacity ${callAlertDraftEnabled ? 'opacity-100' : 'opacity-45 pointer-events-none'}`}>

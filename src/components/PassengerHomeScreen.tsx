@@ -2499,22 +2499,24 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
           {/* Clean Floating Top 2-Row Route Bar (Sculpted Obsidian-Gold Capsule on Express Map) */}
           {!vehicleSheetFull && (
             <div className="absolute top-14 sm:top-16 left-3 right-3 z-20 max-w-2xl mx-auto flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleScheduleRideClick()}
-                className={`pr-no-3d pr-pop-btn px-2.5 py-2 rounded-2xl border shadow-lg flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors ${
-                  passengerHomeStyle === 'map_express'
-                    ? 'bg-[#12151C]/95 border-[#D4A017]/55 text-[#F5D061] hover:bg-[#1A1E28]'
-                    : 'bg-white/95 dark:bg-[#141720]/95 border-black/10 dark:border-white/15 text-ds-text hover:border-ds-gold/60'
-                }`}
-                aria-label={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
-                title={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
-              >
-                <CalendarDays className="w-4.5 h-4.5 shrink-0" />
-                <span className="text-[10px] font-bold leading-none whitespace-nowrap">
-                  {tr(lang, 'Schedule', 'شیڈول')}
-                </span>
-              </button>
+              {uiControls?.servicePickDropEnabled !== false && (
+                <button
+                  type="button"
+                  onClick={() => handleScheduleRideClick()}
+                  className={`pr-no-3d pr-pop-btn px-2.5 py-2 rounded-2xl border shadow-lg flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors ${
+                    passengerHomeStyle === 'map_express'
+                      ? 'bg-[#12151C]/95 border-[#D4A017]/55 text-[#F5D061] hover:bg-[#1A1E28]'
+                      : 'bg-white/95 dark:bg-[#141720]/95 border-black/10 dark:border-white/15 text-ds-text hover:border-ds-gold/60'
+                  }`}
+                  aria-label={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
+                  title={tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
+                >
+                  <CalendarDays className="w-4.5 h-4.5 shrink-0" />
+                  <span className="text-[10px] font-bold leading-none whitespace-nowrap">
+                    {tr(lang, 'Schedule', 'شیڈول')}
+                  </span>
+                </button>
+              )}
 
               <div
                 className={`flex-1 min-w-0 shadow-xl overflow-hidden divide-y divide-black/[0.06] dark:divide-white/[0.08] ${
@@ -4344,14 +4346,18 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     setParcelFormOpen(true);
                   },
                 },
-                {
-                  id: 'svc-monthly',
-                  title: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ'),
-                  subtitle: tr(lang, 'Monthly plans', 'ماہانہ پلان'),
-                  img: SERVICE_TILE_IMAGES.pickAndDrop,
-                  imgClass: 'inset-0 w-full h-full object-cover object-center brightness-[1.09] contrast-[1.05]',
-                  onTap: () => handleScheduleRideClick(),
-                },
+                ...(uiControls?.servicePickDropEnabled !== false
+                  ? [
+                      {
+                        id: 'svc-monthly',
+                        title: tr(lang, 'Pick & Drop', 'پک اینڈ ڈراپ'),
+                        subtitle: tr(lang, 'Monthly plans', 'ماہانہ پلان'),
+                        img: SERVICE_TILE_IMAGES.pickAndDrop,
+                        imgClass: 'inset-0 w-full h-full object-cover object-center brightness-[1.09] contrast-[1.05]',
+                        onTap: () => handleScheduleRideClick(),
+                      },
+                    ]
+                  : []),
               ];
 
               const scrollNextClassicService = () => {
@@ -6079,46 +6085,59 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                       {isSheetExpanded && (
                         <div className="space-y-3.5 pt-1 animate-fade-in">
                           {/* 3 Crisp Action Boxes: Schedule Ride | Browse Routes | Publish Ride */}
-                          <div className="grid grid-cols-3 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleScheduleRideClick()}
-                              className="pr-no-3d pr-pop-btn rounded-2xl border border-[#D4A017]/50 bg-gradient-to-br from-[#FFFDF4] to-[#FAF0CF] dark:from-[#1F1A0F] dark:to-[#15120B] p-2.5 text-center flex flex-col items-center justify-center gap-1.5 hover:border-[#D4A017] transition-colors cursor-pointer"
-                            >
-                              <span className="pr-no-recolor w-9 h-9 rounded-xl bg-[#11131A] text-[#F5D061] border border-[#E5B83E]/45 flex items-center justify-center shrink-0">
-                                <Calendar className="w-4.5 h-4.5" />
-                              </span>
-                              <span className="block font-display text-[11.5px] font-black text-ds-text leading-tight">
-                                {tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
-                              </span>
-                            </button>
+                          {(uiControls?.servicePickDropEnabled !== false ||
+                            uiControls?.serviceRideSharingEnabled !== false ||
+                            uiControls?.serviceFuelSharingEnabled !== false ||
+                            uiControls?.driverScheduleEnabled !== false) && (
+                            <div className="grid grid-cols-3 gap-2">
+                              {uiControls?.servicePickDropEnabled !== false && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleScheduleRideClick()}
+                                  className="pr-no-3d pr-pop-btn rounded-2xl border border-[#D4A017]/50 bg-gradient-to-br from-[#FFFDF4] to-[#FAF0CF] dark:from-[#1F1A0F] dark:to-[#15120B] p-2.5 text-center flex flex-col items-center justify-center gap-1.5 hover:border-[#D4A017] transition-colors cursor-pointer"
+                                >
+                                  <span className="pr-no-recolor w-9 h-9 rounded-xl bg-[#11131A] text-[#F5D061] border border-[#E5B83E]/45 flex items-center justify-center shrink-0">
+                                    <Calendar className="w-4.5 h-4.5" />
+                                  </span>
+                                  <span className="block font-display text-[11.5px] font-black text-ds-text leading-tight">
+                                    {tr(lang, 'Schedule Ride', 'شیڈول رائیڈ')}
+                                  </span>
+                                </button>
+                              )}
 
-                            <button
-                              type="button"
-                              onClick={onOpenRouteBrowser}
-                              className="pr-no-3d pr-pop-btn rounded-2xl border border-black/10 dark:border-white/12 bg-zinc-50/95 dark:bg-[#171A26] p-2.5 text-center flex flex-col items-center justify-center gap-1.5 hover:border-[#D4A017]/65 transition-colors cursor-pointer"
-                            >
-                              <span className="w-9 h-9 rounded-xl bg-[#FFF6DC] dark:bg-[#F5D061]/15 text-[#B8860B] dark:text-[#F5D061] flex items-center justify-center shrink-0">
-                                <SlidersHorizontal className="w-4.5 h-4.5" />
-                              </span>
-                              <span className="block font-display text-[11.5px] font-black text-ds-text leading-tight">
-                                {tr(lang, 'Browse Routes', 'تمام روٹس')}
-                              </span>
-                            </button>
+                              {uiControls?.driverScheduleEnabled !== false && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenRouteBrowser}
+                                  className="pr-no-3d pr-pop-btn rounded-2xl border border-black/10 dark:border-white/12 bg-zinc-50/95 dark:bg-[#171A26] p-2.5 text-center flex flex-col items-center justify-center gap-1.5 hover:border-[#D4A017]/65 transition-colors cursor-pointer"
+                                >
+                                  <span className="w-9 h-9 rounded-xl bg-[#FFF6DC] dark:bg-[#F5D061]/15 text-[#B8860B] dark:text-[#F5D061] flex items-center justify-center shrink-0">
+                                    <SlidersHorizontal className="w-4.5 h-4.5" />
+                                  </span>
+                                  <span className="block font-display text-[11.5px] font-black text-ds-text leading-tight">
+                                    {tr(lang, 'Browse Routes', 'تمام روٹس')}
+                                  </span>
+                                </button>
+                              )}
 
-                            <button
-                              type="button"
-                              onClick={() => onPublishCustomRide('')}
-                              className="pr-no-3d pr-pop-btn rounded-2xl border border-black/10 dark:border-white/12 bg-zinc-50/95 dark:bg-[#171A26] p-2.5 text-center flex flex-col items-center justify-center gap-1.5 hover:border-[#D4A017]/65 transition-colors cursor-pointer"
-                            >
-                              <span className="pr-no-recolor w-9 h-9 rounded-xl bg-[#11131A] text-[#F5D061] border border-[#E5B83E]/40 flex items-center justify-center shrink-0">
-                                <Plus className="w-4.5 h-4.5 stroke-[2.5]" />
-                              </span>
-                              <span className="block font-display text-[11.5px] font-black text-ds-text leading-tight">
-                                {tr(lang, 'Publish Ride', 'روٹ پبلش')}
-                              </span>
-                            </button>
-                          </div>
+                              {(uiControls?.serviceRideSharingEnabled !== false ||
+                                uiControls?.serviceFuelSharingEnabled !== false ||
+                                uiControls?.servicePickDropEnabled !== false) && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPublishCustomRide('')}
+                                  className="pr-no-3d pr-pop-btn rounded-2xl border border-black/10 dark:border-white/12 bg-zinc-50/95 dark:bg-[#171A26] p-2.5 text-center flex flex-col items-center justify-center gap-1.5 hover:border-[#D4A017]/65 transition-colors cursor-pointer"
+                                >
+                                  <span className="pr-no-recolor w-9 h-9 rounded-xl bg-[#11131A] text-[#F5D061] border border-[#E5B83E]/40 flex items-center justify-center shrink-0">
+                                    <Plus className="w-4.5 h-4.5 stroke-[2.5]" />
+                                  </span>
+                                  <span className="block font-display text-[11.5px] font-black text-ds-text leading-tight">
+                                    {tr(lang, 'Publish Ride', 'روٹ پبلش')}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          )}
 
                           {/* LIVE DRIVER ROUTES: AUTO-SCROLLING RIGHT-TO-LEFT SLIDER + VIEW ALL BUTTON */}
                           <div ref={liteRoutesSectionRef} className="space-y-2 pt-0.5">

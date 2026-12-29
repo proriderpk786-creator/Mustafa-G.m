@@ -68,6 +68,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   servicePickDropEnabled: true,
   serviceRideSharingEnabled: true,
   serviceFuelSharingEnabled: true,
+  driverScheduleEnabled: true,
   easypaisaNumber: '03125007782',
   jazzcashNumber: '03145654722',
   bankName: '',

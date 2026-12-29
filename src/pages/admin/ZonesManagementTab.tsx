@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 import { tr } from '../../i18n/translations';
 import type { ToastType } from '../../contexts/ToastContext';
 import { apiRequest } from '../../utils/api';
@@ -475,13 +476,14 @@ export const ZonesManagementTab: React.FC<ZonesManagementTabProps> = ({
 
               {/* Rickshaw Settings */}
               <div className="p-3.5 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-zinc-800">{tr(lang, 'Rickshaw Service in this Zone', 'اس زون میں رکشہ سروس')}</label>
-                  <input
-                    type="checkbox"
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-zinc-800">{tr(lang, 'Rickshaw Service in this Zone', 'اس زون میں رکشہ سروس')}</span>
+                  <AdminSlidingToggle
                     checked={formData.rickshaw_enabled}
-                    onChange={(e) => setFormData((f) => ({ ...f, rickshaw_enabled: e.target.checked }))}
-                    className="w-4 h-4 accent-[#D4A017]"
+                    size="sm"
+                    onLabel={tr(lang, 'ON', 'آن')}
+                    offLabel={tr(lang, 'OFF', 'آف')}
+                    onToggle={() => setFormData((f) => ({ ...f, rickshaw_enabled: !f.rickshaw_enabled }))}
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">

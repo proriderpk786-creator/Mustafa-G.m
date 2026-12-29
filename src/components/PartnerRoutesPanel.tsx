@@ -257,7 +257,8 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
   onOpenDailyConsole,
 }) => {
   const toast = useToast();
-  const { isDark } = useTheme();
+  const { isDark, uiControls } = useTheme();
+  const driverScheduleEnabled = uiControls?.driverScheduleEnabled !== false;
   const {
     firebaseUser,
     myPartnerRoutes,
@@ -1006,6 +1007,16 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
   };
 
   const handleSaveRoute = async () => {
+    if (!driverScheduleEnabled) {
+      toast.warning(
+        tr(
+          lang,
+          'Driver Route Scheduling is currently paused by Admin.',
+          'ڈرائیور روٹ شیڈولنگ اس وقت ایڈمن کی طرف سے عارضی طور پر بند ہے۔'
+        )
+      );
+      return;
+    }
     if (!pickupPoint || !endPoint) {
       toast.error(
         tr(
@@ -1470,27 +1481,33 @@ export const PartnerRoutesPanel: React.FC<PartnerRoutesPanelProps> = ({
             {tr(lang, `Active Driver Routes (${filteredPublishedRoutes.length})`, `فعال ڈرائیور روٹس (${filteredPublishedRoutes.length})`)}
           </h2>
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 max-w-full">
-            <button
-              type="button"
-              onClick={() => {
-                if (editorOpen) {
-                  setEditorOpen(false);
-                  setPublishedSummary(null);
-                } else {
-                  resetForm();
-                  setEditorOpen(true);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }
-              }}
-              className="pr-no-3d pr-no-recolor px-3 py-1.5 rounded-full bg-[#0D0D10] text-[#F5D680] border border-[#D4A017]/65 text-[11px] font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-xs hover:brightness-110 active:scale-95 transition-all"
-            >
-              {editorOpen ? <X className="w-3.5 h-3.5 stroke-[2.5]" /> : <Plus className="w-3.5 h-3.5 stroke-[2.75]" />}
-              <span>
-                {editorOpen
-                  ? tr(lang, 'Close Builder', 'بند کریں')
-                  : tr(lang, 'Publish Route', 'نیا روٹ')}
+            {driverScheduleEnabled ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (editorOpen) {
+                    setEditorOpen(false);
+                    setPublishedSummary(null);
+                  } else {
+                    resetForm();
+                    setEditorOpen(true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className="pr-no-3d pr-no-recolor px-3 py-1.5 rounded-full bg-[#0D0D10] text-[#F5D680] border border-[#D4A017]/65 text-[11px] font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-xs hover:brightness-110 active:scale-95 transition-all"
+              >
+                {editorOpen ? <X className="w-3.5 h-3.5 stroke-[2.5]" /> : <Plus className="w-3.5 h-3.5 stroke-[2.75]" />}
+                <span>
+                  {editorOpen
+                    ? tr(lang, 'Close Builder', 'بند کریں')
+                    : tr(lang, 'Publish Route', 'نیا روٹ')}
+                </span>
+              </button>
+            ) : (
+              <span className="px-3 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold whitespace-nowrap shrink-0">
+                {tr(lang, 'Route Schedule Paused by Admin', 'روٹ شیڈول ایڈمن نے بند کیا ہے')}
               </span>
-            </button>
+            )}
 
             {onOpenDailyConsole && mergedRoutes.length > 0 && (
               <button

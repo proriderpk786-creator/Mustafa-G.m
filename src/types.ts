@@ -351,6 +351,7 @@ export interface UiControlsConfig {
   servicePickDropEnabled?: boolean;
   serviceRideSharingEnabled?: boolean;
   serviceFuelSharingEnabled?: boolean;
+  driverScheduleEnabled?: boolean;
   easypaisaNumber?: string;
   jazzcashNumber?: string;
   bankName?: string;

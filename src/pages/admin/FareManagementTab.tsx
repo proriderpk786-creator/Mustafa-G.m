@@ -15,6 +15,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 import type { ToastType } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
 import { apiRequest } from '../../utils/api';
@@ -689,23 +690,30 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                     </span>
                   </div>
 
-                  <div>
-                    <label className="block text-zinc-700 font-semibold mb-1">
-                      {tr(lang, 'Driver Arrival GPS Check', 'ڈرائیور آمد GPS تصدیق')}
-                    </label>
-                    <select
-                      value={localSettings.require_driver_proximity_for_arrived}
-                      onChange={(e) =>
-                        setLocalSettings((s) => ({ ...s, require_driver_proximity_for_arrived: e.target.value }))
+                  <div className="rounded-xl border border-[#DDD5C1] bg-white p-3 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-zinc-800 font-bold text-xs">
+                        {tr(lang, 'Driver Arrival GPS Check', 'ڈرائیور آمد GPS تصدیق')}
+                      </div>
+                      <span className="text-ds-2xs text-zinc-500 block mt-0.5">
+                        {localSettings.require_driver_proximity_for_arrived === '1'
+                          ? tr(lang, 'Within 500m of pickup required', 'پِک اپ سے 500 میٹر اندر لازمی')
+                          : tr(lang, 'Instant arrival allowed', 'فوری ارائیوڈ کی اجازت')}
+                      </span>
+                    </div>
+                    <AdminSlidingToggle
+                      checked={localSettings.require_driver_proximity_for_arrived === '1'}
+                      size="sm"
+                      onLabel={tr(lang, 'ON', 'آن')}
+                      offLabel={tr(lang, 'OFF', 'آف')}
+                      onToggle={() =>
+                        setLocalSettings((s) => ({
+                          ...s,
+                          require_driver_proximity_for_arrived:
+                            s.require_driver_proximity_for_arrived === '1' ? '0' : '1',
+                        }))
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDD5C1] bg-white text-[#0D0D10] font-semibold text-xs"
-                    >
-                      <option value="0">{tr(lang, 'Disabled (Instant arrival allowed)', 'غیر فعال (فوری ارائیوڈ کی اجازت)')}</option>
-                      <option value="1">{tr(lang, 'Enabled (Within 500m of pickup)', 'فعال (پِک اپ سے 500 میٹر اندر)')}</option>
-                    </select>
-                    <span className="text-ds-2xs text-zinc-500 mt-1 block">
-                      {tr(lang, 'Controls Mark Arrived GPS radius', 'مارک ارائیوڈ کے لیے GPS فاصلہ')}
-                    </span>
+                    />
                   </div>
                 </div>
               </div>
@@ -761,35 +769,53 @@ export const FareManagementTab: React.FC<FareManagementTabProps> = ({
                   {tr(lang, 'Cancellation & Rs. 100 Penalty Rules', 'کینسلیشن اور 100 روپے پینلٹی قوانین')}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-zinc-700 font-semibold mb-1">
-                      {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
-                    </label>
-                    <select
-                      value={localSettings.driver_cancel_enabled}
-                      onChange={(e) =>
-                        setLocalSettings((s) => ({ ...s, driver_cancel_enabled: e.target.value }))
+                  <div className="rounded-xl border border-red-200 bg-white p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-zinc-800 font-bold text-xs">
+                        {tr(lang, 'Driver Self-Cancel Button', 'ڈرائیور رائیڈ کینسل بٹن')}
+                      </div>
+                      <div className="text-ds-2xs text-zinc-500 mt-0.5">
+                        {localSettings.driver_cancel_enabled === '1'
+                          ? tr(lang, 'Enabled (Requires reason + penalty)', 'فعال (وجہ لازمی + پینلٹی)')
+                          : tr(lang, 'Disabled on Driver Mode (Admin only)', 'ڈرائیور موڈ پر بند (صرف ایڈمن)')}
+                      </div>
+                    </div>
+                    <AdminSlidingToggle
+                      checked={localSettings.driver_cancel_enabled === '1'}
+                      size="sm"
+                      onLabel={tr(lang, 'ON', 'آن')}
+                      offLabel={tr(lang, 'OFF', 'آف')}
+                      onToggle={() =>
+                        setLocalSettings((s) => ({
+                          ...s,
+                          driver_cancel_enabled: s.driver_cancel_enabled === '1' ? '0' : '1',
+                        }))
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
-                    >
-                      <option value="0">{tr(lang, 'Disabled on Driver Mode (Admin only)', 'ڈرائیور موڈ پر بند (صرف ایڈمن)')}</option>
-                      <option value="1">{tr(lang, 'Enabled (Requires reason + penalty)', 'فعال (وجہ لازمی + پینلٹی)')}</option>
-                    </select>
+                    />
                   </div>
-                  <div>
-                    <label className="block text-zinc-700 font-semibold mb-1">
-                      {tr(lang, 'Cancellation Penalty Enforcement', 'کینسلیشن پینلٹی کا نفاذ')}
-                    </label>
-                    <select
-                      value={localSettings.cancellation_penalty_enabled}
-                      onChange={(e) =>
-                        setLocalSettings((s) => ({ ...s, cancellation_penalty_enabled: e.target.value }))
+                  <div className="rounded-xl border border-red-200 bg-white p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-zinc-800 font-bold text-xs">
+                        {tr(lang, 'Cancellation Penalty Enforcement', 'کینسلیشن پینلٹی کا نفاذ')}
+                      </div>
+                      <div className="text-ds-2xs text-zinc-500 mt-0.5">
+                        {localSettings.cancellation_penalty_enabled === '1'
+                          ? tr(lang, 'Enabled (10s grace then Rs. 100 penalty)', 'فعال (10 سیکنڈ رعایت کے بعد 100 روپے پینلٹی)')
+                          : tr(lang, 'Disabled (Free cancellation)', 'غیر فعال (مفت کینسلیشن)')}
+                      </div>
+                    </div>
+                    <AdminSlidingToggle
+                      checked={localSettings.cancellation_penalty_enabled === '1'}
+                      size="sm"
+                      onLabel={tr(lang, 'ON', 'آن')}
+                      offLabel={tr(lang, 'OFF', 'آف')}
+                      onToggle={() =>
+                        setLocalSettings((s) => ({
+                          ...s,
+                          cancellation_penalty_enabled: s.cancellation_penalty_enabled === '1' ? '0' : '1',
+                        }))
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-red-200 bg-white font-mono font-bold text-xs text-[#0D0D10]"
-                    >
-                      <option value="1">{tr(lang, 'Enabled (10s grace then Rs. 100 penalty)', 'فعال (10 سیکنڈ رعایت کے بعد 100 روپے پینلٹی)')}</option>
-                      <option value="0">{tr(lang, 'Disabled (Free cancellation)', 'غیر فعال (مفت کینسلیشن)')}</option>
-                    </select>
+                    />
                   </div>
                   <div>
                     <label className="block text-zinc-700 text-ds-micro font-semibold mb-1">

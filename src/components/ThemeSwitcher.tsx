@@ -573,11 +573,16 @@ const AdminToggleRow: React.FC<{
       {desc && <div className="text-ds-micro text-zinc-500 mt-0.5 leading-snug">{desc}</div>}
     </div>
     <span
-      className={`shrink-0 inline-flex items-center w-11 h-6 rounded-full p-0.5 transition-colors ${
-        checked ? 'bg-ds-gold justify-end' : 'bg-zinc-300 justify-start'
+      dir="ltr"
+      className={`shrink-0 inline-flex items-center w-12 h-6 rounded-full p-0.5 transition-colors border ${
+        checked ? 'bg-blue-600 border-blue-700' : 'bg-zinc-200 border-zinc-300'
       }`}
     >
-      <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
+      <span
+        className={`w-5 h-5 rounded-full bg-white shadow-sm block transform transition-transform duration-200 ${
+          checked ? 'translate-x-6' : 'translate-x-0'
+        }`}
+      />
     </span>
   </button>
 );

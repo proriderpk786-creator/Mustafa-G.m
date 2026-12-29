@@ -23,6 +23,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 import { DEFAULT_UI_CONTROLS } from '../../config/defaultConfig';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -674,20 +675,13 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
+              <AdminSlidingToggle
+                checked={passengerAdsEnabled}
                 disabled={savingMode}
-                onClick={() => updateGlobalDisplaySettings({ sponsoredAdsEnabled: !passengerAdsEnabled })}
-                className={`px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
-                  passengerAdsEnabled
-                    ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                {passengerAdsEnabled
-                  ? tr(lang, 'Passenger Ads: ON', 'مسافر اشتہارات: آن')
-                  : tr(lang, 'Passenger Ads: OFF', 'مسافر اشتہارات: آف')}
-              </button>
+                onLabel={tr(lang, 'ON', 'آن')}
+                offLabel={tr(lang, 'OFF', 'آف')}
+                onToggle={() => updateGlobalDisplaySettings({ sponsoredAdsEnabled: !passengerAdsEnabled })}
+              />
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -733,20 +727,13 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
+              <AdminSlidingToggle
+                checked={partnerAdsEnabled}
                 disabled={savingMode}
-                onClick={() => updateGlobalDisplaySettings({ partnerAdsEnabled: !partnerAdsEnabled })}
-                className={`px-3.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
-                  partnerAdsEnabled
-                    ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                {partnerAdsEnabled
-                  ? tr(lang, 'Driver Ads: ON', 'ڈرائیور اشتہارات: آن')
-                  : tr(lang, 'Driver Ads: OFF', 'ڈرائیور اشتہارات: آف')}
-              </button>
+                onLabel={tr(lang, 'ON', 'آن')}
+                offLabel={tr(lang, 'OFF', 'آف')}
+                onToggle={() => updateGlobalDisplaySettings({ partnerAdsEnabled: !partnerAdsEnabled })}
+              />
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -1393,15 +1380,14 @@ export const AdminAdsTab: React.FC<AdminAdsTabProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 pt-1.5">
-                      <button
-                        type="button"
+                      <AdminSlidingToggle
+                        checked={isActive}
+                        size="sm"
                         disabled={isBusy}
-                        onClick={() => void handleToggleAdActive(ad)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-[11px] font-bold text-zinc-700 cursor-pointer disabled:opacity-50"
-                      >
-                        {isActive ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                        <span>{isActive ? tr(lang, 'Pause', 'روکیں') : tr(lang, 'Resume', 'چلائیں')}</span>
-                      </button>
+                        onLabel={tr(lang, 'ON', 'آن')}
+                        offLabel={tr(lang, 'OFF', 'آف')}
+                        onToggle={() => void handleToggleAdActive(ad)}
+                      />
 
                       <button
                         type="button"

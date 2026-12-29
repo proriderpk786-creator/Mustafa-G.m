@@ -15,6 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AdminSlidingToggle } from '../../components/AdminSlidingToggle';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useToast } from '../../contexts/ToastContext';
 import { tr } from '../../i18n/translations';
@@ -701,25 +702,22 @@ export const AdminAiAssistantTab: React.FC<AdminAiAssistantTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={toggles.masterEnabled}
-              disabled={savingToggleKey !== null}
-              onClick={() => updateToggles({ masterEnabled: !toggles.masterEnabled }, 'master')}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-extrabold whitespace-nowrap cursor-pointer ${
-                toggles.masterEnabled
-                  ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
-                  : 'bg-zinc-200 border-zinc-300 text-zinc-700 hover:bg-zinc-300'
-              }`}
-            >
-              <Power className="w-4 h-4" />
-              <span>
+            <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-zinc-200 bg-zinc-50">
+              <Power className={`w-4 h-4 ${toggles.masterEnabled ? 'text-blue-600' : 'text-zinc-400'}`} />
+              <span className="text-xs font-extrabold text-ds-text">
                 {toggles.masterEnabled
                   ? tr(lang, 'Master Collection: ON', 'ماسٹر کلیکشن: آن')
                   : tr(lang, 'Master Collection: OFF', 'ماسٹر کلیکشن: آف')}
               </span>
-            </button>
+              <AdminSlidingToggle
+                checked={toggles.masterEnabled}
+                size="sm"
+                disabled={savingToggleKey !== null}
+                onLabel={tr(lang, 'ON', 'آن')}
+                offLabel={tr(lang, 'OFF', 'آف')}
+                onToggle={() => updateToggles({ masterEnabled: !toggles.masterEnabled }, 'master')}
+              />
+            </div>
 
             <button
               type="button"
@@ -873,26 +871,20 @@ export const AdminAiAssistantTab: React.FC<AdminAiAssistantTabProps> = ({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isOn}
+                  <AdminSlidingToggle
+                    checked={isOn}
+                    size="sm"
                     disabled={savingToggleKey !== null}
-                    onClick={() => {
+                    onLabel={tr(lang, 'ON', 'آن')}
+                    offLabel={tr(lang, 'OFF', 'آف')}
+                    onToggle={() => {
                       if (effectivelyOff) {
                         void updateToggles({ masterEnabled: true, [item.key]: true }, String(item.key));
                       } else {
                         void updateToggles({ [item.key]: !checked }, String(item.key));
                       }
                     }}
-                    className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      isOn
-                        ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
-                        : 'bg-zinc-200 border-zinc-300 text-zinc-700 hover:bg-zinc-300'
-                    }`}
-                  >
-                    {isOn ? tr(lang, 'ON', 'آن') : tr(lang, 'OFF', 'آف')}
-                  </button>
+                  />
                 </div>
               );
             })}
