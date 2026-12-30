@@ -9373,7 +9373,9 @@ Return ONLY a valid JSON object with EXACTLY these keys:
 
     updatePushDeviceState({
       endpoint: endpoint ? String(endpoint) : null,
-      userId: resolvedUserId || (typeof userId === 'string' && endpoint ? null : null),
+      userId:
+        resolvedUserId ||
+        (typeof userId === 'string' && endpoint && userId.trim() ? userId.trim() : null),
       role: resolvedRole,
       isOnline: typeof isOnline === 'boolean' ? isOnline : undefined,
       isLoggedIn: typeof isLoggedIn === 'boolean' ? isLoggedIn : undefined,
@@ -9409,9 +9411,57 @@ Return ONLY a valid JSON object with EXACTLY these keys:
     }
   });
 
-  app.post('/api/push/dispatch-ride', requireAuth, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/push/dispatch-ride', async (req: Request, res: Response) => {
     try {
       const b = req.body || {};
+      const expressAuth = tryAuthenticateRequest(req);
+      let verifiedUid = expressAuth?.sub || '';
+      let verifiedEmail = expressAuth?.email || '';
+
+      if (!verifiedUid) {
+        const candidateFbToken = String(b.firebaseIdToken || b.idToken || '').trim();
+        if (candidateFbToken) {
+          let firebaseApiKey = '';
+          try {
+            const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+            const rawCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string };
+            firebaseApiKey = rawCfg.apiKey || '';
+          } catch {
+            firebaseApiKey = '';
+          }
+          if (firebaseApiKey) {
+            try {
+              const verifyResp = await fetch(
+                `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ idToken: candidateFbToken }),
+                  signal: AbortSignal.timeout(6000),
+                }
+              );
+              if (verifyResp.ok) {
+                const verifyData = (await verifyResp.json()) as {
+                  users?: Array<{ localId?: string; email?: string }>;
+                };
+                const fbUser = verifyData.users?.[0];
+                if (fbUser?.localId) {
+                  verifiedUid = String(fbUser.localId);
+                  verifiedEmail = String(fbUser.email || '').trim().toLowerCase();
+                }
+              }
+            } catch {
+              // ignore transient Firebase lookup timeout
+            }
+          }
+        }
+      }
+
+      if (!verifiedUid) {
+        res.status(401).json({ error: 'Authentication required to dispatch ride.' });
+        return;
+      }
+
       const id = String(b.id || '').trim();
       const pickupLat = Number(b.pickup_lat ?? b.pickupLat);
       const pickupLng = Number(b.pickup_lng ?? b.pickupLng);
@@ -9422,27 +9472,156 @@ Return ONLY a valid JSON object with EXACTLY these keys:
       const dispatchRadiusKm = Math.max(1, Math.min(50, Number(getSetting('dispatch_radius_km', '10')) || 10));
       const bookingModeVal = String(b.booking_mode || b.bookingMode || 'go_now');
       const serviceTypeVal = String(b.service_type || b.serviceType || 'pick_and_drop');
+      const fleetIdVal = String(b.vehicle_category_id || b.vehicleCategoryId || 'fleet-economy');
       const fleetNameVal = String(b.vehicle_category_name || b.vehicleCategoryName || 'Go Now');
+      const dropoffLat = Number(b.dropoff_lat ?? b.dropoffLat ?? pickupLat);
+      const dropoffLng = Number(b.dropoff_lng ?? b.dropoffLng ?? pickupLng);
+      const distKm = Math.max(0.5, Number(b.distance_km ?? b.distanceKm ?? 5));
+      const durMin = Math.max(1, Math.round(Number(b.duration_min ?? b.durationMin ?? distKm * 2)));
+      const proposedFareVal = Math.max(0, Math.round(Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0)));
+      const pickupAddressVal = String(b.pickup_address || b.pickupAddress || 'Pickup').trim();
+      const dropoffAddressVal = String(b.dropoff_address || b.dropoffAddress || 'Dropoff').trim();
+      const passengerDisplay = String(b.passenger_display || b.passenger_name || b.passengerName || 'Passenger');
+
+      // Mirror Firebase-created ride into SQLite if missing so Express online/polling partners also receive it
+      let persistedRow = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id) as any;
+      let rankedCandidates: DispatchCandidate[] = [];
+      if (!persistedRow) {
+        const fleetRow =
+          (db.prepare('SELECT * FROM fleet_categories WHERE id = ?').get(fleetIdVal) as any) ||
+          (db.prepare('SELECT * FROM fleet_categories WHERE is_active = 1 LIMIT 1').get() as any);
+        if (fleetRow) {
+          const paxUser = db.prepare('SELECT id FROM users WHERE id = ?').get(verifiedUid) as { id: string } | undefined;
+          if (!paxUser) {
+            db.prepare(`
+              INSERT OR IGNORE INTO users (id, role, full_name, phone, whatsapp, email, password_hash, city, phone_verified)
+              VALUES (?, 'passenger', ?, ?, '', ?, ?, 'Islamabad', 0)
+            `).run(
+              verifiedUid,
+              passengerDisplay.slice(0, 80) || 'Passenger',
+              `R-${crypto.randomBytes(5).toString('hex')}`,
+              verifiedEmail || `${verifiedUid.slice(0, 28)}@passenger.prorider.pk`,
+              hashPassword(crypto.randomBytes(24).toString('hex'))
+            );
+          }
+
+          if (bookingModeVal === 'go_now') {
+            const liveWsPartnerIds = getConnectedPartnerIds();
+            const pushOnlineRows = db
+              .prepare(
+                `SELECT DISTINCT user_id FROM push_subscriptions WHERE role = 'partner' AND is_online = 1 AND is_logged_in = 1 AND notify_push = 1`
+              )
+              .all() as Array<{ user_id: string }>;
+            const extraOnlineIds = Array.from(
+              new Set([...liveWsPartnerIds, ...pushOnlineRows.map((r) => String(r.user_id || '').trim()).filter(Boolean)])
+            );
+            const extraIdFilter =
+              extraOnlineIds.length > 0
+                ? ` OR pp.user_id IN (${extraOnlineIds.map(() => '?').join(',')})`
+                : '';
+            const onlinePartners = db
+              .prepare(`
+                SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name,
+                       COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
+                       (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
+                       (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
+                FROM partner_profiles pp
+                JOIN users u ON u.id = pp.user_id
+                WHERE COALESCE(u.status, 'active') != 'suspended'
+                  AND (pp.is_online = 1${extraIdFilter})
+              `)
+              .all(...extraOnlineIds) as Array<any>;
+            rankedCandidates = onlinePartners
+              .map((p) => {
+                const hasGps = Number.isFinite(Number(p.current_lat)) && Number.isFinite(Number(p.current_lng)) && (Math.abs(Number(p.current_lat)) > 0.001 || Math.abs(Number(p.current_lng)) > 0.001);
+                const dKm = hasGps
+                  ? Math.round(haversineDistanceKm(pickupLat, pickupLng, Number(p.current_lat), Number(p.current_lng)) * 100) / 100
+                  : 9999;
+                const tier = computeCaptainTier(Number(p.completed_trips || 0), p.avg_rating);
+                return {
+                  partnerId: String(p.user_id),
+                  distanceKm: dKm < 9000 ? dKm : null,
+                  priorityRank: tier.priorityRank,
+                };
+              })
+              .sort((a, c) => (a.distanceKm ?? 9999) - (c.distanceKm ?? 9999));
+          }
+
+          const todayStr = new Date().toISOString().slice(0, 10);
+          db.prepare(`
+            INSERT OR IGNORE INTO bookings (
+              id, invoice_number, booking_mode, service_type, passenger_id, vehicle_category_id,
+              pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
+              distance_km, duration_min, seats_requested, pickup_date, pickup_time,
+              expected_dropoff_date, expected_dropoff_time, return_journey, package_id,
+              schedule_days_json, notes, proposed_fare_pkr, total_bill_pkr,
+              priority_partner_id, commission_pct, commission_pkr, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'searching')
+          `).run(
+            id,
+            `INV-${id}`,
+            bookingModeVal === 'schedule' ? 'schedule' : 'go_now',
+            ['pick_and_drop', 'ride_sharing', 'fuel_sharing'].includes(serviceTypeVal) ? serviceTypeVal : 'pick_and_drop',
+            verifiedUid,
+            fleetRow.id,
+            pickupAddressVal,
+            pickupLat,
+            pickupLng,
+            dropoffAddressVal,
+            dropoffLat,
+            dropoffLng,
+            distKm,
+            durMin,
+            Math.max(1, Number(b.seats_requested ?? b.seatsRequested ?? 1)),
+            String(b.pickup_date || todayStr),
+            String(b.pickup_time || (bookingModeVal === 'go_now' ? 'Immediate' : '9:15 AM')),
+            String(b.expected_dropoff_date || todayStr),
+            String(b.expected_dropoff_time || ''),
+            b.return_journey ? 1 : 0,
+            b.package_id ? String(b.package_id) : null,
+            JSON.stringify(Array.isArray(b.schedule_days) ? b.schedule_days : []),
+            String(b.notes || ''),
+            proposedFareVal,
+            proposedFareVal,
+            rankedCandidates[0]?.partnerId || null,
+            Number(b.commission_pct ?? 0),
+            Number(b.commission_pkr ?? 0)
+          );
+          persistedRow = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id) as any;
+        }
+      }
+
       const normalizedRide = {
+        ...(persistedRow || {}),
         id,
         booking_mode: bookingModeVal,
         service_type: serviceTypeVal,
-        vehicle_category_id: b.vehicle_category_id || b.vehicleCategoryId || 'fleet-economy',
+        vehicle_category_id: fleetIdVal,
         vehicle_category_name: fleetNameVal,
-        pickup_address: String(b.pickup_address || b.pickupAddress || 'Pickup'),
-        dropoff_address: String(b.dropoff_address || b.dropoffAddress || 'Dropoff'),
+        pickup_address: pickupAddressVal,
+        dropoff_address: dropoffAddressVal,
         pickup_lat: pickupLat,
         pickup_lng: pickupLng,
-        dropoff_lat: Number(b.dropoff_lat ?? b.dropoffLat ?? 0) || undefined,
-        dropoff_lng: Number(b.dropoff_lng ?? b.dropoffLng ?? 0) || undefined,
-        proposed_fare_pkr: Number(b.proposed_fare_pkr ?? b.proposedFarePkr ?? 0),
-        distance_km: Number(b.distance_km ?? b.distanceKm ?? 0),
-        duration_min: Number(b.duration_min ?? b.durationMin ?? 0) || undefined,
-        passenger_display: String(b.passenger_display || b.passengerName || 'Passenger').split(' ')[0],
-        status: 'searching',
-        created_at: new Date().toISOString(),
+        dropoff_lat: dropoffLat || undefined,
+        dropoff_lng: dropoffLng || undefined,
+        proposed_fare_pkr: proposedFareVal,
+        distance_km: distKm,
+        duration_min: durMin,
+        passenger_display: passengerDisplay.split(' ')[0],
+        status: persistedRow?.status || 'searching',
+        created_at: persistedRow?.created_at || new Date().toISOString(),
         dispatchedAtMs: Date.now(),
       };
+
+      if (bookingModeVal === 'go_now' && rankedCandidates.length > 0 && persistedRow) {
+        enqueueRideDispatch({
+          booking: persistedRow,
+          fleetName: fleetNameVal,
+          candidates: rankedCandidates,
+          enqueuedAtMs: Date.now(),
+        });
+      }
 
       const wsSent = emitToApprovedOnlinePartners(
         'booking:created',

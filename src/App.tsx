@@ -7,6 +7,7 @@ import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { OfflineIndicator, PWAInstallBanner } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StartupSplash } from './components/StartupSplash';
+import { WelcomePage } from './pages/WelcomePage';
 import { DEFAULT_PUBLIC_CONFIG } from './config/defaultConfig';
 import { FirebaseProvider } from './contexts/FirebaseContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -131,7 +132,6 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
   });
 }
 
-const WelcomePage = lazyWithRetry(() => import('./pages/WelcomePage').then((m) => ({ default: m.WelcomePage })), 'welcome');
 const PublicWebsitePage = lazyWithRetry(() => import('./pages/PublicWebsitePage').then((m) => ({ default: m.PublicWebsitePage })), 'website');
 const AboutPage = lazyWithRetry(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })), 'about');
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })), 'privacy');
@@ -830,30 +830,35 @@ export default function App() {
 }
 
 const RouteFallback: React.FC = () => (
-  <div className="min-h-screen bg-[#F7F5EE] text-[#0D0D10] flex flex-col items-center justify-center px-6">
-    <div className="w-full max-w-sm space-y-5">
-      <div className="mx-auto w-fit flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#0F1117] text-[#F8FAFC] shadow-[0_12px_30px_rgba(0,0,0,0.16)] border border-[#D4A017]/35">
-        <img
-          src="/assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png"
-          alt="PRO RIDER AI"
-          width={32}
-          height={32}
-          className="w-8 h-8 object-contain rounded-lg"
+  <div className="pr-no-recolor min-h-[100dvh] w-full bg-[#000000] text-white flex flex-col items-center justify-between px-4 py-6 select-none overflow-hidden">
+    <div className="h-6" />
+    <div
+      className="w-full max-w-[440px] aspect-[1080/1514] flex items-center justify-center"
+      style={{
+        WebkitMaskImage:
+          'radial-gradient(ellipse 74% 72% at 50% 47%, #000000 50%, rgba(0,0,0,0.38) 74%, transparent 95%)',
+        maskImage:
+          'radial-gradient(ellipse 74% 72% at 50% 47%, #000000 50%, rgba(0,0,0,0.38) 74%, transparent 95%)',
+      }}
+    >
+      <img
+        src="/assets/aistudio/splash_obsidian_hero.webp?v=20261230v26"
+        alt="PRO RIDER"
+        className="w-full h-full object-contain pointer-events-none mix-blend-lighten brightness-[0.98] contrast-[1.24] saturate-[1.15]"
+      />
+    </div>
+    <div className="w-full max-w-[330px] flex flex-col items-center gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="w-full h-[3.5px] rounded-full bg-white/[0.06] border border-[#F4C430]/20 overflow-hidden">
+        <div
+          className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#9E6B0C] via-[#FFD54F] to-[#FFF7CC] shadow-[0_0_14px_rgba(255,213,79,0.95)] animate-pulse"
         />
-        <span className="font-extrabold text-sm tracking-wide">
-          PRO RIDER <span className="text-[#F4C430]">AI</span>
-        </span>
       </div>
-      <div className="rounded-3xl bg-white/90 border border-[#E5DEC9] p-4 space-y-3 shadow-sm">
-        <div className="h-3.5 w-28 rounded-full bg-[#EFE9D8] animate-pulse" />
-        <div className="h-11 rounded-2xl bg-[#F4EFE0] animate-pulse" />
-        <div className="h-11 rounded-2xl bg-[#F4EFE0] animate-pulse" />
-        <div className="grid grid-cols-3 gap-2.5 pt-1">
-          <div className="h-16 rounded-2xl bg-[#EFE9D8] animate-pulse" />
-          <div className="h-16 rounded-2xl bg-[#EFE9D8] animate-pulse" />
-          <div className="h-16 rounded-2xl bg-[#EFE9D8] animate-pulse" />
-        </div>
-      </div>
+      <span className="text-[10.5px] font-bold tracking-[0.16em] uppercase text-[#E5B83B]">
+        INITIALIZING GOLDEN RIDE...
+      </span>
+      <span className="text-[11px] tracking-[0.08em] text-[#D8B14A]/45">
+        © 2026 PRO RIDER
+      </span>
     </div>
   </div>
 );

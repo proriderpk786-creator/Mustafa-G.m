@@ -70,8 +70,8 @@ export default defineConfig(({mode}) => {
           name: 'PRO RIDER AI',
           short_name: 'PRO RIDER',
           description: 'Travel with Trust — Smart Mobility Platform for Pakistan',
-          theme_color: '#F7F5EE',
-          background_color: '#F7F5EE',
+          theme_color: '#000000',
+          background_color: '#000000',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -106,7 +106,7 @@ export default defineConfig(({mode}) => {
           ],
         },
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/fleet/*.webp', 'assets/avatars/*.webp', 'assets/aistudio/onboarding_*.webp', 'assets/aistudio/card_*.webp', 'assets/aistudio/1798540050680_b167d025.webp', 'assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/fleet/*.webp', 'assets/avatars/*.webp', 'assets/aistudio/onboarding_*.webp', 'assets/aistudio/card_*.webp', 'assets/aistudio/splash_obsidian_hero.webp', 'assets/aistudio/login_obsidian_hero.webp', 'assets/aistudio/Meta_AI_PR_original_under256_20261119_212845_a3de6f23.png'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         devOptions: {

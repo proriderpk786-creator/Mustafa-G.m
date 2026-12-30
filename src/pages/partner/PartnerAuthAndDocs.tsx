@@ -103,6 +103,7 @@ export const PartnerAuth: React.FC<{
   const [emailVerificationPending, setEmailVerificationPending] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [loadingAction, setLoadingAction] = useState<'google' | 'email' | 'otp' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
@@ -132,6 +133,7 @@ export const PartnerAuth: React.FC<{
       setWhatsapp(otpPhone.trim());
     }
     setLoading(true);
+    setLoadingAction('otp');
     try {
       const confirmation = await sendFirebasePhoneOtp(otpPhone.trim(), 'pr-partner-recaptcha');
       setPhoneConfirmation(confirmation);
@@ -149,6 +151,7 @@ export const PartnerAuth: React.FC<{
       setError(formatFirebaseAuthError(err, 'Phone OTP'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -167,6 +170,7 @@ export const PartnerAuth: React.FC<{
       return;
     }
     setLoading(true);
+    setLoadingAction('otp');
     try {
       const effectiveWa = whatsapp.trim() || otpPhone.trim();
       const { idToken, user: fbUser } = await confirmFirebasePhoneOtp(
@@ -185,6 +189,7 @@ export const PartnerAuth: React.FC<{
       setError(formatFirebaseAuthError(err, 'Phone OTP'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -355,6 +360,7 @@ export const PartnerAuth: React.FC<{
     setError(null);
     setInfo(null);
     setLoading(true);
+    setLoadingAction('google');
     try {
       const { idToken, user: fbUser } = await signInWithGooglePopup('partner', city, lang);
       await finalizePartnerSession(idToken, fbUser);
@@ -362,6 +368,7 @@ export const PartnerAuth: React.FC<{
       setError(formatFirebaseAuthError(err, 'Google'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -421,6 +428,7 @@ export const PartnerAuth: React.FC<{
     }
 
     setLoading(true);
+    setLoadingAction('email');
     try {
       if (mode === 'login') {
         try {
@@ -576,6 +584,7 @@ export const PartnerAuth: React.FC<{
       setError(formatFirebaseAuthError(err, 'Pro Partner Auth'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -1215,6 +1224,7 @@ export const PartnerAuth: React.FC<{
         onChangeLang={onChangeLang}
         onBackWelcome={onBackWelcome}
         loading={loading}
+        loadingAction={loadingAction}
         error={error}
         info={info}
         onClearMessages={() => {

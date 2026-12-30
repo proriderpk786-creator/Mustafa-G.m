@@ -692,8 +692,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       openAuthPrompt(
         tr(
           lang,
-          'Your pickup, drop-off & fare are filled and ready! Please sign in to send your ride.',
-          'آپ کا پِک اپ، منزل اور کرایہ تیار ہے! رائیڈ بھیجنے کے لیے لاگ اِن کریں۔'
+          'Sign in to send your ride.',
+          'رائیڈ بھیجنے کے لیے سائن اِن کریں۔'
         )
       );
       return {
@@ -838,10 +838,16 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
       setBookings((prev) => [localBooking as Booking, ...(Array.isArray(prev) ? prev : []).filter((b) => b.id !== localBooking.id)]);
       window.dispatchEvent(new CustomEvent('pr:voice-booking-created', { detail: localBooking }));
       void publishAvailableRide(localBooking as Booking).catch(() => {});
+      const fbDispatchToken = firebaseUser
+        ? await firebaseUser.getIdToken().catch(() => undefined)
+        : undefined;
       void apiRequest('/api/push/dispatch-ride', {
         method: 'POST',
         role: 'passenger',
-        body: localBooking,
+        body: {
+          ...localBooking,
+          ...(fbDispatchToken ? { firebaseIdToken: fbDispatchToken } : {}),
+        },
       }).catch(() => {});
       return { ok: true, bookingId: localId, status: 'searching', farePkr: proposedFare };
     }
@@ -3492,8 +3498,8 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                 openAuthPrompt(
                   tr(
                     lang,
-                    'Please sign in or create an account to confirm & send your ride. All your selected pickup, drop-off, and fare details remain ready.',
-                    'اپنی رائیڈ کنفرم کر کے ڈرائیورز کو بھیجنے کے لیے لاگ اِن یا نیا اکاؤنٹ بنائیں۔ آپ کی منتخب کردہ تمام تفصیلات محفوظ ہیں۔'
+                    'Sign in to confirm & send your ride.',
+                    'رائیڈ کنفرم کر کے بھیجنے کے لیے سائن اِن کریں۔'
                   )
                 )
               }

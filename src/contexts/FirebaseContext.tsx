@@ -2068,13 +2068,36 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return { idToken, user: cred.user };
       } catch (err: any) {
         if (err?.code === 'auth/popup-blocked') {
+          let insideIframe = false;
+          try {
+            insideIframe = window.self !== window.top;
+          } catch {
+            insideIframe = true;
+          }
+          if (insideIframe) {
+            throw new Error(
+              lang === 'ur'
+                ? 'براؤزر نے گوگل پوپ اپ بلاک کر دیا ہے — ایڈریس بار سے Pop-ups Allow کریں یا دوبارہ کوشش کریں۔'
+                : 'Google sign-in popup was blocked by your browser. Please allow pop-ups and try again.'
+            );
+          }
           try {
             sessionStorage.setItem('pr_fb_redirect_pending', '1');
           } catch {
             // ignore
           }
           await signInWithRedirect(auth, googleProvider);
-          return await new Promise<{ idToken: string; user: FirebaseUser }>(() => {});
+          return await new Promise<{ idToken: string; user: FirebaseUser }>((_, reject) => {
+            window.setTimeout(() => {
+              reject(
+                new Error(
+                  lang === 'ur'
+                    ? 'گوگل سائن اِن پیج نہیں کھل سکا، براہ کرم دوبارہ کوشش کریں۔'
+                    : 'Google redirect did not open. Please try again.'
+                )
+              );
+            }, 4500);
+          });
         }
         throw err;
       }
@@ -2089,13 +2112,24 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { idToken, user: cred.user };
     } catch (err: any) {
       if (err?.code === 'auth/popup-blocked') {
+        let insideIframe = false;
+        try {
+          insideIframe = window.self !== window.top;
+        } catch {
+          insideIframe = true;
+        }
+        if (insideIframe) {
+          throw new Error('Google sign-in popup was blocked by your browser. Please allow pop-ups and try again.');
+        }
         try {
           sessionStorage.setItem('pr_fb_redirect_pending', '1');
         } catch {
           // ignore
         }
         await signInWithRedirect(auth, googleProvider);
-        return await new Promise<{ idToken: string; user: FirebaseUser }>(() => {});
+        return await new Promise<{ idToken: string; user: FirebaseUser }>((_, reject) => {
+          window.setTimeout(() => reject(new Error('Google redirect did not open. Please try again.')), 4500);
+        });
       }
       throw err;
     }

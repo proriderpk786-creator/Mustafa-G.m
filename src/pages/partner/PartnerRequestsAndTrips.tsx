@@ -553,7 +553,7 @@ export const PartnerRequestsView: React.FC<{
 
   // Dismiss incoming call overlay if expired, taken, busy, or (when broadcast is OFF) vehicle category mismatches
   useEffect(() => {
-    if (!negotiationRide) return;
+    if (suppressLocalIncomingHud || !negotiationRide) return;
     const broadcastAllRides = uiControls?.broadcastAllRidesToAllDrivers !== false;
     const categoryMatches =
       broadcastAllRides ||
@@ -580,6 +580,7 @@ export const PartnerRequestsView: React.FC<{
       onDismissIncomingNotice?.();
     }
   }, [
+    suppressLocalIncomingHud,
     isCallAlertActive,
     effectivelyBusy,
     negotiationRide?.id,
@@ -632,13 +633,14 @@ export const PartnerRequestsView: React.FC<{
       window.clearTimeout(stopRingTimeout);
       stopRideBell();
     };
-  }, [isCallAlertActive, effectivelyBusy, negotiationRide?.id, profile.is_online, instantOptIn, effectiveRingSec, onDismissIncomingNotice]);
+  }, [suppressLocalIncomingHud, isCallAlertActive, effectivelyBusy, negotiationRide?.id, profile.is_online, instantOptIn, effectiveRingSec, onDismissIncomingNotice]);
 
   useEffect(() => {
+    if (suppressLocalIncomingHud) return;
     if (negotiationRide && (!incomingRideNotice || incomingRideNotice.id !== negotiationRide.id || incomingRideNotice.partner_id)) {
       setNegotiationRide(null);
     }
-  }, [incomingRideNotice]);
+  }, [suppressLocalIncomingHud, incomingRideNotice]);
 
   const [instantRideStage, setInstantRideStage] = useState<'on_the_way' | 'arrived' | 'started' | 'completed'>('on_the_way');
   const [instantRating, setInstantRating] = useState<number>(5);

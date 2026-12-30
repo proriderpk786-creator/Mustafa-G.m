@@ -1833,11 +1833,15 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
           cloudPublish = { ok: false };
         }
         onBookingCreated?.(localBooking);
+        const fbDispatchToken = ensuredCloudUser
+          ? await ensuredCloudUser.getIdToken().catch(() => undefined)
+          : undefined;
         void apiRequest('/api/push/dispatch-ride', {
           method: 'POST',
           role: 'passenger',
           body: {
             ...localBooking,
+            ...(fbDispatchToken ? { firebaseIdToken: fbDispatchToken } : {}),
             ...(priorityCaptainId ? { priorityPartnerId: priorityCaptainId } : {}),
           },
         }).catch(() => {});

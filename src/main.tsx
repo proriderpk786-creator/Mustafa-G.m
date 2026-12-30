@@ -110,31 +110,37 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.isSe
       }
     });
 
-    registerSW({
-      immediate: true,
-      onRegisteredSW(_swUrl, registration) {
-        if (!registration) return;
-        const checkUpdate = () => {
-          void registration
-            .update()
-            .then(() => {
-              if (registration.waiting && hadControllerAtBoot) {
-                notifyUpdateAvailable();
-              }
-            })
-            .catch(() => {});
-        };
-        checkUpdate();
-        window.setInterval(checkUpdate, 4 * 60 * 1000);
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') checkUpdate();
-        });
-        window.addEventListener('online', checkUpdate);
-      },
-      onRegisterError() {
-        // Ignore service worker registration errors inside restricted preview contexts
-      },
-    });
+    if (import.meta.env.DEV) {
+      void navigator.serviceWorker
+        .register('/sw.js', { scope: '/' })
+        .catch(() => {});
+    } else {
+      registerSW({
+        immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (!registration) return;
+          const checkUpdate = () => {
+            void registration
+              .update()
+              .then(() => {
+                if (registration.waiting && hadControllerAtBoot) {
+                  notifyUpdateAvailable();
+                }
+              })
+              .catch(() => {});
+          };
+          checkUpdate();
+          window.setInterval(checkUpdate, 4 * 60 * 1000);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') checkUpdate();
+          });
+          window.addEventListener('online', checkUpdate);
+        },
+        onRegisterError() {
+          // Ignore service worker registration errors inside restricted preview contexts
+        },
+      });
+    }
   } catch {
     // Ignore synchronous service worker registration failures
   }

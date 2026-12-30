@@ -15,7 +15,6 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { DEFAULT_PUBLIC_CONFIG } from '../config/defaultConfig';
 import { CLASSIC_HOME_VISUALS } from '../config/brandAssets';
 import { useTheme } from '../contexts/ThemeContext';
 import { tr } from '../i18n/translations';
@@ -26,7 +25,6 @@ import {
   LuxuryMonogram,
   OFFICIAL_BRAND_LOGO,
 } from './BrandMark';
-import { GoldCityscapeBackdrop } from './GoldCityscapeBackdrop';
 import editorialFairRidesImg from '../assets/images/editorial_fair_rides_1797266254677.webp';
 import editorialSafetyShieldImg from '../assets/images/editorial_safety_shield_1797266254915.webp';
 
@@ -68,6 +66,7 @@ export interface OnboardingAuthShellProps {
   onClose?: () => void;
   promptBanner?: string;
   loading: boolean;
+  loadingAction?: 'google' | 'email' | 'otp' | null;
   error: string | null;
   info: string | null;
   onClearMessages: () => void;
@@ -164,205 +163,9 @@ const WhatsAppBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-5 
   </span>
 );
 
-const transparentStickerCache = new Map<string, string>();
-const transparentStickerInflight = new Map<string, Promise<string>>();
-
-async function processTransparentSticker(src: string): Promise<string> {
-  if (!src) return src;
-  const cached = transparentStickerCache.get(src);
-  if (cached) return cached;
-  const existingPromise = transparentStickerInflight.get(src);
-  if (existingPromise) return existingPromise;
-
-  const task = (async () => {
-    try {
-      const img = new Image();
-      if (/^https?:\/\//i.test(src) && !src.startsWith(window.location.origin)) {
-        img.crossOrigin = 'anonymous';
-      }
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error('Sticker image failed to load'));
-        img.src = src;
-        if (img.complete && img.naturalWidth > 0) resolve();
-      });
-
-      const nw = img.naturalWidth;
-      const nh = img.naturalHeight;
-      if (!nw || !nh) return src;
-
-      const maxDim = 920;
-      const scale = Math.min(1, maxDim / Math.max(nw, nh));
-      const w = Math.max(1, Math.round(nw * scale));
-      const h = Math.max(1, Math.round(nh * scale));
-
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return src;
-      ctx.drawImage(img, 0, 0, w, h);
-
-      const imageData = ctx.getImageData(0, 0, w, h);
-      const data = imageData.data;
-      const total = w * h;
-      const bgMask = new Uint8Array(total);
-      const visited = new Uint8Array(total);
-      const queue = new Int32Array(total);
-      let head = 0;
-      let tail = 0;
-
-      const isBackdropPixel = (pIdx: number, lumThresh = 218, chromaThresh = 32) => {
-        const o = pIdx * 4;
-        if (data[o + 3] < 20) return true;
-        const r = data[o];
-        const g = data[o + 1];
-        const b = data[o + 2];
-        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
-        const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
-        const chroma = maxC - minC;
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        return lum >= lumThresh && minC >= 204 && chroma <= chromaThresh;
-      };
-
-      const enqueue = (idx: number) => {
-        if (visited[idx]) return;
-        visited[idx] = 1;
-        if (isBackdropPixel(idx)) {
-          bgMask[idx] = 1;
-          queue[tail++] = idx;
-        }
-      };
-
-      for (let x = 0; x < w; x++) {
-        enqueue(x);
-        enqueue((h - 1) * w + x);
-      }
-      for (let y = 1; y < h - 1; y++) {
-        enqueue(y * w);
-        enqueue(y * w + (w - 1));
-      }
-
-      while (head < tail) {
-        const cur = queue[head++];
-        const cx = cur % w;
-        const cy = (cur - cx) / w;
-        if (cx > 0) enqueue(cur - 1);
-        if (cx + 1 < w) enqueue(cur + 1);
-        if (cy > 0) enqueue(cur - w);
-        if (cy + 1 < h) enqueue(cur + w);
-      }
-
-      // Erase flooded exterior white backdrop pixels
-      for (let i = 0; i < total; i++) {
-        if (bgMask[i]) {
-          data[i * 4 + 3] = 0;
-        }
-      }
-
-      // Soft anti-aliased edge feather on immediate boundary pixels to eliminate white halos
-      for (let y = 1; y < h - 1; y++) {
-        for (let x = 1; x < w - 1; x++) {
-          const idx = y * w + x;
-          if (bgMask[idx]) continue;
-          const touchesBg =
-            bgMask[idx - 1] || bgMask[idx + 1] || bgMask[idx - w] || bgMask[idx + w];
-          if (!touchesBg) continue;
-          const o = idx * 4;
-          const r = data[o];
-          const g = data[o + 1];
-          const b = data[o + 2];
-          const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
-          const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
-          const chroma = maxC - minC;
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (lum >= 188 && chroma <= 42) {
-            const factor = Math.max(0, Math.min(1, (238 - lum) / 50));
-            data[o + 3] = Math.round(data[o + 3] * factor);
-          }
-        }
-      }
-
-      ctx.putImageData(imageData, 0, 0);
-
-      const resultUrl = await new Promise<string>((resolve) => {
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              resolve(URL.createObjectURL(blob));
-            } else {
-              resolve(canvas.toDataURL('image/png'));
-            }
-          },
-          'image/png'
-        );
-      });
-
-      transparentStickerCache.set(src, resultUrl);
-      return resultUrl;
-    } catch {
-      return src;
-    } finally {
-      transparentStickerInflight.delete(src);
-    }
-  })();
-
-  transparentStickerInflight.set(src, task);
-  return task;
-}
-
-const TransparentStickerImg: React.FC<{
-  src: string;
-  alt: string;
-  className?: string;
-  onReady?: () => void;
-  preProcessedSrc?: string;
-  isDark?: boolean;
-}> = ({ src, alt, className = '', onReady, preProcessedSrc, isDark = false }) => {
-  const [resolvedSrc, setResolvedSrc] = useState<string>(
-    () => preProcessedSrc || transparentStickerCache.get(src) || ''
-  );
-
-  useEffect(() => {
-    const cached = preProcessedSrc || transparentStickerCache.get(src);
-    if (cached) {
-      setResolvedSrc(cached);
-      onReady?.();
-      return;
-    }
-    let active = true;
-    void processTransparentSticker(src).then((out) => {
-      if (!active) return;
-      setResolvedSrc(out || src);
-      onReady?.();
-    });
-    return () => {
-      active = false;
-    };
-  }, [src, preProcessedSrc]);
-
-  if (!resolvedSrc) {
-    return null;
-  }
-
-  return (
-    <img
-      src={resolvedSrc}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      loading="eager"
-      decoding="async"
-      onLoad={() => onReady?.()}
-      className={className}
-      style={{
-        filter: isDark
-          ? 'drop-shadow(0 12px 24px rgba(244, 196, 48, 0.22)) drop-shadow(0 0 1px rgba(255, 248, 225, 0.35))'
-          : 'drop-shadow(0 12px 22px rgba(180, 130, 18, 0.16))',
-      }}
-      draggable={false}
-    />
-  );
-};
+const SPLASH_OBSIDIAN_WEBP = '/assets/aistudio/splash_obsidian_hero.webp?v=20261230v26';
+const LOGIN_OBSIDIAN_WEBP = '/assets/aistudio/login_obsidian_hero.webp?v=20261230v26';
+const PK_MOBILE_INPUT_RE = /^(?:\+?92|0)?3\d{9}$/;
 
 export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   variant = 'pro-obsidian',
@@ -374,6 +177,7 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   onClose,
   promptBanner,
   loading,
+  loadingAction = null,
   error,
   info,
   onClearMessages,
@@ -427,26 +231,19 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   const [emailModalOpen, setEmailModalOpen] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [otpSheetSource, setOtpSheetSource] = useState<'phone' | null>(null);
-  const [transparentUrls, setTransparentUrls] = useState<Record<string, string>>({});
   const touchStartXRef = useRef<number | null>(null);
   const pauseAutoUntilRef = useRef<number>(0);
 
   const currentEditorialSlide = EDITORIAL_SLIDES[editorialIdx] || EDITORIAL_SLIDES[0];
+  const cleanedIdentifier = email.trim().replace(/[\s-]/g, '');
+  const looksLikePhoneInput = Boolean(cleanedIdentifier) && !cleanedIdentifier.includes('@') && PK_MOBILE_INPUT_RE.test(cleanedIdentifier);
 
-  // Preload & strip exterior white background from sign-in centerpiece illustration immediately
+  // Ensure inline login form stays in login mode when email modal is dismissed
   useEffect(() => {
-    const src = '/assets/aistudio/onboarding_login_hero.webp';
-    let alive = true;
-    void processTransparentSticker(src).then((transparentUrl) => {
-      if (!alive) return;
-      setTransparentUrls((prev) =>
-        prev[src] === transparentUrl ? prev : { ...prev, [src]: transparentUrl }
-      );
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
+    if (!emailModalOpen && !emailVerificationPending && mode !== 'login') {
+      onChangeMode('login');
+    }
+  }, [emailModalOpen, emailVerificationPending, mode, onChangeMode]);
 
   // Switch to Stage 2 automatically if OTP verification or email verification becomes active
   useEffect(() => {
@@ -529,13 +326,34 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
     window.dispatchEvent(new CustomEvent('pr:navigate-app', { detail: { path: '/privacy', replace: false } }));
   };
 
-  const pageCanvasBg = isDark ? 'bg-[#0B0B0F] text-white' : 'bg-white text-[#0D0D10]';
   const sheetBg = isDark
     ? 'bg-[#14151C] border-ds-gold/30 text-white'
     : 'bg-white border-zinc-200 text-[#0D0D10]';
   const inputBg = isDark
     ? 'bg-[#1B1D26] border-zinc-700 text-white placeholder:text-zinc-500'
     : 'bg-zinc-50 border-zinc-300 text-[#0D0D10] placeholder:text-zinc-400';
+
+  const closeEmailModal = () => {
+    setEmailModalOpen(false);
+    if (!emailVerificationPending) {
+      onChangeMode('login');
+    }
+  };
+
+  const handleInlineSignInSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (looksLikePhoneInput) {
+      onClearMessages();
+      onChangeOtpPhone(email.trim());
+      onResetPhoneStep();
+      setOtpSheetSource('phone');
+      return;
+    }
+    if (mode !== 'login') {
+      onChangeMode('login');
+    }
+    onSubmitEmail(e);
+  };
 
   const GoogleBadgeSvg = (
     <svg className="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -559,168 +377,203 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
   );
 
   // =========================================================================
-  // STAGE 1: USER LUXURY SCENIC SPLASH + LIVE 3.8s PROGRESS & INTERACTIVE CONTROLS
+  // STAGE 1: PURE BLACK #000000 + GLEAMING GOLD BLADE RING + IGNITING TEXT
   // =========================================================================
   if (!isEditorial && stage === 'intro' && !isModal) {
+    const progressRatio = Math.max(0, Math.min(1, splashProgress / 100));
+    const orbitScale = 0.62 + progressRatio * 0.56;
+    const heroGlowOpacity = 0.44 + Math.min(1, progressRatio * 1.25) * 0.56;
+    const textOpacity = 0.28 + progressRatio * 0.72;
+    const goldTextColor =
+      splashProgress < 35 ? '#9E731A' : splashProgress < 75 ? '#ECC34B' : '#FFE88D';
+    const goldTextShadow =
+      progressRatio > 0.25
+        ? `0 0 ${Math.round(6 + progressRatio * 14)}px rgba(255, 215, 79, ${(progressRatio * 0.78).toFixed(2)})`
+        : 'none';
+
     return (
       <div
         dir={lang === 'ur' ? 'rtl' : 'ltr'}
-        className="pr-no-recolor relative min-h-[100dvh] w-full flex items-center justify-center overflow-hidden bg-[#061C42] text-white select-none"
+        className="pr-no-recolor relative min-h-[100dvh] w-full flex flex-col justify-end overflow-hidden bg-[#000000] text-white select-none"
       >
-        {/* Full-bleed blurred sapphire/sunset ambient fill for wide & tablet screens */}
-        <picture aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full">
-          <source srcSet="/assets/aistudio/1798540050680_b167d025.webp?v=20261229v22" type="image/webp" />
-          <img
-            src="/assets/aistudio/1798540050680_b167d025.png?v=20261229v22"
-            alt=""
-            aria-hidden="true"
-            decoding="async"
-            className="w-full h-full object-cover scale-110 blur-2xl opacity-70"
-          />
-        </picture>
-
-        {/* Real Interactive Top Header Controls (always fits cleanly within viewport width) */}
-        <header className="absolute top-0 inset-x-0 z-30 w-full max-w-xl mx-auto px-4 sm:px-6 pt-3.5 sm:pt-5 flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] uppercase text-[#F5D678]">
-            <span className="w-2 h-2 rounded-full bg-[#F4C430] shadow-[0_0_8px_#F4C430]" />
-            <span>{tr(lang, 'Travel with Trust', 'اعتماد کے ساتھ سفر')}</span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <LanguageToggle lang={lang} onChange={onChangeLang} dark={true} />
-            <button
-              type="button"
-              onClick={handleHeaderSkip}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-white/20 bg-[#072654]/80 hover:bg-[#0D3878] backdrop-blur-md text-xs font-bold text-white shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {tr(lang, 'Skip', 'اسکپ')}
-            </button>
-          </div>
+        {/* Top-Right Compact Language + Skip Pill Floating Over Pure Black Canvas */}
+        <header
+          dir="ltr"
+          className="absolute top-0 inset-x-0 z-30 w-full max-w-md mx-auto px-4 pt-[max(0.875rem,env(safe-area-inset-top))] flex items-center justify-end gap-2"
+        >
+          <LanguageToggle lang={lang} onChange={onChangeLang} dark={true} />
+          <button
+            type="button"
+            onClick={handleHeaderSkip}
+            className="min-h-[34px] px-3.5 py-1 rounded-full border border-[#F4C430]/40 bg-[#0A0A0C]/90 hover:bg-[#18150D] backdrop-blur-md text-[11.5px] font-bold text-[#FCE694] shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {tr(lang, 'Skip', 'اسکپ')}
+          </button>
         </header>
 
-        {/* Aspect-Locked 9:16 Luxury Poster Canvas (medallion, sunset & highway stay pixel-sharp) */}
-        <div className="relative z-10 h-[100dvh] w-auto aspect-[9/16] shrink-0 overflow-hidden sm:border-x sm:border-[#F4C430]/25 sm:shadow-[0_0_90px_rgba(0,0,0,0.68)]">
-          <picture className="block w-full h-full">
-            <source srcSet="/assets/aistudio/1798540050680_b167d025.webp?v=20261229v22" type="image/webp" />
-            <img
-              src="/assets/aistudio/1798540050680_b167d025.png?v=20261229v22"
-              alt="PRO RIDER AI — Pakistan Smart Mobility Network"
-              fetchPriority="high"
-              loading="eager"
-              decoding="sync"
-              className="w-full h-full object-cover pointer-events-none"
-            />
-          </picture>
+        {/* Full-Screen Center Sculpted PR Medallion Crushed Cleanly onto Pure #000000 */}
+        <main className="relative z-10 flex-1 w-full flex flex-col items-center justify-center min-h-0 px-2 pt-8 pb-2">
+          <div className="relative w-full max-w-[460px] aspect-[1080/1514] flex items-center justify-center">
+            <motion.div
+              initial={{ opacity: 0.35, scale: 0.93 }}
+              animate={{ opacity: heroGlowOpacity, scale: 1 }}
+              transition={{ duration: 0.45, ease: 'easeOut' }}
+              className="w-full h-full"
+              style={{
+                WebkitMaskImage:
+                  'radial-gradient(ellipse 74% 72% at 50% 47%, #000000 50%, rgba(0,0,0,0.38) 74%, transparent 95%)',
+                maskImage:
+                  'radial-gradient(ellipse 74% 72% at 50% 47%, #000000 50%, rgba(0,0,0,0.38) 74%, transparent 95%)',
+              }}
+            >
+              <picture className="block w-full h-full">
+                <source srcSet={SPLASH_OBSIDIAN_WEBP} type="image/webp" />
+                <img
+                  src={SPLASH_OBSIDIAN_WEBP}
+                  alt="PRO RIDER — Your Journey. Our Commitment."
+                  fetchPriority="high"
+                  loading="eager"
+                  decoding="sync"
+                  className="w-full h-full object-contain pointer-events-none mix-blend-lighten brightness-[0.98] contrast-[1.24] saturate-[1.15]"
+                />
+              </picture>
+            </motion.div>
 
-          {/* Top Scrim blends baked header zone seamlessly behind real interactive Top Header */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 inset-x-0 h-[12%]"
-            style={{
-              background:
-                'linear-gradient(180deg, #061E46 0%, rgba(7,34,76,0.94) 58%, rgba(7,34,76,0) 100%)',
-            }}
-          />
-
-          {/* Live Cobalt-Gold Frosted Glass Progress HUD aligned over the 58%–76% band */}
-          <div className="absolute inset-x-0 top-[58.2%] z-20 flex flex-col items-center px-4">
-            <div className="w-[min(324px,84vw)] rounded-3xl px-4 py-3.5 space-y-3 bg-[#092B5A]/90 backdrop-blur-xl border border-[#F4C430]/45 shadow-[0_14px_38px_rgba(4,16,38,0.62),inset_0_1px_0_rgba(255,255,255,0.18)]">
-              <div className="space-y-1.5">
-                <div className="h-2.5 w-full rounded-full bg-white/[0.12] border border-[#F4C430]/40 overflow-hidden p-[1px]">
-                  <div
-                    className="h-full w-full rounded-full bg-gradient-to-r from-[#C8941D] via-[#F7DA7F] to-[#FFF4C2] shadow-[0_0_14px_rgba(244,196,48,0.68)] transition-transform duration-100 ease-linear"
-                    style={{
-                      transform: `scaleX(${Math.max(0.04, splashProgress / 100)})`,
-                      transformOrigin: lang === 'ur' ? 'right center' : 'left center',
-                    }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between text-[11.5px] font-semibold text-[#F8E7AE] px-0.5">
-                  <span className="truncate">
-                    {splashProgress < 45
-                      ? tr(lang, 'Preparing luxury ride experience...', 'آپ کے سفر کی تیاری ہو رہی ہے...')
-                      : splashProgress < 88
-                      ? tr(lang, 'Connecting verified captains...', 'تصدیق شدہ کیپٹنز سے رابطہ...')
-                      : tr(lang, 'Ready to ride', 'سفر کے لیے تیار')}
-                  </span>
-                  <span className="font-mono tabular-nums text-[#F4C430] shrink-0 ms-2">
-                    {splashProgress}%
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={goToLogin}
-                className="w-full min-h-[44px] px-5 py-2 rounded-2xl border border-[#F4C430]/60 bg-gradient-to-r from-[#123A72]/95 via-[#184788]/95 to-[#123A72]/95 hover:brightness-110 text-[13px] font-extrabold tracking-wide text-[#F9E396] inline-flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(244,196,48,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all cursor-pointer active:scale-[0.98]"
+            {/* Razor-Sharp Expanding Pure-Gold Blade Rings Growing Slowly from Tight to Majestic */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-[38.6%] -translate-x-1/2 -translate-y-1/2 w-[48%] aspect-square flex items-center justify-center"
+            >
+              <div
+                className="relative w-full h-full flex items-center justify-center"
+                style={{
+                  transform: `scale(${orbitScale.toFixed(3)})`,
+                  transition: 'transform 110ms linear',
+                  filter: 'drop-shadow(0 0 8px rgba(255, 215, 79, 0.85)) drop-shadow(0 0 18px rgba(244, 196, 48, 0.45))',
+                }}
               >
-                <span>{tr(lang, 'ENTER NOW', 'ابھی داخل ہوں')}</span>
-                <ArrowRight className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-              </button>
+                {/* Primary Gleaming Razor Gold Blade Arc */}
+                <svg viewBox="0 0 200 200" className="pr-orbit-ring-spin absolute inset-[-8%] w-[116%] h-[116%]">
+                  <defs>
+                    <linearGradient id="pr-obsidian-gold-arc" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#FFFBE0" stopOpacity="1" />
+                      <stop offset="38%" stopColor="#FFD54F" stopOpacity="0.95" />
+                      <stop offset="72%" stopColor="#D49B1A" stopOpacity="0.45" />
+                      <stop offset="100%" stopColor="#D49B1A" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r="95"
+                    fill="none"
+                    stroke="url(#pr-obsidian-gold-arc)"
+                    strokeWidth="1.75"
+                    strokeDasharray="195 405"
+                    strokeLinecap="round"
+                  />
+                </svg>
+
+                {/* Counter-Rotating Second Sharp Gold Tracer */}
+                <svg viewBox="0 0 200 200" className="pr-orbit-ring-spin-reverse absolute inset-[-2%] w-[104%] h-[104%]">
+                  <defs>
+                    <linearGradient id="pr-obsidian-gold-inner" x1="100%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#FFF6C4" stopOpacity="0.95" />
+                      <stop offset="60%" stopColor="#F4C430" stopOpacity="0.45" />
+                      <stop offset="100%" stopColor="#F4C430" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r="96"
+                    fill="none"
+                    stroke="url(#pr-obsidian-gold-inner)"
+                    strokeWidth="1.2"
+                    strokeDasharray="125 475"
+                    strokeLinecap="round"
+                  />
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r="91"
+                    fill="none"
+                    stroke="rgba(255, 224, 115, 0.42)"
+                    strokeWidth="0.65"
+                    strokeDasharray="2 9"
+                  />
+                </svg>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        {/* Bottom Gleaming Molten-Gold Progress Line + Dim-to-Radiant Igniting Text */}
+        <footer className="relative z-20 w-full max-w-[340px] sm:max-w-[375px] mx-auto px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-2 space-y-4 shrink-0">
+          <div className="space-y-3">
+            <div className="relative h-[3.5px] w-full rounded-full bg-white/[0.06] border border-[#F4C430]/20 overflow-visible">
+              <div
+                className="relative h-full rounded-full bg-gradient-to-r from-[#9E6B0C] via-[#FFD54F] to-[#FFF7CC] transition-[width] duration-100 ease-linear"
+                style={{
+                  width: `${Math.max(3, splashProgress)}%`,
+                  boxShadow:
+                    '0 0 14px rgba(255, 213, 79, 0.95), 0 0 28px rgba(244, 196, 48, 0.65)',
+                }}
+              >
+                {/* Sparkling Golden Tip Flare */}
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[#FFFDF2] pointer-events-none ${
+                    lang === 'ur' ? '-left-1' : '-right-1'
+                  }`}
+                  style={{
+                    boxShadow:
+                      '0 0 8px #FFF8D6, 0 0 18px #FFD54F, 0 0 30px rgba(244,196,48,0.9)',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-2 text-[10.5px] font-bold tracking-[0.16em] uppercase"
+              style={{
+                opacity: textOpacity,
+                color: goldTextColor,
+                textShadow: goldTextShadow,
+                transition: 'opacity 140ms linear, color 260ms ease, text-shadow 200ms linear',
+              }}
+            >
+              <span className="truncate">
+                {splashProgress < 45
+                  ? tr(lang, 'INITIALIZING GOLDEN RIDE...', 'پرو رائیڈر تیار ہو رہا ہے...')
+                  : splashProgress < 88
+                  ? tr(lang, 'CONNECTING VERIFIED CAPTAINS...', 'تصدیق شدہ کیپٹنز سے رابطہ...')
+                  : tr(lang, 'READY TO RIDE', 'سفر کے لیے تیار')}
+              </span>
+              <span className="font-mono tabular-nums font-extrabold shrink-0">
+                {splashProgress}%
+              </span>
             </div>
           </div>
 
-          {/* Subtle Bottom Highway Grounding Gradient */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 inset-x-0 h-14"
+          <p
+            className="text-center text-[11px] tracking-[0.08em]"
             style={{
-              background:
-                'linear-gradient(180deg, rgba(5,16,32,0) 0%, rgba(5,16,32,0.72) 65%, #051020 100%)',
+              opacity: 0.25 + progressRatio * 0.45,
+              color: '#D8B14A',
+              transition: 'opacity 180ms linear',
             }}
-          />
-        </div>
+          >
+            © 2026 PRO RIDER · {tr(lang, 'Travel with Trust', 'اعتماد کے ساتھ سفر')}
+          </p>
+        </footer>
       </div>
     );
   }
 
   // =========================================================================
-  // STAGE 2: GLASSY HD PASSENGER / DRIVER LOGIN SCREEN
+  // STAGE 2: OBSIDIAN-GOLD TWILIGHT CHAUFFEUR LOGIN
   // =========================================================================
-  const SignInHeader = (
-    <header
-      className={`relative z-20 w-full border-b backdrop-blur-xl shrink-0 transition-colors ${
-        isDark
-          ? 'bg-[#090A0F]/70 border-white/10 text-white'
-          : 'bg-white/72 border-white/85 text-[#0D0D10] shadow-[0_4px_20px_rgba(18,16,12,0.05)]'
-      }`}
-    >
-      <div className="w-full max-w-lg mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {!isModal && (
-            <button
-              type="button"
-              onClick={() => setStage('intro')}
-              aria-label={tr(lang, 'Back', 'واپس')}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                isDark ? 'text-zinc-200 hover:bg-white/10' : 'text-zinc-700 hover:bg-black/[0.05]'
-              }`}
-            >
-              <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-            </button>
-          )}
-          <LuxuryMonogram size="sm" dark={isDark} />
-          <BrandWordmark dark={isDark} size="sm" className="min-w-0" />
-        </div>
-
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <LanguageToggle lang={lang} onChange={onChangeLang} dark={isDark} />
-          <button
-            type="button"
-            onClick={handleHeaderSkip}
-            className={`min-h-[36px] px-3 py-1 rounded-xl border text-xs font-semibold backdrop-blur-md transition-colors cursor-pointer whitespace-nowrap ${
-              isDark
-                ? 'border-white/15 bg-white/[0.08] text-zinc-100 hover:bg-white/[0.14]'
-                : 'border-zinc-300/80 bg-white/80 text-zinc-800 hover:bg-white'
-            }`}
-          >
-            {isModal ? tr(lang, 'Close', 'بند کریں') : tr(lang, 'Skip', 'اسکپ')}
-          </button>
-        </div>
-      </div>
-    </header>
-  );
 
   const handleEditorialTouchEnd = (e: React.TouchEvent) => {
     if (touchStartXRef.current === null) return;
@@ -1358,7 +1211,7 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
           ? isDark
             ? 'bg-[#12110E] text-[#FAF8F3]'
             : 'bg-[#FAF8F3] text-[#171512]'
-          : pageCanvasBg
+          : 'pr-no-recolor bg-[#060608] text-white'
       }`}
     >
       {isProObsidian ? (
@@ -1366,271 +1219,307 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
       ) : isEditorial ? (
         EditorialCreamMain
       ) : (
-        <>
-          <GoldCityscapeBackdrop mode="signin" isDark={isDark} />
-          {SignInHeader}
+        (() => {
+          const isGoogleBusy = Boolean(loading && loadingAction === 'google');
+          const isEmailBusy = Boolean(loading && (!loadingAction || loadingAction === 'email'));
+          return (
+            <div className="w-full flex-1 flex flex-col justify-between bg-[#070708] text-white overflow-x-hidden">
+              {/* Upper Twilight Chauffeur Portico Artwork */}
+              <div className="relative w-full max-w-md mx-auto shrink-0 overflow-hidden bg-[#070708]">
+                <picture className="block w-full">
+                  <source srcSet={LOGIN_OBSIDIAN_WEBP} type="image/webp" />
+                  <img
+                    src={LOGIN_OBSIDIAN_WEBP}
+                    alt="PRO RIDER — Ride With Pride"
+                    fetchPriority="high"
+                    loading="eager"
+                    decoding="sync"
+                    className={`w-full pointer-events-none select-none object-cover object-[center_58%] ${
+                      isModal
+                        ? 'h-[138px] sm:h-[164px]'
+                        : 'aspect-[1344/1000] max-h-[34dvh] min-h-[200px]'
+                    }`}
+                  />
+                </picture>
 
-          {/* Upper Hero Zone: Larger Commanding "Welcome to PRO RIDER AI" + Glassy Floating Artwork */}
-          <div className="relative z-10 w-full max-w-lg mx-auto px-5 sm:px-6 pt-4 pb-1 flex-1 flex flex-col items-center justify-between">
-            <div className="text-center space-y-1 pt-1 shrink-0">
-              <h1
-                className={`font-display text-[25px] sm:text-[30px] font-extrabold tracking-tight leading-[1.15] ${
-                  isDark ? 'text-white' : 'text-[#0E1016]'
-                }`}
-              >
-                {isModal
-                  ? tr(lang, 'Sign in to confirm ride', 'رائیڈ کنفرم کرنے کے لیے سائن اِن کریں')
-                  : tr(lang, 'Welcome to PRO RIDER AI', 'PRO RIDER AI میں خوش آمدید')}
-              </h1>
-              <p
-                className={`text-[13.5px] sm:text-[14.5px] font-medium ${
-                  isDark ? 'text-[#E7D8B0]/80' : 'text-zinc-600'
-                }`}
-              >
-                {tr(lang, 'Login or Sign Up to continue', 'جاری رکھنے کے لیے لاگ اِن یا سائن اپ کریں')}
-              </p>
-            </div>
-
-            {/* Luminous Frosted Stage + Floating Transparent Passenger & Captain Visual */}
-            <div className="relative w-full flex-1 flex items-center justify-center py-2 overflow-hidden">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 flex items-center justify-center"
-              >
                 <div
-                  className={`w-[16rem] h-[16rem] sm:w-[20rem] sm:h-[20rem] rounded-full blur-2xl ${
-                    isDark
-                      ? 'bg-[radial-gradient(circle,rgba(244,196,48,0.20)_0%,transparent_72%)]'
-                      : 'bg-[radial-gradient(circle,rgba(255,255,255,0.85)_0%,rgba(244,196,48,0.18)_48%,transparent_74%)]'
-                  }`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(7,7,8,0) 0%, rgba(7,7,8,0.72) 60%, #070708 100%)',
+                  }}
                 />
-              </div>
-              <div
-                className={`pr-orbital-float relative z-10 w-full max-w-[22.5rem] sm:max-w-[25.5rem] flex items-center justify-center ${
-                  isModal ? 'h-[8.5rem]' : 'h-[14.5rem] sm:h-[18rem]'
-                }`}
-              >
-                <TransparentStickerImg
-                  src="/assets/aistudio/onboarding_login_hero.webp"
-                  preProcessedSrc={transparentUrls['/assets/aistudio/onboarding_login_hero.webp']}
-                  alt="PRO RIDER AI Passenger and Captain"
-                  isDark={isDark}
-                  className="w-full h-full object-contain mx-auto"
-                />
-              </div>
-            </div>
-          </div>
 
-          {/* Bottom Frosted Glass Auth Dock: Role Switcher + Continue with Google + Email / Phone */}
-          <div className="relative z-10 w-full max-w-lg mx-auto sm:px-4 sm:pb-5 shrink-0">
-            <div
-              className={`w-full rounded-t-[2rem] sm:rounded-[2rem] px-5 sm:px-6 pt-4 pb-5 space-y-3 backdrop-blur-2xl transition-colors ${
-                isDark
-                  ? 'bg-[#12141E]/78 border-t sm:border border-[#F4C430]/25 shadow-[0_-14px_44px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.10)]'
-                  : 'bg-white/74 border-t sm:border border-white/90 ring-1 ring-[#D4A017]/20 shadow-[0_-14px_42px_rgba(18,16,12,0.10),inset_0_1px_0_rgba(255,255,255,0.95)]'
-              }`}
-            >
-              {/* Role Switcher Moved Down Alongside Continue with Google */}
-              <div className="space-y-1.5">
                 <div
-                  className={`w-full grid grid-cols-2 p-1 rounded-2xl border backdrop-blur-md ${
-                    isDark
-                      ? 'bg-white/[0.06] border-white/12'
-                      : 'bg-zinc-900/[0.05] border-zinc-900/[0.08]'
-                  }`}
+                  aria-hidden="true"
+                  className="pointer-events-none hidden sm:block absolute inset-y-0 left-0 w-10"
+                  style={{
+                    background: 'linear-gradient(90deg, #070708 0%, rgba(7,7,8,0) 100%)',
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none hidden sm:block absolute inset-y-0 right-0 w-10"
+                  style={{
+                    background: 'linear-gradient(270deg, #070708 0%, rgba(7,7,8,0) 100%)',
+                  }}
+                />
+
+                {/* Top-Right Compact Controls */}
+                <div
+                  dir="ltr"
+                  className="absolute top-2.5 right-3 z-20 flex items-center gap-1.5"
                 >
+                  {!isModal && (
+                    <button
+                      type="button"
+                      onClick={() => setStage('intro')}
+                      aria-label={tr(lang, 'Back', 'واپس')}
+                      className="w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-[#F4C430]/30 flex items-center justify-center text-white/90 hover:text-white transition-colors cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className={`w-4 h-4 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+                    </button>
+                  )}
+                  <LanguageToggle lang={lang} onChange={onChangeLang} dark={true} />
                   <button
                     type="button"
-                    onClick={() => onSwitchRole('passenger')}
-                    className={`min-h-[44px] px-3 py-2 rounded-xl text-[13px] font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      role === 'passenger'
-                        ? 'pr-no-recolor bg-gradient-to-r from-[#F6D778] via-[#E1AE32] to-[#BE8716] text-[#0D0D10] shadow-[0_6px_16px_rgba(212,160,23,0.3)]'
-                        : isDark
-                        ? 'text-zinc-200 hover:text-white'
-                        : 'text-[#18181B] hover:text-black'
-                    }`}
+                    onClick={handleHeaderSkip}
+                    className="min-h-[32px] px-3 py-1 rounded-full border border-[#F4C430]/35 bg-black/55 hover:bg-black/75 text-[11px] font-bold text-[#F7DC88] backdrop-blur-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <PassengerSeatIcon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{tr(lang, 'Passenger', 'مسافر')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSwitchRole('partner')}
-                    className={`min-h-[44px] px-3 py-2 rounded-xl text-[13px] font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      role === 'partner'
-                        ? 'pr-no-recolor bg-gradient-to-r from-[#F6D778] via-[#E1AE32] to-[#BE8716] text-[#0D0D10] shadow-[0_6px_16px_rgba(212,160,23,0.3)]'
-                        : isDark
-                        ? 'text-zinc-200 hover:text-white'
-                        : 'text-[#18181B] hover:text-black'
-                    }`}
-                  >
-                    <SteeringWheelIcon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{tr(lang, 'Driver / Captain', 'ڈرائیور / کیپٹن')}</span>
+                    {isModal ? tr(lang, 'Close', 'بند کریں') : tr(lang, 'Skip', 'اسکپ')}
                   </button>
                 </div>
               </div>
 
-              {promptBanner && (
-                <div className="rounded-xl bg-amber-50/90 border border-ds-gold/50 px-3 py-2 text-xs font-semibold text-[#5C4100] text-center backdrop-blur-sm">
-                  {promptBanner}
-                </div>
-              )}
+              {/* Lower Anchored Decluttered Sign-In Console */}
+              <div className="relative z-10 w-full max-w-md mx-auto px-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] -mt-3 flex-1 flex flex-col justify-end">
+                <div className="space-y-2">
+                  <h1 className="text-center font-display text-[19px] sm:text-[21px] font-extrabold tracking-[0.05em] uppercase bg-gradient-to-b from-[#FCE694] via-[#E5B83B] to-[#C28D1A] bg-clip-text text-transparent leading-tight">
+                    {isModal
+                      ? tr(lang, 'SIGN IN', 'سائن اِن')
+                      : tr(lang, 'WELCOME BACK', 'خوش آمدید')}
+                  </h1>
 
-              {error && !emailModalOpen && !otpSheetSource && (
-                <div className="rounded-xl bg-red-50/95 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 text-center">
-                  {error}
-                </div>
-              )}
+                  {promptBanner && (
+                    <div className="rounded-lg bg-[#241C0A] border border-[#F4C430]/45 px-2.5 py-1.5 text-[11px] font-semibold text-[#FCE694] text-center leading-snug">
+                      {promptBanner}
+                    </div>
+                  )}
 
-              {info && !emailModalOpen && !otpSheetSource && (
-                <div className="rounded-xl bg-amber-50/95 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900 text-center">
-                  {info}
-                </div>
-              )}
+                  {error && !emailModalOpen && !otpSheetSource && (
+                    <div className="rounded-lg bg-red-950/75 border border-red-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-red-200 text-center leading-snug">
+                      {error}
+                    </div>
+                  )}
 
-              {/* Primary Full-Width Glossy Gold CTA: Continue with Google */}
-              {showGoogleButton && (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={onGoogleSignIn}
-                  className="pr-no-recolor w-full min-h-[52px] px-5 py-3 rounded-2xl bg-gradient-to-r from-[#F6D778] via-[#DFAC2E] to-[#B78216] hover:brightness-105 text-[#0D0D10] text-[15px] font-extrabold flex items-center justify-center gap-3 shadow-[0_10px_26px_rgba(212,160,23,0.36),inset_0_1px_0_rgba(255,255,255,0.58)] active:scale-[0.985] transition-all cursor-pointer disabled:opacity-65"
-                >
-                  <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0 shadow-2xs">
-                    {GoogleBadgeSvg}
-                  </span>
-                  <span>
-                    {loading
-                      ? tr(lang, 'Signing in...', 'سائن اِن ہو رہا ہے...')
-                      : tr(lang, 'Continue with Google', 'گوگل کے ساتھ جاری رکھیں')}
-                  </span>
-                </button>
-              )}
+                  {info && !emailModalOpen && !otpSheetSource && (
+                    <div className="rounded-lg bg-[#241C0A] border border-[#F4C430]/40 px-2.5 py-1.5 text-[11px] font-semibold text-[#F8DD87] text-center leading-snug">
+                      {info}
+                    </div>
+                  )}
 
-              {/* Compact Divider + Frosted Circular Secondary Sign-In Buttons */}
-              {(showEmailButton || showPhoneOtp) && (
-                <>
-                  <div className="flex items-center gap-3 pt-0.5">
-                    <span className={`h-px flex-1 ${isDark ? 'bg-white/12' : 'bg-zinc-900/12'}`} />
-                    <span className={`text-[11px] font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      {tr(lang, 'or continue with', 'یا دیگر آپشنز')}
-                    </span>
-                    <span className={`h-px flex-1 ${isDark ? 'bg-white/12' : 'bg-zinc-900/12'}`} />
+                  {/* BIG Primary CTA: Sign in with Google */}
+                  {showGoogleButton && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={onGoogleSignIn}
+                      className="w-full min-h-[46px] px-4 py-2 rounded-xl bg-gradient-to-b from-[#FCE694] via-[#E5B83B] to-[#C28D1A] hover:brightness-105 text-[#0B0C10] text-[14.5px] font-extrabold flex items-center justify-center gap-2.5 shadow-[0_8px_22px_rgba(229,184,59,0.28),inset_0_1px_0_rgba(255,255,255,0.55)] active:scale-[0.985] transition-all cursor-pointer disabled:opacity-65"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shrink-0 shadow-2xs">
+                        {GoogleBadgeSvg}
+                      </span>
+                      <span>
+                        {isGoogleBusy
+                          ? tr(lang, 'Connecting to Google...', 'گوگل سے جڑ رہا ہے...')
+                          : tr(lang, 'Sign in with Google', 'گوگل کے ساتھ سائن اِن کریں')}
+                      </span>
+                    </button>
+                  )}
+
+                  {showGoogleButton && (
+                    <div className="flex items-center gap-2.5 py-0.5">
+                      <span className="h-px flex-1 bg-white/12" />
+                      <span className="text-[11px] font-medium text-white/45">
+                        {tr(lang, 'or', 'یا')}
+                      </span>
+                      <span className="h-px flex-1 bg-white/12" />
+                    </div>
+                  )}
+
+                  {/* Role Switcher: Selected = GOLDEN, Unselected = WHITE */}
+                  <div className="w-full grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSwitchRole('passenger')}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        role === 'passenger'
+                          ? 'bg-gradient-to-b from-[#FCE694] via-[#E5B83B] to-[#C28D1A] text-[#0B0C10] font-extrabold shadow-[0_4px_12px_rgba(229,184,59,0.28)]'
+                          : 'bg-white text-[#121316] hover:bg-zinc-100 font-bold border border-white/90'
+                      }`}
+                    >
+                      <PassengerSeatIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tr(lang, 'Passenger', 'مسافر')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSwitchRole('partner')}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        role === 'partner'
+                          ? 'bg-gradient-to-b from-[#FCE694] via-[#E5B83B] to-[#C28D1A] text-[#0B0C10] font-extrabold shadow-[0_4px_12px_rgba(229,184,59,0.28)]'
+                          : 'bg-white text-[#121316] hover:bg-zinc-100 font-bold border border-white/90'
+                      }`}
+                    >
+                      <SteeringWheelIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tr(lang, 'Driver / Captain', 'ڈرائیور / کیپٹن')}</span>
+                    </button>
                   </div>
 
-                  <div className="flex items-center justify-center gap-6 pt-0.5">
-                    {showEmailButton && (
+                  {/* Compact White Input Boxes */}
+                  <form onSubmit={handleInlineSignInSubmit} className="space-y-1.5">
+                    <div className="flex items-center gap-2 min-h-[38px] px-3 rounded-lg bg-white border border-white/90 focus-within:border-[#E5B83B] focus-within:ring-2 focus-within:ring-[#E5B83B]/35 transition-all">
+                      <UserIcon className="w-4 h-4 text-[#B8860B] shrink-0" />
+                      <input
+                        type="text"
+                        inputMode="email"
+                        autoComplete="username"
+                        required
+                        value={email}
+                        onChange={(e) => onChangeEmail(e.target.value)}
+                        placeholder={tr(lang, 'Email or Mobile Number', 'ای میل یا موبائل نمبر')}
+                        className="w-full bg-transparent text-[13px] text-[#121316] placeholder:text-zinc-500 font-medium focus:outline-none"
+                      />
+                    </div>
+
+                    {!looksLikePhoneInput && (
+                      <div className="flex items-center gap-2 min-h-[38px] px-3 rounded-lg bg-white border border-white/90 focus-within:border-[#E5B83B] focus-within:ring-2 focus-within:ring-[#E5B83B]/35 transition-all">
+                        <Lock className="w-4 h-4 text-[#B8860B] shrink-0" />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          required
+                          value={password}
+                          onChange={(e) => onChangePassword(e.target.value)}
+                          placeholder={tr(lang, 'Password', 'پاس ورڈ')}
+                          className="w-full bg-transparent text-[13px] text-[#121316] placeholder:text-zinc-500 font-medium focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((s) => !s)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="text-zinc-500 hover:text-[#121316] p-0.5 transition-colors cursor-pointer shrink-0"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5">
+                      {looksLikePhoneInput ? (
+                        <span className="text-[#E5B83B] font-semibold">
+                          {tr(lang, 'SMS OTP opens next', 'SMS کوڈ ونڈو کھلے گی')}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           onClearMessages();
+                          onChangeMode('forgot');
                           setEmailModalOpen(true);
                         }}
-                        aria-label={tr(lang, 'Continue with Email', 'ای میل')}
-                        className="group flex flex-col items-center gap-1.5 cursor-pointer"
+                        className="font-semibold text-[#E5B83B] hover:text-[#FCE694] transition-colors cursor-pointer"
                       >
-                        <span
-                          className={`w-12 h-12 rounded-full border backdrop-blur-md flex items-center justify-center shadow-sm group-active:scale-95 transition-all ${
-                            isDark
-                              ? 'bg-white/[0.08] border-white/18 text-white group-hover:border-[#FFB800]'
-                              : 'bg-white/85 border-zinc-300/90 text-[#0D0D10] group-hover:border-[#FFB800] group-hover:bg-white'
-                          }`}
-                        >
-                          <Mail className="w-5 h-5" />
-                        </span>
-                        <span className={`text-[11px] font-semibold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                          {tr(lang, 'Email', 'ای میل')}
-                        </span>
+                        {tr(lang, 'Forgot Password?', 'پاس ورڈ بھول گئے؟')}
                       </button>
-                    )}
+                    </div>
 
-                    {showPhoneOtp && (
+                    {/* Compact Secondary SIGN IN + Phone & WhatsApp Circles */}
+                    <div className="flex items-center gap-2 pt-0.5">
                       <button
-                        type="button"
-                        onClick={() => {
-                          onClearMessages();
-                          setOtpSheetSource('phone');
-                        }}
-                        aria-label={tr(lang, 'Continue with Phone', 'فون')}
-                        className="group flex flex-col items-center gap-1.5 cursor-pointer"
+                        type="submit"
+                        disabled={loading}
+                        className="flex-1 min-h-[38px] px-4 py-1.5 rounded-lg bg-[#1A1C24] hover:bg-[#232632] border border-[#E5B83B]/70 text-[#FCE694] text-[13px] font-extrabold tracking-[0.06em] uppercase flex items-center justify-center gap-1.5 active:scale-[0.985] transition-all cursor-pointer disabled:opacity-65"
                       >
-                        <span
-                          className={`w-12 h-12 rounded-full border backdrop-blur-md flex items-center justify-center shadow-sm group-active:scale-95 transition-all ${
-                            isDark
-                              ? 'bg-white/[0.08] border-white/18 text-white group-hover:border-[#FFB800]'
-                              : 'bg-white/85 border-zinc-300/90 text-[#0D0D10] group-hover:border-[#FFB800] group-hover:bg-white'
-                          }`}
-                        >
-                          <Phone className="w-5 h-5" />
-                        </span>
-                        <span className={`text-[11px] font-semibold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                          {tr(lang, 'Phone', 'فون')}
-                        </span>
+                        {isEmailBusy
+                          ? tr(lang, 'SIGNING IN...', 'سائن اِن ہو رہا ہے...')
+                          : looksLikePhoneInput
+                          ? tr(lang, 'CONTINUE MOBILE', 'موبائل سے آگے بڑھیں')
+                          : tr(lang, 'SIGN IN', 'سائن اِن کریں')}
                       </button>
-                    )}
-                  </div>
-                </>
-              )}
 
-              {/* Direct Driver Registration CTA when Driver / Captain role is active */}
-              {role === 'partner' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClearMessages();
-                    onChangeMode('register');
-                    setEmailModalOpen(true);
-                  }}
-                  className={`pr-no-3d w-full min-h-[46px] px-4 py-2.5 rounded-2xl border text-xs sm:text-[13px] font-extrabold backdrop-blur-md flex items-center justify-center gap-2 transition-all active:scale-[0.985] cursor-pointer ${
-                    isDark
-                      ? 'border-[#DFB44B]/65 bg-white/[0.07] text-[#F5D680] hover:border-[#F5D680] hover:bg-white/[0.12]'
-                      : 'border-[#0D0D10]/85 bg-[#0D0D10]/92 text-[#F5D680] hover:bg-[#0D0D10]'
-                  }`}
-                >
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span>
-                    {tr(lang, 'Register as New Driver / Captain', 'نئے ڈرائیور / کیپٹن کی رجسٹریشن')}
-                  </span>
-                  <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
-                </button>
-              )}
+                      {showPhoneOtp && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClearMessages();
+                            setOtpSheetSource('phone');
+                          }}
+                          aria-label={tr(lang, 'Phone OTP', 'موبائل او ٹی پی')}
+                          className="w-9 h-9 rounded-lg bg-white border border-white/90 text-[#121316] hover:bg-zinc-100 flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Phone className="w-4 h-4 text-[#B8860B]" />
+                        </button>
+                      )}
 
-              {/* Terms & Privacy Legal Notice */}
-              <p
-                className={`text-center text-[11px] leading-relaxed pt-0.5 ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-600'
-                }`}
-              >
-                {tr(lang, 'By continuing, you agree to our ', 'جاری رکھ کر آپ ہماری ')}{' '}
-                <a
-                  href="/privacy"
-                  onClick={navigatePrivacy}
-                  className={`underline font-semibold ${
-                    isDark ? 'text-zinc-200 hover:text-[#FFB800]' : 'text-[#0D0D10] hover:text-ds-gold-deep'
-                  }`}
-                >
-                  {tr(lang, 'Terms of Service', 'شرائطِ استعمال')}
-                </a>{' '}
-                &amp;{' '}
-                <a
-                  href="/privacy"
-                  onClick={navigatePrivacy}
-                  className={`underline font-semibold ${
-                    isDark ? 'text-zinc-200 hover:text-[#FFB800]' : 'text-[#0D0D10] hover:text-ds-gold-deep'
-                  }`}
-                >
-                  {tr(lang, 'Privacy Policy', 'پرائیویسی پالیسی')}
-                </a>
-              </p>
+                      <a
+                        href={`https://wa.me/923125007782?text=${encodeURIComponent(
+                          `Assalam-o-Alaikum PRO RIDER! Need help with ${
+                            role === 'partner' ? 'Driver' : 'Passenger'
+                          } sign-in.`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={tr(lang, 'WhatsApp Support', 'واٹس ایپ مدد')}
+                        className="w-9 h-9 rounded-lg bg-white border border-white/90 flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                      >
+                        <WhatsAppBadgeIcon className="w-5 h-5" />
+                      </a>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Compact Bottom Sign Up & Legal */}
+                <div className="pt-2.5 space-y-1 text-center">
+                  <p className="text-[11.5px] text-white/65">
+                    {tr(lang, "Don't have an account?", 'اکاؤنٹ نہیں ہے؟')}{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearMessages();
+                        onChangeMode('register');
+                        setEmailModalOpen(true);
+                      }}
+                      className="font-bold text-[#E5B83B] hover:text-[#FCE694] transition-colors cursor-pointer"
+                    >
+                      {role === 'partner'
+                        ? tr(lang, 'Register Driver', 'ڈرائیور رجسٹریشن')
+                        : tr(lang, 'Sign Up', 'سائن اپ')}
+                    </button>
+                  </p>
+                  <p className="text-[10px] text-white/40">
+                    <a href="/privacy" onClick={navigatePrivacy} className="hover:text-[#E5B83B]">
+                      {tr(lang, 'Terms', 'شرائط')}
+                    </a>{' '}
+                    ·{' '}
+                    <a href="/privacy" onClick={navigatePrivacy} className="hover:text-[#E5B83B]">
+                      {tr(lang, 'Privacy', 'پرائیویسی')}
+                    </a>{' '}
+                    · © 2026 PRO RIDER
+                  </p>
+                </div>
+              </div>
             </div>
-          </div>
-        </>
+          );
+        })()
       )}
 
       {/* Email Auth Bottom Sheet Modal */}
       {emailModalOpen && (
         <div
-          onClick={() => setEmailModalOpen(false)}
+          onClick={closeEmailModal}
           className="fixed inset-0 z-[10050] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
         >
           <div
@@ -1657,7 +1546,7 @@ export const OnboardingAuthShell: React.FC<OnboardingAuthShellProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setEmailModalOpen(false)}
+                onClick={closeEmailModal}
                 className="p-1.5 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />

@@ -81,23 +81,23 @@ export const LuxuryMonogram: React.FC<{
   const effectiveDark = dark ?? isDark;
   const sizeClasses =
     size === 'sm'
-      ? 'w-9 h-9 rounded-full'
+      ? 'w-7 h-7 rounded-full border'
       : size === 'lg'
-      ? 'w-12 h-12 rounded-full'
-      : 'w-10 h-10 rounded-full';
+      ? 'w-10 h-10 rounded-full border-[1.25px]'
+      : 'w-8 h-8 rounded-full border';
 
   return (
     <div
-      className={`pr-no-recolor relative inline-flex items-center justify-center overflow-hidden border-[1.5px] select-none shrink-0 bg-[#050507] transition-transform active:scale-95 ${sizeClasses} ${
+      className={`pr-no-recolor relative inline-flex items-center justify-center overflow-hidden select-none shrink-0 bg-[#05060A] transition-transform active:scale-95 ${sizeClasses} ${
         effectiveDark
-          ? 'border-[#E6BE53]/85 shadow-[0_0_16px_rgba(229,184,59,0.34)]'
-          : 'border-[#C99B2E] shadow-[0_4px_12px_rgba(13,13,16,0.2)]'
+          ? 'border-[#E6BE53]/80 shadow-[0_0_12px_rgba(229,184,59,0.28)]'
+          : 'border-[#C99B2E]/90 shadow-[0_2px_8px_rgba(13,13,16,0.16)]'
       } ${className}`}
     >
       <img
         src={OFFICIAL_BRAND_LOGO}
         alt="PRO RIDER AI"
-        className="w-full h-full object-cover scale-[1.06]"
+        className="w-full h-full object-cover scale-[1.02]"
       />
     </div>
   );

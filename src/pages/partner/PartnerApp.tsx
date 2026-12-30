@@ -616,6 +616,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     return isRidePurged(b, nowMs);
   }, []);
   const lastCloudLocPushRef = useRef<number>(0);
+  const [notifPermState, setNotifPermState] = useState<string>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const [pushPromptDismissed, setPushPromptDismissed] = useState<boolean>(false);
   const bellSoundRef = useRef(bellSound);
   bellSoundRef.current = bellSound;
   const userRef = useRef(user);
@@ -1602,24 +1607,27 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     setQrScannerView('scan');
   });
 
-  // Auto-subscribe partner to OS-level Web Push when notifications are granted & listen to SW background messages
+  // Auto-subscribe partner to OS-level Web Push (both Online and Offline) when notifications are granted & listen to SW background messages
   useEffect(() => {
     const pushUserId = user?.id || profile?.user_id || firebaseUser?.uid;
     if (!token || !pushUserId) return;
 
     const triggerPushSubscribe = () => {
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        void subscribeBrowserWebPush({
-          userId: pushUserId,
-          role: 'partner',
-          lat: profileRef.current?.current_lat ?? null,
-          lng: profileRef.current?.current_lng ?? null,
-          city: profileRef.current?.operating_city || userRef.current?.city || 'Islamabad',
-          vehicleCategoryId: profileRef.current?.vehicle_category_id || '',
-          vehicleName: profileRef.current?.vehicle_name || '',
-          isOnline: profileRef.current?.is_online === 1,
-          isLoggedIn: true,
-        });
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setNotifPermState(Notification.permission);
+        if (Notification.permission === 'granted') {
+          void subscribeBrowserWebPush({
+            userId: pushUserId,
+            role: 'partner',
+            lat: profileRef.current?.current_lat ?? null,
+            lng: profileRef.current?.current_lng ?? null,
+            city: profileRef.current?.operating_city || userRef.current?.city || 'Islamabad',
+            vehicleCategoryId: profileRef.current?.vehicle_category_id || '',
+            vehicleName: profileRef.current?.vehicle_name || '',
+            isOnline: profileRef.current?.is_online === 1,
+            isLoggedIn: true,
+          });
+        }
       }
     };
 
@@ -3870,9 +3878,11 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           });
         };
         if (Notification.permission === 'granted') {
+          setNotifPermState('granted');
           registerPushNow();
         } else if (Notification.permission === 'default') {
           void Notification.requestPermission().then((perm) => {
+            setNotifPermState(perm);
             if (perm === 'granted') {
               enableInAppNotifications();
               registerPushNow();
@@ -4854,6 +4864,61 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           {availabilityError && (
             <div className="rounded-xl border px-4 py-3 text-xs font-semibold bg-ds-surface-gold border-ds-gold/50 text-[#5C4100]">
               {availabilityError}
+            </div>
+          )}
+
+          {notifPermState === 'default' && !pushPromptDismissed && (
+            <div className="rounded-xl border border-[#E5B83B]/45 bg-[#121318] px-3 py-2 flex items-center justify-between gap-2 text-white shadow-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <BellRing className="w-4 h-4 text-[#F4C430] shrink-0" />
+                <span className="text-[11.5px] font-semibold truncate">
+                  {tr(lang, 'Turn on push alerts for offline ride calls', 'آف لائن ہونے پر بھی رائیڈ الرٹس کے لیے نوٹیفکیشن آن کریں')}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window === 'undefined' || !('Notification' in window)) return;
+                    void Notification.requestPermission()
+                      .then((perm) => {
+                        setNotifPermState(perm);
+                        if (perm === 'granted') {
+                          enableInAppNotifications();
+                          const pushUid = user?.id || profile?.user_id || firebaseUser?.uid;
+                          if (pushUid) {
+                            void subscribeBrowserWebPush({
+                              userId: pushUid,
+                              role: 'partner',
+                              lat: profile?.current_lat ?? null,
+                              lng: profile?.current_lng ?? null,
+                              city: profile?.operating_city || user?.city || 'Islamabad',
+                              vehicleCategoryId: profile?.vehicle_category_id || '',
+                              vehicleName: profile?.vehicle_name || '',
+                              isOnline: profile?.is_online === 1,
+                              isLoggedIn: true,
+                            });
+                          }
+                          toast.success(
+                            tr(lang, 'Ride alerts enabled!', 'بیک گراؤنڈ رائیڈ الرٹس آن ہو گئے!')
+                          );
+                        }
+                      })
+                      .catch(() => {});
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-gradient-to-b from-[#FCE694] via-[#E5B83B] to-[#C28D1A] text-[#0B0C10] text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  {tr(lang, 'Enable', 'آن کریں')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPushPromptDismissed(true)}
+                  aria-label="Dismiss"
+                  className="p-1 rounded-md text-white/55 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 

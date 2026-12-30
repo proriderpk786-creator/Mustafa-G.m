@@ -225,6 +225,123 @@ async function startServer() {
   attachWebSocketServer(httpServer);
 
   if (process.env.NODE_ENV !== 'production') {
+    const devSwScript = `
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (data.type === 'SHOW_LOCAL_NOTIFICATION' && data.title) {
+    const bookingId = data.bookingId ? String(data.bookingId) : null;
+    const isInAppCall = data.callType === 'in_app_call';
+    const baseUrl = String(data.url || '/?portal=partner');
+    const queryKey = isInAppCall ? 'incomingCall' : 'incomingRide';
+    const targetUrl =
+      bookingId && !baseUrl.includes(queryKey + '=')
+        ? baseUrl + (baseUrl.includes('?') ? '&' : '?') + queryKey + '=' + encodeURIComponent(bookingId)
+        : baseUrl;
+    const p = self.registration.showNotification(String(data.title), {
+      body: String(data.body || ''),
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+      tag: String(data.tag || ('prorider-local-' + Date.now())),
+      renotify: true,
+      silent: false,
+      requireInteraction: data.urgent !== false,
+      vibrate: [600, 220, 600, 220, 600, 220, 600],
+      data: { url: targetUrl, bookingId, callType: data.callType || 'ride_dispatch' },
+    });
+    if (event.waitUntil) event.waitUntil(p);
+  }
+});
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    const rawText = event.data && event.data.text ? event.data.text() : '';
+    payload = { title: 'PRO RIDER AI', body: rawText || 'New ride alert' };
+  }
+  const bookingId = payload.bookingId ? String(payload.bookingId) : null;
+  const isInAppCall = payload.callType === 'in_app_call';
+  const title = String(payload.title || (isInAppCall ? '📞 PRO RIDER AI · Incoming Call' : '📞 PRO RIDER AI · New Ride Call'));
+  const body = String(payload.body || 'New ride request nearby — tap to open now.');
+  const tag = String(payload.tag || (bookingId ? 'prorider-ride-' + bookingId : 'prorider-push-' + Date.now()));
+  const baseUrl = String(payload.url || '/?portal=partner');
+  const queryKey = isInAppCall ? 'incomingCall' : 'incomingRide';
+  const targetUrl =
+    bookingId && !baseUrl.includes(queryKey + '=')
+      ? baseUrl + (baseUrl.includes('?') ? '&' : '?') + queryKey + '=' + encodeURIComponent(bookingId)
+      : baseUrl;
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+      tag,
+      renotify: true,
+      silent: false,
+      requireInteraction: payload.urgent !== false || isInAppCall,
+      timestamp: Date.now(),
+      vibrate: [850, 220, 850, 220, 850],
+      data: {
+        url: targetUrl,
+        bookingId,
+        bookingMode: payload.bookingMode ? String(payload.bookingMode) : undefined,
+        callType: payload.callType || 'ride_dispatch',
+        isOfflineNotice: Boolean(payload.isOfflineNotice),
+        callAlertEnabled: payload.callAlertEnabled !== false,
+        ringDurationSec: Number(payload.ringDurationSec ?? (isInAppCall ? 20 : 10)),
+      },
+    });
+    const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of allClients) {
+      client.postMessage({
+        type: isInAppCall ? 'PR_PUSH_IN_APP_CALL' : 'PR_PUSH_RIDE',
+        payload: { ...payload, bookingId, title, body, url: targetUrl },
+      });
+    }
+  })());
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  if (event.action === 'dismiss') return;
+  const targetPath = String((event.notification && event.notification.data && event.notification.data.url) || '/?portal=partner');
+  const isInAppCall =
+    (event.notification && event.notification.data && event.notification.data.callType === 'in_app_call') ||
+    targetPath.includes('incomingCall=');
+  const fullTargetUrl = new URL(targetPath, self.location.origin).href;
+  event.waitUntil((async () => {
+    const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windowClients) {
+      if ('focus' in client) {
+        await client.focus();
+        client.postMessage({
+          type: isInAppCall ? 'PR_INCOMING_CALL_OPEN' : 'PR_NOTIFICATION_CLICKED',
+          url: targetPath,
+          bookingId: (event.notification && event.notification.data && event.notification.data.bookingId) || null,
+        });
+        return;
+      }
+    }
+    await self.clients.openWindow(fullTargetUrl);
+  })());
+});
+`;
+    app.get('/sw.js', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.send(devSwScript);
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {

@@ -724,10 +724,16 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
     }
 
     if (!apiSucceeded) {
+      const fbDispatchToken = firebaseUser
+        ? await firebaseUser.getIdToken().catch(() => undefined)
+        : undefined;
       void apiRequest('/api/push/dispatch-ride', {
         method: 'POST',
         role: 'passenger',
-        body: resolvedBooking,
+        body: {
+          ...resolvedBooking,
+          ...(fbDispatchToken ? { firebaseIdToken: fbDispatchToken } : {}),
+        },
       }).catch(() => {});
     }
 

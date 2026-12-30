@@ -3,6 +3,7 @@ import React from 'react';
 interface GoldCityscapeBackdropProps {
   mode?: 'splash' | 'signin';
   isDark?: boolean;
+  palette?: 'auto' | 'royal-blue';
 }
 
 const BirdSilhouette: React.FC<{ className?: string }> = ({ className = 'w-5 h-3' }) => (
@@ -74,9 +75,11 @@ const LuxurySedanVector: React.FC<{
 export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
   mode = 'splash',
   isDark = true,
+  palette = 'auto',
 }) => {
   const isSplash = mode === 'splash';
-  const darkPalette = isSplash || isDark;
+  const isRoyalBlue = palette === 'royal-blue';
+  const darkPalette = isSplash || isDark || isRoyalBlue;
 
   return (
     <div
@@ -87,7 +90,9 @@ export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
       <div
         className="absolute inset-0"
         style={{
-          background: isSplash
+          background: isRoyalBlue
+            ? 'linear-gradient(180deg, #05183A 0%, #0B2D65 36%, #184C92 68%, #28568E 82%, #081B3E 100%)'
+            : isSplash
             ? 'radial-gradient(110% 70% at 50% 34%, rgba(232,184,58,0.16) 0%, rgba(16,18,26,0.92) 48%, #050609 100%)'
             : darkPalette
             ? 'linear-gradient(180deg, #07080D 0%, #0E1018 46%, #18140B 82%, #090A0E 100%)'
@@ -99,7 +104,9 @@ export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
       <div
         className="pr-horizon-breath absolute left-1/2 -translate-x-1/2 bottom-[14%] w-[130%] max-w-[780px] h-56 sm:h-72 rounded-full blur-3xl"
         style={{
-          background: isSplash
+          background: isRoyalBlue
+            ? 'radial-gradient(ellipse at center, rgba(247,196,68,0.34) 0%, rgba(244,196,48,0.12) 52%, transparent 78%)'
+            : isSplash
             ? 'radial-gradient(ellipse at center, rgba(244,196,48,0.24) 0%, rgba(212,160,23,0.08) 52%, transparent 78%)'
             : darkPalette
             ? 'radial-gradient(ellipse at center, rgba(244,196,48,0.16) 0%, rgba(212,160,23,0.04) 55%, transparent 78%)'
@@ -122,7 +129,9 @@ export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
       {/* Subtle Gliding Birds Across the Skyline Sky */}
       <div
         className={`absolute inset-x-0 top-[9%] sm:top-[11%] h-28 overflow-hidden ${
-          isSplash
+          isRoyalBlue
+            ? 'text-[#F8DC88]/65'
+            : isSplash
             ? 'text-[#F5D372]/75'
             : darkPalette
             ? 'text-[#E9C15A]/45'
@@ -149,7 +158,7 @@ export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
       {/* Architectural City Skyline + Expressway Stage */}
       <div
         className={`absolute inset-x-0 bottom-0 ${
-          isSplash ? 'h-[42%] sm:h-[45%] opacity-100' : darkPalette ? 'h-[36%] opacity-55' : 'h-[34%] opacity-42'
+          isSplash ? 'h-[42%] sm:h-[45%] opacity-100' : isRoyalBlue ? 'h-[38%] opacity-78' : darkPalette ? 'h-[36%] opacity-55' : 'h-[34%] opacity-42'
         }`}
       >
         {/* Distant Skyline Silhouette */}
@@ -160,16 +169,16 @@ export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
         >
           <defs>
             <linearGradient id="pr-sky-far" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={darkPalette ? '#1E2331' : '#DFD3BA'} stopOpacity="0.95" />
-              <stop offset="100%" stopColor={darkPalette ? '#0C0E14' : '#CBB993'} stopOpacity="0.98" />
+              <stop offset="0%" stopColor={isRoyalBlue ? '#153A74' : darkPalette ? '#1E2331' : '#DFD3BA'} stopOpacity="0.95" />
+              <stop offset="100%" stopColor={isRoyalBlue ? '#091F46' : darkPalette ? '#0C0E14' : '#CBB993'} stopOpacity="0.98" />
             </linearGradient>
             <linearGradient id="pr-sky-near" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={darkPalette ? '#151822' : '#C8B48A'} />
-              <stop offset="100%" stopColor={darkPalette ? '#07080C' : '#B59B67'} />
+              <stop offset="0%" stopColor={isRoyalBlue ? '#102D5E' : darkPalette ? '#151822' : '#C8B48A'} />
+              <stop offset="100%" stopColor={isRoyalBlue ? '#061635' : darkPalette ? '#07080C' : '#B59B67'} />
             </linearGradient>
             <linearGradient id="pr-gold-rim" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#F4C430" stopOpacity="0" />
-              <stop offset="50%" stopColor="#F7DC88" stopOpacity={darkPalette ? '0.62' : '0.45'} />
+              <stop offset="50%" stopColor="#F7DC88" stopOpacity={darkPalette ? '0.72' : '0.45'} />
               <stop offset="100%" stopColor="#F4C430" stopOpacity="0" />
             </linearGradient>
           </defs>
@@ -220,8 +229,10 @@ export const GoldCityscapeBackdrop: React.FC<GoldCityscapeBackdropProps> = ({
         <div
           className="absolute inset-x-0 bottom-0 h-[66px] sm:h-[76px] border-t"
           style={{
-            borderColor: darkPalette ? 'rgba(244,196,48,0.28)' : 'rgba(184,134,11,0.25)',
-            background: darkPalette
+            borderColor: isRoyalBlue ? 'rgba(244,196,48,0.40)' : darkPalette ? 'rgba(244,196,48,0.28)' : 'rgba(184,134,11,0.25)',
+            background: isRoyalBlue
+              ? 'linear-gradient(180deg, #09204A 0%, #05122C 100%)'
+              : darkPalette
               ? 'linear-gradient(180deg, #0D1017 0%, #07080B 100%)'
               : 'linear-gradient(180deg, #DCCB9F 0%, #CEB986 100%)',
           }}

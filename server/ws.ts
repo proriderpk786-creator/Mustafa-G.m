@@ -680,7 +680,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
               .get(client.userId) as
               | { verification_status: string; is_online: number; vehicle_category_id: string | null; vehicle_name: string | null }
               | undefined;
-            if (partner && partner.verification_status === 'approved') {
+            if (partner && !['rejected', 'suspended'].includes(String(partner.verification_status || '').toLowerCase())) {
               db.prepare(
                 'UPDATE partner_profiles SET current_lat = ?, current_lng = ?, last_location_at = datetime(\'now\') WHERE user_id = ?'
               ).run(lat, lng, client.userId);

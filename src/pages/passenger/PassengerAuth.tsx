@@ -86,6 +86,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
   const [emailVerificationPending, setEmailVerificationPending] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [loadingAction, setLoadingAction] = useState<'google' | 'email' | 'otp' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
@@ -115,6 +116,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       setWhatsapp(otpPhone.trim());
     }
     setLoading(true);
+    setLoadingAction('otp');
     try {
       const confirmation = await sendFirebasePhoneOtp(otpPhone.trim(), 'pr-passenger-recaptcha');
       setPhoneConfirmation(confirmation);
@@ -132,6 +134,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       setError(formatFirebaseAuthError(err, 'Phone OTP'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -150,6 +153,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       return;
     }
     setLoading(true);
+    setLoadingAction('otp');
     try {
       const effectiveWa = whatsapp.trim() || otpPhone.trim();
       const { idToken, user: fbUser } = await confirmFirebasePhoneOtp(
@@ -168,6 +172,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       setError(formatFirebaseAuthError(err, 'Phone OTP'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -268,6 +273,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     setError(null);
     setInfo(null);
     setLoading(true);
+    setLoadingAction('google');
     try {
       const { idToken, user: fbUser } = await signInWithGooglePopup('passenger', city, lang);
       await finalizeSession(idToken, fbUser);
@@ -275,6 +281,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       setError(formatFirebaseAuthError(err, 'Google'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -337,6 +344,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
     }
 
     setLoading(true);
+    setLoadingAction('email');
     try {
       if (mode === 'register') {
         try {
@@ -481,6 +489,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
       setError(formatFirebaseAuthError(err, 'Email'));
     } finally {
       setLoading(false);
+      setLoadingAction(null);
     }
   };
 
@@ -1120,6 +1129,7 @@ export const PassengerAuth: React.FC<PassengerAuthProps> = ({
         onClose={onClose}
         promptBanner={promptBanner}
         loading={loading}
+        loadingAction={loadingAction}
         error={error}
         info={info}
         onClearMessages={() => {
