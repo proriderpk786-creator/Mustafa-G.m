@@ -4601,9 +4601,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
                     const departTime = rt.pickup_first_time || rt.leave_home_time || '8:00 AM';
                     const returnTime =
                       rt.is_round_trip && rt.return_departure_time ? rt.return_departure_time : '';
-                    const driverRating = Number(rt.partner_rating || 4.9).toFixed(1);
+                    const driverRating = Number(rt.partner_rating || 2.5).toFixed(1);
                     const driverName = (
-                      rt.partner_name || tr(lang, 'Verified Captain', 'تصدیق شدہ کیپٹن')
+                      rt.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')
                     ).trim();
                     const driverInitials =
                       driverName
@@ -5558,9 +5558,9 @@ export const PassengerHomeScreen: React.FC<PassengerHomeScreenProps> = ({
             const totalS = Math.max(4, Number(rt.total_seats || seatsGrid.length || 4));
             const ladiesOpen = seatsGrid.some((s) => s.status === 'available' && s.gender === 'ladies') || Boolean(rt.vehicle_amenities?.ladies_friendly);
             const departTime = rt.pickup_first_time || rt.leave_home_time || '8:00 AM';
-            const driverRating = Number(rt.partner_rating || 4.9).toFixed(1);
+            const driverRating = Number(rt.partner_rating || 2.5).toFixed(1);
             const driverName = (
-              rt.partner_name || tr(lang, 'Verified Captain', 'تصدیق شدہ کیپٹن')
+              rt.partner_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')
             ).trim();
             const driverInitials =
               driverName

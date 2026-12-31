@@ -13,7 +13,6 @@ import {
   Cigarette,
   CigaretteOff,
   Clock,
-  CreditCard,
   ExternalLink,
   Headphones,
   HeartHandshake,
@@ -35,7 +34,6 @@ import {
   Star,
   Trash2,
   UserCheck,
-  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -2119,81 +2117,45 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
 
                 <div className="p-4 space-y-3">
                   <h5 className="text-xs sm:text-[13px] font-black">
-                    {tr(lang, 'Terms & Ride Guidelines', 'شرائط و ضوابط اور ہدایات')}
+                    {tr(lang, 'Key Ride Rules', 'اہم سفری اصول')}
                   </h5>
 
-                  <ul className="space-y-2.5 text-xs leading-relaxed">
+                  <ul className="space-y-2.5 text-xs leading-snug">
                     {[
                       {
                         Icon: Clock,
-                        title: tr(lang, 'Punctuality:', 'وقت کی پابندی:'),
+                        title: tr(lang, 'Time & Bag:', 'وقت اور سامان:'),
                         body: tr(
                           lang,
-                          `Arrive 5 mins before ${stopsManifest[0]?.time || 'pick-up'}. Driver can only wait 3 minutes.`,
-                          `${stopsManifest[0]?.time || 'پک اپ'} سے 5 منٹ پہلے پہنچیں۔ ڈرائیور صرف 3 منٹ انتظار کر سکتا ہے۔`
-                        ),
-                      },
-                      {
-                        Icon: Users,
-                        title: tr(lang, 'Seat Assignment:', 'مختص سیٹ:'),
-                        body: tr(
-                          lang,
-                          `Please sit in your selected seat (${selectedSeatLabels || `Seat ${openSeats[0]?.seat_number || 1}`}).`,
-                          `براہِ کرم اپنی منتخب کردہ سیٹ پر ہی تشریف رکھیں۔`
-                        ),
-                      },
-                      {
-                        Icon: Luggage,
-                        title: tr(lang, 'Luggage & Space:', 'سامان اور جگہ:'),
-                        body: tr(
-                          lang,
-                          '1 small bag in trunk. No bulky items allowed.',
-                          'ڈگی میں 1 چھوٹا بیگ رکھنے کی اجازت ہے۔ بھاری سامان منع ہے۔'
-                        ),
-                      },
-                      {
-                        Icon: CigaretteOff,
-                        title: tr(lang, 'Co-passenger Etiquette:', 'ہم سفر آداب:'),
-                        body: tr(
-                          lang,
-                          'Keep AC comfortable, no smoking, and respect all co-passengers.',
-                          'سگریٹ نوشی منع ہے اور تمام مسافروں کا احترام لازمی ہے۔'
-                        ),
-                      },
-                      {
-                        Icon: XCircle,
-                        title: tr(lang, 'Cancellation Policy:', 'منسوخی کی پالیسی:'),
-                        body: tr(
-                          lang,
-                          `Free cancellation up to 30 mins before ${stopsManifest[0]?.time || 'departure'}. Late cancellation fee may apply after.`,
-                          `روانگی سے 30 منٹ پہلے تک فری کینسلیشن۔ تاخیر پر کینسلیشن چارجز لاگو ہو سکتے ہیں۔`
-                        ),
-                      },
-                      {
-                        Icon: CreditCard,
-                        title: tr(lang, 'Official Payment & Schedule:', 'سرکاری ادائیگی اور شیڈول:'),
-                        body: tr(
-                          lang,
-                          `Monthly & shared fares (PKR ${totalSelectedFare.toLocaleString()}) must follow PRO RIDER AI official payment rules and schedule.`,
-                          `ماہانہ اور شیئرڈ کرایہ (PKR ${totalSelectedFare.toLocaleString()}) صرف PRO RIDER AI کے سرکاری اصولوں اور شیڈول کے مطابق ادا کریں۔`
-                        ),
-                      },
-                      {
-                        Icon: AlertTriangle,
-                        title: tr(lang, 'Direct Payment Disclaimer:', 'ڈائریکٹ لین دین پر کمپنی بری الذمہ:'),
-                        body: tr(
-                          lang,
-                          'Do NOT pay any direct advance or off-app amount to the driver without prior PRO RIDER AI Admin/Team approval. PRO RIDER AI bears ZERO responsibility for any unauthorized direct transaction.',
-                          'ایڈمن یا ٹیم کی پیشگی اجازت کے بغیر ڈرائیور سے براہِ راست ایڈوانس یا کوئی رقم کا لین دین نہ کریں۔ ایسے کسی بھی ذاتی لین دین کی ذمہ داری PRO RIDER AI پر نہیں ہوگی۔'
+                          `Arrive 5 mins before ${stopsManifest[0]?.time || 'pickup'} (3-min wait). 1 small bag allowed.`,
+                          `${stopsManifest[0]?.time || 'پک اپ'} سے 5 منٹ پہلے پہنچیں۔ صرف 1 چھوٹا بیگ ساتھ لائیں۔`
                         ),
                       },
                       {
                         Icon: HeartHandshake,
-                        title: tr(lang, 'Ladies Safety & Respect:', 'خواتین کا خصوصی تحفظ و احترام:'),
+                        title: tr(lang, 'Conduct & Ladies Care:', 'آداب اور خواتین کا احترام:'),
                         body: tr(
                           lang,
-                          'Special care, respect, and priority protection for ladies passengers are strictly mandatory on every ride. Any misconduct faces strict legal action.',
-                          'ہر سفر میں خواتین مسافروں کا خصوصی خیال، احترام اور مکمل تحفظ لازمی ہے۔ کسی بھی بدسلوکی پر سخت قانونی کارروائی کی جائے گی۔'
+                          'No smoking. Respect co-passengers with strict care for ladies.',
+                          'سگریٹ نوشی منع ہے؛ خواتین اور تمام مسافروں کا احترام لازمی ہے۔'
+                        ),
+                      },
+                      {
+                        Icon: XCircle,
+                        title: tr(lang, 'Free Cancel:', 'فری منسوخی:'),
+                        body: tr(
+                          lang,
+                          `Cancel free up to 30 mins before ${stopsManifest[0]?.time || 'departure'}.`,
+                          'روانگی سے 30 منٹ پہلے تک مفت منسوخ کر سکتے ہیں۔'
+                        ),
+                      },
+                      {
+                        Icon: AlertTriangle,
+                        title: tr(lang, 'Official Payment:', 'آفیشل ادائیگی:'),
+                        body: tr(
+                          lang,
+                          'Follow app payment rules only — do not pay unapproved direct advances.',
+                          'ادائیگی صرف ایپ کے اصولوں کے تحت کریں؛ بغیر اجازت براہِ راست ایڈوانس نہ دیں۔'
                         ),
                       },
                     ].map(({ Icon, title, body }) => (
@@ -2208,7 +2170,7 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
 
                   {/* Interactive Green Agreement Checkbox Box */}
                   <label
-                    className={`mt-2 flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
+                    className={`mt-2 flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
                       agreedTerms
                         ? isDark
                           ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-100'
@@ -2222,13 +2184,13 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
                       type="checkbox"
                       checked={agreedTerms}
                       onChange={(e) => setAgreedTerms(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 accent-[#16A34A] rounded shrink-0 cursor-pointer"
+                      className="w-4 h-4 accent-[#16A34A] rounded shrink-0 cursor-pointer"
                     />
                     <span className="text-xs font-bold leading-snug">
                       {tr(
                         lang,
-                        'I read and agree to the Ride Agreement, Community Guidelines, and Cancellation Policy.',
-                        'میں نے رائیڈ ایگریمنٹ، کمیونٹی گائیڈلائنز اور کینسلیشن پالیسی پڑھ لی ہے اور متفق ہوں۔'
+                        'I agree to the Ride Rules & Payment Terms.',
+                        'میں سفری اصولوں اور ادائیگی کی شرائط سے متفق ہوں۔'
                       )}
                     </span>
                   </label>
@@ -2301,8 +2263,8 @@ export const DriverRouteDetailModal: React.FC<DriverRouteDetailModalProps> = ({
             <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
               {tr(
                 lang,
-                'Direct driver calls stay disabled before booking so no off-app deals occur. Your ticket is with our Admin Dispatch Panel. Once you book & confirm a seat/ride, full In-App Call, Chat, Voice Notes & official schedule payment protection open inside My Rides.',
-                'مسافروں کی حفاظت اور ایپ سے باہر ڈیل روکنے کے لیے بکنگ سے پہلے براہِ راست کال بند ہے اور آپ کا ٹکٹ ایڈمن پینل کو بھیج دیا گیا ہے۔ بکنگ اور کنفرمیشن کے بعد My Rides میں محفوظ ان ایپ کال، چیٹ، وائس نوٹ اور آفیشل پیمنٹ شیڈول خودکار کھل جائے گا۔'
+                'Your request is with Admin Dispatch. Direct driver calls & chat unlock in My Rides right after booking confirmation.',
+                'آپ کی درخواست ایڈمن ڈیسک کو موصول ہو گئی ہے۔ بکنگ کنفرم ہوتے ہی My Rides میں کال اور چیٹ کھل جائے گی۔'
               )}
             </p>
 

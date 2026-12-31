@@ -45,6 +45,93 @@ export function getLiveGeminiClient(): GoogleGenAI {
   return _liveAiClient;
 }
 
+let _audioAiClient: GoogleGenAI | null = null;
+export function getAudioGeminiClient(): GoogleGenAI {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is missing from the server environment.');
+  }
+  if (!_audioAiClient) {
+    _audioAiClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return _audioAiClient;
+}
+
+const ttsCache = new Map<string, { audioBase64: string; mimeType: string; createdAt: number }>();
+const MAX_TTS_CACHE_ENTRIES = 60;
+
+export async function synthesizeNaturalSpeech(params: {
+  text: string;
+  lang: 'en' | 'ur';
+  persona?: AiPersona | 'admin';
+}): Promise<{ audioBase64: string; mimeType: string; cached: boolean }> {
+  const cleanText = String(params.text || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (!cleanText) {
+    throw new Error('Text is required for speech synthesis.');
+  }
+  const hasUrdu = /[\u0600-\u06FF]/.test(cleanText);
+  const langCode = hasUrdu || params.lang === 'ur' ? 'ur-PK' : 'en-US';
+  const voice = 'Kore';
+  const cacheKey = `${langCode}|${voice}|${cleanText}`;
+  const existing = ttsCache.get(cacheKey);
+  if (existing) {
+    return { audioBase64: existing.audioBase64, mimeType: existing.mimeType, cached: true };
+  }
+
+  const audioAi = getAudioGeminiClient();
+  const stylePrompt =
+    langCode === 'ur-PK'
+      ? 'Warm, crisp, lively, and genuinely human Pakistani female voice speaking fluent natural Urdu at a brisk, confident conversational pace with clear articulation and friendly smile — sounds like a real human concierge, never slow, flat, or robotic.'
+      : 'Warm, crisp, lively, and genuinely human female concierge voice speaking clear natural English at a brisk, confident conversational pace with authentic Pakistani warmth and clear diction — never slow, monotone, or robotic.';
+
+  const interaction = await audioAi.interactions.create({
+    model: 'gemini-3.8-flash-lite-tts',
+    input: [
+      {
+        type: 'text',
+        text: cleanText,
+        annotations: [
+          {
+            type: 'speech_metadata',
+            style: stylePrompt,
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [
+        {
+          language: langCode,
+          voice,
+        },
+      ],
+    },
+    store: false,
+  });
+
+  const audio = interaction.output_audio;
+  if (!audio?.data) {
+    throw new Error('Speech model returned no audio output.');
+  }
+
+  const mimeType = audio.mime_type || 'audio/wav';
+  ttsCache.set(cacheKey, { audioBase64: audio.data, mimeType, createdAt: Date.now() });
+  if (ttsCache.size > MAX_TTS_CACHE_ENTRIES) {
+    const oldestKey = ttsCache.keys().next().value;
+    if (oldestKey) ttsCache.delete(oldestKey);
+  }
+  return { audioBase64: audio.data, mimeType, cached: false };
+}
+
 export type ChatDepth = 'fast' | 'general' | 'deep';
 export type AiPersona = 'passenger' | 'partner' | 'general';
 
@@ -1026,14 +1113,18 @@ const PARTNER_LIVE_TOOLS: FunctionDeclaration[] = [
   {
     name: 'open_ride_details',
     description:
-      'Visually opens the Ride Request Details modal (or active trip details) on the driver screen and returns complete structured ride details (pickup, dropoff, distance, timings, fare PKR, seats, vehicle, passenger notes) so the AI checks and reads everything out clearly.',
+      'Visually opens the Ride Request Details modal on the driver screen — works for BOTH Pick & Drop / Ride Sharing / Fuel Sharing rides inside My Trips -> Pick & Drop · Share AND Instant (Go Now) rides — and returns complete structured ride details (pickup, dropoff, distance, timings, fare PKR, seats, vehicle, service type, passenger notes) so the AI checks and reads everything out clearly.',
     behavior: Behavior.NON_BLOCKING,
     parameters: {
       type: Type.OBJECT,
       properties: {
         bookingId: {
           type: Type.STRING,
-          description: 'Optional booking ID. If omitted, selects the current incoming ride notice, top open request, or active trip.',
+          description: 'Optional booking ID. If omitted, selects the matching Pick & Drop or Instant open request.',
+        },
+        rideKind: {
+          type: Type.STRING,
+          description: 'Optional hint: "pick_and_drop" (for Pick & Drop / Ride Sharing / Fuel Sharing / Monthly rides inside My Trips), "instant" (for Go Now rides), or "any".',
         },
       },
     },
@@ -1081,27 +1172,30 @@ CRITICAL EXECUTION RULES:
 - For ANY general Q&A (driver benefits, monthly packages, earnings, registration), answer immediately from platform knowledge WITHOUT calling tools.
 - STRICT STEP-BY-STEP DRIVER ROUTE INTERVIEW (NEVER publish prematurely!): Ask the driver ONE item at a time until ALL are collected: (1) Service Type (Pick & Drop / Ride Sharing / Fuel Sharing), (2) Pickup + city, (3) Drop-off + city, (4) Morning pickup time, (5) Morning drop-off time, (6) Return pickup & drop-off times (if 2-way), (7) Travel days (Mon–Fri / Mon–Sat), (8) Package days (22/26/30), (9) Available seats, (10) Per passenger fare (PKR), (11) Additional stops (if any).
 - ONLY after ALL 11 items are answered, call schedule_driver_route with autoPublish=false and confirmedByDriver=false to show the full Route Preview, read everything back clearly, and wait for explicit driver confirmation before calling schedule_driver_route with autoPublish=true and confirmedByDriver=true.
-- When driver asks to open, check, or read out details of a ride request or a driver route ("رائیڈ کی تفصیل کھولو", "روٹ چیک کر کے بتاؤ"): IMMEDIATELY call open_ride_details or manage_driver_route(action="view_details") so the details modal opens on screen, then inspect and read out pickup, dropoff, distance, timings, seats, and fare clearly.
+- When driver asks to open, check, or read out details of a Pick & Drop / Ride Sharing / Fuel Sharing / Monthly ride inside My Rides ("پک اینڈ ڈراپ کی رائیڈ کھولو", "مائی رائیڈز میں پک اینڈ ڈراپ دکھاؤ", "رائیڈ کی تفصیل کھولو"): IMMEDIATELY call open_ride_details(rideKind="pick_and_drop") (or pass the exact bookingId from PickAndDropShareRequests / get_driver_context) so the My Trips → Pick & Drop · Share screen and details modal open visually, then inspect and read out pickup, dropoff, service type, timings, days, seats, and fare clearly.
 - Call set_driver_online_status to go online/offline, and call navigate_partner_screen immediately whenever driver asks to open any screen:
   * "ہوم / فوری رائیڈز" -> target="requests"
-  * "رائیڈز کھولو / پک اینڈ ڈراپ کھولو / شیئرنگ رائیڈز دکھاؤ / Rides" -> target="pick_and_drop"
-  * "مائی روٹ شیڈول / آج کا روٹ / میرا روٹ شیڈول / میری ٹرپس کھولو" -> target="my_route_schedule"
+  * "پک اینڈ ڈراپ کھولو / شیئرنگ رائیڈز دکھاؤ / پک اینڈ ڈراپ والا صفحہ" -> target="pick_and_drop" (opens My Trips → Pick & Drop · Share and returns the live Pick & Drop rides!)
+  * "مائی رائیڈز / مائی روٹ شیڈول / آج کا روٹ / میرا شیڈول / میری ٹرپس کھولو" -> target="my_route_schedule"
   * "ماہانہ شیڈول کھولو" -> target="monthly_schedule"
   * "بھیجی گئی ریکویسٹس کھولو" -> target="requested_rides"
   * "نیا روٹ بناؤ / روٹ پبلش کرو / میرے روٹس اور سیٹیں" -> target="routes"
   * Wallet / Vehicle / Docs / Notifications / Profile / Support -> matching target.
-- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests, active trips, or existing published routes.
+- Call get_driver_context AT MOST ONCE per turn ONLY when asked about live incoming requests, Pick & Drop rides, active trips, or existing published routes.
 - Upon receiving [LIVE_DISPATCH_ALERT] or incoming ride question, state Pickup, Drop-off, Vehicle, and PKR fare, and call accept_ride_request on "yes/accept/haan" or skip_ride_request on "skip/chhor dein".`
       : 'Speak ONLY in clean Pakistani Urdu (اردو — use معلومات / سہولیات; always say غوری ٹاؤن never گھوڑی ٹاؤن) or English across all Pakistani cities. Keep spoken replies natural, warm, and concise (1–2 sentences). NEVER say "وعلیکم السلام / Wa Alaikum Assalam" unless the user actually greeted you with Salam first.';
+
+  const naturalHumanVoiceRule =
+    'REAL HUMAN VOICE & EXPRESSIVE DELIVERY RULE: Speak like a genuinely warm, sharp, articulate real Pakistani human coordinator talking live on a clear phone call — NEVER sound robotic, flat, overly slow, sing-song, or artificial. Use a brisk, natural conversational pace, crisp pronunciation, subtle genuine warmth, and natural everyday phrasing (e.g., "جی بالکل!", "ابھی کھولتی ہوں", "Sure thing!") so the listener immediately feels they are speaking to a real, helpful person.';
 
   const liveScopeReminder =
     params.persona === 'passenger'
       ? 'FINAL HARD LOCK (PASSENGER ONLY): Stay strictly inside PRO RIDER AI passenger ride/booking/fare/safety/support topics. When asked "ڈرائیور کتنا دور ہے؟ / where is my driver?", read AssignedDriverLive from APP_LIVE_CONTEXT immediately and state exact road km, ETA minutes, vehicle, and plate. If no assigned driver or GPS is available yet, say so honestly without guessing. Never act as a driver bot, never discuss how the app is built, internal formulas, backend/cloud/AI names, or unrelated topics.'
       : params.persona === 'partner'
-      ? 'FINAL HARD LOCK (PRO PARTNER DRIVER ONLY — NEVER BOOK A PASSENGER RIDE): You are talking to the DRIVER/CAPTAIN, NOT a passenger. When asked "مسافر کتنا دور ہے؟ / کتنے منٹ / حساب کتاب", read ActiveRideRoadDistance from APP_LIVE_CONTEXT immediately and state exact road km, ETA minutes to pickup/drop-off, trip distance, fare, and Rs/km. If no active trip or pickup GPS is available, say so honestly without guessing. Never offer to book a ride as a passenger, never discuss how the app is built, internal formulas, backend/cloud/AI names, or unrelated topics.'
+      ? 'FINAL HARD LOCK (PRO PARTNER DRIVER ONLY — NEVER BOOK A PASSENGER RIDE): You are talking to the DRIVER/CAPTAIN, NOT a passenger. Always distinguish between Instant Go Now rides (Home) and Pick & Drop / Ride Sharing / Fuel Sharing rides (inside My Trips → Pick & Drop · Share, listed in PickAndDropShareRequests). When asked "مسافر کتنا دور ہے؟ / کتنے منٹ / حساب کتاب", read ActiveRideRoadDistance from APP_LIVE_CONTEXT immediately and state exact road km, ETA minutes to pickup/drop-off, trip distance, fare, and Rs/km. If no active trip or pickup GPS is available, say so honestly without guessing. Never offer to book a ride as a passenger, never discuss how the app is built, internal formulas, backend/cloud/AI names, or unrelated topics.'
       : 'FINAL HARD LOCK: Stay strictly inside PRO RIDER AI services, rides, and joining as a partner. Never discuss how the app is built, internal formulas, backend/cloud/AI names, or unrelated topics.';
 
-  const systemInstruction = `${baseSys}\n\n${agentBehavior}\n\n${FEMALE_URDU_GRAMMAR_RULE}\n\n${liveScopeReminder}`;
+  const systemInstruction = `${baseSys}\n\n${agentBehavior}\n\n${naturalHumanVoiceRule}\n\n${FEMALE_URDU_GRAMMAR_RULE}\n\n${liveScopeReminder}`;
   const toolsList =
     params.persona === 'passenger'
       ? [{ functionDeclarations: stripLiveOnlyBehavior(PASSENGER_LIVE_TOOLS) }]
@@ -1142,7 +1236,7 @@ CRITICAL EXECUTION RULES:
             ...(toolsList ? { tools: toolsList } : {}),
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: 'Aoede' },
+                prebuiltVoiceConfig: { voiceName: 'Kore' },
               },
             },
             systemInstruction,

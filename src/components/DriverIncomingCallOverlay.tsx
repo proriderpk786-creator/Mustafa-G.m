@@ -506,7 +506,7 @@ export const DriverIncomingCallOverlay: React.FC<DriverIncomingCallOverlayProps>
                 </div>
                 <span className="pr-no-recolor absolute -bottom-1 right-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#111520] border border-[#D4A017]/60 text-[#F5D266] text-[10px] font-black shadow">
                   <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-                  <span>4.9</span>
+                  <span>{Number((incomingRide as any).passenger_rating || 2.5).toFixed(1)}</span>
                 </span>
               </div>
 

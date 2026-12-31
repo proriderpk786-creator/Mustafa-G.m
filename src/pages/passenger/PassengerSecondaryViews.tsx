@@ -1937,8 +1937,8 @@ export const PassengerBookingsView: React.FC<{
                     <p className={`text-[11px] leading-snug ${isDark ? 'text-amber-200/90' : 'text-amber-950/85'}`}>
                       {tr(
                         lang,
-                        'Advance commission (100% refundable before route starts) locks inside PRO RIDER Escrow and unlocks direct Driver Phone & WhatsApp after agreement.',
-                        'ایڈوانس کمیشن (روٹ شروع ہونے سے پہلے 100% ریفنڈیبل) ایپ ایسکرو میں محفوظ رہتا ہے اور ایگریمنٹ کے بعد ڈرائیور کا نمبر کھل جاتا ہے۔'
+                        'Advance stays protected in Escrow (100% refundable if route doesn’t start). Signing unlocks Driver Phone & WhatsApp.',
+                        'ایڈوانس ایپ ایسکرو میں محفوظ رہتا ہے اور ایگریمنٹ سائن ہوتے ہی ڈرائیور کا نمبر کُھل جاتا ہے۔'
                       )}
                     </p>
                     {dbBooking.status !== 'cancelled' && dbBooking.status !== 'completed' && (
@@ -5003,7 +5003,7 @@ export const PassengerProfileView: React.FC<{
                   </span>
                   <span className="inline-flex items-center justify-center gap-1 text-base font-black mt-0.5 tabular-nums">
                     <Star className="w-3.5 h-3.5 shrink-0 fill-amber-400 text-amber-500" />
-                    <span>{(user as { rating?: number }).rating || '4.9'}</span>
+                    <span>{(user as { rating?: number }).rating || '2.5'}</span>
                   </span>
                 </div>
                 <div className="px-2">
@@ -5374,7 +5374,7 @@ export const PassengerProfileView: React.FC<{
                 </span>
                 <span className="inline-flex items-center justify-center gap-1 text-xl font-black mt-0.5 tabular-nums text-white">
                   <Star className="w-4 h-4 shrink-0 fill-[#F4C430] text-[#F4C430]" />
-                  <span>{(user as { rating?: number }).rating || '4.9'}</span>
+                  <span>{(user as { rating?: number }).rating || '2.5'}</span>
                 </span>
               </div>
               <div className="px-2">
@@ -5509,7 +5509,7 @@ export const PassengerProfileView: React.FC<{
               </span>
               <span className={`inline-flex items-center justify-center gap-1 text-xl font-black mt-0.5 tabular-nums ${useMidnightBanner ? 'text-white' : ''}`}>
                 <Star className={`w-4 h-4 shrink-0 ${useMidnightBanner ? 'fill-ds-gold-bright text-ds-gold-bright' : 'fill-ds-gold text-ds-gold'}`} />
-                <span>{(user as { rating?: number }).rating || '4.9'}</span>
+                <span>{(user as { rating?: number }).rating || '2.5'}</span>
               </span>
             </div>
             <div className="px-2">
@@ -6214,10 +6214,8 @@ export const PassengerProfileView: React.FC<{
                 )}
                 {activeModal === 'privacy' && (
                   <div className="space-y-2.5">
-                    <p>{tr(lang, 'At PRO RIDER AI, your personal information and privacy matter.', 'PRO RIDER AI میں آپ کی معلومات اور پرائیویسی کو اہمیت دی جاتی ہے۔')}</p>
-                    <p>{tr(lang, 'The basic information, account, booking, and essential location details you provide are used solely to deliver platform services in an organized manner.', 'آپ کی فراہم کردہ بنیادی معلومات، اکاؤنٹ، بکنگ اور ضروری لوکیشن کی تفصیلات پلیٹ فارم کی خدمات کو منظم انداز میں فراہم کرنے کے لیے استعمال ہوتی ہیں۔')}</p>
-                    <p>{tr(lang, 'We strive to connect you with verified Pro Partners and provide an easy, structured, and better travel experience from booking to journey.', 'ہماری کوشش ہے کہ آپ کو تصدیق شدہ Pro Partners کے ساتھ منسلک کیا جائے اور بکنگ سے سفر تک ایک آسان، منظم اور بہتر سفری تجربہ فراہم کیا جائے۔')}</p>
-                    <p>{tr(lang, 'We consider the confidentiality and care of user information an essential part of our service.', 'ہم صارفین کی معلومات کی رازداری اور دیکھ بھال کو اپنی سروس کا اہم حصہ سمجھتے ہیں۔')}</p>
+                    <p>{tr(lang, 'Your account, booking, and location details are used strictly to coordinate verified rides and keep your trips safe.', 'آپ کے اکاؤنٹ، بکنگ اور لوکیشن کی معلومات صرف محفوظ اور تصدیق شدہ سفر فراہم کرنے کے لیے استعمال ہوتی ہیں۔')}</p>
+                    <p>{tr(lang, 'We protect your contact privacy and never share personal data outside official ride coordination.', 'آپ کے رابطہ نمبرز اور ذاتی معلومات مکمل طور پر محفوظ رکھی جاتی ہیں۔')}</p>
                     <p className="pt-1 font-bold text-ds-gold">PRO RIDER AI — Smart Travel, Shared Journey.</p>
                   </div>
                 )}
@@ -6229,12 +6227,7 @@ export const PassengerProfileView: React.FC<{
                     <p className={`font-bold ${isDark ? 'text-white' : 'text-ds-text'}`}>
                       {tr(lang, 'One route, shared journey, lower costs.', 'ایک راستہ، مشترکہ سفر، کم اخراجات۔')}
                     </p>
-                    <p>{tr(lang, 'PRO RIDER AI is a smart mobility platform connecting people travelling on the same route.', 'PRO RIDER AI ایک اسمارٹ موبلٹی پلیٹ فارم ہے جو ایک ہی راستے پر سفر کرنے والے لوگوں کو آپس میں جوڑتا ہے۔')}</p>
-                    <p>{tr(lang, 'Our goal is to enable multiple passengers to travel in a single vehicle—reducing individual travel expenses, saving fuel, and helping reduce traffic congestion on the roads.', 'ہمارا مقصد ایک ہی گاڑی میں متعدد مسافروں کو سفر کی سہولت فراہم کرنا ہے تاکہ انفرادی سفری اخراجات کم ہوں، ایندھن کی بچت ہو اور سڑکوں پر گاڑیوں کا رش کم کرنے میں مدد ملے۔')}</p>
-                    <p>{tr(lang, 'We connect passengers with verified Pro Partners operating under agreement and provide an organized system for booking, communication, and shared travel through modern technology.', 'ہم مسافروں کو معاہدے کے تحت کام کرنے والے تصدیق شدہ Pro Partners کے ساتھ منسلک کرتے ہیں اور جدید ٹیکنالوجی کے ذریعے بکنگ، رابطے اور مشترکہ سفر کا ایک منظم نظام فراہم کرتے ہیں۔')}</p>
-                    <p className="font-semibold text-ds-gold">
-                      {tr(lang, 'Our Vision: Better travel, lower costs, and a connected commuting community.', 'ہمارا وژن: بہتر سفر، کم اخراجات اور ایک مربوط سفری کمیونٹی۔')}
-                    </p>
+                    <p>{tr(lang, 'PRO RIDER AI connects daily commuters with verified Pro Partners on shared routes to make travel safer, affordable, and stress-free.', 'PRO RIDER AI روزانہ سفر کرنے والوں کو تصدیق شدہ کیپٹنز سے جوڑتا ہے تاکہ سفر محفوظ، آسان اور سستا ہو سکے۔')}</p>
                     <p className="pt-1 font-bold text-ds-gold">PRO RIDER AI — Smart Travel, Shared Journey.</p>
                   </div>
                 )}

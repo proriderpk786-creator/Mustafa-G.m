@@ -1071,6 +1071,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [partnerDocsLoadingId, setPartnerDocsLoadingId] = useState<string | null>(null);
   const [loadedPartnerDocsIds, setLoadedPartnerDocsIds] = useState<Record<string, boolean>>({});
   const [savingAutoVerifyDocs, setSavingAutoVerifyDocs] = useState(false);
+  const [verifyingPartnerId, setVerifyingPartnerId] = useState<string | null>(null);
   const [savingStrictVerifyDocs, setSavingStrictVerifyDocs] = useState(false);
   const [savingCharCertToggle, setSavingCharCertToggle] = useState(false);
   const toast = useToast();
@@ -2637,7 +2638,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     cloudUid?: string,
     partnerEmail?: string
   ) => {
-    const notes = partnerNotes[partnerId] || '';
+    const defaultNote =
+      status === 'approved'
+        ? 'Verified by Super Admin'
+        : status === 'under_review'
+        ? 'Unverified by Super Admin'
+        : '';
+    const notes = (partnerNotes[partnerId] ?? '').trim() || defaultNote;
+    setVerifyingPartnerId(partnerId);
     try {
       await runAdminApi(() =>
         apiRequest(`/api/admin/partners/${partnerId}/review`, {
@@ -2652,6 +2660,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       );
     } catch (err) {
       if (!isNotFoundOrOfflineError(err)) {
+        setVerifyingPartnerId(null);
         toast.error(err instanceof Error ? err.message : tr(lang, 'Review failed.', 'تصدیق محفوظ نہ ہو سکی۔'));
         return;
       }
@@ -2729,6 +2738,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         )
       );
     }
+    setVerifyingPartnerId(null);
     await loadAll();
   };
 
@@ -4631,14 +4641,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             ['under_review', 'documents_pending', 'incomplete'].includes(p.verification_status);
 
           const queryNorm = partnerSearchQuery.trim().toLowerCase();
-          const filteredPartners = partners.filter((p) => {
-            if (partnerFilter === 'pending' && !isPartnerPending(p)) return false;
-            if (partnerFilter === 'approved' && p.verification_status !== 'approved') return false;
-            if (partnerFilter === 'other' && !['rejected', 'suspended'].includes(p.verification_status)) return false;
-            if (!queryNorm) return true;
-            const hay = `${p.full_name || ''} ${p.phone || ''} ${p.vehicle_number || ''} ${p.vehicle_name || ''} ${p.operating_city || ''} ${p.email || ''} ${p.user_id || ''}`.toLowerCase();
-            return hay.includes(queryNorm);
-          });
+          const getPartnerIds = (p: any) =>
+            [p.user_id, p.id, p.cloud_uid]
+              .map((v) => String(v || '').trim().toLowerCase())
+              .filter(Boolean);
+          const getPartnerSearchRank = (p: any): number => {
+            if (!queryNorm) return 99;
+            const ids = getPartnerIds(p);
+            if (ids.some((id) => id === queryNorm)) return 0;
+            if (ids.some((id) => id.startsWith(queryNorm))) return 1;
+            if (ids.some((id) => id.includes(queryNorm))) return 2;
+            const phone = String(p.phone || '').toLowerCase();
+            const plate = String(p.vehicle_number || '').toLowerCase();
+            const name = String(p.full_name || '').toLowerCase();
+            if (phone.includes(queryNorm) || plate.includes(queryNorm)) return 3;
+            if (name.startsWith(queryNorm)) return 4;
+            return 5;
+          };
+          const filteredPartners = partners
+            .filter((p) => {
+              const idMatch = queryNorm ? getPartnerIds(p).some((id) => id.includes(queryNorm)) : false;
+              if (!idMatch) {
+                if (partnerFilter === 'pending' && !isPartnerPending(p)) return false;
+                if (partnerFilter === 'approved' && p.verification_status !== 'approved') return false;
+                if (partnerFilter === 'other' && !['rejected', 'suspended'].includes(p.verification_status)) return false;
+              }
+              if (!queryNorm) return true;
+              const hay = `${p.user_id || ''} ${p.id || ''} ${p.cloud_uid || ''} ${p.full_name || ''} ${p.phone || ''} ${p.vehicle_number || ''} ${p.vehicle_name || ''} ${p.operating_city || ''} ${p.email || ''}`.toLowerCase();
+              return hay.includes(queryNorm);
+            })
+            .sort((a, b) => (queryNorm ? getPartnerSearchRank(a) - getPartnerSearchRank(b) : 0));
 
           return (
             <div className="space-y-5">
@@ -4741,62 +4773,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 );
               })()}
 
-              {/* Super Admin Auto-Verification ON/OFF Control */}
-              {(() => {
-                const autoVerifyOn =
-                  settings.auto_verify_complete_partner_docs !== undefined
-                    ? settings.auto_verify_complete_partner_docs !== '0'
-                    : currentUiControls.autoVerifyCompletePartnerDocs !== false;
-                return (
-                  <div
-                    className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs ${
-                      autoVerifyOn
-                        ? 'border-emerald-300 bg-emerald-50/75'
-                        : 'border-amber-300 bg-amber-50/75'
-                    }`}
-                  >
-                    <div className="space-y-0.5 max-w-2xl">
-                      <div className="flex items-center gap-2">
-                        <ShieldCheck className={`w-4 h-4 ${autoVerifyOn ? 'text-emerald-700' : 'text-amber-700'}`} />
-                        <span className="font-bold text-sm text-ds-text">
-                          {tr(
-                            lang,
-                            'Automatic Driver Document Verification',
-                            'ڈرائیور دستاویزات کی خودکار تصدیق (Auto-Verify)'
-                          )}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-ds-2xs font-mono font-bold uppercase ${
-                            autoVerifyOn ? 'bg-emerald-700 text-white' : 'bg-amber-700 text-white'
-                          }`}
-                        >
-                          {autoVerifyOn ? tr(lang, 'AUTO ON', 'خودکار آن') : tr(lang, 'MANUAL ONLY', 'دستی جانچ')}
-                        </span>
-                      </div>
-                      <p className="text-xs text-zinc-700">
-                        {autoVerifyOn
-                          ? tr(
-                              lang,
-                              'When ON: drivers who upload all required documents cleanly are auto-verified; incomplete or flagged files wait for your review.',
-                              'آن ہونے پر: جن ڈرائیورز کے تمام لازمی دستاویزات پورے اور درست ہوں وہ خود بخود ویریفائی ہو جاتے ہیں؛ ادھورے دستاویزات آپ کے ریویو میں رکتے ہیں۔'
-                            )
-                          : tr(
-                              lang,
-                              'When OFF: automatic verification is paused — every driver stays Under Review until you manually inspect & tap Approve.',
-                              'بند ہونے پر: خودکار تصدیق رکی ہوئی ہے — مکمل دستاویزات والے ڈرائیورز بھی آپ کے خود چیک کر کے Approve کرنے تک منظور نہیں ہوں گے۔'
-                            )}
-                      </p>
-                    </div>
-                    <AdminSlidingToggle
-                      checked={autoVerifyOn}
-                      disabled={savingAutoVerifyDocs}
-                      onLabel={tr(lang, 'ON', 'آن')}
-                      offLabel={tr(lang, 'OFF', 'آف')}
-                      onToggle={() => void handleToggleAutoVerifyCompleteDocs(!autoVerifyOn)}
-                    />
+              {/* Manual Admin-Only Verification Policy Banner */}
+              <div className="rounded-2xl border border-amber-300 bg-amber-50/75 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div className="space-y-0.5 max-w-2xl">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-amber-700" />
+                    <span className="font-bold text-sm text-ds-text">
+                      {tr(
+                        lang,
+                        'Admin-Only Driver Verification Lock',
+                        'صرف ایڈمن کی جانب سے ڈرائیور ویریفیکیشن'
+                      )}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-ds-2xs font-mono font-bold uppercase bg-amber-700 text-white">
+                      {tr(lang, 'MANUAL ONLY', 'صرف ایڈمن آن کرے گا')}
+                    </span>
                   </div>
-                );
-              })()}
+                  <p className="text-xs text-zinc-700">
+                    {tr(
+                      lang,
+                      'No driver receives a Verified badge automatically. Slide the Verified toggle right (ON) on any driver card below to verify, or slide left (OFF) to revoke.',
+                      'کوئی بھی ڈرائیور خود بخود ویریفائیڈ نہیں ہو گا۔ ہر ڈرائیور کارڈ پر موجود ویریفائیڈ سلائیڈ بٹن دائیں (ON) کرنے پر ہی ویریفائیڈ بیج لگے گا، اور بائیں (OFF) کرنے پر ہٹ جائے گا۔'
+                    )}
+                  </p>
+                </div>
+              </div>
 
               {/* Super Admin Police Character Certificate Requirement ON/OFF Control */}
               {(() => {
@@ -4904,8 +4905,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     type="text"
                     value={partnerSearchQuery}
                     onChange={(e) => setPartnerSearchQuery(e.target.value)}
-                    placeholder={tr(lang, 'Filter by name, phone, plate...', 'نام، فون یا نمبر پلیٹ سے تلاش کریں...')}
-                    className="px-3 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs text-ds-text w-56 focus:outline-none focus:border-ds-gold"
+                    placeholder={tr(lang, 'Search Driver ID, name, phone, plate...', 'ڈرائیور آئی ڈی، نام، فون یا نمبر پلیٹ تلاش کریں...')}
+                    className="px-3 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs text-ds-text w-64 focus:outline-none focus:border-ds-gold"
                   />
                   {partnerSearchQuery && (
                     <button
@@ -4960,6 +4961,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-display text-lg font-bold text-ds-text">{p.full_name}</span>
+                              {p.verification_status === 'approved' && (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  try {
+                                    void navigator.clipboard.writeText(String(p.user_id || ''));
+                                    toast.success(tr(lang, `Copied ID: ${p.user_id}`, `آئی ڈی کاپی ہو گئی: ${p.user_id}`));
+                                  } catch {
+                                    // ignore clipboard errors
+                                  }
+                                }}
+                                title={tr(lang, 'Click to copy Driver ID', 'ڈرائیور آئی ڈی کاپی کریں')}
+                                className="px-2 py-0.5 rounded-md bg-zinc-100 hover:bg-amber-100 border border-zinc-300 text-[11px] font-mono font-bold text-ds-text cursor-pointer"
+                              >
+                                ID: {p.user_id}
+                              </button>
                               {p.email && <span className="text-xs text-zinc-500 font-mono">({p.email})</span>}
                             </div>
                             <div className="text-xs text-zinc-600 font-mono flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -5021,11 +5040,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 setQrModalDriver({
                                   id: p.user_id,
                                   fullName: p.full_name,
+                                  fatherName: p.father_name,
+                                  phone: p.phone,
+                                  referencePhone: p.reference_phone,
+                                  email: p.email,
                                   cnicNumber: p.cnic_number,
+                                  cnicExpiry: p.cnic_expiry,
+                                  licenceNumber: p.licence_number,
+                                  licenceExpiry: p.licence_expiry,
                                   city: p.operating_city || p.city,
+                                  operatingArea: p.operating_area,
                                   vehicleCategoryId: p.vehicle_category_id,
                                   vehicleName: p.vehicle_name,
                                   vehicleNumber: p.vehicle_number,
+                                  seatingCapacity: p.seating_capacity,
+                                  fuelType: p.fuel_type,
+                                  ownerName: p.owner_name,
+                                  services: servicesList,
                                   avatarUrl: p.avatar_url || selfieDoc?.file_data_url || '',
                                   verificationStatus: p.verification_status,
                                   completedTrips: p.completed_trips_count ?? 0,
@@ -5033,10 +5064,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   ratingCount: p.rating_count ?? 0,
                                 });
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 text-xs font-bold hover:bg-zinc-800"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ds-obsidian text-ds-gold-bright border border-ds-gold/50 text-xs font-bold hover:bg-zinc-800 cursor-pointer"
                             >
                               <QrCode className="w-3.5 h-3.5" />
-                              <span>{tr(lang, 'QR Sticker', 'کیو آر اسٹیکر')}</span>
+                              <span>{tr(lang, 'Generate QR Pass', 'کیو آر کارڈ بنائیں')}</span>
                             </button>
                             {p.cloud_uid &&
                               ['under_review', 'documents_pending', 'incomplete'].includes(
@@ -5047,6 +5078,34 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   {tr(lang, 'Cloud Pending — Tap Approve', 'کلاؤڈ اپروول باقی — منظور کریں')}
                                 </span>
                               )}
+                            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-zinc-200 bg-zinc-50">
+                              <span className="text-[11px] font-bold text-zinc-700">
+                                {tr(lang, 'Verified', 'ویریفائیڈ')}
+                              </span>
+                              <AdminSlidingToggle
+                                checked={p.verification_status === 'approved'}
+                                disabled={verifyingPartnerId === p.user_id}
+                                size="sm"
+                                onLabel={tr(lang, 'ON', 'آن')}
+                                offLabel={tr(lang, 'OFF', 'آف')}
+                                title={tr(
+                                  lang,
+                                  'Slide right (ON) to verify driver, slide left (OFF) to revoke verified badge',
+                                  'ویریفائی کرنے کے لیے دائیں (ON) اور ہٹانے کے لیے بائیں (OFF) سلائیڈ کریں'
+                                )}
+                                onToggle={() => {
+                                  const nextStatus =
+                                    p.verification_status === 'approved' ? 'under_review' : 'approved';
+                                  void reviewPartner(
+                                    p.user_id,
+                                    nextStatus,
+                                    nextStatus === 'approved' && Boolean(p.pending_vehicle_review),
+                                    p.cloud_uid,
+                                    p.email
+                                  );
+                                }}
+                              />
+                            </div>
                             <span className={`px-3 py-1 rounded-lg border font-mono text-xs font-bold uppercase ${statusColor}`}>
                               {trVerificationStatus(lang, p.verification_status)}
                             </span>

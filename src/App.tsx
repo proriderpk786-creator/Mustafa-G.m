@@ -829,39 +829,85 @@ export default function App() {
   );
 }
 
-const RouteFallback: React.FC = () => (
-  <div className="pr-no-recolor min-h-[100dvh] w-full bg-[#000000] text-white flex flex-col items-center justify-between px-4 py-6 select-none overflow-hidden">
-    <div className="h-6" />
-    <div
-      className="w-full max-w-[440px] aspect-[1080/1514] flex items-center justify-center"
-      style={{
-        WebkitMaskImage:
-          'radial-gradient(ellipse 74% 72% at 50% 47%, #000000 50%, rgba(0,0,0,0.38) 74%, transparent 95%)',
-        maskImage:
-          'radial-gradient(ellipse 74% 72% at 50% 47%, #000000 50%, rgba(0,0,0,0.38) 74%, transparent 95%)',
-      }}
-    >
-      <img
-        src="/assets/aistudio/splash_obsidian_hero.webp?v=20261230v26"
-        alt="PRO RIDER"
-        className="w-full h-full object-contain pointer-events-none mix-blend-lighten brightness-[0.98] contrast-[1.24] saturate-[1.15]"
-      />
-    </div>
-    <div className="w-full max-w-[330px] flex flex-col items-center gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="w-full h-[3.5px] rounded-full bg-white/[0.06] border border-[#F4C430]/20 overflow-hidden">
-        <div
-          className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#9E6B0C] via-[#FFD54F] to-[#FFF7CC] shadow-[0_0_14px_rgba(255,213,79,0.95)] animate-pulse"
+const RouteFallback: React.FC = () => {
+  const [pct, setPct] = useState<number>(() => {
+    const start = typeof window !== 'undefined' ? Number((window as any).__PR_BOOT_START__ || 0) : 0;
+    if (start > 0) {
+      return Math.min(96, Math.max(1, Math.round(((performance.now() - start) / 2200) * 100)));
+    }
+    return 18;
+  });
+
+  useEffect(() => {
+    const start =
+      typeof window !== 'undefined' && Number((window as any).__PR_BOOT_START__ || 0) > 0
+        ? Number((window as any).__PR_BOOT_START__)
+        : performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const next = Math.min(96, Math.max(1, Math.round(((now - start) / 2200) * 100)));
+      setPct(next);
+      if (next < 96) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  return (
+    <div className="pr-no-recolor min-h-[100dvh] w-full bg-[#000000] text-white flex flex-col items-center justify-between px-5 pt-11 pb-[max(1.5rem,env(safe-area-inset-bottom))] select-none overflow-hidden">
+      <div className="h-5" />
+      <div
+        className="w-[205px] sm:w-[235px] aspect-square flex items-center justify-center"
+        style={{
+          WebkitMaskImage:
+            'radial-gradient(circle at 50% 50%, #000000 54%, rgba(0,0,0,0.35) 74%, transparent 94%)',
+          maskImage:
+            'radial-gradient(circle at 50% 50%, #000000 54%, rgba(0,0,0,0.35) 74%, transparent 94%)',
+        }}
+      >
+        <img
+          src="/assets/aistudio/splash_pr_medallion.webp?v=20261231v30"
+          alt="PRO RIDER"
+          className="w-full h-full object-contain pointer-events-none mix-blend-lighten brightness-[1.02] contrast-[1.18] saturate-[1.12]"
         />
       </div>
-      <span className="text-[10.5px] font-bold tracking-[0.16em] uppercase text-[#E5B83B]">
-        INITIALIZING GOLDEN RIDE...
-      </span>
-      <span className="text-[11px] tracking-[0.08em] text-[#D8B14A]/45">
-        © 2026 PRO RIDER
-      </span>
+      <div className="w-full max-w-[340px] flex flex-col items-center gap-4">
+        <div className="text-center space-y-2">
+          <div
+            dir="ltr"
+            className="font-display text-[30px] sm:text-[34px] font-black tracking-[0.12em] uppercase leading-none"
+          >
+            <span className="text-[#F4C430] [text-shadow:0_0_14px_rgba(255,213,79,0.55)]">PRO</span>{' '}
+            <span className="text-white [text-shadow:0_0_14px_rgba(255,255,255,0.62)]">RIDER</span>
+          </div>
+          <div className="mx-auto w-14 h-[1px] bg-gradient-to-r from-transparent via-white/65 to-transparent" />
+          <div className="text-[11px] font-semibold tracking-[0.2em] uppercase text-white [text-shadow:0_0_10px_rgba(255,255,255,0.55)]">
+            YOUR JOURNEY. OUR COMMITMENT.
+          </div>
+        </div>
+        <div className="w-full space-y-2.5">
+          <div className="w-full h-[3.5px] rounded-full bg-white/[0.06] border border-[#F4C430]/20 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#9E6B0C] via-[#FFD54F] to-[#FFF7CC] shadow-[0_0_14px_rgba(255,213,79,0.95)]"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-[10.5px] font-bold tracking-[0.16em] uppercase text-white [text-shadow:0_0_10px_rgba(255,255,255,0.5)]">
+            <span>INITIALIZING GOLDEN RIDE...</span>
+            <span className="font-mono tabular-nums font-extrabold">{pct}%</span>
+          </div>
+        </div>
+        <span className="text-[11px] tracking-[0.08em] text-white/90 [text-shadow:0_0_8px_rgba(255,255,255,0.4)]">
+          © 2026 PRO RIDER
+        </span>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 const FirebaseProviderOrChildren: React.FC<{
   lang: Language;

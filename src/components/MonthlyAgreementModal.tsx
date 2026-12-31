@@ -416,21 +416,21 @@ export const MonthlyAgreementModal: React.FC<MonthlyAgreementModalProps> = ({
         >
           <div className="flex items-center gap-2 font-extrabold text-emerald-700 dark:text-emerald-300">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>{tr(lang, '100% Refundable Protection & Agreement', '100% ریفنڈیبل ضمانت اور ڈیجیٹل معاہدہ')}</span>
+            <span>{tr(lang, '100% Refundable Escrow & Safety', '100% ریفنڈیبل ضمانت اور معاہدہ')}</span>
           </div>
           <ul className="space-y-1.5 list-disc ps-4">
             <li>
               {tr(
                 lang,
-                'Your advance platform commission stays protected inside PRO RIDER Escrow. If the route does not start or either party/company cannot continue before route starts, 100% is refunded automatically to your wallet.',
-                'آپ کا ایڈوانس کمیشن PRO RIDER ایسکرو میں محفوظ رہے گا۔ اگر روٹ شروع نہ ہو سکے یا کمپنی/ڈرائیور کے ساتھ معاہدہ روٹ شروع ہونے سے پہلے منسوخ ہو جائے تو 100% رقم فوری واپس (Refund) ہو جائے گی۔'
+                'Advance stays safe in Escrow — 100% refunded automatically if the route does not start.',
+                'ایڈوانس ایپ ایسکرو میں محفوظ ہے — روٹ شروع نہ ہونے پر 100% رقم واپس ملے گی۔'
               )}
             </li>
             <li>
               {tr(
                 lang,
-                'Direct Phone & WhatsApp numbers remain strictly locked until both Digital Agreements and the Commission Wallet lock are verified.',
-                'براہِ راست فون اور واٹس ایپ نمبر صرف دونوں طرف سے ایگریمنٹ سائن ہونے اور کمیشن والٹ مکمل ہونے پر ہی کھلتے ہیں۔'
+                'Direct Phone & WhatsApp unlock once both sides sign & verify.',
+                'دونوں طرف سے معاہدہ مکمل ہوتے ہی فون اور واٹس ایپ نمبر کُھل جائیں گے۔'
               )}
             </li>
           </ul>
@@ -444,8 +444,8 @@ export const MonthlyAgreementModal: React.FC<MonthlyAgreementModalProps> = ({
             <span>
               {tr(
                 lang,
-                'I accept the PRO RIDER Digital Agreement & Commission Escrow policy.',
-                'میں PRO RIDER ڈیجیٹل ایگریمنٹ اور 100% ریفنڈیبل کمیشن پالیسی تسلیم کرتا/کرتی ہوں۔'
+                'I accept the Monthly Agreement & Escrow policy.',
+                'میں منتھلی معاہدہ اور ریفنڈ پالیسی تسلیم کرتا ہوں۔'
               )}
             </span>
           </label>

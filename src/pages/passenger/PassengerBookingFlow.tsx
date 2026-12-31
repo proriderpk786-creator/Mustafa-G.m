@@ -3702,13 +3702,18 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       </div>
                       <h3 className="font-display font-extrabold text-ds-sm sm:text-ds-base truncate">
                         {qrDriverBio.full_name}
+                        {qrDriverBio.father_name ? (
+                          <span className="text-ds-xs font-medium text-ds-text-muted"> · S/O {qrDriverBio.father_name}</span>
+                        ) : null}
                       </h3>
                       <p className="text-ds-xs font-mono truncate text-ds-text-muted">
                         {tr(lang, 'CNIC:', 'شناختی کارڈ:')} {qrDriverBio.cnic_number || tr(lang, 'Verified on File', 'تصدیق شدہ')}
+                        {qrDriverBio.licence_number ? ` · ${tr(lang, 'Lic:', 'لائسنس:')} ${qrDriverBio.licence_number}` : ''}
                       </p>
                       <p className="text-ds-xs font-bold text-ds-gold-deep dark:text-ds-gold-bright truncate">
                         {qrDriverBio.vehicle_name || getFleetCategoryShortLabel(qrDriverBio.vehicle_category_id, qrDriverBio.vehicle_name, lang)}
                         {qrDriverBio.vehicle_number ? ` · ${qrDriverBio.vehicle_number}` : ''}
+                        {qrDriverBio.seating_capacity ? ` · ${qrDriverBio.seating_capacity} ${tr(lang, 'Seats', 'سیٹیں')}` : ''}
                         {qrDriverBio.city ? ` · ${qrDriverBio.city}` : ''}
                       </p>
                     </div>
@@ -5025,7 +5030,7 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                   </button>
                 </div>
 
-                {/* Concise Per-Vehicle Pick & Drop Minimum Lock Notice (No Duplicate Buttons) */}
+                {/* Concise Per-Vehicle Pick & Drop Minimum Lock Notice */}
                 {isPickAndDropMinLocked && (
                   <div className="pr-no-recolor rounded-xl border border-[#E5C158] bg-[#FFFBEB] px-3 py-2 text-[#4A3205]">
                     <div className="flex items-start gap-2 text-[11px] font-bold leading-snug">
@@ -5033,8 +5038,8 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                       <span>
                         {tr(
                           lang,
-                          `Pick & Drop minimum fare for ${selectedVehicle ? getFleetCategoryShortLabel(selectedVehicle.name) : 'this car'} is locked at Rs. ${selectedVehicleMinFloorPkr.toLocaleString()}/month (increases automatically with distance). Select Ride Sharing or Fuel Sharing above for lower fares.`,
-                          `${selectedVehicle ? getFleetCategoryShortLabel(selectedVehicle.name) : 'اس گاڑی'} کے لیے پک اینڈ ڈراپ کا کم از کم ماہانہ کرایہ Rs. ${selectedVehicleMinFloorPkr.toLocaleString()} پر لاک ہے (زیادہ کلومیٹر پر کرایہ خودکار بڑھ جائے گا)۔ کم کرایہ کے لیے اوپر رائیڈ شیئرنگ یا فیول شیئرنگ منتخب کریں۔`
+                          `Pick & Drop starts at Rs. ${selectedVehicleMinFloorPkr.toLocaleString()}/month. Select Ride or Fuel Sharing above for lower fares.`,
+                          `پک اینڈ ڈراپ کم از کم Rs. ${selectedVehicleMinFloorPkr.toLocaleString()}/ماہ ہے۔ کم کرایہ کے لیے اوپر رائیڈ یا فیول شیئرنگ چُنیں۔`
                         )}
                       </span>
                     </div>
@@ -5042,17 +5047,17 @@ export const PassengerBookingFlow: React.FC<PassengerBookingFlowProps> = ({
                 )}
 
                 {bookingMode === 'schedule' && (
-                  <div className="pr-no-recolor rounded-xl border border-[#EEDFA8] bg-[#FDF7E2] px-3 py-2 text-[11px] font-medium leading-relaxed text-[#3F3A26]">
+                  <div className="pr-no-recolor rounded-xl border border-[#EEDFA8] bg-[#FDF7E2] px-3 py-2 text-[11px] font-medium leading-snug text-[#3F3A26]">
                     {selectedRouteSeatContext
                       ? tr(
                           lang,
-                          `Request sent directly to Captain ${selectedRouteSeatContext.partnerName} (RED alert card). When Captain accepts, Admin Panel verifies & confirms both phone numbers.`,
-                          `آپ کی درخواست سیدھی کیپٹن ${selectedRouteSeatContext.partnerName} کو (ریڈ الرٹ کارڈ) جائے گی۔ کیپٹن کے قبول کرتے ہی ایڈمن پینل دونوں نمبرز کی تصدیق کرے گا۔`
+                          `Sent directly to Captain ${selectedRouteSeatContext.partnerName}. Admin verifies contact numbers upon acceptance.`,
+                          `درخواست کیپٹن ${selectedRouteSeatContext.partnerName} کو بھیجی جائے گی۔ قبول کرتے ہی نمبر تصدیق ہوں گے۔`
                         )
                       : tr(
                           lang,
-                          'Stays active in My Rides for 60h. Accepting Captains appear directly in My Rides for 2-click confirmation.',
-                          'یہ درخواست 60 گھنٹے تک مائی رائیڈز میں فعال رہے گی۔ قبول کرنے والے کیپٹن کو مائی رائیڈز سے فوری کنفرم کریں۔'
+                          'Active in My Rides for 60h — confirm any accepting Captain in 2 taps.',
+                          'مائی رائیڈز میں 60 گھنٹے فعال — کیپٹن کے قبول کرتے ہی آسانی سے کنفرم کریں۔'
                         )}
                   </div>
                 )}

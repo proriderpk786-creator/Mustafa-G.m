@@ -66,16 +66,38 @@ const TIER_METADATA: Record<
   },
 };
 
+export const DRIVER_STARTING_RATING = 2.5;
+export const DRIVER_RATING_PRIOR_WEIGHT = 8;
+
+export function computeOrganicDriverRating(
+  ratingCount?: number | null,
+  ratingSum?: number | null
+): number {
+  const count = Math.max(0, Number(ratingCount) || 0);
+  const sum = Math.max(0, Number(ratingSum) || 0);
+  if (count === 0) return DRIVER_STARTING_RATING;
+  const raw =
+    (DRIVER_STARTING_RATING * DRIVER_RATING_PRIOR_WEIGHT + sum) /
+    (DRIVER_RATING_PRIOR_WEIGHT + count);
+  const clamped = Math.max(1.0, Math.min(5.0, raw));
+  return Math.round(clamped * 10) / 10;
+}
+
+export function resolveDisplayDriverRating(avgRating?: number | null): number {
+  const num = Number(avgRating);
+  if (Number.isFinite(num) && num > 0) {
+    return Math.round(Math.max(1.0, Math.min(5.0, num)) * 10) / 10;
+  }
+  return DRIVER_STARTING_RATING;
+}
+
 export function computeCaptainTierClient(
   completedTrips?: number | null,
   avgRating?: number | null,
   precomputed?: CaptainTierInfo | null
 ): ResolvedCaptainTier {
   const trips = Math.max(0, Number(completedTrips) || 0);
-  const rating =
-    avgRating !== null && avgRating !== undefined && Number.isFinite(Number(avgRating))
-      ? Number(avgRating)
-      : 0;
+  const rating = resolveDisplayDriverRating(avgRating);
 
   let tier: CaptainTierId;
   let priorityRank: 1 | 2 | 3 | 4;
@@ -87,7 +109,7 @@ export function computeCaptainTierClient(
     progressPct = precomputed.progressPct;
   } else {
     const tripScore = Math.min(60, trips * 1.2);
-    const ratingScore = rating > 0 ? Math.max(0, Math.min(40, ((rating - 2.5) / 2.5) * 40)) : 0;
+    const ratingScore = Math.max(0, Math.min(40, ((rating - DRIVER_STARTING_RATING) / 2.5) * 40));
     progressPct = Math.max(8, Math.min(100, Math.round(tripScore + ratingScore)));
     if (progressPct >= 85) {
       tier = 'platinum';

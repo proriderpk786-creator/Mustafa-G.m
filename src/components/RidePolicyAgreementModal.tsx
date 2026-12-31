@@ -48,57 +48,31 @@ export const RidePolicyAgreementModal: React.FC<RidePolicyAgreementModalProps> =
         {
           Icon: Banknote,
           accent: 'amber' as const,
-          heading: tr(
-            lang,
-            'Monthly Payment Schedule & No Unauthorized Advance',
-            'ماہانہ ادائیگی کا اصول — ایڈوانس لینا منع ہے'
-          ),
+          heading: tr(lang, 'No Off-App Advance or Deals', 'آف ایپ ڈیل اور ایڈوانس منع ہے'),
           body: tr(
             lang,
-            'For Monthly Pick & Drop, Ride Sharing, and Fuel Sharing, you must NOT collect advance payment directly from the passenger—unless the passenger voluntarily requests it AND prior approval is obtained from PRO RIDER AI Admin / Team under official platform rules.',
-            'ماہانہ پک اینڈ ڈراپ، رائیڈ شیئرنگ یا فیول شیئرنگ میں آپ مسافر سے براہِ راست ایڈوانس ادائیگی نہیں لیں گے—بصورتِ دیگر صرف اسی صورت میں جب مسافر خود چاہے اور پرو رائیڈر ایڈمن / ٹیم کی پیشگی اجازت اور آفیشل اصولوں کے تحت ہو۔'
-          ),
-        },
-        {
-          Icon: AlertTriangle,
-          accent: 'rose' as const,
-          heading: tr(
-            lang,
-            'Strict Prohibition on Direct / Off-App Deals (Penalty Applies)',
-            'ڈائریکٹ لین دین اور آف ایپ ڈیل پر جرمانہ (پینلٹی)'
-          ),
-          body: tr(
-            lang,
-            'Collecting direct cash payments or making side deals with passengers outside PRO RIDER AI violates platform policy and may result in a financial penalty and account suspension.',
-            'مسافر سے براہِ راست پیسے لینے یا پرو رائیڈر ایپ سے باہر کوئی بھی ڈیل کرنے کی صورت میں آپ پر مالی جرمانہ (پینلٹی) عائد کیا جا سکتا ہے اور اکاؤنٹ معطل کیا جا سکتا ہے۔'
+            'Collect payments strictly by app rules—never take direct cash advances without Admin approval.',
+            'ایڈمن کی اجازت کے بغیر مسافر سے براہِ راست ایڈوانس یا آف ایپ رقم لینا منع ہے۔'
           ),
         },
         {
           Icon: UserCheck,
           accent: 'emerald' as const,
-          heading: tr(
-            lang,
-            'Special Care & Protection for Ladies Passengers',
-            'خواتین مسافروں کی خصوصی حفاظت اور احترام'
-          ),
+          heading: tr(lang, 'Ladies & Passenger Safety', 'خواتین اور مسافروں کا تحفظ'),
           body: tr(
             lang,
-            'Whenever a lady/female passenger is travelling with you, ensuring her complete safety, dignity, respectful conduct, and safe drop-off is strictly mandatory under all circumstances.',
-            'اگر خاتون (لیڈی) مسافر سفر کر رہی ہوں تو ان کا ہر صورت خصوصی خیال رکھنا، مکمل عزت و احترام اور محفوظ منزل تک پہنچانا آپ پر لازمی ہے۔'
+            'Ensure safe driving, respectful conduct, and priority care for ladies passengers.',
+            'محفوظ ڈرائیونگ، احترام اور خواتین مسافروں کا خصوصی خیال رکھنا لازمی ہے۔'
           ),
         },
         {
           Icon: Scale,
           accent: 'rose' as const,
-          heading: tr(
-            lang,
-            'Full Legal Responsibility & Zero-Tolerance Policy',
-            'مکمل قانونی ذمہ داری اور سخت کارروائی'
-          ),
+          heading: tr(lang, 'Accountability & Penalties', 'اصولوں کی پابندی اور کارروائی'),
           body: tr(
             lang,
-            'You hold full legal responsibility for every passenger in your vehicle. In case of any misconduct, harassment, or wrongdoing with any passenger, PRO RIDER AI reserves the right to initiate strict legal action.',
-            'آپ کی گاڑی میں سوار ہر مسافر کی حفاظت آپ کی مکمل ذمہ داری ہے۔ کسی بھی قسم کی گڑبڑی یا نامناسب رویے کی صورت میں آپ کے خلاف سخت قانونی کارروائی عمل میں لائی جائے گی۔'
+            'Policy violations or misconduct lead to fines, suspension, or legal action.',
+            'خلاف ورزی یا بدسلوکی پر جرمانہ، اکاؤنٹ معطلی اور قانونی کارروائی ہو گی۔'
           ),
         },
       ]
@@ -106,57 +80,31 @@ export const RidePolicyAgreementModal: React.FC<RidePolicyAgreementModalProps> =
         {
           Icon: ShieldCheck,
           accent: 'amber' as const,
-          heading: tr(
-            lang,
-            'Ride Assignment & Verification Terms',
-            'سواری تفویض کرنے اور تصدیق کی شرائط'
-          ),
+          heading: tr(lang, 'Verified Captain & App Record', 'تصدیق شدہ کیپٹن اور ریکارڈ'),
           body: tr(
             lang,
-            'Your scheduled ride (Pick & Drop, Ride Sharing, or Fuel Sharing) is matched with verified PRO RIDER AI captains and confirmed through official platform records and Admin Panel oversight.',
-            'آپ کی شیڈول رائیڈ (پک اینڈ ڈراپ، رائیڈ شیئرنگ یا فیول شیئرنگ) صرف تصدیق شدہ پرو رائیڈر کیپٹنز کو آفیشل ریکارڈ اور ایڈمن پینل کی نگرانی میں تفویض کی جائے گی۔'
+            'Your ride is assigned to a verified PRO RIDER captain under Admin supervision.',
+            'آپ کی رائیڈ ایڈمن کی نگرانی میں تصدیق شدہ کیپٹن کو دی جائے گی۔'
           ),
         },
         {
           Icon: AlertTriangle,
           accent: 'rose' as const,
-          heading: tr(
-            lang,
-            'No Responsibility for Direct Driver Transactions',
-            'ڈرائیور سے ڈائریکٹ لین دین کی ذمہ داری ایپ پر نہیں ہو گی'
-          ),
+          heading: tr(lang, 'No Unapproved Direct Advance', 'بغیر اجازت براہِ راست ایڈوانس نہ دیں'),
           body: tr(
             lang,
-            'If you make any direct or advance payment to a driver outside PRO RIDER AI without prior Admin / Team approval, the application bears ZERO responsibility for any financial loss, dispute, or refund.',
-            'اگر آپ ڈرائیور کے ساتھ براہِ راست (ڈائریکٹ) کسی بھی قسم کا مالی لین دین یا ایڈوانس ادائیگی پرو رائیڈر ایڈمن / ٹیم کی اجازت کے بغیر کرتے ہیں تو ایپلیکیشن اس کی کسی بھی قسم کی ذمہ داری نہیں لے گی۔'
-          ),
-        },
-        {
-          Icon: Banknote,
-          accent: 'amber' as const,
-          heading: tr(
-            lang,
-            'Official Monthly Payment & Attendance Schedule',
-            'ماہانہ ادائیگی اور روزانہ حاضری کا شیڈول'
-          ),
-          body: tr(
-            lang,
-            'All monthly/package payments must follow PRO RIDER AI guidelines. Confirm your daily trips inside the app so your schedule and payment history remain fully protected.',
-            'ماہانہ یا پیکیج کی تمام ادائیگیاں پرو رائیڈر کے آفیشل اصولوں کے تحت ہوں گی۔ ایپ میں روزانہ رائیڈ کنفرم کریں تاکہ آپ کا ریکارڈ محفوظ رہے۔'
+            'Pay through official rules only; PRO RIDER is not liable for unapproved direct driver deals.',
+            'ایڈمن کی اجازت کے بغیر ڈرائیور کو براہِ راست ایڈوانس کی ذمہ داری ایپ پر نہیں ہو گی۔'
           ),
         },
         {
           Icon: UserCheck,
           accent: 'emerald' as const,
-          heading: tr(
-            lang,
-            'Ladies & Family Safety Priority',
-            'خواتین اور فیملی کے لیے خصوصی حفاظتی معیار'
-          ),
+          heading: tr(lang, 'Safety & Ladies Respect', 'حفاظت اور خواتین کا احترام'),
           body: tr(
             lang,
-            'Every assigned captain is strictly bound to respect and protect ladies and all passengers. Report any safety concern or policy violation immediately to PRO RIDER AI Admin Support.',
-            'ہر کیپٹن خواتین اور تمام مسافروں کے مکمل احترام اور حفاظت کا پابند ہے۔ کسی بھی شکایت یا مسئلے کی صورت میں فوراً پرو رائیڈر ایڈمن ٹیم سے رابطہ کریں۔'
+            'Respectful conduct and ladies safety are mandatory. Report any issue straight to Admin.',
+            'ہر سفر میں خواتین اور مسافروں کا احترام لازمی ہے۔ کسی مسئلے پر فوراً ایڈمن کو اطلاع دیں۔'
           ),
         },
       ];
@@ -191,14 +139,14 @@ export const RidePolicyAgreementModal: React.FC<RidePolicyAgreementModalProps> =
               <h3 className="font-display text-sm sm:text-base font-black leading-tight truncate">
                 {titleOverride ||
                   (isDriver
-                    ? tr(lang, 'Captain Route & Safety Agreement', 'کیپٹن روٹ، ادائیگی اور حفاظتی ایگریمنٹ')
-                    : tr(lang, 'Passenger Ride & Payment Agreement', 'مسافر رائیڈ اور لین دین کا ایگریمنٹ'))}
+                    ? tr(lang, 'Captain Ride Agreement', 'کیپٹن رائیڈ ایگریمنٹ')
+                    : tr(lang, 'Booking Agreement', 'بُکنگ ایگریمنٹ'))}
               </h3>
               <p className="text-[11px] font-semibold text-ds-text-muted truncate mt-0.5">
                 {subtitleOverride ||
                   (isDriver
-                    ? tr(lang, 'Mandatory review before publishing your route live', 'روٹ پبلش کرنے سے پہلے ان اصولوں کی منظوری لازمی ہے')
-                    : tr(lang, 'Please read & accept before publishing your scheduled ride', 'شیڈول رائیڈ پبلش کرنے سے پہلے ان شرائط کی منظوری لازمی ہے'))}
+                    ? tr(lang, 'Accept to publish your route live', 'روٹ پبلش کرنے کے لیے منظوری دیں')
+                    : tr(lang, 'Please review and confirm to book', 'بُکنگ مکمل کرنے کے لیے منظوری دیں'))}
               </p>
             </div>
           </div>
@@ -243,11 +191,11 @@ export const RidePolicyAgreementModal: React.FC<RidePolicyAgreementModalProps> =
                 <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${iconBoxClass}`}>
                   <Icon className="w-4 h-4" />
                 </span>
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="text-xs sm:text-[13px] font-black leading-snug">
                     {index + 1}. {heading}
                   </div>
-                  <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                  <p className={`text-xs leading-snug ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
                     {body}
                   </p>
                 </div>
@@ -257,7 +205,7 @@ export const RidePolicyAgreementModal: React.FC<RidePolicyAgreementModalProps> =
 
           {/* Mandatory Acceptance Checkbox */}
           <label
-            className={`rounded-2xl border-2 p-3.5 flex items-start gap-3 cursor-pointer transition-colors ${
+            className={`rounded-2xl border-2 p-3.5 flex items-center gap-3 cursor-pointer transition-colors ${
               agreed
                 ? isDark
                   ? 'border-emerald-500/70 bg-emerald-950/30'
@@ -271,19 +219,19 @@ export const RidePolicyAgreementModal: React.FC<RidePolicyAgreementModalProps> =
               type="checkbox"
               checked={agreed}
               onChange={(e) => setAgreed(e.target.checked)}
-              className="mt-0.5 w-5 h-5 rounded accent-emerald-600 shrink-0 cursor-pointer"
+              className="w-5 h-5 rounded accent-emerald-600 shrink-0 cursor-pointer"
             />
-            <span className="text-xs sm:text-[13px] font-extrabold leading-relaxed">
+            <span className="text-xs sm:text-[13px] font-extrabold leading-snug">
               {isDriver
                 ? tr(
                     lang,
-                    'I have read and strictly accept all PRO RIDER AI payment rules, penalty terms, ladies safety obligations, and legal responsibility.',
-                    'میں نے پرو رائیڈر کے تمام ادائیگی اصول، جرمانہ (پینلٹی) شرائط، خواتین مسافر کی خصوصی حفاظت اور قانونی ذمہ داری پڑھ لی ہے اور مکمل طور پر قبول کرتا ہوں۔'
+                    'I agree to all payment rules, safety standards & driver responsibility.',
+                    'میں ادائیگی کے اصول، حفاظتی معیار اور مکمل ذمہ داری قبول کرتا ہوں۔'
                   )
                 : tr(
                     lang,
-                    'I have read and accept these ride terms and understand that PRO RIDER AI is not responsible for any unauthorized direct financial dealings with a driver.',
-                    'میں نے یہ تمام شرائط پڑھ کر قبول کر لی ہیں اور سمجھتا/سمجھتی ہوں کہ ڈرائیور سے براہِ راست غیر مجاز مالی لین دین کی ذمہ داری ایپلیکیشن پر نہیں ہو گی۔'
+                    'I read and agree to the ride terms & official payment policy.',
+                    'میں نے رائیڈ کی شرائط اور آفیشل ادائیگی کے اصول پڑھ لیے ہیں اور متفق ہوں۔'
                   )}
             </span>
           </label>

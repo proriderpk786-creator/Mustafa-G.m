@@ -35,7 +35,8 @@
     <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preload" as="image" href="/assets/aistudio/splash_obsidian_hero.webp?v=20261230v26" fetchpriority="high" />
+    <link rel="preload" as="image" href="/assets/aistudio/splash_pr_medallion.webp?v=20261231v30" fetchpriority="high" />
+    <link rel="preload" as="image" href="/assets/aistudio/login_ivory_hero.webp?v=20261231v30" />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -48,18 +49,49 @@
   </head>
   <body class="bg-[#000000] text-white antialiased selection:bg-[#D4A017]/25 selection:text-white">
     <div id="root">
-      <div style="min-height:100dvh;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:#000000;color:#ffffff;font-family:system-ui,-apple-system,sans-serif;padding:24px 16px 28px;box-sizing:border-box;overflow:hidden;">
-        <div style="height:24px;"></div>
-        <img src="/assets/aistudio/splash_obsidian_hero.webp?v=20261230v26" alt="PRO RIDER" style="width:min(420px,92vw);max-height:70dvh;object-fit:contain;display:block;mix-blend-mode:lighten;filter:brightness(0.98) contrast(1.24) saturate(1.15);-webkit-mask-image:radial-gradient(ellipse 74% 72% at 50% 47%,#000 50%,rgba(0,0,0,0.38) 74%,transparent 95%);mask-image:radial-gradient(ellipse 74% 72% at 50% 47%,#000 50%,rgba(0,0,0,0.38) 74%,transparent 95%);" />
-        <div style="width:min(330px,84vw);display:flex;flex-direction:column;gap:12px;align-items:center;">
-          <div style="width:100%;height:3.5px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(244,196,48,0.2);overflow:hidden;">
-            <div style="width:24%;height:100%;border-radius:999px;background:linear-gradient(90deg,#9E6B0C,#FFD54F,#FFF7CC);box-shadow:0 0 14px rgba(255,213,79,0.95);"></div>
+      <div style="min-height:100dvh;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:#000000;color:#ffffff;font-family:system-ui,-apple-system,sans-serif;padding:44px 20px 28px;box-sizing:border-box;overflow:hidden;">
+        <div style="height:20px;"></div>
+        <div style="width:min(210px,54vw);aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;-webkit-mask-image:radial-gradient(circle at 50% 50%,#000 54%,rgba(0,0,0,0.35) 74%,transparent 94%);mask-image:radial-gradient(circle at 50% 50%,#000 54%,rgba(0,0,0,0.35) 74%,transparent 94%);">
+          <img src="/assets/aistudio/splash_pr_medallion.webp?v=20261231v30" alt="PRO RIDER" style="width:100%;height:100%;object-fit:contain;display:block;mix-blend-mode:lighten;filter:brightness(1.02) contrast(1.18) saturate(1.12);" />
+        </div>
+        <div style="width:min(340px,86vw);display:flex;flex-direction:column;gap:16px;align-items:center;">
+          <div style="text-align:center;">
+            <div dir="ltr" style="font-size:30px;font-weight:900;letter-spacing:0.12em;line-height:1;">
+              <span style="color:#F4C430;text-shadow:0 0 14px rgba(255,213,79,0.55);">PRO</span>
+              <span style="color:#FFFFFF;text-shadow:0 0 14px rgba(255,255,255,0.6);"> RIDER</span>
+            </div>
+            <div style="margin:8px auto;width:56px;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.65),transparent);"></div>
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.2em;color:#FFFFFF;text-shadow:0 0 10px rgba(255,255,255,0.55);text-transform:uppercase;">YOUR JOURNEY. OUR COMMITMENT.</div>
           </div>
-          <div style="font-size:10.5px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#9E731A;">INITIALIZING GOLDEN RIDE...</div>
-          <div style="font-size:11px;letter-spacing:0.08em;color:rgba(216,177,74,0.35);">© 2026 PRO RIDER</div>
+          <div style="width:100%;display:flex;flex-direction:column;gap:10px;">
+            <div style="width:100%;height:3.5px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(244,196,48,0.2);overflow:hidden;">
+              <div id="pr-boot-bar" style="width:1%;height:100%;border-radius:999px;background:linear-gradient(90deg,#9E6B0C,#FFD54F,#FFF7CC);box-shadow:0 0 14px rgba(255,213,79,0.95);"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:700;letter-spacing:0.16em;color:#FFFFFF;text-shadow:0 0 10px rgba(255,255,255,0.5);">
+              <span>INITIALIZING GOLDEN RIDE...</span>
+              <span id="pr-boot-pct">1%</span>
+            </div>
+          </div>
+          <div style="font-size:11px;letter-spacing:0.08em;color:rgba(255,255,255,0.88);text-shadow:0 0 8px rgba(255,255,255,0.38);">© 2026 PRO RIDER</div>
         </div>
       </div>
     </div>
+    <script>
+      (function () {
+        var start = performance.now();
+        window.__PR_BOOT_START__ = start;
+        var bar = document.getElementById('pr-boot-bar');
+        var pctEl = document.getElementById('pr-boot-pct');
+        function step(now) {
+          if (!bar || !bar.isConnected) return;
+          var pct = Math.min(92, Math.max(1, Math.round(((now - start) / 2200) * 100)));
+          bar.style.width = pct + '%';
+          if (pctEl) pctEl.textContent = pct + '%';
+          if (pct < 92) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

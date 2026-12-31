@@ -27,7 +27,6 @@ import {
   Moon,
   Palette,
   Plus,
-  QrCode,
   Route,
   ScanLine,
   Settings,
@@ -53,7 +52,6 @@ import {
   DrawerSubPageContent,
   type DrawerPageId,
 } from '../../components/DrawerSubScreens';
-import { DriverQrStickerModal } from '../../components/DriverQrStickerModal';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -945,7 +943,7 @@ export const PartnerProfileView: React.FC<{
   const [handle, setHandle] = useState(profile.handle || defaultHandle);
   const [bio, setBio] = useState(
     profile.bio ||
-      `${profile.vehicle_name || 'Verified Transport Partner'} · ${profile.operating_city || user.city || 'Islamabad'}`
+      `${profile.vehicle_name || 'Pro Transport Captain'} · ${profile.operating_city || user.city || 'Islamabad'}`
   );
   const [whatsapp, setWhatsapp] = useState(/^[GER]-/i.test(user.whatsapp || '') ? '' : user.whatsapp || '');
   const [city, setCity] = useState(user.city || profile.operating_city || 'Islamabad');
@@ -974,7 +972,6 @@ export const PartnerProfileView: React.FC<{
     | 'app_settings'
     | 'my_car'
     | 'documents'
-    | 'qr_sticker'
     | 'about'
     | 'instant_booking'
     | 'ride_sharing'
@@ -991,7 +988,6 @@ export const PartnerProfileView: React.FC<{
   >('main');
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [activeDocType, setActiveDocType] = useState<PartnerDocument['doc_type'] | null>(null);
   const [activeMediaBox, setActiveMediaBox] = useState<
     { kind: 'cover' } | { kind: 'gallery'; item: ShowcaseGalleryItem } | null
@@ -1025,10 +1021,6 @@ export const PartnerProfileView: React.FC<{
 
   useInAppBackHandler(docsModalOpen, () => {
     setDocsModalOpen(false);
-  });
-
-  useInAppBackHandler(qrModalOpen, () => {
-    setQrModalOpen(false);
   });
 
   useInAppBackHandler(editingOpen, () => {
@@ -2149,23 +2141,26 @@ export const PartnerProfileView: React.FC<{
                     <span className="font-display text-lg font-extrabold leading-snug truncate">
                       {fullName || user.full_name}
                     </span>
-                    <CheckCircle2
-                      className={`w-4 h-4 shrink-0 ${
-                        isApproved ? 'text-ds-gold-bright' : 'text-zinc-400'
-                      }`}
-                    />
+                    {isApproved && (
+                      <CheckCircle2
+                        className="w-4 h-4 shrink-0 text-ds-gold-bright"
+                        aria-label={tr(lang, 'Verified by Admin', 'ایڈمن سے تصدیق شدہ')}
+                      />
+                    )}
                   </div>
                   <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-500 shrink-0">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                    {profile.avg_rating ? profile.avg_rating.toFixed(1) : '4.5'}
+                    {Number(profile.avg_rating || 2.5).toFixed(1)}
                   </span>
                 </div>
                 <div className={`text-xs truncate font-medium ${isProExpressCaptain ? 'text-zinc-300' : 'text-zinc-500 dark:text-zinc-400'}`}>
-                  {profile.vehicle_name || tr(lang, 'Verified Partner', 'تصدیق شدہ پارٹنر')} · {city}
+                  {profile.vehicle_name || tr(lang, 'Pro Captain', 'پرو کیپٹن')} · {city}
                 </div>
                 <div className="text-[11px] font-bold">
                   <span className={isApproved ? 'text-emerald-500' : 'text-amber-500'}>
-                    {isApproved ? tr(lang, 'Verified Pro Captain', 'تصدیق شدہ پرو کیپٹن') : tr(lang, 'Pending Review', 'زیر جائزہ')}
+                    {isApproved
+                      ? tr(lang, 'Verified Pro Captain', 'تصدیق شدہ پرو کیپٹن')
+                      : tr(lang, 'Unverified — Pending Admin Verification', 'غیر تصدیق شدہ — ایڈمن تصدیق باقی ہے')}
                   </span>
                 </div>
               </div>
@@ -2272,16 +2267,21 @@ export const PartnerProfileView: React.FC<{
 
             <button
               type="button"
-              onClick={() => setQrModalOpen(true)}
+              onClick={() => setPreviewOpen(true)}
               className="pr-pop-btn w-full min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14.5px] font-medium hover:bg-zinc-100/80 dark:hover:bg-white/5 transition-colors text-start cursor-pointer"
             >
               <span className="flex items-center gap-3.5 min-w-0">
                 <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-white/8 text-zinc-300' : 'bg-[#F3F4F6] text-zinc-700'}`}>
-                  <QrCode className="w-[18px] h-[18px]" />
+                  <Eye className="w-[18px] h-[18px]" />
                 </span>
-                <span className="truncate">{tr(lang, 'QR Attendance Sticker', 'کیو آر حاضری اسٹیکر')}</span>
+                <span className="truncate">{tr(lang, 'Public Profile Preview', 'مسافر ویو پریویو')}</span>
               </span>
-              <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              <span className="flex items-center gap-1.5 shrink-0">
+                <span className={`text-[11px] font-bold ${profilePublished ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
+                  {profilePublished ? tr(lang, 'Public', 'پبلک') : tr(lang, 'Private', 'پرائیویٹ')}
+                </span>
+                <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 ${lang === 'ur' ? 'rotate-180' : ''}`} />
+              </span>
             </button>
 
             {onOpenWalletTab && (
@@ -3055,29 +3055,6 @@ export const PartnerProfileView: React.FC<{
             )}
           </div>
         </div>
-      )}
-
-
-      {qrModalOpen && (
-        <DriverQrStickerModal
-          driver={{
-            id: user.id || profile.user_id,
-            fullName: fullName || user.full_name,
-            cnicNumber: profile.cnic_number,
-            city: profile.operating_city || city || user.city,
-            vehicleCategoryId: profile.vehicle_category_id,
-            vehicleName: profile.vehicle_name,
-            vehicleNumber: profile.vehicle_number,
-            avatarUrl: resolvedAvatar,
-            verificationStatus: profile.verification_status,
-            completedTrips: profile.completed_trips_count ?? tripsCount,
-            avgRating: profile.avg_rating ?? null,
-            ratingCount: profile.rating_count ?? 0,
-            captainTier: profile.captain_tier ?? null,
-          }}
-          lang={lang}
-          onClose={() => setQrModalOpen(false)}
-        />
       )}
 
       {scannerDocType && (

@@ -140,7 +140,9 @@ export interface PublicDriverQrBio {
   published?: boolean;
   id: string;
   full_name: string;
+  father_name?: string;
   cnic_number?: string;
+  licence_number?: string;
   handle?: string;
   bio?: string;
   city: string;
@@ -151,6 +153,8 @@ export interface PublicDriverQrBio {
   vehicle_name: string;
   vehicle_number: string;
   seating_capacity?: number;
+  fuel_type?: string;
+  owner_name?: string;
   avatar_url?: string;
   vehicle_photo_url?: string;
   completedTrips: number;

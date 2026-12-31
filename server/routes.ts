@@ -68,6 +68,7 @@ import {
   runSafetyMonitoringAnalysis,
   runSearchGrounding,
   scanPartnerDocumentWithGemini,
+  synthesizeNaturalSpeech,
   transcribeAudioBuffer,
   verifyPartnerOnboardingDocumentsWithGemini,
   type AiPersona,
@@ -1151,8 +1152,8 @@ export function registerAppRoutes(app: Express) {
           autoVerifyCompletePartnerDocs:
             getSetting(
               'auto_verify_complete_partner_docs',
-              parsed.autoVerifyCompletePartnerDocs === false ? '0' : '1'
-            ) !== '0',
+              parsed.autoVerifyCompletePartnerDocs === true ? '1' : '0'
+            ) === '1',
           strictDriverVerificationEnabled:
             getSetting(
               'strict_driver_verification_enabled',
@@ -3159,7 +3160,7 @@ export function registerAppRoutes(app: Express) {
           .prepare(`
             SELECT
               (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ? AND cb.status = 'completed') AS completed_trips_count,
-              (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
+              (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
               (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = ?) AS rating_count
           `)
           .get(req.auth!.sub, req.auth!.sub, req.auth!.sub) as any;
@@ -3317,6 +3318,8 @@ export function registerAppRoutes(app: Express) {
                COALESCE(u.whatsapp, '') AS partner_whatsapp,
                pp.vehicle_name AS partner_vehicle_name,
                pp.vehicle_number AS partner_vehicle_number,
+               pp.verification_status AS partner_verification_status,
+               (SELECT ROUND((20.0 + COALESCE(SUM(br2.rating), 0.0)) / (8.0 + COUNT(br2.rating)), 1) FROM booking_ratings br2 WHERE br2.partner_id = b.partner_id) AS partner_avg_rating,
                COALESCE(
                  NULLIF(pp.avatar_url, ''),
                  (SELECT pd.file_data_url FROM partner_documents pd WHERE pd.partner_id = b.partner_id AND pd.doc_type = 'profile_photo' LIMIT 1),
@@ -3367,7 +3370,7 @@ export function registerAppRoutes(app: Express) {
       SELECT bo.*, u.full_name AS partner_name, pp.vehicle_name AS partner_vehicle_name, pp.vehicle_number AS partner_vehicle_number,
              pp.vehicle_category_id AS partner_vehicle_category_id, pp.seating_capacity AS partner_seating_capacity,
              (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = bo.partner_id AND cb.status = 'completed') AS partner_completed_trips,
-             COALESCE((SELECT ROUND(AVG(rating), 1) FROM booking_ratings WHERE partner_id = bo.partner_id), 5.0) AS partner_rating,
+             (SELECT ROUND((20.0 + COALESCE(SUM(rating), 0.0)) / (8.0 + COUNT(rating)), 1) FROM booking_ratings WHERE partner_id = bo.partner_id) AS partner_rating,
              COALESCE(
                NULLIF(pp.avatar_url, ''),
                (SELECT pd.file_data_url FROM partner_documents pd WHERE pd.partner_id = bo.partner_id AND pd.doc_type = 'profile_photo' LIMIT 1),
@@ -3397,7 +3400,7 @@ export function registerAppRoutes(app: Express) {
                ''
              ) AS partner_selfie_url,
              (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ba.partner_id AND cb.status = 'completed') AS completed_trips,
-             COALESCE((SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ba.partner_id), 5.0) AS avg_rating
+             (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = ba.partner_id) AS avg_rating
       FROM booking_applications ba
       JOIN users u ON u.id = ba.partner_id
       LEFT JOIN partner_profiles pp ON pp.user_id = ba.partner_id
@@ -3448,7 +3451,7 @@ export function registerAppRoutes(app: Express) {
         partner_vehicle_number: a.partner_vehicle_number || '',
         partner_vehicle_category_id: a.partner_vehicle_category_id || '',
         partner_seating_capacity: a.partner_seating_capacity || 4,
-        partner_verification_status: a.partner_verification_status || 'approved',
+        partner_verification_status: a.partner_verification_status || 'under_review',
         partner_operating_city: a.partner_operating_city || '',
         completed_trips: Number(a.completed_trips || 0),
         avg_rating: a.avg_rating,
@@ -3815,7 +3818,7 @@ export function registerAppRoutes(app: Express) {
           SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.service_eligibility,
                  COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
                  (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
-                 (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
+                 (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
           FROM partner_profiles pp
           JOIN users u ON u.id = pp.user_id
           WHERE COALESCE(u.status, 'active') != 'suspended'
@@ -4039,7 +4042,7 @@ export function registerAppRoutes(app: Express) {
             SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name, pp.is_online,
                    COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
                    (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
-                   (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
+                   (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
             FROM partner_profiles pp
             JOIN users u ON u.id = pp.user_id
             WHERE u.status = 'active'
@@ -5251,7 +5254,7 @@ export function registerAppRoutes(app: Express) {
       .prepare(`
         SELECT
           (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ? AND cb.status = 'completed') AS completed_trips_count,
-          (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
+          (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
           (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = ?) AS rating_count
       `)
       .get(req.auth!.sub, req.auth!.sub, req.auth!.sub) as any;
@@ -5329,18 +5332,7 @@ export function registerAppRoutes(app: Express) {
   });
 
   const isAutoVerifyCompleteDocsEnabled = (): boolean => {
-    const direct = db
-      .prepare('SELECT value FROM platform_settings WHERE key = ?')
-      .get('auto_verify_complete_partner_docs') as { value?: string } | undefined;
-    if (direct?.value === '0') return false;
-    if (direct?.value === '1') return true;
-    try {
-      const parsed = JSON.parse(getSetting('ui_controls_json', '{}') || '{}');
-      if (parsed && parsed.autoVerifyCompletePartnerDocs === false) return false;
-    } catch {
-      // default enabled
-    }
-    return true;
+    return false;
   };
 
   const isStrictDriverVerificationEnabled = (): boolean => {
@@ -5955,7 +5947,7 @@ export function registerAppRoutes(app: Express) {
     const row = db
       .prepare(`
         SELECT u.id, u.full_name, u.city, u.operating_area,
-               pp.verification_status, pp.cnic_number, pp.vehicle_category_id, pp.vehicle_name, pp.vehicle_number, pp.seating_capacity,
+               pp.verification_status, pp.father_name, pp.cnic_number, pp.licence_number, pp.vehicle_category_id, pp.vehicle_name, pp.vehicle_number, pp.seating_capacity, pp.fuel_type, pp.owner_name,
                pp.handle, pp.bio, pp.cover_photo_url, pp.cover_is_public, pp.avatar_url, pp.avatar_is_public,
                pp.profile_published, pp.profile_template, pp.showcase_gallery, pp.is_online
         FROM users u
@@ -5973,7 +5965,7 @@ export function registerAppRoutes(app: Express) {
       .prepare(`
         SELECT
           (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ? AND cb.status = 'completed') AS completed_trips,
-          (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
+          (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = ?) AS avg_rating,
           (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = ?) AS rating_count
       `)
       .get(partnerId, partnerId, partnerId) as any;
@@ -6015,7 +6007,9 @@ export function registerAppRoutes(app: Express) {
       published: Boolean(row.profile_published),
       id: row.id,
       full_name: row.full_name,
+      father_name: row.father_name || '',
       cnic_number: rawCnic,
+      licence_number: row.licence_number || '',
       handle: row.profile_published ? row.handle || '' : '',
       bio: row.profile_published ? row.bio || '' : '',
       city: row.city,
@@ -6026,6 +6020,8 @@ export function registerAppRoutes(app: Express) {
       vehicle_name: row.vehicle_name || '',
       vehicle_number: row.vehicle_number || '',
       seating_capacity: row.seating_capacity || 4,
+      fuel_type: row.fuel_type || 'Petrol',
+      owner_name: row.owner_name || '',
       profile_template: row.profile_template || 'clean_light',
       cover_photo_url: row.profile_published && row.cover_is_public ? row.cover_photo_url || '' : '',
       avatar_url: row.avatar_url || profilePhotoRow?.file_data_url || '',
@@ -8709,6 +8705,25 @@ Return ONLY a valid JSON object with EXACTLY these keys:
     }
   });
 
+  app.post('/api/ai/tts', async (req: Request, res: Response) => {
+    const { text, lang, persona } = req.body || {};
+    if (!text || typeof text !== 'string' || !text.trim()) {
+      res.status(400).json({ error: 'Text is required for speech synthesis.' });
+      return;
+    }
+    try {
+      const result = await synthesizeNaturalSpeech({
+        text: text.trim().slice(0, 420),
+        lang: lang === 'ur' ? 'ur' : 'en',
+        persona: persona === 'partner' || persona === 'passenger' || persona === 'admin' ? persona : 'general',
+      });
+      res.json(result);
+    } catch (err: any) {
+      const formatted = formatGeminiError(err, 'Natural speech generation failed.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // ===========================================================================
   // NUMBER MASKING: IN-APP CALL PUSH + RING + SECURE RIDE CHAT & VOICE NOTES
   // ===========================================================================
@@ -9524,7 +9539,7 @@ Return ONLY a valid JSON object with EXACTLY these keys:
                 SELECT pp.user_id, pp.current_lat, pp.current_lng, pp.vehicle_category_id, pp.vehicle_name,
                        COALESCE(pp.accept_lower_categories, 1) AS accept_lower_categories,
                        (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = pp.user_id AND cb.status = 'completed') AS completed_trips,
-                       (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
+                       (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = pp.user_id) AS avg_rating
                 FROM partner_profiles pp
                 JOIN users u ON u.id = pp.user_id
                 WHERE COALESCE(u.status, 'active') != 'suspended'
@@ -9854,10 +9869,10 @@ Return ONLY a valid JSON object with EXACTLY these keys:
           ? `AI Review Flagged (${Math.round(evaluated.confidence_score * 100)}%): ${evaluated.flags.join(', ') || 'Needs manual verification'}`
           : `AI Verified (${Math.round(evaluated.confidence_score * 100)}%): Locked to ${evaluated.assigned_category}${detectedLabel ? ` — ${detectedLabel}` : ''}`;
 
-      const autoVerifyOn = isAutoVerifyCompleteDocsEnabled();
+      const autoVerifyOn = false;
       const isAlreadyApproved = currentProfile?.verification_status === 'approved';
       const isBlockedStatus = ['rejected', 'suspended'].includes(String(currentProfile?.verification_status || ''));
-      const canAutoApprove = autoVerifyOn && !isBlockedStatus && evaluated.status === 'AUTO_APPROVED';
+      const canAutoApprove = false && autoVerifyOn && !isBlockedStatus && evaluated.status === 'AUTO_APPROVED';
 
       const nextVerificationStatus =
         isAlreadyApproved || canAutoApprove
@@ -10090,9 +10105,9 @@ Return ONLY a valid JSON object with EXACTLY these keys:
       partner_id: row.partner_id,
       partner_name: row.partner_name || 'Pro Captain',
       partner_avatar_url: row.partner_avatar_url || null,
-      partner_rating: row.partner_avg_rating != null ? Number(Number(row.partner_avg_rating).toFixed(2)) : 4.9,
+      partner_rating: row.partner_avg_rating != null ? Number(Number(row.partner_avg_rating).toFixed(1)) : 2.5,
       partner_completed_trips: Number(row.partner_completed_trips || 0),
-      partner_verification_status: row.partner_verification_status || 'approved',
+      partner_verification_status: row.partner_verification_status || 'under_review',
       partner_phone: opts?.unlockPartnerContact ? row.partner_phone || null : null,
       partner_whatsapp: opts?.unlockPartnerContact ? row.partner_whatsapp || row.partner_phone || null : null,
       contact_locked: !opts?.unlockPartnerContact,
@@ -10827,7 +10842,7 @@ Return ONLY a valid JSON object with EXACTLY these keys:
                 WHERE pd.partner_id = r.partner_id AND pd.doc_type = 'vehicle_photo'
                 ORDER BY pd.uploaded_at DESC LIMIT 1) AS vehicle_photo_url,
                fc.slug AS fleet_slug, fc.per_km_min_pkr, fc.per_km_max_pkr,
-               (SELECT AVG(br.rating) FROM booking_ratings br WHERE br.partner_id = r.partner_id) AS partner_avg_rating,
+               (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = r.partner_id) AS partner_avg_rating,
                (SELECT COUNT(*) FROM bookings bk WHERE bk.partner_id = r.partner_id AND bk.status = 'completed') AS partner_completed_trips
         FROM driver_routes r
         JOIN users u ON u.id = r.partner_id AND u.status = 'active'

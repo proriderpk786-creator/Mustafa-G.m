@@ -46,8 +46,11 @@ export const CaptainTierProgressBar: React.FC<CaptainTierProgressBarProps> = ({
   const { isDark } = useTheme();
   const tierInfo = computeCaptainTierClient(completedTrips, avgRating, precomputed);
   const trips = Math.max(0, Number(completedTrips) || 0);
-  const hasRating = avgRating !== null && avgRating !== undefined && Number(avgRating) > 0;
-  const ratingText = hasRating ? Number(avgRating).toFixed(1) : tr(lang, 'New', 'نیا');
+  const displayRating =
+    avgRating !== null && avgRating !== undefined && Number.isFinite(Number(avgRating)) && Number(avgRating) > 0
+      ? Number(avgRating)
+      : 2.5;
+  const ratingText = displayRating.toFixed(1);
   const fillColor = TIER_FILL_HEX[tierInfo.tier];
 
   return (

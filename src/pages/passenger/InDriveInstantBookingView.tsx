@@ -1434,7 +1434,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                       const selfieUrl = offer.partner_selfie_url || offer.partner_avatar_url || '';
                       const vehName = offer.partner_vehicle_name || activeBooking?.vehicle_category_name || 'Verified Vehicle';
                       const vehPlate = offer.partner_vehicle_number || '';
-                      const rating = Number(offer.partner_rating || 4.9).toFixed(1);
+                      const rating = Number(offer.partner_rating || 2.5).toFixed(1);
                       const busyOffer = offerBusyId === offer.id;
                       const staggerClass =
                         offerIdx === 0
@@ -1649,7 +1649,7 @@ export const InDriveInstantBookingView: React.FC<InDriveInstantBookingViewProps>
                               {activeBooking.partner_name || 'Pro Captain'}
                             </h4>
                             <span className="text-xs text-ds-gold-bright inline-flex items-center gap-0.5 shrink-0">
-                              <Star className="w-3 h-3 fill-current" /> 4.9
+                              <Star className="w-3 h-3 fill-current" /> {Number((activeBooking as any).partner_avg_rating || 2.5).toFixed(1)}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">

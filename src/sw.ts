@@ -62,7 +62,7 @@ interface SWGlobal {
 }
 
 const sw = self as unknown as SWGlobal;
-const SW_PURGE_VERSION = 'pr-sw-20261230-v27';
+const SW_PURGE_VERSION = 'pr-sw-20261231-v30';
 
 sw.skipWaiting();
 clientsClaim();
@@ -117,7 +117,7 @@ sw.addEventListener('activate', (event: { waitUntil: (promise: Promise<unknown>)
           const names = await caches.keys();
           await Promise.all(
             names
-              .filter((name) => /api|runtime|old|^prorider-media-cache$/i.test(name) || (/^prorider-media-cache-v/i.test(name) && name !== 'prorider-media-cache-v26'))
+              .filter((name) => /api|runtime|old|^prorider-media-cache$/i.test(name) || (/^prorider-media-cache-v/i.test(name) && name !== 'prorider-media-cache-v30'))
               .map((name) => caches.delete(name))
           );
         }
@@ -154,7 +154,7 @@ registerRoute(
 registerRoute(
   ({ url }) => /^\/assets\/.*\.(?:png|jpg|jpeg|webp|svg)$/i.test(url.pathname),
   new StaleWhileRevalidate({
-    cacheName: 'prorider-media-cache-v26',
+    cacheName: 'prorider-media-cache-v30',
     plugins: [
       new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 7, purgeOnQuotaError: true }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),

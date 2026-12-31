@@ -491,7 +491,7 @@ function scorePartnerApplicationForBooking(booking: Booking, partners: any[]): M
         ? Number(haversineKm(pickupCoord.lat, pickupCoord.lng, Number(partnerRec.current_lat), Number(partnerRec.current_lng)).toFixed(1))
         : 3.0;
 
-    const ratingBoost = Math.min(10, Math.round(Number(partnerRec?.avg_rating || 4.5) * 2));
+    const ratingBoost = Math.min(10, Math.round(Number(partnerRec?.avg_rating || 2.5) * 2));
     const distScore = distKm <= 2 ? 40 : distKm <= 5 ? 32 : distKm <= 10 ? 22 : 12;
     const score = Math.min(96, 32 + distScore + ratingBoost);
 

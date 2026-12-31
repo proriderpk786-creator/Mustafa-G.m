@@ -276,51 +276,81 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const displayNameForGreeting =
     resolveFriendlyUserName(userName) || resolveFriendlyUserName(firebaseUser?.displayName);
 
+  const greetingAudioRef = useRef<HTMLAudioElement | null>(null);
+  const greetingSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const greetingAbortRef = useRef<AbortController | null>(null);
+  const greetingCacheRef = useRef<Map<string, Uint8Array>>(new Map());
+
   const getWelcomeText = (l: Language) => {
     const name = displayNameForGreeting;
     if (persona === 'admin') {
       return tr(
         l,
-        'Assalam-o-Alaikum GM Sahib! Welcome to PRO RIDER AI Admin Control Center. How can I help you manage dispatches, partners, and live operations today?',
-        'السلام علیکم جی ایم صاحب! پرو رائیڈر اے آئی ایڈمن کنٹرول سینٹر میں خوش آمدید۔ آج ہم آپ کی کیا مدد کر سکتے ہیں؟'
+        'Assalam-o-Alaikum GM Sahib! Welcome to PRO RIDER AI Admin Control Center. How can I help you manage live operations today?',
+        'السلام علیکم جی ایم صاحب! پرو رائیڈر اے آئی ایڈمن کنٹرول سینٹر میں خوش آمدید۔ آج میں آپ کی کیا مدد کر سکتی ہوں؟'
       );
     }
     if (persona === 'partner') {
       if (name) {
         return tr(
           l,
-          `Assalam-o-Alaikum ${name} Sahib! Welcome to PRO RIDER AI. I can help you with Instant Rides, My Trips (مائی سواری), My Earnings (مائی ارننگ), or publish routes!`,
-          `السلام علیکم ${name} صاحب! پرو رائیڈر اے آئی میں خوش آمدید۔ میں آپ کو انسٹنٹ رائیڈز، مائی سواری (ٹرپس)، مائی ارننگ (آمدنی) یا روٹس میں مدد کر سکتی ہوں!`
+          `Assalam-o-Alaikum ${name} Sahib! Welcome to PRO RIDER AI. I can help you with Instant Rides, Pick & Drop, My Schedule, Earnings, or routes.`,
+          `السلام علیکم ${name} صاحب! پرو رائیڈر اے آئی میں خوش آمدید۔ میں آپ کی فوری رائیڈز، پک اینڈ ڈراپ، شیڈول، آمدنی یا روٹ بنانے میں مدد کر سکتی ہوں۔`
         );
       }
       return tr(
         l,
-        'Assalam-o-Alaikum Captain! Welcome to PRO RIDER AI. I can help you with Instant Rides, My Trips (مائی سواری), My Earnings (مائی ارننگ), or publish routes!',
-        'السلام علیکم کیپٹن! پرو رائیڈر اے آئی میں خوش آمدید۔ میں آپ کو انسٹنٹ رائیڈز، مائی سواری (ٹرپس)، مائی ارننگ (آمدنی) یا روٹس میں مدد کر سکتی ہوں!'
+        'Assalam-o-Alaikum Captain! Welcome to PRO RIDER AI. I can help you with Instant Rides, Pick & Drop, My Schedule, Earnings, or routes.',
+        'السلام علیکم کیپٹن! پرو رائیڈر اے آئی میں خوش آمدید۔ میں آپ کی فوری رائیڈز، پک اینڈ ڈراپ، شیڈول، آمدنی یا روٹ بنانے میں مدد کر سکتی ہوں۔'
       );
     }
     if (persona === 'passenger') {
       if (name) {
         return tr(
           l,
-          `Assalam-o-Alaikum ${name}! Welcome. Where would you like me to book your ride from and to today?`,
-          `السلام علیکم ${name}! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کر سکتی ہوں؟`
+          `Assalam-o-Alaikum ${name}! Welcome to PRO RIDER AI. Where would you like to travel today?`,
+          `السلام علیکم ${name}! پرو رائیڈر اے آئی میں خوش آمدید۔ آج آپ کہاں جانا چاہیں گے؟`
         );
       }
       return tr(
         l,
-        'Assalam-o-Alaikum! Welcome. Where would you like me to book your ride from and to today?',
-        'السلام علیکم! خوش آمدید۔ میں آج آپ کے لیے کہاں سے کہاں کی سواری بُک کر سکتی ہوں؟'
+        'Assalam-o-Alaikum! Welcome to PRO RIDER AI. Where would you like to travel today?',
+        'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج آپ کہاں جانا چاہیں گے؟'
       );
     }
     return tr(
       l,
-      'Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help you with fares, booking, or joining as a partner today?',
+      'Assalam-o-Alaikum! Welcome to PRO RIDER AI. How can I help you with fares, booking, or joining as a captain today?',
       'السلام علیکم! پرو رائیڈر اے آئی میں خوش آمدید۔ آج میں آپ کی کیا مدد کر سکتی ہوں؟'
     );
   };
 
   const stopGreetingSpeech = () => {
+    try {
+      greetingAbortRef.current?.abort();
+      greetingAbortRef.current = null;
+    } catch {
+      // ignore abort errors
+    }
+    try {
+      if (greetingSourceRef.current) {
+        greetingSourceRef.current.onended = null;
+        greetingSourceRef.current.stop();
+        greetingSourceRef.current.disconnect();
+        greetingSourceRef.current = null;
+      }
+    } catch {
+      // ignore web audio stop errors
+    }
+    try {
+      if (greetingAudioRef.current) {
+        greetingAudioRef.current.pause();
+        greetingAudioRef.current.currentTime = 0;
+        greetingAudioRef.current = null;
+      }
+    } catch {
+      // ignore audio stop errors
+    }
     try {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -331,10 +361,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     setGreetingSpeaking(false);
   };
 
-  const speakGreeting = (textToSpeak?: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const phrase = (textToSpeak || getWelcomeText(lang)).trim();
-    if (!phrase) return;
+  const speakGreetingFallback = (phrase: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setGreetingSpeaking(false);
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       const isUrdu = /[\u0600-\u06FF]/.test(phrase);
@@ -345,8 +376,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
         utter.voice = preferredVoice;
         if (preferredVoice.lang) utter.lang = preferredVoice.lang;
       }
-      utter.pitch = 1.18;
-      utter.rate = isUrdu ? 0.94 : 0.97;
+      utter.pitch = 1.0;
+      utter.rate = isUrdu ? 1.04 : 1.05;
       utter.onstart = () => setGreetingSpeaking(true);
       utter.onend = () => setGreetingSpeaking(false);
       utter.onerror = () => setGreetingSpeaking(false);
@@ -355,6 +386,104 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
     } catch {
       setGreetingSpeaking(false);
     }
+  };
+
+  const speakGreeting = (textToSpeak?: string) => {
+    const phrase = (textToSpeak || getWelcomeText(lang)).trim();
+    if (!phrase || typeof window === 'undefined') return;
+    stopGreetingSpeech();
+
+    const playWavBytes = async (wavBytes: Uint8Array, mimeType: string) => {
+      try {
+        const ctx = ensurePlaybackContext(false);
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        const copyBuf = wavBytes.slice().buffer;
+        const decoded = await ctx.decodeAudioData(copyBuf);
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+        src.connect(playAnalyserRef.current || ctx.destination);
+        greetingSourceRef.current = src;
+        src.onended = () => {
+          if (greetingSourceRef.current === src) greetingSourceRef.current = null;
+          setGreetingSpeaking(false);
+        };
+        setGreetingSpeaking(true);
+        src.start(0);
+        return;
+      } catch {
+        // Fallback to HTMLAudioElement if decodeAudioData fails
+      }
+      try {
+        const blob = new Blob([wavBytes.slice()], { type: mimeType || 'audio/wav' });
+        const objectUrl = URL.createObjectURL(blob);
+        const audio = new Audio(objectUrl);
+        greetingAudioRef.current = audio;
+        audio.onplay = () => setGreetingSpeaking(true);
+        audio.onended = () => {
+          URL.revokeObjectURL(objectUrl);
+          if (greetingAudioRef.current === audio) greetingAudioRef.current = null;
+          setGreetingSpeaking(false);
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          if (greetingAudioRef.current === audio) greetingAudioRef.current = null;
+          speakGreetingFallback(phrase);
+        };
+        setGreetingSpeaking(true);
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            URL.revokeObjectURL(objectUrl);
+            if (greetingAudioRef.current === audio) greetingAudioRef.current = null;
+            setGreetingSpeaking(false);
+          });
+        }
+      } catch {
+        speakGreetingFallback(phrase);
+      }
+    };
+
+    const cacheKey = `${lang}|${persona}|${phrase}`;
+    const cachedBytes = greetingCacheRef.current.get(cacheKey);
+    if (cachedBytes) {
+      void playWavBytes(cachedBytes, 'audio/wav');
+      return;
+    }
+
+    const controller = new AbortController();
+    greetingAbortRef.current = controller;
+    setGreetingSpeaking(true);
+
+    void fetch('/api/ai/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: phrase, lang, persona }),
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('TTS unavailable');
+        return (await res.json()) as { audioBase64?: string; mimeType?: string };
+      })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (!data?.audioBase64) {
+          speakGreetingFallback(phrase);
+          return;
+        }
+        const bytes = base64ToUint8Array(data.audioBase64);
+        greetingCacheRef.current.set(cacheKey, bytes);
+        if (greetingCacheRef.current.size > 12) {
+          const oldestKey = greetingCacheRef.current.keys().next().value;
+          if (oldestKey) greetingCacheRef.current.delete(oldestKey);
+        }
+        void playWavBytes(bytes, data.mimeType || 'audio/wav');
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        speakGreetingFallback(phrase);
+      });
   };
 
   const toggleGreetingMute = () => {
@@ -505,6 +634,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   useEffect(() => {
     const onOpen = (ev: Event) => {
       if (!isAiEnabledForPersona) return;
+      try {
+        ensurePlaybackContext(true);
+      } catch {
+        // ignore audio unlock error
+      }
       const desiredTab = (ev as CustomEvent<{ tab?: CopilotTab }>)?.detail?.tab;
       if (desiredTab === 'voice' || desiredTab === 'chat') {
         setActiveTab(desiredTab);
@@ -542,7 +676,11 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
   const ensurePlaybackContext = (unlock = false): AudioContext => {
     if (!playCtxRef.current || playCtxRef.current.state === 'closed') {
       const AudioCtxCtor = window.AudioContext || (window as any).webkitAudioContext;
-      playCtxRef.current = new AudioCtxCtor();
+      try {
+        playCtxRef.current = new AudioCtxCtor({ sampleRate: 24000 });
+      } catch {
+        playCtxRef.current = new AudioCtxCtor();
+      }
       playAnalyserRef.current = null;
       nextStartTimeRef.current = playCtxRef.current.currentTime;
     }
@@ -695,6 +833,8 @@ export const ProRiderAiCopilot: React.FC<ProRiderAiCopilotProps> = ({
 
   useEffect(() => {
     return () => {
+      stopGreetingSpeech();
+      greetingCacheRef.current.clear();
       stopLiveVoice();
       playAnalyserRef.current = null;
       if (playCtxRef.current && playCtxRef.current.state !== 'closed') {

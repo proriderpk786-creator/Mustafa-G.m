@@ -2934,7 +2934,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                             <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 mt-0.5">
                               <span className="inline-flex items-center gap-1 text-amber-500 font-bold">
                                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                                4.9
+                                {Number((effectiveUser as { rating?: number }).rating || 2.5).toFixed(1)}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="truncate">

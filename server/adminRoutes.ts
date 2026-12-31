@@ -133,7 +133,7 @@ export function registerAdminRoutes(app: Express) {
         SELECT u.id, u.full_name, u.phone, u.whatsapp, u.email, u.city, u.operating_area, u.phone_verified, u.status AS user_status, u.created_at,
                pp.*,
                (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = u.id AND cb.status = 'completed') AS completed_trips_count,
-               (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = u.id) AS avg_rating,
+               (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = u.id) AS avg_rating,
                (SELECT COUNT(*) FROM booking_ratings br WHERE br.partner_id = u.id) AS rating_count,
                MAX(0, (
                  (SELECT COALESCE(SUM(amount_pkr), 0) FROM wallet_transactions WHERE user_id = u.id AND role = 'partner' AND status = 'confirmed' AND type IN ('credit', 'settlement')) -
@@ -502,7 +502,7 @@ export function registerAdminRoutes(app: Express) {
                pp.seating_capacity AS partner_seating_capacity,
                pp.verification_status AS partner_verification_status,
                (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = b.partner_id AND cb.status = 'completed') AS partner_completed_trips,
-               (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = b.partner_id) AS partner_avg_rating
+               (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = b.partner_id) AS partner_avg_rating
         FROM bookings b
         LEFT JOIN fleet_categories fc ON fc.id = b.vehicle_category_id
         LEFT JOIN users p ON p.id = b.passenger_id
@@ -525,7 +525,7 @@ export function registerAdminRoutes(app: Express) {
              pp.verification_status AS partner_verification_status,
              pp.operating_city AS partner_operating_city,
              (SELECT COUNT(*) FROM bookings cb WHERE cb.partner_id = ba.partner_id AND cb.status = 'completed') AS completed_trips,
-             (SELECT ROUND(AVG(br.rating), 1) FROM booking_ratings br WHERE br.partner_id = ba.partner_id) AS avg_rating,
+             (SELECT ROUND((20.0 + COALESCE(SUM(br.rating), 0.0)) / (8.0 + COUNT(br.rating)), 1) FROM booking_ratings br WHERE br.partner_id = ba.partner_id) AS avg_rating,
              MAX(0, (
                (SELECT COALESCE(SUM(amount_pkr), 0) FROM wallet_transactions WHERE user_id = ba.partner_id AND role = 'partner' AND status = 'confirmed' AND type IN ('credit', 'settlement')) -
                (SELECT COALESCE(SUM(amount_pkr), 0) FROM wallet_transactions WHERE user_id = ba.partner_id AND role = 'partner' AND status = 'confirmed' AND type IN ('commission', 'withdrawal')) -
@@ -1616,7 +1616,7 @@ function logAdminAudit(
           ? Number(raw.driverRingDurationSec)
           : 10,
         broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
-        autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
+        autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs === true,
         strictDriverVerificationEnabled: raw.strictDriverVerificationEnabled !== false,
         characterCertificateRequired: raw.characterCertificateRequired === true,
         sponsoredAdsEnabled: raw.sponsoredAdsEnabled !== false,
@@ -1687,7 +1687,7 @@ function logAdminAudit(
         upsert.run('ui_controls_json', JSON.stringify(sanitizedUiControls));
         upsert.run(
           'auto_verify_complete_partner_docs',
-          sanitizedUiControls.autoVerifyCompletePartnerDocs !== false ? '1' : '0'
+          sanitizedUiControls.autoVerifyCompletePartnerDocs === true ? '1' : '0'
         );
         upsert.run(
           'strict_driver_verification_enabled',

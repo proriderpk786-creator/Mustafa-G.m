@@ -1972,7 +1972,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             partner_id: data.partnerId || '',
             partner_name: data.partnerName || 'Verified Pro Partner',
             partner_avatar_url: data.partnerAvatarUrl || null,
-            partner_verification_status: data.partnerVerificationStatus || 'approved',
+            partner_verification_status: data.partnerVerificationStatus || 'under_review',
             contact_locked: true,
             title: data.title || `${data.startAddress || 'Start'} → ${data.endAddress || 'End'}`,
             service_types: Array.isArray(data.serviceTypes) && data.serviceTypes.length > 0 ? data.serviceTypes : ['pick_and_drop', 'ride_sharing'],

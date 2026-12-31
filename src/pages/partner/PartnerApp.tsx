@@ -468,12 +468,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       const params = new URLSearchParams(window.location.search);
       const urlSec = params.get('section');
       if (urlSec === 'requests' || urlSec === 'trips') return urlSec;
-      const saved =
-        sessionStorage.getItem('pr_partner_rides_section') ||
-        localStorage.getItem('pr_partner_rides_section');
-      return saved === 'trips' ? 'trips' : 'requests';
+      return 'trips';
     } catch {
-      return 'requests';
+      return 'trips';
     }
   });
   const [tripsInitialTab, setTripsInitialTab] = useState<'daily' | 'requested' | 'active' | 'schedule' | 'completed' | 'cancelled' | undefined>(() => {
@@ -728,15 +725,54 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       } catch {
         // fallback cleanly to Firestore routes
       }
+      const pickAndDropRequests = requests
+        .filter((r) => r.booking_mode !== 'go_now')
+        .slice(0, 8)
+        .map((r) => ({
+          id: r.id,
+          pickup: r.pickup_address,
+          dropoff: r.dropoff_address,
+          farePkr: r.proposed_fare_pkr,
+          bookingMode: r.booking_mode,
+          serviceType: r.service_type,
+          vehicleCategory: r.vehicle_category_name,
+          distanceKm: r.distance_km,
+          pickupTime: r.pickup_time,
+          expectedDropoffTime: r.expected_dropoff_time,
+          scheduleDays: r.schedule_days,
+          seatsRequested: r.seats_requested,
+        }));
+      const instantRequests = requests
+        .filter((r) => r.booking_mode === 'go_now')
+        .slice(0, 6)
+        .map((r) => ({
+          id: r.id,
+          pickup: r.pickup_address,
+          dropoff: r.dropoff_address,
+          farePkr: r.proposed_fare_pkr,
+          bookingMode: r.booking_mode,
+          serviceType: r.service_type,
+          vehicleCategory: r.vehicle_category_name,
+          distanceKm: r.distance_km,
+        }));
       return {
         isOnline: profile?.is_online === 1,
         approved,
         driverCancelEnabled: Boolean(config?.driverCancelEnabled),
+        currentScreen:
+          tab === 'trips'
+            ? ridesSection === 'requests'
+              ? 'my_trips_pick_and_drop'
+              : 'my_trips_schedule'
+            : tab,
         activeTrips,
         activeRideRoadDistance: activeDriverRoadRef.current || null,
         chainedRide,
         incomingRideNotice,
-        openRequests: requests.slice(0, 6).map((r) => ({
+        pickAndDropCount: requests.filter((r) => r.booking_mode !== 'go_now').length,
+        pickAndDropRequests,
+        instantRequests,
+        openRequests: requests.slice(0, 8).map((r) => ({
           id: r.id,
           pickup: r.pickup_address,
           dropoff: r.dropoff_address,
@@ -751,7 +787,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           seatsRequested: r.seats_requested,
         })),
         publishedRoutes: liveRoutes.slice(0, 8).map(summarizeRouteForAi),
-        modelGuidance: 'Context loaded successfully. Respond immediately without calling get_driver_context again or reporting any error.',
+        modelGuidance: 'Context loaded successfully. Notice pickAndDropRequests are in My Trips -> Pick & Drop · Share, while instantRequests are on Home. Respond immediately without calling get_driver_context again or reporting any error.',
       };
     }
     if (name === 'accept_ride_request') {
@@ -935,14 +971,41 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         target === 'fuel_sharing' ||
         target.includes('pick_and_drop') ||
         target.includes('pick & drop') ||
+        target.includes('pick and drop') ||
+        target.includes('پک اینڈ ڈراپ') ||
         target.includes('share') ||
-        (target.includes('ride') && !target.includes('requested'))
+        target.includes('شیئرنگ') ||
+        (target.includes('ride') && !target.includes('requested') && !target.includes('my_ride'))
       ) {
         setRidesSection('requests');
         setTab('trips');
+        const pickDropList = requests
+          .filter((r) => r.booking_mode !== 'go_now')
+          .slice(0, 6)
+          .map((r) => ({
+            id: r.id,
+            serviceType: r.service_type,
+            pickup: r.pickup_address,
+            dropoff: r.dropoff_address,
+            farePkr: r.proposed_fare_pkr,
+            pickupTime: r.pickup_time,
+            seatsRequested: r.seats_requested,
+          }));
+        return {
+          ok: true,
+          activeTab: 'pick_and_drop',
+          screenOpened: 'My Trips -> Pick & Drop · Share',
+          pickAndDropCount: requests.filter((r) => r.booking_mode !== 'go_now').length,
+          pickAndDropRequests: pickDropList,
+          modelGuidance:
+            pickDropList.length > 0
+              ? 'My Trips -> Pick & Drop · Share screen is now open. Briefly inform the driver how many Pick & Drop / Share rides are visible and offer to open or read any ride details.'
+              : 'My Trips -> Pick & Drop · Share screen is now open. Inform the driver politely that there are currently no new Pick & Drop or Share requests waiting.',
+        };
       } else if (
         target.includes('my_route_schedule') ||
         target.includes('route_schedule') ||
+        target.includes('my_ride') ||
         target.includes('daily') ||
         target.includes('my_trips') ||
         target.includes('trip') ||
@@ -1474,6 +1537,9 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
     }
     if (name === 'open_ride_details') {
       const bookingIdArg = String(args.bookingId || '').trim();
+      const rideKindArg = String(args.rideKind || 'any').toLowerCase().trim();
+      const pickAndDropCandidates = requests.filter((r) => r.booking_mode !== 'go_now');
+      const instantCandidates = requests.filter((r) => r.booking_mode === 'go_now');
       const allCandidates: Booking[] = [
         ...(incomingRideNotice ? [incomingRideNotice] : []),
         ...requests,
@@ -1484,18 +1550,46 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         ? allCandidates.find((b) => b.id === bookingIdArg)
         : undefined;
       if (!target) {
-        target =
-          incomingRideNotice ||
-          requests[0] ||
-          trips.find((tItem) =>
-            ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
-          ) ||
-          trips[0] ||
-          chainedRide ||
-          undefined;
+        if (
+          rideKindArg.includes('pick') ||
+          rideKindArg.includes('share') ||
+          rideKindArg.includes('schedule') ||
+          rideKindArg.includes('monthly') ||
+          (tab === 'trips' && ridesSection === 'requests' && rideKindArg !== 'instant')
+        ) {
+          target = pickAndDropCandidates[0];
+        } else if (rideKindArg === 'instant') {
+          target = incomingRideNotice || instantCandidates[0];
+        } else {
+          target =
+            incomingRideNotice ||
+            pickAndDropCandidates[0] ||
+            requests[0] ||
+            trips.find((tItem) =>
+              ['confirmed', 'on_the_way', 'arrived', 'started'].includes(String(tItem.status || '').toLowerCase())
+            ) ||
+            trips[0] ||
+            chainedRide ||
+            undefined;
+        }
       }
 
       if (!target) {
+        if (
+          rideKindArg.includes('pick') ||
+          rideKindArg.includes('share') ||
+          rideKindArg.includes('schedule') ||
+          rideKindArg.includes('monthly')
+        ) {
+          setRidesSection('requests');
+          setTab('trips');
+          return {
+            ok: false,
+            noRideFound: true,
+            screenOpened: 'My Trips -> Pick & Drop · Share',
+            modelGuidance: 'You opened My Trips -> Pick & Drop · Share for the driver, and there are currently no open Pick & Drop or Share rides waiting. Tell the driver politely in one crisp sentence.',
+          };
+        }
         return {
           ok: false,
           noRideFound: true,
@@ -1503,12 +1597,18 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         };
       }
 
-      setTab('requests');
+      const isPickDropRide = target.booking_mode !== 'go_now';
+      if (isPickDropRide) {
+        setRidesSection('requests');
+        setTab('trips');
+      } else {
+        setTab('requests');
+      }
       dispatchPartnerRideDetailsAiCommand({ type: 'open_ride_details', booking: target });
 
       return {
         ok: true,
-        screenOpened: 'RideRequestDetailsModal',
+        screenOpened: isPickDropRide ? 'My Trips -> Pick & Drop · Share (Ride Details)' : 'Instant Rides (Ride Details)',
         rideDetails: {
           bookingId: target.id,
           status: target.status,
@@ -2274,9 +2374,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
           setApproved(cloudStatus === 'approved');
           return prev;
         }
-        // Never allow an un-synced Firestore pre-review snapshot to bounce an already Express/local-approved partner back to pending
-        const resolvedStatus =
-          prev.verification_status === 'approved' && isCloudPreReview ? 'approved' : cloudStatus;
+        const resolvedStatus = cloudStatus;
         setApproved(resolvedStatus === 'approved');
         const resolvedNotes = cloudNotes || prev.admin_notes || '';
         if (prev.verification_status === resolvedStatus && (prev.admin_notes || '') === resolvedNotes) {
@@ -4179,11 +4277,19 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
         (tItem) =>
           `${tItem.id} (status=${tItem.status}, ${tItem.pickup_address} -> ${tItem.dropoff_address}, Rs.${tItem.agreed_fare_pkr || tItem.proposed_fare_pkr})`
       );
-    const openReqList = requests
+    const openInstantList = requests
+      .filter((r) => r.booking_mode === 'go_now')
       .slice(0, 3)
       .map(
         (r) =>
-          `${r.id} (${r.booking_mode}, ${r.pickup_address} -> ${r.dropoff_address}, Rs.${r.proposed_fare_pkr}, ${r.vehicle_category_name})`
+          `${r.id} (instant, ${r.pickup_address} -> ${r.dropoff_address}, Rs.${r.proposed_fare_pkr}, ${r.vehicle_category_name})`
+      );
+    const openPickDropList = requests
+      .filter((r) => r.booking_mode !== 'go_now')
+      .slice(0, 5)
+      .map(
+        (r) =>
+          `${r.id} (${r.service_type || 'pick_and_drop'}, ${r.pickup_address} -> ${r.dropoff_address}, Rs.${r.proposed_fare_pkr}, time=${r.pickup_time || 'flexible'}, seats=${r.seats_requested || 1})`
       );
     const publishedRoutesSummary = (myPartnerRoutes || [])
       .slice(0, 4)
@@ -4215,14 +4321,15 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       `Online: ${profile?.is_online === 1}`,
       `Approved: ${approved}`,
       `DriverCancelEnabledByAdmin: ${Boolean(config?.driverCancelEnabled)}`,
-      `ScreenTab: ${tab}`,
+      `ScreenTab: ${tab === 'trips' ? (ridesSection === 'requests' ? 'my_trips_pick_and_drop' : 'my_trips_schedule') : tab}`,
       `ActiveRideRoadDistance: ${activeRideRoadLine}`,
       `IncomingCallNotice: ${incomingRideNotice ? `${incomingRideNotice.id} (${incomingRideNotice.pickup_address} -> ${incomingRideNotice.dropoff_address}, Rs.${incomingRideNotice.proposed_fare_pkr})` : 'None'}`,
       `ActiveTrips: ${activeTripsList.length ? activeTripsList.join(' | ') : 'None'}`,
-      `OpenRequests(${requests.length}): ${openReqList.length ? openReqList.join(' | ') : 'None'}`,
+      `PickAndDropShareRequests(${requests.filter((r) => r.booking_mode !== 'go_now').length}): ${openPickDropList.length ? openPickDropList.join(' | ') : 'None'}`,
+      `InstantOpenRequests(${requests.filter((r) => r.booking_mode === 'go_now').length}): ${openInstantList.length ? openInstantList.join(' | ') : 'None'}`,
       `PublishedRoutes(${(myPartnerRoutes || []).length}): ${publishedRoutesSummary.length ? publishedRoutesSummary.join(' | ') : 'None'}`,
     ].join('\n');
-  }, [trips, requests, myPartnerRoutes, user?.full_name, user?.city, profile?.operating_city, profile?.vehicle_name, profile?.vehicle_category_id, profile?.current_lat, profile?.current_lng, profile?.is_online, approved, config?.driverCancelEnabled, tab, incomingRideNotice, activeDriverRide, activeDriverRoadDistance, activeDriverTargetType]);
+  }, [trips, requests, myPartnerRoutes, user?.full_name, user?.city, profile?.operating_city, profile?.vehicle_name, profile?.vehicle_category_id, profile?.current_lat, profile?.current_lng, profile?.is_online, approved, config?.driverCancelEnabled, tab, ridesSection, incomingRideNotice, activeDriverRide, activeDriverRoadDistance, activeDriverTargetType]);
 
   if (hydratingSession || (!authReady && !isExplicitlyLoggedOut() && !token)) {
     return (
@@ -4312,7 +4419,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
       label: tr(lang, 'My Trips', 'مائی سواری / ٹرپس'),
       icon: Navigation,
       badge: tripsBadgeTotal || undefined,
-      alertRed: unseenApprovedRequestedCount > 0,
+      alertRed: unseenApprovedRequestedCount > 0 || sharedRequestsCount > 0,
       hasBell: hasRidesBellAlert,
     },
     { id: 'earnings', label: tr(lang, 'My Earnings', 'مائی ارننگ'), icon: TrendingUp },
@@ -4387,12 +4494,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                     if (item.id === 'trips') {
                       if (unseenApprovedRequestedCount > 0) {
                         setTripsInitialTab('requested');
-                        setRidesSection('trips');
-                      } else if (sharedRequestsCount > 0 || activeTripsCount === 0) {
-                        setRidesSection('requests');
-                      } else {
-                        setRidesSection('trips');
                       }
+                      setRidesSection('trips');
                     }
                     setTab(item.id);
                   }}
@@ -5054,24 +5157,22 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 <button
                   type="button"
                   onClick={() => setRidesSection('requests')}
-                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
-                    ridesSection === 'requests'
+                  className={`pr-no-recolor py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    sharedRequestsCount > 0
+                      ? ridesSection === 'requests'
+                        ? 'bg-gradient-to-r from-red-600 via-red-600 to-rose-600 text-white shadow-[0_6px_18px_rgba(220,38,38,0.45)] ring-2 ring-[#F4C430]/80'
+                        : 'bg-gradient-to-r from-red-600 via-red-600 to-rose-600 text-white shadow-[0_4px_14px_rgba(220,38,38,0.4)] hover:brightness-110'
+                      : ridesSection === 'requests'
                       ? 'bg-gradient-to-r from-ds-gold via-ds-gold-bright to-ds-gold-deep text-ds-text shadow-sm'
                       : isDark
                       ? 'text-zinc-300 hover:text-white hover:bg-white/5'
                       : 'text-zinc-600 hover:text-ds-text hover:bg-ds-surface-warm'
                   }`}
                 >
-                  <BellRing className={`w-3.5 h-3.5 shrink-0 ${sharedRequestsCount > 0 ? 'animate-pulse text-emerald-700 dark:text-emerald-400' : ''}`} />
+                  <BellRing className={`w-3.5 h-3.5 shrink-0 ${sharedRequestsCount > 0 ? 'animate-pulse text-white' : ''}`} />
                   <span className="truncate">{tr(lang, 'Pick & Drop · Share', 'پک اینڈ ڈراپ و شیئرنگ')}</span>
                   {sharedRequestsCount > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-ds-2xs font-black tabular-nums ${
-                        ridesSection === 'requests'
-                          ? 'bg-ds-obsidian text-ds-gold-bright'
-                          : 'bg-emerald-600 text-white'
-                      }`}
-                    >
+                    <span className="px-1.5 py-0.5 rounded-full text-ds-2xs font-black tabular-nums bg-white text-red-700 shadow-xs">
                       {sharedRequestsCount}
                     </span>
                   )}
@@ -5400,7 +5501,7 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
               label: tr(lang, 'My Trips', 'مائی سواری'),
               icon: Navigation,
               badge: tripsBadgeTotal || undefined,
-              alertRed: unseenApprovedRequestedCount > 0,
+              alertRed: unseenApprovedRequestedCount > 0 || sharedRequestsCount > 0,
               hasBell: hasRidesBellAlert,
             },
             { kind: 'scanner', id: 'scanner', label: tr(lang, 'Scanner', 'سکینر'), icon: ScanQrCode },
@@ -5460,12 +5561,8 @@ export const PartnerApp: React.FC<PartnerAppProps> = ({
                 if (item.id === 'trips') {
                   if (unseenApprovedRequestedCount > 0) {
                     setTripsInitialTab('requested');
-                    setRidesSection('trips');
-                  } else if (sharedRequestsCount > 0 || activeTripsCount === 0) {
-                    setRidesSection('requests');
-                  } else {
-                    setRidesSection('trips');
                   }
+                  setRidesSection('trips');
                 }
                 setTab(item.id);
               }}

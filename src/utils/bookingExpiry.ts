@@ -364,7 +364,7 @@ export function purgeAllLocalRidesCache(): void {
 }
 
 export const MOBILE_CACHE_REFRESH_KEY = 'pr_client_cache_version';
-export const MOBILE_CACHE_REFRESH_VERSION = '20261230_v27';
+export const MOBILE_CACHE_REFRESH_VERSION = '20261231_v30';
 
 export function runOneTimeCleanSlatePurge(): boolean {
   if (typeof window === 'undefined') return false;

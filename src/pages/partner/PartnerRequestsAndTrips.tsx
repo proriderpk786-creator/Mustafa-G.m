@@ -3357,7 +3357,7 @@ export const PartnerRequestsView: React.FC<{
                         </span>
                         <span className={`inline-flex items-center gap-1 text-[10px] font-bold tabular-nums ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
                           <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
-                          <span>4.9 · {detailPickupTime}</span>
+                          <span>{Number((detailsRequest as any).passenger_rating || 2.5).toFixed(1)} · {detailPickupTime}</span>
                         </span>
                       </div>
                     </div>
@@ -3871,7 +3871,7 @@ export const PartnerRequestsView: React.FC<{
                     </div>
                     <span className="pr-no-recolor absolute -bottom-1 right-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#151A24] border border-white/25 text-white text-[11px] font-black shadow-md">
                       <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                      <span>4.9</span>
+                      <span>{Number((negotiationRide as any).passenger_rating || 2.5).toFixed(1)}</span>
                     </span>
                   </div>
 
@@ -4366,7 +4366,7 @@ export const PartnerRequestsView: React.FC<{
                           {activeInstantAcceptedRide.passenger_name}
                         </h4>
                         <span className="inline-flex items-center gap-1 text-xs text-ds-gold-deep font-semibold">
-                          <Star className="w-3.5 h-3.5 fill-current" /> 4.85 · {trService(lang, activeInstantAcceptedRide.service_type)}
+                          <Star className="w-3.5 h-3.5 fill-current" /> {Number((activeInstantAcceptedRide as any).passenger_rating || 2.5).toFixed(1)} · {trService(lang, activeInstantAcceptedRide.service_type)}
                         </span>
                         <div className="text-ds-2xs font-mono text-emerald-700 font-bold flex items-center gap-1 mt-0.5">
                           <ShieldCheck className="w-3 h-3 shrink-0" />

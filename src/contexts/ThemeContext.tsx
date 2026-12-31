@@ -987,7 +987,7 @@ export const ThemeProvider: React.FC<{
         ? Number(raw.driverRingDurationSec)
         : 10,
       broadcastAllRidesToAllDrivers: raw.broadcastAllRidesToAllDrivers !== false,
-      autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs !== false,
+      autoVerifyCompletePartnerDocs: raw.autoVerifyCompletePartnerDocs === true,
       strictDriverVerificationEnabled: raw.strictDriverVerificationEnabled !== false,
       characterCertificateRequired: raw.characterCertificateRequired === true,
       sponsoredAdsEnabled: raw.sponsoredAdsEnabled !== false,

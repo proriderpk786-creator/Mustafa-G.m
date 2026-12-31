@@ -390,55 +390,80 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
     ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
   ).length;
 
-  const filteredBookings = visibleBookings.filter((b) => {
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
-      b.id.toLowerCase().includes(q) ||
-      (b.passenger_name || '').toLowerCase().includes(q) ||
-      (b.partner_name || '').toLowerCase().includes(q) ||
-      (b.partner_phone || '').toLowerCase().includes(q) ||
-      (b.partner_vehicle_name || '').toLowerCase().includes(q) ||
-      (b.partner_vehicle_number || '').toLowerCase().includes(q) ||
-      (b.pickup_address || '').toLowerCase().includes(q) ||
-      (b.dropoff_address || '').toLowerCase().includes(q);
+  const q = searchQuery.trim().toLowerCase();
+  const getRideSearchRank = (b: Booking): number => {
+    if (!q) return 99;
+    const bid = String(b.id || '').trim().toLowerCase();
+    const pid = String(b.partner_id || '').trim().toLowerCase();
+    const paxId = String(b.passenger_id || '').trim().toLowerCase();
+    if (bid === q) return 0;
+    if (bid.startsWith(q)) return 1;
+    if (bid.includes(q)) return 2;
+    if (pid === q || paxId === q) return 3;
+    if (pid.includes(q) || paxId.includes(q)) return 4;
+    return 5;
+  };
 
-    const matchesStatus =
-      statusFilter === 'all'
-        ? true
-        : statusFilter === 'live_on_trip'
-        ? ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
-        : statusFilter === 'active'
-        ? ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(
-            b.status
-          )
-        : statusFilter === 'completed'
-        ? b.status === 'completed'
-        : statusFilter === 'cancelled'
-        ? b.status === 'cancelled'
-        : b.status === statusFilter;
+  const filteredBookings = visibleBookings
+    .filter((b) => {
+      const bid = String(b.id || '').toLowerCase();
+      const pid = String(b.partner_id || '').toLowerCase();
+      const paxId = String(b.passenger_id || '').toLowerCase();
+      const isDirectIdMatch = Boolean(q) && (bid.includes(q) || pid.includes(q) || paxId.includes(q));
 
-    const matchesCategory =
-      categoryFilter === 'all'
-        ? true
-        : categoryFilter === 'go_now'
-        ? b.booking_mode === 'go_now'
-        : categoryFilter === 'pick_and_drop'
-        ? b.booking_mode === 'schedule' && b.service_type === 'pick_and_drop'
-        : categoryFilter === 'ride_sharing'
-        ? b.booking_mode === 'schedule' && b.service_type === 'ride_sharing'
-        : categoryFilter === 'fuel_sharing'
-        ? b.booking_mode === 'schedule' && b.service_type === 'fuel_sharing'
-        : categoryFilter === 'monthly_applicants'
-        ? b.booking_mode === 'schedule' &&
-          !b.partner_id &&
-          ['searching', 'negotiating'].includes(b.status) &&
-          !isScheduledPendingExpired(b, nowMs, monthlyExpiryHours) &&
-          ((b.total_applicants_count || 0) > 0 ||
-            (b.applications || []).some((a) => a.status === 'pending'))
-        : true;
+      const matchesSearch =
+        !q ||
+        isDirectIdMatch ||
+        (b.passenger_name || '').toLowerCase().includes(q) ||
+        (b.passenger_phone || '').toLowerCase().includes(q) ||
+        (b.partner_name || '').toLowerCase().includes(q) ||
+        (b.partner_phone || '').toLowerCase().includes(q) ||
+        (b.partner_vehicle_name || '').toLowerCase().includes(q) ||
+        (b.partner_vehicle_number || '').toLowerCase().includes(q) ||
+        (b.pickup_address || '').toLowerCase().includes(q) ||
+        (b.dropoff_address || '').toLowerCase().includes(q);
 
-    return matchesSearch && matchesStatus && matchesCategory;
-  });
+      if (!matchesSearch) return false;
+      if (isDirectIdMatch) return true;
+
+      const matchesStatus =
+        statusFilter === 'all'
+          ? true
+          : statusFilter === 'live_on_trip'
+          ? ['confirmed', 'on_the_way', 'arrived', 'started'].includes(b.status)
+          : statusFilter === 'active'
+          ? ['searching', 'negotiating', 'confirmed', 'on_the_way', 'arrived', 'started'].includes(
+              b.status
+            )
+          : statusFilter === 'completed'
+          ? b.status === 'completed'
+          : statusFilter === 'cancelled'
+          ? b.status === 'cancelled'
+          : b.status === statusFilter;
+
+      const matchesCategory =
+        categoryFilter === 'all'
+          ? true
+          : categoryFilter === 'go_now'
+          ? b.booking_mode === 'go_now'
+          : categoryFilter === 'pick_and_drop'
+          ? b.booking_mode === 'schedule' && b.service_type === 'pick_and_drop'
+          : categoryFilter === 'ride_sharing'
+          ? b.booking_mode === 'schedule' && b.service_type === 'ride_sharing'
+          : categoryFilter === 'fuel_sharing'
+          ? b.booking_mode === 'schedule' && b.service_type === 'fuel_sharing'
+          : categoryFilter === 'monthly_applicants'
+          ? b.booking_mode === 'schedule' &&
+            !b.partner_id &&
+            ['searching', 'negotiating'].includes(b.status) &&
+            !isScheduledPendingExpired(b, nowMs, monthlyExpiryHours) &&
+            ((b.total_applicants_count || 0) > 0 ||
+              (b.applications || []).some((a) => a.status === 'pending'))
+          : true;
+
+      return matchesStatus && matchesCategory;
+    })
+    .sort((a, b) => (q ? getRideSearchRank(a) - getRideSearchRank(b) : 0));
 
   const handleUpdatePayment = async (b: Booking, nextPayment: 'paid' | 'unpaid') => {
     setActionBusyId(b.id);
@@ -1296,15 +1321,26 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
         <>
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder={tr(lang, 'Search booking ID, route, user...', 'بُکنگ آئی ڈی، روٹ یا نام تلاش کریں...')}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-semibold focus:border-ds-gold focus:outline-none"
-          />
+        <div className="flex items-center gap-1.5 w-full sm:w-96">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder={tr(lang, 'Search Ride ID, Driver ID, route, user...', 'رائیڈ آئی ڈی، ڈرائیور آئی ڈی، روٹ یا نام تلاش کریں...')}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-semibold focus:border-ds-gold focus:outline-none"
+            />
+          </div>
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="px-2.5 py-2 rounded-xl border border-zinc-200 bg-zinc-50 text-xs font-bold text-zinc-600 hover:bg-zinc-100"
+            >
+              {tr(lang, 'Clear', 'صاف')}
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1338,7 +1374,7 @@ export const BookingsManagementTab: React.FC<BookingsManagementTabProps> = ({
       </div>
 
       {/* Live Accepted & Ongoing Trips Spotlight */}
-      {liveOnTripCount > 0 && statusFilter !== 'live_on_trip' && (
+      {!searchQuery.trim() && liveOnTripCount > 0 && statusFilter !== 'live_on_trip' && (
         <div className="rounded-3xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">

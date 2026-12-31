@@ -43,7 +43,7 @@ export const DEFAULT_UI_CONTROLS: UiControlsConfig = {
   driverCallAlertEnabled: true,
   driverRingDurationSec: 10,
   broadcastAllRidesToAllDrivers: true,
-  autoVerifyCompletePartnerDocs: true,
+  autoVerifyCompletePartnerDocs: false,
   strictDriverVerificationEnabled: true,
   characterCertificateRequired: false,
   sponsoredAdsEnabled: true,
